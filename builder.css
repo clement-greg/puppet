@@ -128,6 +128,8 @@ body.running .art-sel { display: none; }
 .panel-menu li { padding: 6px 12px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
 .panel-menu li:hover { background: #fde7d4; }
 .panel-menu li.current { font-weight: 600; }
+.panel-menu li.note { max-width: 250px; padding: 6px 12px 8px; color: var(--muted); font-size: 12px; line-height: 1.4; white-space: normal; cursor: default; }
+.panel-menu li.note:hover { background: none; }
 .panel-menu li.sep { height: 1px; padding: 0; margin: 4px 6px; background: var(--line); cursor: default; }
 .stage-ctl { display: flex; gap: 12px; align-items: flex-start; }
 .stage-grid { display: grid; grid-template-columns: repeat(3, 34px); grid-auto-rows: 34px; gap: 4px; flex: none; }
@@ -311,6 +313,9 @@ kbd { font: 11px ui-monospace, Menlo, monospace; padding: 0 4px; border: 1px sol
 .panel.inspector, .panel.composer, .panel.assets { background: #fff; }
 .dock-drop { position: absolute; z-index: 40; pointer-events: none; border: 2px solid var(--accent); border-radius: 9px; background: rgba(236, 124, 35, .16); transition: left .08s, top .08s, width .08s, height .08s; }
 .dock-drop.tab { border-style: dashed; background: rgba(236, 124, 35, .1); }
+.dock-drop { display: flex; align-items: center; justify-content: center; padding: 8px; box-sizing: border-box; }
+.dock-drop-label { padding: 4px 11px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; text-align: center; box-shadow: 0 3px 10px rgba(60, 30, 10, .25); }
+.dock-drop[hidden] { display: none; }
 .dock-ghost { position: fixed; z-index: 90; padding: 4px 10px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; pointer-events: none; box-shadow: 0 6px 18px rgba(60, 30, 10, .25); }
 body.dock-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
 body.dock-dragging .panel { pointer-events: none; }

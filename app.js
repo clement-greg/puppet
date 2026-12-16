@@ -161,6 +161,7 @@ function menuAt(anchor, items) {
   for (const it of items) {
     if (!it) { menu.appendChild(Object.assign(document.createElement('li'), { className: 'sep' })); continue; }
     const li = document.createElement('li');
+    if (it.note) { li.className = 'note'; li.textContent = it.note; menu.appendChild(li); continue; } // a line of help, not a choice
     li.textContent = it.label;
     if (it.danger) li.className = 'danger';
     if (it.current) li.className = 'current';

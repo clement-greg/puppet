@@ -252,6 +252,7 @@ export function initDock({ root, saved, save, menuAt, locked = () => false, chan
   const layoutMenu = () => [
     ...IDS.map((id) => ({ label: (L.hidden.includes(id) ? '  ' : '✓ ') + TITLES[id], run: () => api.toggle(id) })),
     null, { label: 'Reset layout', run: () => api.reset() },
+    null, { note: "Drag a panel's title onto the top or bottom half of another panel to stack them, onto its sides to put them side by side, or onto its middle (or its title) to make tabs." },
   ];
 
   // ---- dragging a panel by its title ----
@@ -279,25 +280,33 @@ export function initDock({ root, saved, save, menuAt, locked = () => false, chan
     cap.addEventListener('pointercancel', cancel);
     addEventListener('keydown', key, true);
   }
+  /**
+   * Where a dragged panel would land, for the pointer at x, y. The outer 14 px of the workspace: that edge of the window. Over another panel:
+   * its title bar makes a tab group; its body is cut into a middle (a tab) and four wedges (split it: the new panel goes above, below, left
+   * or right of it, taking half). A folded title bar: its top half stacks the panel above it, the bottom half below it.
+   */
   function hit(x, y, id) {
     const R = root.getBoundingClientRect();
     if (x < R.left || x > R.right || y < R.top || y > R.bottom) return null;
     const dl = x - R.left, dr = R.right - x, dt = y - R.top, db = R.bottom - y, m = Math.min(dl, dr, dt, db);
-    if (m < 14) return { kind: 'root', edge: m === dl ? 'left' : m === dr ? 'right' : m === dt ? 'top' : 'bottom' };
+    if (m < 14) { const edge = m === dl ? 'left' : m === dr ? 'right' : m === dt ? 'top' : 'bottom'; return { kind: 'root', edge, label: `Dock at the ${edge} edge of the window` }; }
     for (const [g, ge] of groupEls) {
       const r = ge.getBoundingClientRect();
       if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
       if (g.panels.length === 1 && g.panels[0] === id) return null; // itself
-      const head = ge.querySelector('.dock-head'), hr = head.getBoundingClientRect();
-      if (g.collapsed || (y < hr.bottom && !head.classList.contains('rail'))) { // on a title bar: tab it in, at the pointer
-        const tabs = [...ge.querySelectorAll('.dock-tab')], rail = head.classList.contains('rail');
-        let index = 0;
-        tabs.forEach((t, k) => { const b = t.getBoundingClientRect(); if ((rail ? y : x) > (rail ? b.top + b.height / 2 : b.left + b.width / 2)) index = k + 1; });
-        return { kind: 'tab', g, index, rect: r };
-      }
-      const bh = r.bottom - hr.bottom, bx = Math.min(r.width * .3, 130), by = Math.min(bh * .3, 100);
-      const c = [[(x - r.left) / bx, 'left'], [(r.right - x) / bx, 'right'], [(y - hr.bottom) / by, 'top'], [(r.bottom - y) / by, 'bottom']].sort((p, q) => p[0] - q[0])[0];
-      return c[0] < 1 ? { kind: 'edge', g, edge: c[1], rect: r } : { kind: 'tab', g, index: g.panels.length, rect: r };
+      const head = ge.querySelector('.dock-head'), hr = head.getBoundingClientRect(), rail = head.classList.contains('rail'), name = TITLES[g.active];
+      const asTab = () => {
+        const tabs = [...ge.querySelectorAll('.dock-tab')];
+        let index = g.panels.length;
+        if (y < hr.bottom || rail) { index = 0; tabs.forEach((t, k) => { const b = t.getBoundingClientRect(); if ((rail ? y : x) > (rail ? b.top + b.height / 2 : b.left + b.width / 2)) index = k + 1; }); } // on the title bar: between the tabs
+        return { kind: 'tab', g, index, rect: r, label: `Add as a tab with ${name}` };
+      };
+      const split = (edge) => ({ kind: 'edge', g, edge, rect: r, label: { left: `Dock left of ${name}`, right: `Dock right of ${name}`, top: `Dock above ${name}`, bottom: `Dock below ${name}` }[edge] });
+      if (g.collapsed) return rail ? asTab() : split(y < r.top + r.height / 2 ? 'top' : 'bottom');
+      if (y < hr.bottom) return asTab();
+      const bh = r.bottom - hr.bottom, u = (x - r.left) / r.width - .5, v = (y - hr.bottom) / bh - .5;
+      if (Math.abs(u) < .2 && Math.abs(v) < .2) return asTab();
+      return split(Math.abs(u) > Math.abs(v) ? (u < 0 ? 'left' : 'right') : (v < 0 ? 'top' : 'bottom'));
     }
     return null;
   }
@@ -308,6 +317,7 @@ export function initDock({ root, saved, save, menuAt, locked = () => false, chan
     if (tg.kind === 'root') { const e = tg.edge, v = e === 'left' || e === 'right'; w = v ? R.width * .28 : R.width; h = v ? R.height : R.height * .3; x = e === 'right' ? R.right - w : R.left; y = e === 'bottom' ? R.bottom - h : R.top; }
     else if (tg.kind === 'edge') { const e = tg.edge; if (e === 'left' || e === 'right') { w /= 2; if (e === 'right') x += w; } else { h /= 2; if (e === 'bottom') y += h; } }
     hint.className = 'dock-drop ' + tg.kind;
+    hint.replaceChildren(...(tg.label ? [el('span', 'dock-drop-label', tg.label)] : []));
     Object.assign(hint.style, { left: x - R.left + 'px', top: y - R.top + 'px', width: w + 'px', height: h + 'px' });
     hint.hidden = false;
   }
