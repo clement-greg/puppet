@@ -268,6 +268,7 @@ function migrateScenes(c) {
 // Before the first key it holds the first value, after the last it holds the last, between two it eases from the key the segment starts at.
 // valueAt is the one place this is worked out: playback, scrubbing, the handles and every readout ask it.
 const PROPS = ['pos', 'scale', 'rot', 'opacity'];
+const GLIDE = 0.6; // seconds: art that is in the scene before glides to where the next scene starts it (the .6s of the CSS transition)
 const PROP_LABEL = { pos: 'Position', scale: 'Scale', rot: 'Rotation', opacity: 'Opacity' };
 const EASES = { linear: (u) => u, in: (u) => u * u, out: (u) => 1 - (1 - u) * (1 - u), inout: (u) => (u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u)), hold: (u) => (u < 1 ? 0 : 1) };
 const EASE_LABEL = { linear: 'Linear', in: 'Ease in', out: 'Ease out', inout: 'Ease in-out', hold: 'Hold' };
@@ -884,8 +885,9 @@ async function playScene(sc) {
       if (L.kind === 'puppet') { actors.get(L.cast.id)?.setProps(puppetProps(L, t)); continue; }
       const el = artEls.get(L.art.id);
       if (!el) continue;
-      placeArt(el, L.art, t);
-      el.style.transition = t > 0.65 ? 'opacity .4s ease' : ''; // (the first moments glide in from the scene before, like art that doesn't animate)
+      const v = artAt(L.art, t), pv = el._prev, g = pv && t < GLIDE ? EASES.inout(t / GLIDE) : 1; // the first moments glide in from where it was (as art that doesn't animate does)
+      el.style.transition = 'opacity .4s ease'; // (the frames move it, not a CSS transition)
+      placeArt(el, L.art, t, g < 1 ? { ...v, x: pv.x + (v.x - pv.x) * g, y: pv.y + (v.y - pv.y) * g, w: pv.w + (v.w - pv.w) * g, rot: pv.rot + (v.rot - pv.rot) * g } : v);
     }
   };
   const animated = lays.some((L) => hasAnim(L.item));
@@ -2495,8 +2497,8 @@ function artAt(p, t) {
 }
 /** The time the art on the stage is drawn at: the playhead, or the clock of the scene that plays. Opacity is a filter, so it composes with the fades of [show] / [hide]. */
 const stageT = () => (running ? (sceneTok.alive && !sceneTok.done && sceneTok.sc === artShown ? sceneTok.now() : 0) : tl.t);
-function placeArt(el, p, t = stageT()) {
-  const v = artAt(p, t);
+function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
+  el._v = v; // (where it is drawn: the next scene glides from here)
   Object.assign(el.style, {
     left: v.x * 100 + '%', top: v.y * 100 + '%', width: v.w * 100 + '%',
     transform: `translate(-50%, -50%) rotate(${v.rot}deg)${p.flip ? ' scaleX(-1)' : ''}`,
@@ -2530,7 +2532,7 @@ function showArt(sc, { fade = 0, live = false } = {}) {
     if (f && el.dataset.src !== f.url) { el.src = f.url; el.dataset.src = f.url; }
     el.hidden = !f; // its file was deleted
     el.style.zIndex = z;
-    if (live && !fresh) el.style.transition = ''; // (a piece that animated in the scene before had its glide switched off)
+    if (live && !fresh) { el.style.transition = ''; el._prev = el._v; } // (a piece that animated in the scene before had its glide switched off; it glides on from where it was)
     artLook(el, p);
     placeArt(el, p, live ? 0 : stageT());
   });
