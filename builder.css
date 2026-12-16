@@ -469,9 +469,6 @@ dialog.puppet-box .lb-buttons { margin-top: 12px; }
 
 /* inspector */
 .inspector { min-height: 0; }
-.insp-tabs { flex: none; display: flex; gap: 2px; padding: 8px 8px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
-.insp-tabs button { border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: none; color: var(--muted); padding: 6px 10px; margin-bottom: -1px; white-space: nowrap; }
-.insp-tabs button.active { color: var(--ink); background: #fff; border-color: var(--line); font-weight: 650; }
 .insp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 18px; }
 .insp-body h4 { margin: 16px 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .insp-body h4:first-child { margin-top: 0; }
@@ -640,3 +637,34 @@ fieldset.art-props { padding: 8px 10px; }
 .art-sel.locked { border-color: #8d8d8d; border-style: dotted; }
 .script-editor.readonly { background: #faf7f2; color: var(--muted); cursor: default; }
 .pk-vals input[type=number]::-webkit-inner-spin-button, .pk-vals input[type=number]::-webkit-outer-spin-button { appearance: none; margin: 0; }
+
+/* ---- the selected scene's (or track's) settings, pinned under the scene cards ---- */
+.scene-config { flex: none; max-height: 64%; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: #fffaf4; container-type: inline-size; }
+.sc-cfg-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 14px; }
+.sc-cfg-fold { display: inline-flex; align-items: baseline; gap: 6px; border: 0; background: none; padding: 2px 0; color: var(--ink); font-size: 13px; text-align: left; min-width: 0; overflow: hidden; }
+.sc-cfg-fold b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-cfg-fold span { color: var(--muted); }
+.sc-cfg-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 14px 12px; }
+.scene-config.folded .sc-cfg-body { display: none; }
+.scene-config h4 { margin: 4px 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.scene-config .hint { margin: 6px 0; }
+.scene-config #track-edit .track-card { background: #fff; }
+.sc-trig { cursor: pointer; border-radius: 4px; }
+.sc-trig:hover { color: var(--accent); text-decoration: underline; }
+@container (min-width: 520px) {
+  .scene-config .trigger-pick { flex-direction: row; }
+  .scene-config .trigger-pick label.radio { flex: 1; }
+  .scene-config .cast-grid { grid-template-columns: repeat(3, 1fr); }
+}
+@container (max-width: 330px) {
+  .scene-config .cast-grid { grid-template-columns: 1fr; }
+}
+.scene-config label.radio { padding: 4px 9px; }
+.scene-config .trigger-pick { gap: 4px; }
+.scene-config .hint { font-size: 11.5px; }
+
+/* narrow (docked left / right): the settings sit under the cards; wide (docked top / bottom): beside them */
+.composer-main { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.composer:not(.vert) .composer-main { flex-direction: row; }
+.composer:not(.vert) .scene-config { width: min(420px, 46%); max-height: none; border-top: 0; border-left: 1px solid var(--line); }
+.composer:not(.vert) .scene-config.folded { width: auto; min-width: 150px; }

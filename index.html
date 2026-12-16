@@ -119,32 +119,7 @@
 
   <!-- ======================= inspector ======================= -->
   <section class="panel inspector" data-panel="inspector">
-    <nav class="insp-tabs" id="insp-tabs">
-      <button data-tab="scene" class="active">Scene</button>
-      <button data-tab="track">Track</button>
-      <button data-tab="live">Live</button>
-    </nav>
-
-    <div class="insp-body" data-tab="scene">
-      <h4>Advance to the next scene</h4>
-      <div class="trigger-pick" id="trigger-pick">
-        <label class="radio"><input type="radio" name="trigger" value="auto"> <b>Automatically</b><span>when this scene finishes</span></label>
-        <label class="radio"><input type="radio" name="trigger" value="delay"> <b>After a delay</b><span><input type="number" id="trigger-delay" min="0" max="600" step="0.5" value="2"> seconds after it finishes</span></label>
-        <label class="radio"><input type="radio" name="trigger" value="click"> <b>On click</b><span>a mouse click, Space or the → key</span></label>
-      </div>
-      <p class="hint">A click or → always moves on, even before the scene finishes; ← goes back a scene. Esc ends the show.</p>
-      <h4>Scene</h4>
-      <div class="row wrap">
-        <button id="btn-scene-dup">Duplicate</button>
-        <button id="btn-scene-del" class="danger-text">Delete scene…</button>
-      </div>
-    </div>
-
-    <div class="insp-body" data-tab="track" hidden>
-      <div id="track-edit"></div>
-    </div>
-
-    <div class="insp-body" data-tab="live" hidden>
+    <div class="insp-body" data-tab="live">
       <p class="hint" style="margin-top:0">Try things on the preview straight away; nothing here is saved into a scene.</p>
       <label>Puppet <select id="live-puppet"></select></label>
       <h4>Stage</h4>
@@ -209,9 +184,35 @@
       <span class="spacer"></span>
       <span class="hint" id="composer-hint">Drag scenes to reorder. Drag the ends of a track to choose the scenes it plays under.</span>
     </div>
+    <div class="composer-main">
     <div class="composer-scroll" id="composer-scroll">
       <div class="scene-row" id="scene-row"></div>
       <div class="track-lanes" id="track-lanes"></div>
+    </div>
+    <!-- the selected scene's settings (how the show moves on after it), or the selected audio track's -->
+    <div class="scene-config" id="scene-config">
+      <div class="sc-cfg-head">
+        <button type="button" class="sc-cfg-fold" id="sc-cfg-fold" title="Fold or unfold the settings of the selected scene or track"><span>▾</span> <b id="sc-cfg-title">Selected scene</b></button>
+        <span class="spacer"></span>
+        <button type="button" class="small" id="sc-cfg-back" title="Back to the scene's settings" hidden>✕ Track</button>
+      </div>
+      <div class="sc-cfg-body" id="sc-cfg-body">
+        <div id="scene-cfg">
+          <h4>Advance to the next scene</h4>
+          <div class="trigger-pick" id="trigger-pick">
+            <label class="radio"><input type="radio" name="trigger" value="auto"> <b>Automatically</b><span>when this scene finishes</span></label>
+            <label class="radio"><input type="radio" name="trigger" value="delay"> <b>After a delay</b><span><input type="number" id="trigger-delay" min="0" max="600" step="0.5" value="2"> seconds after it finishes</span></label>
+            <label class="radio"><input type="radio" name="trigger" value="click"> <b>On click</b><span>a mouse click, Space or the → key</span></label>
+          </div>
+          <p class="hint">A click or → always moves on, even before the scene finishes; ← goes back a scene. Esc ends the show.</p>
+          <div class="row wrap">
+            <button id="btn-scene-dup">Duplicate scene</button>
+            <button id="btn-scene-del" class="danger-text">Delete scene…</button>
+          </div>
+        </div>
+        <div id="track-edit" hidden></div>
+      </div>
+    </div>
     </div>
   </section>
  </div>

@@ -21,7 +21,7 @@ const grp = (panels, w) => ({ t: 'g', panels, active: panels[0], w });
 export const defaultLayout = () => ({ v: 1, hidden: [], tree: { t: 's', dir: 'row', w: 1, kids: [
   { ...grp(['script'], .27), pref: WIDE.script },
   { t: 's', dir: 'col', w: .48, kids: [grp(['preview'], .5), grp(['timeline'], .5)] },
-  { t: 's', dir: 'col', w: .25, pref: 360, kids: [grp(['assets', 'inspector'], .58), grp(['scenes'], .42)] },
+  { t: 's', dir: 'col', w: .25, pref: 360, kids: [grp(['assets', 'inspector'], .5), grp(['scenes'], .5)] },
 ] } });
 const each = (n, f, parent = null) => { f(n, parent); if (n.t === 's') n.kids.forEach((k) => each(k, f, n)); };
 export const groupOf = (L, id) => { let r = null; if (L.tree) each(L.tree, (n) => { if (n.t === 'g' && n.panels.includes(id)) r = n; }); return r; };

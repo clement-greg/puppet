@@ -1862,7 +1862,7 @@ function applyPresence(sc = scene, t = tl.t) {
 function selectScene(s) {
   editorFlush();
   scene = s || comp.scenes[0] || null;
-  tl.t = 0; tl.sel = null; tl.fit = 0; artSel = null; tl.keys.clear();
+  tl.t = 0; tl.sel = null; tl.fit = 0; artSel = null; tl.keys.clear(); selectedTrack = null; // (the Scenes panel shows the scene's settings, not a track's)
   $('#scene-name').value = scene ? scene.name : '';
   $('#scene-name').disabled = !scene;
   remember('scene', scene?.id || null);
@@ -1873,6 +1873,7 @@ function selectScene(s) {
   renderTrigger();
   renderComposer();
   renderArtPanel();
+  renderTrackEdit();
 }
 function triggerText(t = { type: 'click' }) {
   return t.type === 'auto' ? 'then automatically' : t.type === 'delay' ? `then after ${+t.delay || 0}s` : 'then on click';
@@ -1881,11 +1882,11 @@ function renderSceneHead() {
   $('#scene-num').textContent = scene ? `Scene ${sceneIndex() + 1}` : 'No scenes yet';
   $('#scene-trigger-badge').textContent = scene ? triggerText(scene.trigger) : '';
 }
-$('#scene-name').addEventListener('input', () => { if (!scene) return; scene.name = $('#scene-name').value; save(); clearTimeout(cardT); cardT = setTimeout(renderComposer, 150); });
+$('#scene-name').addEventListener('input', () => { if (!scene) return; scene.name = $('#scene-name').value; save(); renderConfigHead(); clearTimeout(cardT); cardT = setTimeout(renderComposer, 150); });
 $('#scene-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); (activeLane || laneEds[0])?.ed.focus(); } });
-$('#scene-trigger-badge').onclick = () => showTab('scene');
+$('#scene-trigger-badge').onclick = () => focusConfig();
 
-// ---- trigger (Scene tab) ----
+// ---- trigger (the selected scene's settings in the Scenes panel) ----
 function renderTrigger() {
   const t = scene?.trigger || { type: 'click', delay: 2 };
   $$('#trigger-pick input[name=trigger]').forEach((r) => { r.checked = r.value === t.type; r.disabled = !scene; });
@@ -1957,12 +1958,14 @@ function renderComposer() {
     card.dataset.i = i;
     const t = s.trigger || { type: 'click' };
     const trig = t.type === 'auto' ? '⏵ auto' : t.type === 'delay' ? `⏱ ${+t.delay || 0}s` : '🖱 click';
-    card.innerHTML = `<div class="sc-top"><span class="sc-num">${i + 1}</span><span class="sc-name"></span></div><div class="sc-text"></div><div class="sc-trig" title="How the show moves on after this scene"></div>`;
+    card.innerHTML = `<div class="sc-top"><span class="sc-num">${i + 1}</span><span class="sc-name"></span></div><div class="sc-text"></div><div class="sc-trig"></div>`;
     $('.sc-name', card).textContent = s.name || 'Untitled';
     $('.sc-text', card).textContent = preview(s) || '(actions only)';
     $('.sc-trig', card).textContent = trig + (s.duration > 0 ? ` · ${+(+s.duration).toFixed(1)}s` : '');
+    $('.sc-trig', card).title = 'How the show moves on after this scene: click to change it';
     card.title = `${s.name}\n${s.duration > 0 ? `runs ${+(+s.duration).toFixed(1)} s, ` : ''}${triggerText(t)}`;
-    card.onclick = () => { if (s !== scene) selectScene(s); };
+    card.onclick = () => { if (s !== scene) selectScene(s); else if (selectedTrack) { selectedTrack = null; renderTracks(); renderTrackEdit(); } }; // (a card brings back the scene's settings)
+    $('.sc-trig', card).onclick = (e) => { e.stopPropagation(); if (s !== scene) selectScene(s); else selectedTrack = null; renderTracks(); renderTrackEdit(); focusConfig(); };
     card.ondblclick = () => { $('#scene-name').focus(); $('#scene-name').select(); };
     card.oncontextmenu = (e) => { e.preventDefault(); selectScene(s); menuAt(card, [
       { label: 'Play this scene', run: () => run(i, { only: true }) },
@@ -2020,7 +2023,7 @@ function renderTracks() {
     bar.innerHTML = `<span class="grip l" title="Drag: the scene it starts at"></span><span class="tb-name"></span><span class="grip r" title="Drag: the scene it ends after"></span>`;
     $('.tb-name', bar).textContent = `♪ ${t.name}${t.loop ? ' ⟳' : ''}`;
     bar.title = `${t.name}: plays from scene ${audio.span(t)[0] + 1} to scene ${audio.span(t)[1] + 1}`;
-    bar.onclick = (e) => { if (!e.target.classList.contains('grip')) { selectedTrack = t; showTab('track'); renderTracks(); renderTrackEdit(); } };
+    bar.onclick = (e) => { if (!e.target.classList.contains('grip')) { selectedTrack = t; renderTracks(); renderTrackEdit(); setConfigOpen(true); } };
     for (const side of ['l', 'r']) {
       const grip = $('.grip.' + side, bar);
       grip.addEventListener('pointerdown', (e) => {
@@ -2045,15 +2048,33 @@ function renderTracks() {
   if (!comp.tracks.length) lanes.innerHTML = '<div class="lane-empty" title="Add music or sound that plays under a run of scenes">No audio tracks. "+ Track" adds music or sound that plays under a run of scenes.</div>';
 }
 
-// ---- inspector tabs (Scene, Track, Live) and the Assets panel's tabs (Puppets, Audio, Art) ----
-function showTab(name, reveal = true) {
-  if (reveal) dock?.reveal('inspector');
-  $$('#insp-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
-  $$('.inspector .insp-body').forEach((p) => { p.hidden = p.dataset.tab !== name; });
-  remember('tab', name);
-  if (name === 'track') renderTrackEdit();
+// ---- the selected scene's (or audio track's) settings, pinned under the scene cards in the Scenes panel ----
+let cfgOpen = settings.sceneCfgOpen !== false;
+function setConfigOpen(on) {
+  cfgOpen = on;
+  $('#scene-config').classList.toggle('folded', !on);
+  $('#sc-cfg-fold span').textContent = on ? '▾' : '▸';
+  remember('sceneCfgOpen', on);
 }
-$('#insp-tabs').onclick = (e) => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); };
+/** The block's title, and which of its two forms shows: the scene's, or the selected track's (✕ goes back). */
+function renderConfigHead() {
+  const t = comp.tracks.includes(selectedTrack) ? selectedTrack : null;
+  $('#sc-cfg-title').textContent = t ? `Track: ${t.name}` : scene ? `Scene ${sceneIndex() + 1}: ${scene.name || 'Untitled'}` : 'No scene yet';
+  $('#scene-cfg').hidden = !!t; $('#track-edit').hidden = !t; $('#sc-cfg-back').hidden = !t;
+  $$('#scene-cfg button, #scene-cfg input').forEach((n) => { n.disabled = !scene; });
+}
+/** Show the settings (unfolded) where the scenes and tracks are drawn: bring the Scenes panel forward, and put the cursor in the form. */
+function focusConfig() {
+  dock?.reveal('scenes');
+  setConfigOpen(true);
+  requestAnimationFrame(() => {
+    $('#scene-config').scrollIntoView({ block: 'nearest' });
+    (selectedTrack ? $('#track-edit .t-name') : $('#trigger-pick input:checked') || $('#trigger-pick input'))?.focus();
+  });
+}
+$('#sc-cfg-fold').onclick = () => setConfigOpen(!cfgOpen);
+$('#sc-cfg-back').onclick = () => { selectedTrack = null; renderTracks(); renderTrackEdit(); };
+setConfigOpen(cfgOpen);
 /** Bring the Assets panel forward, with one of its lists unfolded. */
 function showAssets(group, reveal = true) {
   if (reveal) dock?.reveal('assets');
@@ -2382,16 +2403,16 @@ function addTrack(f, { quiet = false } = {}) { // quiet: leave the panels as the
   const t = { id: uid(), name: f.name, file: f.file, from: s?.id, to: comp.scenes[comp.scenes.length - 1]?.id, volume: 0.6, loop: true, fadeIn: 1, fadeOut: 2, duck: true };
   comp.tracks.push(t);
   selectedTrack = t;
-  save(); if (!quiet) showTab('track'); renderTracks(); renderTrackEdit(); renderSoundLib();
+  save(); renderTracks(); renderTrackEdit(); renderSoundLib(); if (!quiet) focusConfig();
 }
 function renderTrackEdit() {
   const box = $('#track-edit');
   const t = comp.tracks.includes(selectedTrack) ? selectedTrack : null;
-  if (!t) { box.innerHTML = `<p class="hint" style="margin-top:0">${comp.tracks.length ? 'Click a track in the Scenes panel to change it.' : 'No tracks yet. Add a sound from the Audio tab of the Assets panel.'}</p>`; return; }
+  renderConfigHead();
+  if (!t) { box.innerHTML = ''; return; }
   const [a, b] = audio.span(t);
   const opts = comp.scenes.map((s, i) => `<option value="${s.id}">${i + 1}. ${esc(s.name)}</option>`).join('');
   box.innerHTML = `
-    <h4 style="margin-top:0">Track</h4>
     <div class="track-card">
       <label>Name <input type="text" class="t-name"></label>
       <label>Sound <select class="t-file"></select></label>
@@ -2417,7 +2438,7 @@ function renderTrackEdit() {
     t.from = q('.t-from').value; t.to = q('.t-to').value;
     t.volume = +q('.t-vol').value; t.fadeIn = Math.max(0, +q('.t-in').value || 0); t.fadeOut = Math.max(0, +q('.t-out').value || 0);
     t.loop = q('.t-loop').checked; t.duck = q('.t-duck').checked;
-    save(); renderTracks(); audio.update(t);
+    save(); renderTracks(); renderConfigHead(); audio.update(t);
   };
   box.querySelectorAll('input, select').forEach((el) => el.addEventListener(el.type === 'range' ? 'input' : 'change', upd));
   q('.t-del').onclick = () => { comp.tracks = comp.tracks.filter((x) => x !== t); selectedTrack = null; save(); renderTracks(); renderTrackEdit(); renderSoundLib(); };
@@ -3482,7 +3503,6 @@ layoutActors();
 for (const a of actors.values()) a.goHome();
 liveUI.refresh();
 selectScene(comp.scenes.find((s) => s.id === settings.scene) || comp.scenes[0] || null);
-showTab(settings.tab && $(`#insp-tabs button[data-tab="${settings.tab}"]`) ? settings.tab : 'scene', false); // (a saved tab that has moved to the Assets panel is not there any more)
 
 saveStatus.textContent = store.online ? 'All changes saved' : 'Server offline: saving in this browser';
 refreshCache();
