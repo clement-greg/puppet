@@ -63,8 +63,8 @@
         <span id="tl-timecode" class="tl-timecode" title="Playhead / run time">0:00.0</span>
         <label class="tl-zoom" title="Zoom the timeline">Zoom <input id="tl-zoom" type="range" min="10" max="240" step="5"></label>
         <button id="btn-tl-fit" class="small" title="Fit the whole scene in the panel">Fit</button>
-        <button id="btn-lane-add" class="small" title="Put another cast member in this scene (or drag one in from the Art tab or the Cast tab)">+ Puppet</button>
-        <button id="btn-art-add" class="small" title="Put a drawing from the art library in this scene (or drag one in from the Art tab)">+ Art</button>
+        <button id="btn-lane-add" class="small" title="Put another cast member in this scene (or drag one in from the Assets panel)">+ Puppet</button>
+        <button id="btn-art-add" class="small" title="Put a drawing from the art library in this scene (or drag one in from the Assets panel)">+ Art</button>
       </div>
       <div class="tl-body">
         <div class="tl-scroll" id="tl-scroll"><div class="tl-grid" id="tl-grid"></div></div>
@@ -82,14 +82,57 @@
     </div>
   </section>
 
+  <!-- ======================= assets: puppets, sounds, art and backgrounds, one list ======================= -->
+  <section class="panel assets" data-panel="assets">
+    <div class="asset-filter"><input type="search" id="asset-filter" placeholder="Filter by name…" spellcheck="false" autocomplete="off"></div>
+    <div class="asset-list" id="asset-list">
+      <section class="asset-group" data-group="puppets">
+        <div class="asset-head">
+          <button class="asset-fold" title="Fold this list"><span>▾</span> Puppets</button>
+          <span class="h-note">click or drag into the scene or onto the timeline</span>
+          <span class="spacer"></span>
+          <button id="btn-cast-add" class="small" title="Add a puppet to the cast">+ Add puppet</button>
+        </div>
+        <ul id="puppet-list" class="asset-rows"></ul>
+      </section>
+      <section class="asset-group" data-group="audio">
+        <div class="asset-head" title="A sound plays as a track under whole scenes, not at a time inside one scene. + Track, or dropping a sound on the timeline, adds one starting at the selected scene; drag the ends of its bar in the Scenes panel to choose which scenes it plays under. Its volume and fades are in the Track tab of the Inspector.">
+          <button class="asset-fold" title="Fold this list"><span>▾</span> Audio</button>
+          <span class="h-note">drag onto the timeline to add a track</span>
+          <span class="spacer"></span>
+          <button id="btn-audio-upload" class="small">Upload sound…</button>
+          <input id="audio-file-in" type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/aac,.mp3,.wav,.ogg,.m4a,.aac" multiple hidden />
+        </div>
+        <ul id="audio-lib" class="asset-rows"></ul>
+      </section>
+      <section class="asset-group" data-group="art">
+        <div class="asset-head" title="SVG drawings (or PNG / WebP / GIF with a transparent background). Click one, or drag it onto the stage or the timeline (where you drop it on the time line is when it comes in), to add it to this scene. On the stage, drag art to move it; the corner handle resizes it and the round handle turns it. Arrow keys nudge it, Delete removes it.">
+          <button class="asset-fold" title="Fold this list"><span>▾</span> Art</button>
+          <span class="h-note">click or drag into the scene or onto the timeline</span>
+          <span class="spacer"></span>
+          <button id="btn-art-upload" class="small">Upload art…</button>
+          <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/webp,image/gif" multiple hidden />
+        </div>
+        <ul id="art-list" class="asset-rows"></ul>
+      </section>
+      <section class="asset-group" data-group="bg">
+        <div class="asset-head" title="Click one to show it in the preview now. Drag one onto the timeline (or the stage) to make it this scene's background, put up when the scene starts. To change the background during a scene, use the Scene tab of the action palette ([bg name]).">
+          <button class="asset-fold" title="Fold this list"><span>▾</span> Backgrounds</button>
+          <span class="h-note">click to preview, drag onto the timeline</span>
+          <span class="spacer"></span>
+          <button id="btn-bg-upload" class="small">Upload images or videos…</button>
+          <input id="bg-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov" multiple hidden />
+        </div>
+        <ul id="bg-list" class="asset-rows"></ul>
+      </section>
+    </div>
+  </section>
+
   <!-- ======================= inspector ======================= -->
   <section class="panel inspector" data-panel="inspector">
     <nav class="insp-tabs" id="insp-tabs">
       <button data-tab="scene" class="active">Scene</button>
-      <button data-tab="cast">Cast</button>
-      <button data-tab="audio">Audio</button>
-      <button data-tab="bg">Backgrounds</button>
-      <button data-tab="art">Art</button>
+      <button data-tab="track">Track</button>
       <button data-tab="live">Live</button>
     </nav>
 
@@ -108,59 +151,8 @@
       </div>
     </div>
 
-    <div class="insp-body" data-tab="cast" hidden>
-      <div id="cast-list" class="cast-list"></div>
-      <button id="btn-cast-add">+ Add a puppet</button>
-      <details id="voice-library" class="lib">
-        <summary>Find more ElevenLabs voices…</summary>
-        <div class="row">
-          <input id="lib-search" type="search" placeholder="Search the voice library (e.g. deep narrator)">
-          <select id="lib-gender" title="Gender">
-            <option value="">Any</option><option value="male">Male</option><option value="female">Female</option><option value="neutral">Neutral</option>
-          </select>
-          <button id="btn-lib-search">Search</button>
-        </div>
-        <ul id="lib-results" class="lib-results"></ul>
-        <button id="btn-lib-more" hidden>More results</button>
-        <p class="hint">"Add" saves the voice to the ElevenLabs account behind your key (it uses one of its voice slots).</p>
-        <div class="row">
-          <input id="custom-voice-id" placeholder="…or paste a voice ID you already have">
-          <button id="btn-custom-voice">Use</button>
-        </div>
-      </details>
-      <p class="hint" id="eleven-status"></p>
-    </div>
-
-    <div class="insp-body" data-tab="audio" hidden>
+    <div class="insp-body" data-tab="track" hidden>
       <div id="track-edit"></div>
-      <h4>Sound library</h4>
-      <ul id="audio-lib" class="lib-results"></ul>
-      <div class="row">
-        <button id="btn-audio-upload">Upload sound files…</button>
-        <input id="audio-file-in" type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/aac,.mp3,.wav,.ogg,.m4a,.aac" multiple hidden />
-      </div>
-      <p class="hint">Add a sound to the composition with "+ Track", then drag the ends of its bar in the Scenes panel to choose which scenes it plays under.</p>
-    </div>
-
-    <div class="insp-body" data-tab="bg" hidden>
-      <div id="bg-grid" class="bg-grid"></div>
-      <div class="row">
-        <button id="btn-bg-upload">Upload images or videos…</button>
-        <input id="bg-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov" multiple hidden />
-      </div>
-      <p class="hint">Click one to show it in the preview now. To change the background during a scene, use the Scene tab of the action palette (<code>[bg name]</code>).</p>
-    </div>
-
-    <div class="insp-body" data-tab="art" hidden>
-      <h4>Puppets <span class="h-note">click or drag into the scene</span></h4>
-      <div id="puppet-grid" class="art-grid"></div>
-      <h4>Art library</h4>
-      <div id="art-grid" class="art-grid"></div>
-      <div class="row">
-        <button id="btn-art-upload">Upload art…</button>
-        <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/webp,image/gif" multiple hidden />
-      </div>
-      <p class="hint">SVG drawings (or PNG / WebP / GIF with a transparent background). Click one, or drag it onto the stage or the timeline, to add it to this scene. The scene editor under the stage lists the scene's layers (drag a row to change what is in front) and when each one is in the scene. On the stage, drag art to move it; the corner handle resizes it and the round handle turns it. Arrow keys nudge it, Delete removes it.</p>
     </div>
 
     <div class="insp-body" data-tab="live" hidden>
@@ -235,6 +227,27 @@
   </section>
  </div>
 </main>
+
+<div id="voice-host" hidden>
+      <details id="voice-library" class="lib">
+        <summary>Find more ElevenLabs voices…</summary>
+        <div class="row">
+          <input id="lib-search" type="search" placeholder="Search the voice library (e.g. deep narrator)">
+          <select id="lib-gender" title="Gender">
+            <option value="">Any</option><option value="male">Male</option><option value="female">Female</option><option value="neutral">Neutral</option>
+          </select>
+          <button id="btn-lib-search">Search</button>
+        </div>
+        <ul id="lib-results" class="lib-results"></ul>
+        <button id="btn-lib-more" hidden>More results</button>
+        <p class="hint">"Add" saves the voice to the ElevenLabs account behind your key (it uses one of its voice slots).</p>
+        <div class="row">
+          <input id="custom-voice-id" placeholder="…or paste a voice ID you already have">
+          <button id="btn-custom-voice">Use</button>
+        </div>
+      </details>
+      <p class="hint" id="eleven-status"></p>
+</div>
 
 <template id="puppet-template">
     <svg class="puppet-svg" xmlns="http://www.w3.org/2000/svg" viewBox="-80 0 556.72 482.97" role="img" aria-label="Edgar the puppet">

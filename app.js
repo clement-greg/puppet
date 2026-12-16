@@ -761,6 +761,7 @@ function enterPuppet(a, show) {
 async function playScene(sc) {
   const tok = (sceneTok = { alive: true, done: false, t0: performance.now(), sleepers: new Set(), sc, now: () => (performance.now() - tok.t0) / 1000 });
   unfollowAll();
+  if (sc.background) setBackground(sc.background); // its own background; a scene without one leaves the stage's as it is, and [bg …] actions come after
   const fixed = sc.duration > 0 ? +sc.duration : 0;
   const upto = (t) => sleepUntil(tok, t);
   const laneList = (sc.lanes || []).filter((l) => actors.get(l.who));
@@ -1077,10 +1078,14 @@ function autoLen(sc) {
 }
 const runLen = (sc) => (sc.duration > 0 ? +sc.duration : Math.max(5, autoLen(sc)));
 
+/** The scene's background (scene.background: the name of a library background, put up when the scene starts) is a row at the very back. */
+const BG_KEY = 'b:bg';
+const bgLayer = (sc) => (sc?.background ? { key: BG_KEY, kind: 'bg', name: sc.background } : null);
+const layerOf = (sc, key) => sceneLayers(sc).find((x) => x.key === key) || (key === BG_KEY ? bgLayer(sc) : null);
 /** The selected scene's layers in the explorer: front first. */
-const tlRows = () => sceneLayers(scene).reverse();
-const tlItem = (L) => (L.kind === 'art' ? L.art : laneOf(scene, L.cast.id));
-const layerName = (L) => (L.kind === 'art' ? artName(L.art) : L.cast.name);
+const tlRows = () => [...sceneLayers(scene).reverse(), ...(bgLayer(scene) ? [bgLayer(scene)] : [])];
+const tlItem = (L) => (L.kind === 'art' ? L.art : L.kind === 'bg' ? null : laneOf(scene, L.cast.id));
+const layerName = (L) => (L.kind === 'art' ? artName(L.art) : L.kind === 'bg' ? L.name : L.cast.name);
 const puppetColour = (c) => `hsl(${25 + (c.hue || 0)} 78% 52%)`;
 
 function renderTlHead() {
@@ -1142,21 +1147,26 @@ function renderTimeline() {
   if (!rows.length) {
     const nm = el('tl-name tl-empty'), tr = el('tl-track');
     nm.textContent = 'Nothing here yet'; nm.style.gridArea = '2 / 1';
-    tr.textContent = 'Drag a puppet or a drawing in, or use + Puppet and + Art.'; tr.style.gridArea = '2 / 2';
+    tr.textContent = 'Drag a puppet, a drawing or a background in from the Assets panel, or use + Puppet and + Art.'; tr.style.gridArea = '2 / 2';
   }
   rows.forEach((L, i) => {
-    const sel = L.key === tl.sel ? ' sel' : '', art = L.kind === 'art', item = tlItem(L);
+    const sel = L.key === tl.sel ? ' sel' : '', art = L.kind === 'art', bg = L.kind === 'bg', item = tlItem(L);
     const nm = el('tl-name' + sel);
     nm.style.gridArea = `${i + 2} / 1`;
-    nm.dataset.key = L.key; nm.draggable = true;
-    nm.title = 'Click to select. Drag to change what is in front of what.';
+    nm.dataset.key = L.key; nm.draggable = !bg;
+    nm.title = bg ? 'The scene\'s background, put up when it starts. Click to select.' : 'Click to select. Drag to change what is in front of what.';
     nm.innerHTML = '<span class="tl-grab">⠿</span><span class="tl-thumb"></span><span class="tl-label"></span><button class="tl-x" title="Take it out of this scene">✕</button>';
+    if (bg) $('.tl-grab', nm).style.visibility = 'hidden'; // it is always the back one
     const thumb = $('.tl-thumb', nm);
-    if (art) { const f = artFile(L.art.file); thumb.innerHTML = '<img alt="">'; if (f) thumb.firstChild.src = f.url; } else { thumb.innerHTML = '<i></i>'; thumb.firstChild.style.background = puppetColour(L.cast); }
-    $('.tl-label', nm).textContent = layerName(L);
+    if (art) { const f = artFile(L.art.file); thumb.innerHTML = '<img alt="">'; if (f) thumb.firstChild.src = f.url; }
+    else if (bg) { const b = backgrounds.find((x) => x.name === L.name); thumb.innerHTML = '<img alt="">'; if (b && b.kind !== 'video') thumb.firstChild.src = b.url; else thumb.textContent = b ? '▶' : ''; }
+    else { thumb.innerHTML = '<i></i>'; thumb.firstChild.style.background = puppetColour(L.cast); }
+    $('.tl-label', nm).textContent = bg ? 'Background: ' + L.name : layerName(L);
+    if (bg && !backgrounds.some((x) => x.name === L.name)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
     if (art && !artFile(L.art.file)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
     else if (art && L.art.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
     nm.onclick = (e) => { if (!e.target.closest('.tl-x')) selectLayer(L.key); };
+    if (bg) $('.tl-x', nm).title = 'Clear the background';
     $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); removeLayer(L); };
     const tr = el('tl-track' + sel);
     tr.style.gridArea = `${i + 2} / 2`;
@@ -1164,6 +1174,16 @@ function renderTimeline() {
     tr.style.backgroundImage = tickCss.map((g) => `repeating-linear-gradient(90deg, ${g})`).join(', ');
     tr.onclick = (e) => { if (e.target === tr) selectLayer(L.key); };
     if (item) drawBar(tr, L, item);
+    else if (bg) { // the whole scene, not draggable: a [bg …] action in a script changes it later
+      const bar = document.createElement('div');
+      bar.className = 'tl-bar bg' + (tl.sel === L.key ? ' sel' : ''); bar.dataset.key = L.key;
+      bar.style.left = '0px'; bar.style.width = Math.max(4, end * pps) + 'px';
+      bar.innerHTML = '<span class="tl-bar-label"></span>';
+      $('.tl-bar-label', bar).textContent = L.name;
+      bar.title = `${L.name}: the background for the whole scene, put up when it starts`;
+      bar.onclick = () => selectLayer(L.key);
+      tr.appendChild(bar);
+    }
   });
   const over = el('tl-over'); // the part after the end of the run, and the playhead's line
   over.style.gridRow = `2 / ${Math.max(rows.length, 1) + 2}`;
@@ -1290,7 +1310,7 @@ function tlTick() {
 // ---- the selected layer ----
 /** Select a layer by its key ('p:<cast id>' or 'a:<art id>'): a puppet shows its script, art its properties. */
 function selectLayer(key) {
-  const L = key && sceneLayers(scene).find((x) => x.key === key);
+  const L = key && layerOf(scene, key);
   tl.sel = L ? key : null;
   if (L) dock?.front('script'); // if the Script panel is a tab behind another, bring it forward
   const artId = L?.kind === 'art' ? L.art.id : null;
@@ -1307,14 +1327,35 @@ function renderDetail() {
   editorFlush();
   for (const x of laneEds) x.dispose();
   laneEds = []; activeLane = null;
-  const box = $('#lanes'), L = tl.sel && scene ? sceneLayers(scene).find((x) => x.key === tl.sel) : null;
+  const box = $('#lanes'), L = tl.sel && scene ? layerOf(scene, tl.sel) : null;
   box.innerHTML = '';
   $('#palette').hidden = L?.kind !== 'puppet';
   $('#tl-hint').hidden = !!L;
   $('#tl-hint').textContent = !scene ? '' : tlRows().length ? 'Select a puppet in the scene explorer to script what it says and does, or a drawing to place and size it.' : 'Add a puppet or a drawing to the scene (drag one in, or use + Puppet and + Art), then select it to work on it.';
   if (L?.kind === 'art') { renderArtProps(); return; }
+  if (L?.kind === 'bg') { renderBgProps(L); return; }
   $('#art-props').hidden = true;
   if (L?.kind === 'puppet') mountLane(box, laneOf(scene, L.cast.id), L.cast);
+}
+/** The scene's background, in the Script panel's details. */
+function renderBgProps(L) {
+  const box = $('#art-props');
+  box.hidden = false;
+  box.innerHTML = `<div class="span3 art-name"><b></b></div>
+    <p class="span3 hint" style="margin:0">Put up when this scene starts (the preview shows it now), and it stays until a [bg name] action in a script changes it. Drag another background onto the timeline to replace it.</p>
+    <div class="span3"><button type="button" id="bg-clear">Clear the background</button></div>`;
+  $('.art-name b', box).textContent = 'Background: ' + L.name;
+  $('#bg-clear').onclick = () => setSceneBackground(null);
+}
+/** Set (or clear, with null) the background this scene starts with. A scene without one leaves the background as it is. */
+function setSceneBackground(name) {
+  if (!scene || running) return;
+  if (name) scene.background = name; else delete scene.background;
+  save();
+  if (name) setBackground(name);
+  if (!name && tl.sel === BG_KEY) tl.sel = null;
+  renderTimeline();
+  if (name) selectLayer(BG_KEY); else renderDetail();
 }
 /** The selected puppet's lane: when it is in the scene, and its script editor. */
 function mountLane(box, lane, c) {
@@ -1387,6 +1428,7 @@ function addPuppetToScene(castId, { pos, t } = {}) {
 }
 async function removeLayer(L) {
   if (!scene || running) return;
+  if (L.kind === 'bg') return setSceneBackground(null);
   if (L.kind === 'art') return removeArt(L.art.id);
   editorFlush();
   const lane = laneOf(scene, L.cast.id);
@@ -1397,7 +1439,7 @@ async function removeLayer(L) {
   save(); showArt(scene); renderTimeline(); renderDetail(); renderComposer();
 }
 /** Drag and drop in the timeline: rows reorder; a drawing or a puppet from the library comes in at that place (and time). */
-const LAYER_MIME = 'application/x-edgar-layer', PUPPET_MIME = 'application/x-edgar-puppet';
+const LAYER_MIME = 'application/x-edgar-layer', PUPPET_MIME = 'application/x-edgar-puppet', AUDIO_MIME = 'application/x-edgar-audio', BG_MIME = 'application/x-edgar-bg';
 const dropClear = () => $$('#tl-grid .drop-before, #tl-grid .drop-after, #timeline.drop').forEach((n) => n.classList.remove('drop-before', 'drop-after', 'drop'));
 function dropTarget(e) { // the row under the pointer, and whether it is the upper half
   const cell = e.target.closest?.('#tl-grid [data-key]');
@@ -1407,7 +1449,14 @@ function dropTarget(e) { // the row under the pointer, and whether it is the upp
 }
 {
   const grid = $('#tl-grid');
-  const kinds = (e) => { const t = [...e.dataTransfer.types]; return { layer: t.includes(LAYER_MIME), art: t.includes(ART_MIME), puppet: t.includes(PUPPET_MIME) }; };
+  const kinds = (e) => { const t = [...e.dataTransfer.types]; return { layer: t.includes(LAYER_MIME), art: t.includes(ART_MIME), puppet: t.includes(PUPPET_MIME), audio: t.includes(AUDIO_MIME), bg: t.includes(BG_MIME) }; };
+  const any = (k) => k.layer || k.art || k.puppet || k.audio || k.bg;
+  /** The time under the pointer, from the time area (over the names column, or anywhere else: the start). */
+  const dropTime = (e) => {
+    if (e.target.closest?.('.tl-name, .tl-corner')) return 0;
+    const x = e.clientX - grid.getBoundingClientRect().left - TL_NAME_W;
+    return x > 0 ? Math.min(Math.max(0, tl.cur.end - 0.1), r1(x / tl.cur.pps)) : 0;
+  };
   grid.addEventListener('dragstart', (e) => {
     const n = e.target.closest?.('.tl-name[data-key]');
     if (!n || running) { e.preventDefault(); return; }
@@ -1417,10 +1466,10 @@ function dropTarget(e) { // the row under the pointer, and whether it is the upp
   grid.addEventListener('dragend', () => { dropClear(); $$('#tl-grid .dragging').forEach((n) => n.classList.remove('dragging')); });
   $('#timeline').addEventListener('dragover', (e) => {
     const k = kinds(e);
-    if (running || !(k.layer || k.art || k.puppet) || (k.layer && !grid.contains(e.target))) return;
+    if (running || !any(k) || (k.layer && !grid.contains(e.target))) return;
     e.preventDefault(); e.dataTransfer.dropEffect = k.layer ? 'move' : 'copy';
     dropClear();
-    const d = dropTarget(e);
+    const d = k.audio || k.bg ? null : dropTarget(e); // a sound or a background belongs to the scene, not to a row
     if (d) d.cell.parentNode.querySelectorAll(`[data-key="${d.key}"]`).forEach((n) => n.classList.add(d.before ? 'drop-before' : 'drop-after'));
     else if (!k.layer) $('#timeline').classList.add('drop');
   });
@@ -1428,12 +1477,17 @@ function dropTarget(e) { // the row under the pointer, and whether it is the upp
   $('#timeline').addEventListener('drop', (e) => {
     const k = kinds(e), d = dropTarget(e);
     dropClear();
-    if (running || !scene || !(k.layer || k.art || k.puppet)) return;
+    if (running || !scene || !any(k)) return;
     e.preventDefault(); e.stopPropagation();
+    if (k.audio) { // tracks belong to the show and play under whole scenes: it starts at this scene
+      const f = soundFiles.find((x) => x.file === e.dataTransfer.getData(AUDIO_MIME));
+      if (f) { addTrack(f, { quiet: true }); toast(`Added "${f.name}" as a track from scene ${sceneIndex() + 1}. Tracks play under whole scenes: drag the ends of its bar in the Scenes panel.`); }
+      return;
+    }
+    if (k.bg) { setSceneBackground(e.dataTransfer.getData(BG_MIME)); return; }
     const rows = tlRows(), last = rows[rows.length - 1]?.key;
     const pos = d ? { key: d.key, before: d.before } : k.layer ? last && { key: last, before: false } : null; // empty space: the back (a reorder) or the front (new)
-    // dropped on a bar's row, in the time area: it comes in at that time
-    const track = e.target.closest?.('.tl-track'), t = track && !k.layer ? r1((e.clientX - track.getBoundingClientRect().left) / tl.cur.pps) : 0;
+    const t = k.layer ? 0 : dropTime(e); // in the time area, it comes in at that time
     if (k.layer) {
       const key = e.dataTransfer.getData(LAYER_MIME);
       if (!key || !pos || pos.key === key) return;
@@ -1488,7 +1542,7 @@ function selectScene(s) {
   $('#scene-name').value = scene ? scene.name : '';
   $('#scene-name').disabled = !scene;
   remember('scene', scene?.id || null);
-  if (!running) { artLive.clear(); showArt(scene); }
+  if (!running) { artLive.clear(); showArt(scene); if (scene?.background && backgrounds.length) setBackground(scene.background); } // (before the list has arrived, loadBackgrounds does it)
   renderTimeline();
   renderDetail();
   renderSceneHead();
@@ -1642,7 +1696,7 @@ function renderTracks() {
     bar.innerHTML = `<span class="grip l" title="Drag: the scene it starts at"></span><span class="tb-name"></span><span class="grip r" title="Drag: the scene it ends after"></span>`;
     $('.tb-name', bar).textContent = `♪ ${t.name}${t.loop ? ' ⟳' : ''}`;
     bar.title = `${t.name}: plays from scene ${audio.span(t)[0] + 1} to scene ${audio.span(t)[1] + 1}`;
-    bar.onclick = (e) => { if (!e.target.classList.contains('grip')) { selectedTrack = t; showTab('audio'); renderTracks(); renderTrackEdit(); } };
+    bar.onclick = (e) => { if (!e.target.classList.contains('grip')) { selectedTrack = t; showTab('track'); renderTracks(); renderTrackEdit(); } };
     for (const side of ['l', 'r']) {
       const grip = $('.grip.' + side, bar);
       grip.addEventListener('pointerdown', (e) => {
@@ -1667,17 +1721,69 @@ function renderTracks() {
   if (!comp.tracks.length) lanes.innerHTML = '<div class="lane-empty" title="Add music or sound that plays under a run of scenes">No audio tracks. "+ Track" adds music or sound that plays under a run of scenes.</div>';
 }
 
-// ---- inspector tabs ----
+// ---- inspector tabs (Scene, Track, Live) and the Assets panel's tabs (Puppets, Audio, Art, Backgrounds) ----
 function showTab(name, reveal = true) {
   if (reveal) dock?.reveal('inspector');
   $$('#insp-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
-  $$('.insp-body').forEach((p) => { p.hidden = p.dataset.tab !== name; });
+  $$('.inspector .insp-body').forEach((p) => { p.hidden = p.dataset.tab !== name; });
   remember('tab', name);
-  if (name === 'cast') renderCast();
-  if (name === 'audio') { renderTrackEdit(); renderSoundLib(); }
-  if (name === 'art') renderArtPanel();
+  if (name === 'track') renderTrackEdit();
 }
 $('#insp-tabs').onclick = (e) => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); };
+/** Bring the Assets panel forward, with one of its lists unfolded. */
+function showAssets(group, reveal = true) {
+  if (reveal) dock?.reveal('assets');
+  const g = $(`.asset-group[data-group="${group}"]`);
+  if (g) { setFolded(g, false); g.scrollIntoView({ block: 'nearest' }); }
+}
+const assetFolds = { ...(settings.assetFolds || {}) };
+function setFolded(g, folded) {
+  g.classList.toggle('folded', folded);
+  $('.asset-fold span', g).textContent = folded ? '▸' : '▾';
+  if (folded) assetFolds[g.dataset.group] = true; else delete assetFolds[g.dataset.group];
+  remember('assetFolds', { ...assetFolds });
+}
+$$('.asset-group').forEach((g) => {
+  $('.asset-fold', g).onclick = () => setFolded(g, !g.classList.contains('folded'));
+  if (assetFolds[g.dataset.group]) { g.classList.add('folded'); $('.asset-fold span', g).textContent = '▸'; }
+});
+/**
+ * One row of the Assets list: a thumbnail, a name and a line of detail, and buttons on the right. The whole row drags (drag: [mime, value]).
+ * thumb: a node or text. acts: [{ text, title, run }].
+ */
+function assetRow({ thumb, name, meta = '', title = '', drag, run, acts = [], active = false }) {
+  const li = document.createElement('li');
+  li.className = 'asset-row' + (active ? ' active' : '');
+  li.title = title; li.dataset.q = `${name} ${meta}`.toLowerCase();
+  li.innerHTML = '<span class="asset-thumb"></span><span class="asset-info"><span class="asset-name"></span><span class="asset-meta"></span></span><span class="asset-acts"></span>';
+  const th = $('.asset-thumb', li);
+  if (typeof thumb === 'string') th.textContent = thumb; else if (thumb) th.appendChild(thumb);
+  $('.asset-name', li).textContent = name;
+  $('.asset-meta', li).textContent = meta;
+  for (const a of acts) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'small asset-act ' + (a.cls || ''), textContent: a.text, title: a.title || '' });
+    b.onclick = (e) => { e.stopPropagation(); a.run(e); };
+    $('.asset-acts', li).appendChild(b);
+  }
+  if (drag) { li.draggable = true; li.ondragstart = (e) => { e.dataTransfer.setData(drag[0], drag[1]); e.dataTransfer.effectAllowed = 'copy'; }; }
+  if (run) { li.tabIndex = 0; li.onclick = run; li.onkeydown = (e) => { if (e.target === li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); run(e); } }; }
+  return li;
+}
+const assetEmpty = (text) => Object.assign(document.createElement('li'), { className: 'asset-empty', textContent: text });
+/** The filter box hides the rows that don't match, in every list. */
+function filterAssets() {
+  const q = $('#asset-filter').value.trim().toLowerCase();
+  for (const n of $$('#asset-list .asset-row')) n.hidden = !!q && !n.dataset.q.includes(q);
+}
+$('#asset-filter').addEventListener('input', filterAssets);
+/** A short message that fades by itself. */
+function toast(text) {
+  $('.toast')?.remove();
+  const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: text });
+  document.body.appendChild(t);
+  setTimeout(() => t.classList.add('out'), 4200);
+  setTimeout(() => t.remove(), 4800);
+}
 
 // ---- cast ----
 let elevenVoices = null, elevenNote = '';
@@ -1701,7 +1807,7 @@ async function loadElevenVoices(force = false) {
     elevenVoices = list.map((v) => { mine.add(v.id); if (v.preview) previews[v.id] = v.preview; return { id: v.id, name: `${v.name}${v.category ? ` (${v.category})` : ''}` }; });
     for (const c of customVoices()) if (!mine.has(c.id)) elevenVoices.push({ id: c.id, name: `${c.name} (pasted ID)` });
   } catch { elevenNote = 'Start the page with "node server.mjs" to use ElevenLabs.'; elevenVoices = []; }
-  finally { $('#eleven-status').textContent = elevenNote; renderCast(); }
+  finally { $('#eleven-status').textContent = elevenNote; fillCastVoices(); }
 }
 
 let sample = null;
@@ -1715,79 +1821,118 @@ function playSample(url, btn) {
   au.play().catch(() => { if (btn) btn.textContent = '▶'; });
 }
 
-function renderCast() {
-  const list = $('#cast-list');
-  if (!list || $('.insp-body[data-tab=cast]').hidden) return;
-  if (list.contains(document.activeElement) && document.activeElement.matches('input[type=text]')) return; // don't redraw under the cursor
-  list.innerHTML = '';
+const KIND_BLURB = (c) => PUPPET_KINDS[kindId(c)]?.label || '';
+function renderPuppetRows() {
+  const ul = $('#puppet-list');
+  ul.innerHTML = '';
   for (const c of comp.cast) {
-    const v = c.voice ||= voiceFrom();
-    const card = document.createElement('div');
-    card.className = 'cast-card';
-    card.innerHTML = `
-      <div class="cast-head">
-        <span class="cast-swatch" title="Colour"></span>
-        <input type="text" class="cast-name" spellcheck="false" title="Name (used in [as Name])">
-        <button class="small cast-test" title="Hear this puppet's voice">▶ Voice</button>
-        <button class="small cast-del" title="Remove from the cast">✕</button>
-      </div>
-      <label>Colour <input type="range" class="cast-hue" min="0" max="359" step="1"></label>
-      <div class="cast-grid">
-        <label class="span2">Puppet <select class="c-kind"></select></label>
-        <label class="v-eleven">ElevenLabs voice <select class="v-eleven-sel"></select></label>
-        <label class="v-eleven">Model <select class="v-model">
-          <option value="">Default (from .env)</option>
-          <option value="eleven_turbo_v2_5">Turbo v2.5 · 0.5 credit/char</option>
-          <option value="eleven_flash_v2_5">Flash v2.5 · fastest</option>
-          <option value="eleven_multilingual_v2">Multilingual v2 · richest</option>
-        </select></label>
-        <label>Home <select class="h-spot"></select></label>
-        <label>Size <input type="number" class="h-scale" min="0.2" max="3" step="0.05"></label>
-      </div>
-      <label class="check"><input type="checkbox" class="h-hidden"> Starts off stage (bring it on with [appear] or [beamIn])</label>`;
-    const q = (s) => $(s, card);
-    q('.cast-swatch').style.filter = `hue-rotate(${c.hue || 0}deg)`;
-    q('.cast-name').value = c.name;
-    setOptions(q('.c-kind'), Object.entries(PUPPET_KINDS).filter(([, k]) => k.svg).map(([id, k]) => ({ value: id, label: `${k.label} (${k.about})` })), kindId(c));
-    q('.c-kind').onchange = () => { c.kind = q('.c-kind').value; save(); syncActors(); layoutActors(); actors.get(c.id)?.goHome(); };
-    q('.cast-hue').value = c.hue || 0;
-    const ev = [{ value: '', label: 'Default (from .env)' }, ...(elevenVoices || []).map((x) => ({ value: x.id, label: x.name }))];
-    if (v.elevenVoice && !ev.some((o) => o.value === v.elevenVoice)) ev.push({ value: v.elevenVoice, label: v.elevenVoice.slice(0, 8) + '… (saved ID)' });
-    setOptions(q('.v-eleven-sel'), ev, v.elevenVoice || '');
-    q('.v-model').value = v.model || '';
-    setOptions(q('.h-spot'), STAGE_SPOTS.map((s) => ({ value: s, label: ACTION.label('', s) })), c.home?.spot || 'center');
-    q('.h-scale').value = c.home?.scale ?? 1;
-    q('.h-hidden').checked = !!c.home?.hidden;
-    q('.cast-del').disabled = comp.cast.length < 2;
-
-    q('.cast-hue').oninput = () => { c.hue = +q('.cast-hue').value; q('.cast-swatch').style.filter = `hue-rotate(${c.hue}deg)`; actors.get(c.id)?.applyLook(); save(); };
-    q('.cast-name').onchange = () => renamePuppet(c, q('.cast-name'));
-    q('.cast-hue').onchange = () => { renderTimeline(); renderPuppetTiles(); };
-    q('.cast-swatch').draggable = true;
-    q('.cast-swatch').title = 'Drag into the scene explorer, the timeline or the stage to put it in this scene';
-    q('.cast-swatch').ondragstart = (e) => { e.dataTransfer.setData(PUPPET_MIME, c.id); e.dataTransfer.effectAllowed = 'copy'; };
-    q('.cast-name').onkeydown = (e) => { if (e.key === 'Enter') q('.cast-name').blur(); };
-    q('.v-eleven-sel').onchange = () => { v.elevenVoice = q('.v-eleven-sel').value; save(); };
-    q('.v-model').onchange = () => { v.model = q('.v-model').value; save(); };
-    const home = () => { c.home = { spot: q('.h-spot').value, scale: Math.min(3, Math.max(0.2, parseFloat(q('.h-scale').value) || 1)), hidden: q('.h-hidden').checked }; save(); if (!running) actors.get(c.id)?.goHome(); };
-    q('.h-spot').onchange = home; q('.h-scale').onchange = home; q('.h-hidden').onchange = home;
-    q('.cast-test').onclick = (e) => {
-      const a = actors.get(c.id);
-      if (previews[v.elevenVoice]) return playSample(previews[v.elevenVoice], e.currentTarget);
-      if (a) speakAs(a, `[wave] Hi, I'm ${c.name}.`);
-    };
-    q('.cast-del').onclick = async () => {
-      editorFlush();
-      const used = comp.scenes.filter((s) => s.lanes.some((l) => l.who === c.id && l.text.trim())).length;
-      if (!(await ui.confirm(`Remove ${c.name} from the cast?${used ? ` It has lines or actions in ${used} scene${used === 1 ? '' : 's'}; those are deleted.` : ''}`, { title: 'Remove puppet', ok: 'Remove', danger: true }))) return;
-      comp.cast = comp.cast.filter((x) => x !== c);
-      for (const s of comp.scenes) s.lanes = s.lanes.filter((l) => l.who !== c.id);
-      if (tl.sel === 'p:' + c.id) tl.sel = null;
-      save(); syncActors(); renderCast(); palette.render(); liveUI.refresh(); renderTimeline(); renderDetail(); renderPuppetTiles(); renderComposer();
-    };
-    list.appendChild(card);
+    const dot = document.createElement('i'); dot.className = 'tile-dot'; dot.style.background = puppetColour(c);
+    const inScene = scene && laneOf(scene, c.id);
+    ul.appendChild(assetRow({
+      thumb: dot, name: c.name, meta: KIND_BLURB(c) + (inScene ? ' · in this scene' : ''),
+      title: `${c.name}: click to put it in this scene, or drag it onto the stage or the timeline (where it lands on the time line is when it comes in)`,
+      drag: [PUPPET_MIME, c.id], run: () => addPuppetToScene(c.id),
+      acts: [{ text: '✎', title: `Edit ${c.name}: name, colour, voice, home…`, run: () => editPuppet(c) }],
+    }));
   }
+  filterAssets();
+}
+/** The puppet's settings: a light box, changes apply as you make them. It also holds the ElevenLabs voice library. */
+let castBox = null; // { c, card, fill }: the open light box
+function editPuppet(c) {
+  if (castBox) return;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'lightbox puppet-box';
+  const head = Object.assign(document.createElement('h2'), { textContent: c.name });
+  const card = castCard(c, head);
+  const row = Object.assign(document.createElement('div'), { className: 'row lb-buttons' });
+  const done = Object.assign(document.createElement('button'), { type: 'button', className: 'primary', textContent: 'Done' });
+  row.appendChild(done);
+  dlg.append(head, card, $('#voice-library'), $('#eleven-status'), row);
+  document.body.appendChild(dlg);
+  castBox = { c, card, dlg };
+  const close = () => { if (dlg.open) dlg.close(); };
+  done.onclick = close;
+  dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) close(); });
+  dlg.addEventListener('close', () => { // the voice library goes back to its shelf
+    $('#voice-host').append($('#voice-library'), $('#eleven-status'));
+    castBox = null; dlg.remove();
+  });
+  dlg.showModal();
+  $('.cast-name', card).focus();
+  $('.cast-name', card).select();
+  fillCastVoices();
   loadElevenVoices();
+}
+/** The voices arrived (or the list changed): fill the open light box's voice list. */
+function fillCastVoices() {
+  if (!castBox) return;
+  const { c, card } = castBox, v = c.voice ||= voiceFrom();
+  const ev = [{ value: '', label: 'Default (from .env)' }, ...(elevenVoices || []).map((x) => ({ value: x.id, label: x.name }))];
+  if (v.elevenVoice && !ev.some((o) => o.value === v.elevenVoice)) ev.push({ value: v.elevenVoice, label: v.elevenVoice.slice(0, 8) + '… (saved ID)' });
+  setOptions($('.v-eleven-sel', card), ev, v.elevenVoice || '');
+}
+function castCard(c, title) {
+  const v = c.voice ||= voiceFrom();
+  const card = document.createElement('div');
+  card.className = 'cast-card';
+  card.dataset.id = c.id;
+  card.innerHTML = `
+    <div class="cast-head">
+      <span class="cast-swatch" title="Colour"></span>
+      <input type="text" class="cast-name" spellcheck="false" title="Name (used in [as Name])">
+      <button class="small cast-test" title="Hear this puppet's voice">▶ Voice</button>
+      <button class="small cast-del" title="Remove from the cast">✕</button>
+    </div>
+    <label>Colour <input type="range" class="cast-hue" min="0" max="359" step="1"></label>
+    <div class="cast-grid">
+      <label class="span2">Puppet <select class="c-kind"></select></label>
+      <label class="v-eleven">ElevenLabs voice <select class="v-eleven-sel"></select></label>
+      <label class="v-eleven">Model <select class="v-model">
+        <option value="">Default (from .env)</option>
+        <option value="eleven_turbo_v2_5">Turbo v2.5 · 0.5 credit/char</option>
+        <option value="eleven_flash_v2_5">Flash v2.5 · fastest</option>
+        <option value="eleven_multilingual_v2">Multilingual v2 · richest</option>
+      </select></label>
+      <label>Home <select class="h-spot"></select></label>
+      <label>Size <input type="number" class="h-scale" min="0.2" max="3" step="0.05"></label>
+    </div>
+    <label class="check"><input type="checkbox" class="h-hidden"> Starts off stage (bring it on with [appear] or [beamIn])</label>`;
+  const q = (s) => $(s, card);
+  q('.cast-swatch').style.filter = `hue-rotate(${c.hue || 0}deg)`;
+  q('.cast-name').value = c.name;
+  setOptions(q('.c-kind'), Object.entries(PUPPET_KINDS).filter(([, k]) => k.svg).map(([id, k]) => ({ value: id, label: `${k.label} (${k.about})` })), kindId(c));
+  q('.c-kind').onchange = () => { c.kind = q('.c-kind').value; save(); syncActors(); layoutActors(); actors.get(c.id)?.goHome(); renderPuppetRows(); };
+  q('.cast-hue').value = c.hue || 0;
+  q('.v-model').value = v.model || '';
+  setOptions(q('.h-spot'), STAGE_SPOTS.map((s) => ({ value: s, label: ACTION.label('', s) })), c.home?.spot || 'center');
+  q('.h-scale').value = c.home?.scale ?? 1;
+  q('.h-hidden').checked = !!c.home?.hidden;
+  q('.cast-del').disabled = comp.cast.length < 2;
+  q('.cast-hue').oninput = () => { c.hue = +q('.cast-hue').value; q('.cast-swatch').style.filter = `hue-rotate(${c.hue}deg)`; actors.get(c.id)?.applyLook(); save(); };
+  q('.cast-hue').onchange = () => { renderTimeline(); renderPuppetRows(); };
+  q('.cast-name').onchange = () => { renamePuppet(c, q('.cast-name')); title.textContent = c.name; };
+  q('.cast-name').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); q('.cast-name').blur(); } };
+  q('.v-eleven-sel').onchange = () => { v.elevenVoice = q('.v-eleven-sel').value; save(); };
+  q('.v-model').onchange = () => { v.model = q('.v-model').value; save(); };
+  const home = () => { c.home = { spot: q('.h-spot').value, scale: Math.min(3, Math.max(0.2, parseFloat(q('.h-scale').value) || 1)), hidden: q('.h-hidden').checked }; save(); if (!running) actors.get(c.id)?.goHome(); };
+  q('.h-spot').onchange = home; q('.h-scale').onchange = home; q('.h-hidden').onchange = home;
+  q('.cast-test').onclick = (e) => {
+    const a = actors.get(c.id);
+    if (previews[v.elevenVoice]) return playSample(previews[v.elevenVoice], e.currentTarget);
+    if (a) speakAs(a, `[wave] Hi, I'm ${c.name}.`);
+  };
+  q('.cast-del').onclick = async () => {
+    editorFlush();
+    const used = comp.scenes.filter((s) => s.lanes.some((l) => l.who === c.id && l.text.trim())).length;
+    if (!(await ui.confirm(`Remove ${c.name} from the cast?${used ? ` It has lines or actions in ${used} scene${used === 1 ? '' : 's'}; those are deleted.` : ''}`, { title: 'Remove puppet', ok: 'Remove', danger: true }))) return;
+    comp.cast = comp.cast.filter((x) => x !== c);
+    for (const s of comp.scenes) s.lanes = s.lanes.filter((l) => l.who !== c.id);
+    if (tl.sel === 'p:' + c.id) tl.sel = null;
+    save(); syncActors(); palette.render(); liveUI.refresh(); renderTimeline(); renderDetail(); renderPuppetRows(); renderComposer();
+    castBox?.dlg.close();
+  };
+  return card;
 }
 function renamePuppet(c, input) {
   const name = slugName(input.value);
@@ -1800,7 +1945,7 @@ function renamePuppet(c, input) {
   editorFlush();
   const re = new RegExp(`\\[(after|as)([ :]+)${old.replace(/[.]/g, '\\.')}(\\s*)\\]`, 'gi');
   for (const s of comp.scenes) for (const l of s.lanes) l.text = l.text.replace(re, `[$1$2${name}$3]`);
-  save(); palette.render(); renderTimeline(); renderDetail(); renderPuppetTiles(); renderComposer(); liveUI.refresh();
+  save(); palette.render(); renderTimeline(); renderDetail(); renderPuppetRows(); renderComposer(); liveUI.refresh();
   actors.get(c.id)?.svg.setAttribute('aria-label', name);
 }
 $('#btn-cast-add').onclick = (e) => {
@@ -1820,7 +1965,7 @@ function addPuppet(kind) {
   const spot = ['right', 'left', 'bottomRight', 'bottomLeft', 'topRight', 'topLeft'].find((s) => !usedSpots.has(s)) || 'center';
   const c = newPuppet(name, hue, { spot, scale: kind === 'edgar' ? 0.7 : 1, hidden: false }, structuredClone(comp.cast[0]?.voice || voiceFrom(settings)), kind);
   comp.cast.push(c);
-  save(); syncActors(); renderCast(); palette.render(); liveUI.refresh(); renderPuppetTiles();
+  save(); syncActors(); palette.render(); liveUI.refresh(); renderPuppetRows();
   if (scene) addPuppetToScene(c.id); // so it shows up: a puppet is only in the scenes it has been put in
 }
 
@@ -1884,35 +2029,40 @@ async function loadSounds() {
 }
 function renderSoundLib() {
   const ul = $('#audio-lib');
-  ul.innerHTML = soundFiles.length ? '' : '<li class="empty">No sounds yet. Upload music or sound effects (MP3, WAV, OGG, M4A).</li>';
+  ul.innerHTML = '';
+  if (!soundFiles.length) ul.appendChild(assetEmpty('No sounds yet. Upload music or sound effects (MP3, WAV, OGG, M4A).'));
   for (const f of soundFiles) {
-    const li = document.createElement('li');
-    li.innerHTML = `<button class="play" title="Listen">▶</button><div class="info"><div class="name"></div><div class="meta"></div></div><button class="use small" title="Add as a track under the selected scene">+ Track</button><button class="del small" title="Delete the file">✕</button>`;
-    $('.name', li).textContent = f.name;
     const uses = compositions.flatMap((c) => c.tracks).filter((t) => t.file === f.file).length;
-    $('.meta', li).textContent = `${Math.max(1, Math.round(f.bytes / 1024))} KB${uses ? ` · used by ${uses} track${uses === 1 ? '' : 's'}` : ''}`;
-    $('.play', li).onclick = (e) => playSample(f.url, e.currentTarget);
-    $('.use', li).onclick = () => addTrack(f);
-    $('.del', li).onclick = async () => {
-      if (!(await ui.confirm(`Delete the sound "${f.name}"?${uses ? ' Tracks that use it will be silent.' : ''}`, { title: 'Delete sound', ok: 'Delete', danger: true }))) return;
-      const r = await fetch('/api/audio/' + encodeURIComponent(f.file), { method: 'DELETE' });
-      if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.');
-      loadSounds();
-    };
-    ul.appendChild(li);
+    ul.appendChild(assetRow({
+      thumb: '♪', name: f.name,
+      meta: `${Math.max(1, Math.round(f.bytes / 1024))} KB${uses ? ` · used by ${uses} track${uses === 1 ? '' : 's'}` : ''}`,
+      title: `${f.name}: drag onto the timeline to add it as a track (it plays under whole scenes)`,
+      drag: [AUDIO_MIME, f.file],
+      acts: [
+        { text: '▶', title: 'Listen', run: (e) => playSample(f.url, e.currentTarget) },
+        { text: '+ Track', title: 'Add as a track under the selected scene', run: () => addTrack(f) },
+        { text: '✕', title: 'Delete the file', cls: 'del', run: async () => {
+          if (!(await ui.confirm(`Delete the sound "${f.name}"?${uses ? ' Tracks that use it will be silent.' : ''}`, { title: 'Delete sound', ok: 'Delete', danger: true }))) return;
+          const r = await fetch('/api/audio/' + encodeURIComponent(f.file), { method: 'DELETE' });
+          if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.');
+          loadSounds();
+        } },
+      ],
+    }));
   }
+  filterAssets();
 }
-function addTrack(f) {
+function addTrack(f, { quiet = false } = {}) { // quiet: leave the panels as they are (a drop on the timeline)
   const s = scene || comp.scenes[0];
   const t = { id: uid(), name: f.name, file: f.file, from: s?.id, to: comp.scenes[comp.scenes.length - 1]?.id, volume: 0.6, loop: true, fadeIn: 1, fadeOut: 2, duck: true };
   comp.tracks.push(t);
   selectedTrack = t;
-  save(); showTab('audio'); renderTracks(); renderTrackEdit();
+  save(); if (!quiet) showTab('track'); renderTracks(); renderTrackEdit(); renderSoundLib();
 }
 function renderTrackEdit() {
   const box = $('#track-edit');
   const t = comp.tracks.includes(selectedTrack) ? selectedTrack : null;
-  if (!t) { box.innerHTML = comp.tracks.length ? '<p class="hint" style="margin-top:0">Click a track in the Scenes panel to change it.</p>' : ''; return; }
+  if (!t) { box.innerHTML = `<p class="hint" style="margin-top:0">${comp.tracks.length ? 'Click a track in the Scenes panel to change it.' : 'No tracks yet. Add a sound from the Audio tab of the Assets panel.'}</p>`; return; }
   const [a, b] = audio.span(t);
   const opts = comp.scenes.map((s, i) => `<option value="${s.id}">${i + 1}. ${esc(s.name)}</option>`).join('');
   box.innerHTML = `
@@ -1963,56 +2113,48 @@ $('#audio-file-in').onchange = async () => {
   if (problems.length) ui.alert(problems.join('\n'), 'Some sounds were not added');
 };
 $('#btn-track-add').onclick = (e) => {
-  if (!soundFiles.length) { showTab('audio'); $('#btn-audio-upload').click(); return; }
+  if (!soundFiles.length) { showAssets('audio'); $('#btn-audio-upload').click(); return; }
   menuAt(e.currentTarget, [
     ...soundFiles.map((f) => ({ label: `♪ ${f.name}`, run: () => addTrack(f) })),
     null,
-    { label: 'Upload a sound file…', run: () => { showTab('audio'); $('#btn-audio-upload').click(); } },
+    { label: 'Upload a sound file…', run: () => { showAssets('audio'); $('#btn-audio-upload').click(); } },
   ]);
 };
 
 // ---- backgrounds library ----
 const bgUI = {
   render() {
-    const grid = $('#bg-grid');
-    grid.innerHTML = '';
-    const tile = (bg) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'bg-tile' + (bg ? '' : ' none') + ((bg ? bg.name : 'none') === bgCurrent ? ' active' : '');
-      b.title = bg ? `[bg ${bg.name}]` : '[bg none]';
-      b.innerHTML = '<span class="bg-name"></span>';
-      b.firstChild.textContent = bg ? bg.name : 'none';
-      if (bg?.kind === 'video') {
-        const v = Object.assign(document.createElement('video'), { src: bg.url + '#t=0.1', muted: true, loop: true, playsInline: true, preload: 'metadata' });
-        v.className = 'bg-thumb';
-        b.prepend(v);
-        b.append(Object.assign(document.createElement('span'), { className: 'bg-kind', textContent: '▶ video' }));
-        b.onmouseenter = () => v.play().catch(() => {});
-        b.onmouseleave = () => v.pause();
-      } else if (bg) b.style.backgroundImage = `url("${bg.url}")`;
-      b.onclick = () => setBackground(bg ? bg.name : 'none');
-      if (bg) {
-        const del = Object.assign(document.createElement('span'), { className: 'bg-del', textContent: '✕', title: 'Delete', role: 'button' });
-        del.onclick = async (e) => {
-          e.stopPropagation();
+    const ul = $('#bg-list');
+    ul.innerHTML = '';
+    const row = (bg) => {
+      let thumb = '∅';
+      if (bg?.kind === 'video') thumb = Object.assign(document.createElement('video'), { src: bg.url + '#t=0.1', muted: true, playsInline: true, preload: 'metadata' });
+      else if (bg) thumb = Object.assign(document.createElement('img'), { src: bg.url, alt: '' });
+      const li = assetRow({
+        thumb, name: bg ? bg.name : 'none', meta: bg ? (bg.kind === 'video' ? 'video' : 'image') : 'no background',
+        title: bg ? `${bg.name}: click to preview, drag onto the timeline to make it this scene's background (or use [bg ${bg.name}] in a script)` : '[bg none]',
+        drag: bg && [BG_MIME, bg.name], run: () => setBackground(bg ? bg.name : 'none'), active: (bg ? bg.name : 'none') === bgCurrent,
+        acts: bg ? [{ text: '✕', title: 'Delete', cls: 'del', run: async () => {
           if (!(await ui.confirm(`Delete the background "${bg.name}"? Scenes that use [bg ${bg.name}] will skip it.`, { title: 'Delete background', ok: 'Delete', danger: true }))) return;
           const r = await fetch('/api/backgrounds/' + encodeURIComponent(bg.file), { method: 'DELETE' });
           if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.', 'Delete background');
           if (bgCurrent === bg.name) setBackground('none');
           await loadBackgrounds();
-        };
-        b.appendChild(del);
-      }
-      return b;
+        } }] : [],
+      });
+      if (!bg) li.classList.add('none');
+      return li;
     };
-    grid.appendChild(tile(null));
-    backgrounds.forEach((bg) => grid.appendChild(tile(bg)));
+    ul.appendChild(row(null));
+    backgrounds.forEach((bg) => ul.appendChild(row(bg)));
+    filterAssets();
   },
 };
 async function loadBackgrounds() {
   try { const r = await fetch('/api/backgrounds'); backgrounds = r.ok ? await r.json() : []; } catch { backgrounds = []; }
   bgUI.render(); palette.render(); laneEds.forEach((x) => x.ed.refresh());
+  if (scene?.background && !running) setBackground(scene.background); // (the first scene is selected before the list has arrived)
+  renderTimeline();
 }
 $('#btn-bg-upload').onclick = () => $('#bg-file').click();
 $('#bg-file').onchange = async () => {
@@ -2229,36 +2371,22 @@ document.addEventListener('keydown', (e) => {
 });
 // drop a drawing from the library onto the stage
 const ART_MIME = 'application/x-edgar-art';
-stageFrame.addEventListener('dragover', (e) => { if (!running && [ART_MIME, PUPPET_MIME].some((m) => e.dataTransfer.types.includes(m))) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; stageFrame.classList.add('art-drop'); } });
+stageFrame.addEventListener('dragover', (e) => { if (!running && [ART_MIME, PUPPET_MIME, BG_MIME].some((m) => e.dataTransfer.types.includes(m))) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; stageFrame.classList.add('art-drop'); } });
 stageFrame.addEventListener('dragleave', (e) => { if (!stageFrame.contains(e.relatedTarget)) stageFrame.classList.remove('art-drop'); });
 stageFrame.addEventListener('drop', (e) => {
   stageFrame.classList.remove('art-drop');
-  const file = e.dataTransfer.getData(ART_MIME), who = e.dataTransfer.getData(PUPPET_MIME);
+  const file = e.dataTransfer.getData(ART_MIME), who = e.dataTransfer.getData(PUPPET_MIME), bg = e.dataTransfer.getData(BG_MIME);
   if (running) return;
-  if (who) { e.preventDefault(); addPuppetToScene(who); return; }
+  if (bg) { e.preventDefault(); setSceneBackground(bg); return; }
+  if (who) { e.preventDefault(); addPuppetToScene(who, { t: tl.t }); return; }
   if (!file) return;
   e.preventDefault();
   const r = stageEl.getBoundingClientRect();
   addArt(file, { x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4) });
 });
 
-// the Art tab: the puppets and the library (a scene's layers are in the timeline); a selected piece's properties are in the timeline's details
-function renderArtPanel() { renderPuppetTiles(); renderArtGrid(); }
-function renderPuppetTiles() {
-  const grid = $('#puppet-grid');
-  grid.innerHTML = '';
-  for (const c of comp.cast) {
-    const t = document.createElement('div');
-    t.className = 'art-tile puppet-tile'; t.tabIndex = 0; t.draggable = true;
-    t.title = `${c.name}: click to put it in this scene, or drag it onto the stage or the timeline`;
-    t.innerHTML = '<i class="tile-dot"></i><span class="bg-name"></span>';
-    t.firstChild.style.background = puppetColour(c); t.lastChild.textContent = c.name;
-    t.onclick = () => addPuppetToScene(c.id);
-    t.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addPuppetToScene(c.id); } };
-    t.ondragstart = (e) => { e.dataTransfer.setData(PUPPET_MIME, c.id); e.dataTransfer.effectAllowed = 'copy'; };
-    grid.appendChild(t);
-  }
-}
+// the Assets list: the puppets and the art library (a scene's layers are in the timeline); a selected piece's properties are in the timeline's details
+function renderArtPanel() { renderPuppetRows(); renderArtGrid(); }
 /** The selected piece of art, in the timeline's details: when it is in the scene, size, turn, flip, front and back. */
 function renderArtProps() {
   const box = $('#art-props');
@@ -2315,38 +2443,33 @@ function renderArtProps() {
   };
 }
 function renderArtGrid() {
-  const grid = $('#art-grid');
-  grid.innerHTML = '';
-  if (!artFiles.length) { grid.innerHTML = '<p class="hint" style="grid-column:1/-1;margin:0">No art yet: upload an SVG drawing.</p>'; return; }
+  const ul = $('#art-list');
+  ul.innerHTML = '';
+  if (!artFiles.length) ul.appendChild(assetEmpty('No art yet: upload an SVG drawing.'));
   for (const f of artFiles) {
-    const t = document.createElement('div');
-    t.className = 'art-tile'; t.tabIndex = 0; t.draggable = true;
-    t.title = `${f.name}: click to add it to this scene, or drag it onto the stage`;
-    t.innerHTML = '<img alt=""><span class="bg-name"></span>';
-    t.firstChild.src = f.url; t.lastChild.textContent = f.name;
-    t.onclick = () => addArt(f.file);
-    t.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addArt(f.file); } };
-    t.ondragstart = (e) => { e.dataTransfer.setData(ART_MIME, f.file); e.dataTransfer.effectAllowed = 'copy'; };
-    const del = Object.assign(document.createElement('span'), { className: 'bg-del', textContent: '✕', title: 'Delete from the library', role: 'button' });
-    del.onclick = async (e) => {
-      e.stopPropagation();
-      const uses = compositions.flatMap((c) => c.scenes).filter((s) => (s.art || []).some((p) => p.file === f.file)).length;
-      const msg = `Delete "${f.name}" from the art library?` + (uses ? ` It's used in ${uses} scene${uses > 1 ? 's' : ''}; it will be taken out of ${uses > 1 ? 'them' : 'it'}.` : '');
-      if (!(await ui.confirm(msg, { title: 'Delete art', ok: 'Delete', danger: true }))) return;
-      const r = await fetch('/api/art/' + encodeURIComponent(f.file), { method: 'DELETE' });
-      if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.', 'Delete art');
-      for (const s of compositions.flatMap((c) => c.scenes)) {
-        const gone = (s.art || []).filter((p) => p.file === f.file).map((p) => 'a:' + p.id);
-        if (!gone.length) continue;
-        s.art = s.art.filter((p) => p.file !== f.file);
-        s.layers = (s.layers || []).filter((k) => !gone.includes(k));
-      }
-      if (uses) save();
-      await loadArt();
-    };
-    t.appendChild(del);
-    grid.appendChild(t);
+    ul.appendChild(assetRow({
+      thumb: Object.assign(document.createElement('img'), { src: f.url, alt: '' }), name: f.name,
+      meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()}${f.w && f.h ? ` · ${Math.round(f.w)}×${Math.round(f.h)}` : ''}`,
+      title: `${f.name}: click to add it to this scene, or drag it onto the stage or the timeline (where it lands on the time line is when it comes in)`,
+      drag: [ART_MIME, f.file], run: () => addArt(f.file),
+      acts: [{ text: '✕', title: 'Delete from the library', cls: 'del', run: async () => {
+        const uses = compositions.flatMap((c) => c.scenes).filter((s) => (s.art || []).some((p) => p.file === f.file)).length;
+        const msg = `Delete "${f.name}" from the art library?` + (uses ? ` It's used in ${uses} scene${uses > 1 ? 's' : ''}; it will be taken out of ${uses > 1 ? 'them' : 'it'}.` : '');
+        if (!(await ui.confirm(msg, { title: 'Delete art', ok: 'Delete', danger: true }))) return;
+        const r = await fetch('/api/art/' + encodeURIComponent(f.file), { method: 'DELETE' });
+        if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.', 'Delete art');
+        for (const s of compositions.flatMap((c) => c.scenes)) {
+          const gone = (s.art || []).filter((p) => p.file === f.file).map((p) => 'a:' + p.id);
+          if (!gone.length) continue;
+          s.art = s.art.filter((p) => p.file !== f.file);
+          s.layers = (s.layers || []).filter((k) => !gone.includes(k));
+        }
+        if (uses) save();
+        await loadArt();
+      } }],
+    }));
   }
+  filterAssets();
 }
 async function loadArt() {
   try { const r = await fetch('/api/art'); artFiles = r.ok ? await r.json() : []; } catch { artFiles = []; }
@@ -2500,7 +2623,7 @@ function openComposition(c) {
   liveUI.refresh();
   const want = c.scenes.find((s) => s.id === settings.scene);
   selectScene(want || c.scenes[0] || null);
-  renderCast(); renderTrackEdit();
+  renderPuppetRows(); renderTrackEdit();
   document.title = `${c.name} – Edgar`;
 }
 function download(data, file) {
@@ -2699,7 +2822,8 @@ layoutActors();
 for (const a of actors.values()) a.goHome();
 liveUI.refresh();
 selectScene(comp.scenes.find((s) => s.id === settings.scene) || comp.scenes[0] || null);
-showTab(settings.tab && $(`#insp-tabs button[data-tab="${settings.tab}"]`) ? settings.tab : 'scene', false);
+showTab(settings.tab && $(`#insp-tabs button[data-tab="${settings.tab}"]`) ? settings.tab : 'scene', false); // (a saved tab that has moved to the Assets panel is not there any more)
+
 saveStatus.textContent = store.online ? 'All changes saved' : 'Server offline: saving in this browser';
 refreshCache();
 loadBackgrounds();

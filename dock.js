@@ -1,4 +1,4 @@
-// Edgar's dock: the builder's panels (Preview, Timeline, Script, Inspector, Scenes) in a tree of rows and columns that can be
+// Edgar's dock: the builder's panels (Preview, Timeline, Script, Assets, Inspector, Scenes) in a tree of rows and columns that can be
 // re-docked by dragging a panel's title bar, split with draggable splitters, grouped as tabs, collapsed and hidden.
 //
 //   layout = { v: 1, hidden: [panel ids], tree }      tree = split { t: 's', dir: 'row'|'col', kids, w }
@@ -8,19 +8,20 @@
 // (headers, splitters, slots) that this file renders. So video backgrounds, script editors, scroll positions and the
 // full-screen stage are untouched by docking. The tree functions at the top are pure (dock.js has no side effects on import).
 
-export const TITLES = { preview: 'Preview', timeline: 'Timeline', script: 'Script', inspector: 'Inspector', scenes: 'Scenes' };
+export const TITLES = { preview: 'Preview', timeline: 'Timeline', script: 'Script', assets: 'Assets', inspector: 'Inspector', scenes: 'Scenes' };
 const IDS = Object.keys(TITLES);
 const SPOT = { preview: ['top', 'timeline'], timeline: ['bottom', 'preview'], inspector: ['top', 'scenes'], scenes: ['bottom', 'inspector'] }; // where a hidden panel comes back: beside this one (else at the workspace's edge)
-const ROOT_SPOT = { preview: 'top', timeline: 'bottom', script: 'left', inspector: 'right', scenes: 'right' };
+const TAB_WITH = { assets: 'inspector' }; // ... or as a tab in this one's group
+const ROOT_SPOT = { preview: 'top', timeline: 'bottom', script: 'left', assets: 'right', inspector: 'right', scenes: 'right' };
 const WIDE = { script: 400 }; // px a panel gets along the workspace edge when it comes back, and when its splitter is double-clicked
-const ADDED = ['script']; // panels newer than saved layouts: a saved layout without them gets them at their default spot
+const ADDED = ['script', 'assets']; // panels newer than saved layouts: a saved layout without them gets them at their default spot
 
 // ---- the tree ----
 const grp = (panels, w) => ({ t: 'g', panels, active: panels[0], w });
 export const defaultLayout = () => ({ v: 1, hidden: [], tree: { t: 's', dir: 'row', w: 1, kids: [
   { ...grp(['script'], .27), pref: WIDE.script },
   { t: 's', dir: 'col', w: .48, kids: [grp(['preview'], .5), grp(['timeline'], .5)] },
-  { t: 's', dir: 'col', w: .25, pref: 360, kids: [grp(['inspector'], .58), grp(['scenes'], .42)] },
+  { t: 's', dir: 'col', w: .25, pref: 360, kids: [grp(['assets', 'inspector'], .58), grp(['scenes'], .42)] },
 ] } });
 const each = (n, f, parent = null) => { f(n, parent); if (n.t === 's') n.kids.forEach((k) => each(k, f, n)); };
 export const groupOf = (L, id) => { let r = null; if (L.tree) each(L.tree, (n) => { if (n.t === 'g' && n.panels.includes(id)) r = n; }); return r; };
@@ -64,7 +65,7 @@ export function validate(L, width) {
       ? { t: 'g', panels: [...n.panels], active: n.active, w: +n.w, ...(n.collapsed === true ? { collapsed: true } : {}), ...pref(n) }
       : { t: 's', dir: n.dir, w: +n.w, kids: n.kids.map(clone), ...pref(n) };
     const out = normalize({ v: 1, hidden: [...L.hidden], tree: L.tree ? clone(L.tree) : null });
-    for (const id of late) showPanel(out, id, width);
+    for (const id of late) showPanel(out, id, width, true);
     return out;
   } catch { return null; }
 }
@@ -99,9 +100,11 @@ export function dockPanel(L, id, tg) {
   return normalize(L);
 }
 export function hidePanel(L, id) { detach(L, id); L.hidden.push(id); return L; }
-export function showPanel(L, id, width) {
-  const [edge, ref] = SPOT[id] || [], g = ref && groupOf(L, ref);
-  dockPanel(L, id, g ? { kind: 'edge', g, edge } : { kind: 'root', edge: ROOT_SPOT[id] });
+/** Bring a hidden panel back to its place. width: the workspace's px width; quiet: a panel that joins a tab group stays behind the tab that is in front. */
+export function showPanel(L, id, width, quiet = false) {
+  const [edge, ref] = SPOT[id] || [], g = ref && groupOf(L, ref), tg = groupOf(L, TAB_WITH[id]), front = tg?.active;
+  dockPanel(L, id, tg ? { kind: 'tab', g: tg, index: 0 } : g ? { kind: 'edge', g, edge } : { kind: 'root', edge: ROOT_SPOT[id] });
+  if (tg && quiet) tg.active = front;
   const ng = groupOf(L, id), p = ng && parentOf(L, ng), px = WIDE[id];
   if (px && p && p.dir === 'row' && width > px * 2) { // give it its width, not a share of the others
     ng.pref = px;
