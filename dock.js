@@ -1,4 +1,4 @@
-// Edgar's dock: the builder's panels (Preview, Timeline, Inspector, Scenes) in a tree of rows and columns that can be
+// Edgar's dock: the builder's panels (Preview, Timeline, Script, Inspector, Scenes) in a tree of rows and columns that can be
 // re-docked by dragging a panel's title bar, split with draggable splitters, grouped as tabs, collapsed and hidden.
 //
 //   layout = { v: 1, hidden: [panel ids], tree }      tree = split { t: 's', dir: 'row'|'col', kids, w }
@@ -8,15 +8,18 @@
 // (headers, splitters, slots) that this file renders. So video backgrounds, script editors, scroll positions and the
 // full-screen stage are untouched by docking. The tree functions at the top are pure (dock.js has no side effects on import).
 
-export const TITLES = { preview: 'Preview', timeline: 'Timeline', inspector: 'Inspector', scenes: 'Scenes' };
+export const TITLES = { preview: 'Preview', timeline: 'Timeline', script: 'Script', inspector: 'Inspector', scenes: 'Scenes' };
 const IDS = Object.keys(TITLES);
-const SPOT = { preview: ['top', 'timeline'], timeline: ['bottom', 'preview'], inspector: ['top', 'scenes'], scenes: ['bottom', 'inspector'] }; // where a hidden panel comes back
-const ROOT_SPOT = { preview: 'top', timeline: 'bottom', inspector: 'right', scenes: 'right' };
+const SPOT = { preview: ['top', 'timeline'], timeline: ['bottom', 'preview'], inspector: ['top', 'scenes'], scenes: ['bottom', 'inspector'] }; // where a hidden panel comes back: beside this one (else at the workspace's edge)
+const ROOT_SPOT = { preview: 'top', timeline: 'bottom', script: 'left', inspector: 'right', scenes: 'right' };
+const WIDE = { script: 400 }; // px a panel gets along the workspace edge when it comes back, and when its splitter is double-clicked
+const ADDED = ['script']; // panels newer than saved layouts: a saved layout without them gets them at their default spot
 
 // ---- the tree ----
 const grp = (panels, w) => ({ t: 'g', panels, active: panels[0], w });
 export const defaultLayout = () => ({ v: 1, hidden: [], tree: { t: 's', dir: 'row', w: 1, kids: [
-  { t: 's', dir: 'col', w: .75, kids: [grp(['preview'], .5), grp(['timeline'], .5)] },
+  { ...grp(['script'], .27), pref: WIDE.script },
+  { t: 's', dir: 'col', w: .48, kids: [grp(['preview'], .5), grp(['timeline'], .5)] },
   { t: 's', dir: 'col', w: .25, pref: 360, kids: [grp(['inspector'], .58), grp(['scenes'], .42)] },
 ] } });
 const each = (n, f, parent = null) => { f(n, parent); if (n.t === 's') n.kids.forEach((k) => each(k, f, n)); };
@@ -39,8 +42,8 @@ export function normalize(L) {
   if (L.tree) { L.tree.w = 1; if (L.tree.t === 'g') delete L.tree.collapsed; }
   return L;
 }
-/** The saved layout if it is whole and sane (every panel exactly once, in the tree or hidden), else null. */
-export function validate(L) {
+/** The saved layout if it is whole and sane (every panel exactly once, in the tree or hidden; panels added since it was saved are put at their default spot), else null. `width`: the workspace's width in px. */
+export function validate(L, width) {
   try {
     if (!L || L.v !== 1 || !Array.isArray(L.hidden)) return null;
     const seen = new Set();
@@ -54,12 +57,15 @@ export function validate(L) {
     };
     if (L.tree) walk(L.tree, 0);
     L.hidden.forEach(take);
-    if (seen.size !== IDS.length) return null;
+    const late = IDS.filter((id) => !seen.has(id));
+    if (late.some((id) => !ADDED.includes(id))) return null;
     const pref = (n) => (n.pref > 0 && isFinite(n.pref) ? { pref: +n.pref } : {});
     const clone = (n) => n.t === 'g'
       ? { t: 'g', panels: [...n.panels], active: n.active, w: +n.w, ...(n.collapsed === true ? { collapsed: true } : {}), ...pref(n) }
       : { t: 's', dir: n.dir, w: +n.w, kids: n.kids.map(clone), ...pref(n) };
-    return normalize({ v: 1, hidden: [...L.hidden], tree: L.tree ? clone(L.tree) : null });
+    const out = normalize({ v: 1, hidden: [...L.hidden], tree: L.tree ? clone(L.tree) : null });
+    for (const id of late) showPanel(out, id, width);
+    return out;
   } catch { return null; }
 }
 export function detach(L, id) {
@@ -93,9 +99,16 @@ export function dockPanel(L, id, tg) {
   return normalize(L);
 }
 export function hidePanel(L, id) { detach(L, id); L.hidden.push(id); return L; }
-export function showPanel(L, id) {
-  const [edge, ref] = SPOT[id], g = groupOf(L, ref);
-  return dockPanel(L, id, g ? { kind: 'edge', g, edge } : { kind: 'root', edge: ROOT_SPOT[id] });
+export function showPanel(L, id, width) {
+  const [edge, ref] = SPOT[id] || [], g = ref && groupOf(L, ref);
+  dockPanel(L, id, g ? { kind: 'edge', g, edge } : { kind: 'root', edge: ROOT_SPOT[id] });
+  const ng = groupOf(L, id), p = ng && parentOf(L, ng), px = WIDE[id];
+  if (px && p && p.dir === 'row' && width > px * 2) { // give it its width, not a share of the others
+    ng.pref = px;
+    ng.w = px / (width - px) * p.kids.reduce((a, k) => a + (k === ng ? 0 : k.w), 0);
+    normalize(L);
+  }
+  return L;
 }
 
 // ---- the DOM ----
@@ -117,7 +130,7 @@ export function initDock({ root, saved, save, menuAt, locked = () => false, chan
   const treeEl = root.querySelector('.dock-tree'), layer = root.querySelector('.dock-layer');
   const panelEl = Object.fromEntries(IDS.map((id) => [id, layer.querySelector(`[data-panel="${id}"]`)]));
   const hint = el('div', 'dock-drop'); hint.hidden = true; root.appendChild(hint);
-  let L = validate(saved) || defaultLayout();
+  let L = validate(saved, root.clientWidth) || defaultLayout();
   let groupEls = new Map(), slots = new Map();
   const slotRO = new ResizeObserver(() => sync());
 
@@ -304,12 +317,18 @@ export function initDock({ root, saved, save, menuAt, locked = () => false, chan
     reveal(id) {
       if (locked()) return;
       let again = false;
-      if (L.hidden.includes(id)) { showPanel(L, id); again = true; }
+      if (L.hidden.includes(id)) { showPanel(L, id, root.clientWidth); again = true; }
       const g = groupOf(L, id);
       if (g && (g.collapsed || g.active !== id)) { delete g.collapsed; g.active = id; again = true; }
       if (again) commit();
     },
-    toggle(id) { if (locked()) return; if (L.hidden.includes(id)) showPanel(L, id); else hidePanel(L, id); commit(); },
+    /** Bring a panel's tab to the front of its group (a hidden or collapsed panel is left as it is). */
+    front(id) {
+      const g = groupOf(L, id);
+      if (locked() || !g || g.collapsed || g.active === id) return;
+      g.active = id; commit();
+    },
+    toggle(id) { if (locked()) return; if (L.hidden.includes(id)) showPanel(L, id, root.clientWidth); else hidePanel(L, id); commit(); },
     reset() { if (locked()) return; L = defaultLayout(); commit(); },
     menu: (anchor) => { if (!locked()) menuAt(anchor, layoutMenu()); },
   };

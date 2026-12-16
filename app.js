@@ -7,7 +7,7 @@
 //   cast         = puppets on the stage, each with a name, colour, ElevenLabs voice and home spot
 //   track        = a sound file that plays under a run of scenes (from one scene to another)
 //
-// The page is a builder (preview, scene editor, inspector, scenes) in dockable panels (dock.js). Present puts the same stage full screen.
+// The page is a builder (preview, timeline, script, inspector, scenes) in dockable panels (dock.js). Present puts the same stage full screen.
 import { createScriptEditor, createActionPalette } from './script-editor.js';
 import { initDock } from './dock.js';
 
@@ -1292,6 +1292,7 @@ function tlTick() {
 function selectLayer(key) {
   const L = key && sceneLayers(scene).find((x) => x.key === key);
   tl.sel = L ? key : null;
+  if (L) dock?.front('script'); // if the Script panel is a tab behind another, bring it forward
   const artId = L?.kind === 'art' ? L.art.id : null;
   if (artSel !== artId) { artSel = artId; drawArtSel(); }
   syncSel();
@@ -1301,7 +1302,7 @@ function syncSel() {
   $$('#tl-grid [data-key]').forEach((n) => n.classList.toggle('sel', n.dataset.key === tl.sel));
   $$('#tl-grid .tl-bar').forEach((n) => n.classList.toggle('sel', n.dataset.key === tl.sel));
 }
-/** Draw the details of the selected layer under the timeline: a puppet's script, or a piece of art's properties. */
+/** Draw the details of the selected layer in the Script panel: a puppet's script, or a piece of art's properties. */
 function renderDetail() {
   editorFlush();
   for (const x of laneEds) x.dispose();
@@ -1310,7 +1311,6 @@ function renderDetail() {
   box.innerHTML = '';
   $('#palette').hidden = L?.kind !== 'puppet';
   $('#tl-hint').hidden = !!L;
-  $('.tl-body').classList.toggle('nosel', !L);
   $('#tl-hint').textContent = !scene ? '' : tlRows().length ? 'Select a puppet in the scene explorer to script what it says and does, or a drawing to place and size it.' : 'Add a puppet or a drawing to the scene (drag one in, or use + Puppet and + Art), then select it to work on it.';
   if (L?.kind === 'art') { renderArtProps(); return; }
   $('#art-props').hidden = true;

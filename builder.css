@@ -350,10 +350,11 @@ body.dock-dragging .panel { pointer-events: none; }
 .lane-who { flex: none; width: auto; max-width: 220px; font-weight: 600; padding: 2px 6px; }
 .lane-note { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lane-del { padding: 2px 8px; }
-.scene-editor .lane-wrap { height: auto; min-height: 56px; max-height: 180px; border: 0; border-radius: 0 0 10px 10px; }
-.scene-editor .lane-wrap:focus-within { box-shadow: none; }
+/* (a lane's editor in the Script panel: see .tl-detail) */
+.lane-wrap { height: auto; border: 0; border-radius: 0 0 10px 10px; }
+.lane-wrap:focus-within { box-shadow: none; }
 .lane-wrap .script-editor { padding: 8px 12px; }
-.scene-editor .palette-body { max-height: 110px; }
+.tl-detail .palette-body { max-height: 180px; }
 .art-tile .tile-dot { position: absolute; left: 50%; top: 40%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; box-shadow: 0 0 0 3px #fff, 0 0 0 4px var(--line); }
 .art-tile.puppet-tile { background: #fffcf8; }
 
@@ -369,7 +370,7 @@ body.dock-dragging .panel { pointer-events: none; }
 .tl-zoom input { width: 80px; }
 /* the grid (explorer + ruler + bars) takes the full width and the height its rows need; the selected layer's details go under it and take the rest */
 .tl-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
-.tl-scroll { flex: 0 1 auto; min-height: 118px; max-height: 58cqh; min-width: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; position: relative; }
+.tl-scroll { flex: 1 1 0; min-height: 118px; min-width: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; position: relative; }
 .tl-grid { display: grid; width: max-content; min-width: 100%; position: relative; }
 .tl-grid > .hint { grid-column: 1 / -1; }
 .tl-corner, .tl-ruler { position: sticky; top: 0; z-index: 4; background: #faf4ec; border-bottom: 1px solid var(--line); }
@@ -412,16 +413,21 @@ body.dock-dragging .panel { pointer-events: none; }
 .tl-name.drop-before, .tl-track.drop-before { box-shadow: inset 0 3px 0 var(--accent); }
 .tl-name.drop-after, .tl-track.drop-after { box-shadow: inset 0 -3px 0 var(--accent); }
 .timeline.drop .tl-scroll { outline: 3px dashed var(--accent); outline-offset: -3px; }
-.tl-detail { flex: 1 1 0; min-height: 0; min-width: 0; overflow-y: auto; padding-right: 2px; }
-.tl-body.nosel .tl-scroll { flex: 1 1 auto; max-height: none; } /* nothing selected: just a hint, and the timeline gets the room */
-.tl-body.nosel .tl-detail { flex: none; overflow: visible; }
-.tl-detail .lanes { max-height: none; overflow: visible; }
+/* the Script panel: the selected layer's details. A puppet's editor grows to fill the panel, the palette sits beneath it */
+.panel[data-panel=script] { padding: 8px 10px; container-type: inline-size; }
+.tl-detail { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding-right: 2px; }
+.tl-detail .lanes { flex: 1 0 auto; max-height: none; overflow: visible; display: flex; } /* never squeezed below its content: a short panel scrolls instead */
+.tl-detail .lanes:empty { display: none; }
+.tl-detail .lane { flex: 1 1 auto; display: flex; flex-direction: column; }
+.tl-detail .lane-head { flex: none; }
+.tl-detail .lane-wrap { flex: 1 1 0; min-height: 90px; max-height: none; resize: none; }
+.tl-detail .art-props, .tl-detail .palette { flex: none; }
 .tl-detail .art-props { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; margin: 0; }
 .tl-detail .hint { margin: 4px 2px; }
-.tl-detail .palette { margin-top: 8px; }
+.tl-detail .palette { margin-top: 0; }
 .tl-field { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; margin: 0; }
-.tl-field input { width: 62px; padding: 2px 5px; }
-.lane-head { flex-wrap: wrap; }
+.tl-field > input[type=number] { width: 62px; padding: 2px 5px; margin: 0; }
+.lane-head { flex-wrap: wrap; row-gap: 4px; }
 
 /* inspector */
 .inspector { min-height: 0; }
