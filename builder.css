@@ -86,7 +86,7 @@ dialog.lightbox {
 }
 dialog.lightbox::backdrop { background: rgba(40, 24, 12, .38); }
 dialog.lightbox h2 { margin: 0 0 10px; font-size: 18px; }
-dialog.lightbox .lb-msg { margin: 0 0 12px; color: var(--ink); line-height: 1.45; }
+dialog.lightbox .lb-msg { margin: 0 0 12px; color: var(--ink); line-height: 1.45; white-space: pre-line; }
 dialog.lightbox label { display: block; margin: 0 0 12px; color: var(--muted); font-size: 13px; }
 dialog.lightbox input, dialog.lightbox textarea, dialog.lightbox select {
   display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px 10px;
@@ -121,7 +121,6 @@ body.running .art-sel { display: none; }
 .art-props[hidden] { display: none; }
 .art-props input[type=range] { width: 100%; }
 .art-props .span3 { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.bg-layer video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
 /* dock menu */
 .panel-menu { position: fixed; z-index: 60; margin: 0; padding: 4px; list-style: none; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(60, 30, 10, .18); }
@@ -170,7 +169,7 @@ body.running .art-sel { display: none; }
 .k-face { --k: #b0306f; --kb: #fde7f1; --kl: #f3c0d8; }
 .k-stage { --k: #23804a; --kb: #e3f4e8; --kl: #b5dfc3; }
 .k-pause { --k: #6f5d4d; --kb: #f2ede7; --kl: #ddd0c2; }
-.k-bg, .k-art { --k: #6141b8; --kb: #eee8fb; --kl: #d2c6f2; }
+.k-art { --k: #6141b8; --kb: #eee8fb; --kl: #d2c6f2; }
 .k-other { --k: #555; --kb: #f4f4f4; --kl: #ccc; }
 .chip { color: var(--k); background: var(--kb); border-color: var(--kl); }
 .chip.k-other { border-style: dashed; }
@@ -464,7 +463,7 @@ dialog.puppet-box details.lib { margin-top: 6px; padding-top: 8px; border-top: 1
 dialog.puppet-box summary { cursor: pointer; color: var(--accent-dark, var(--accent)); font-size: 13px; }
 dialog.puppet-box .lib-results { max-height: 240px; }
 dialog.puppet-box .hint { margin: 6px 0 0; }
-dialog.puppet-box .lb-buttons { margin-top: 12px; }.tl-bar.bg { background: #3f7d63; cursor: pointer; }
+dialog.puppet-box .lb-buttons { margin-top: 12px; }
 .toast { position: fixed; left: 50%; bottom: 22px; z-index: 80; max-width: min(520px, 90vw); padding: 9px 16px; border-radius: 8px; background: #2d2118; color: #fff; font-size: 13px; box-shadow: 0 8px 24px rgba(60, 30, 10, .3); transform: translateX(-50%); transition: opacity .5s; }
 .toast.out { opacity: 0; }
 
@@ -564,3 +563,9 @@ body.presenting .stage-frame:hover { cursor: default; }
 ::highlight(scene-now) { background-color: #ffd98a; color: inherit; }
 .script-editor .chip.now { box-shadow: 0 0 0 2px var(--accent), 0 0 12px rgba(236, 124, 35, .45); animation: chip-now .9s ease-out; }
 @keyframes chip-now { 0% { transform: scale(1.12); } 100% { transform: scale(1); } }
+
+/* files dragged in from the computer */
+.panel.file-drop { outline: 3px dashed var(--accent); outline-offset: -3px; }
+.panel.file-drop::after { content: 'Drop sounds, pictures and videos to add them'; position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; font-weight: 600; color: var(--accent-dark, var(--accent)); background: rgba(255, 246, 236, .86); pointer-events: none; z-index: 5; }
+.asset-upload { margin: 0 8px 6px; padding: 5px 9px; border-radius: 6px; background: #fde7d4; color: var(--accent-dark, #8a4a12); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-upload[hidden] { display: none; }

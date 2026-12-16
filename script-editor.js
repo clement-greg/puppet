@@ -34,7 +34,7 @@ const ICONS = {
   face: '<circle cx="6.5" cy="6.5" r="5"/><path d="M4.4 7.8c1.1 1.2 3.1 1.2 4.2 0"/><path d="M4.7 4.9v.4M8.3 4.9v.4" stroke-width="1.8"/>',
   stage: '<path d="M1.5 6.5h8.5M7 3.2l3.3 3.3L7 9.8"/>',
   pause: '<path d="M4.5 3v7M8.5 3v7" stroke-width="2.2"/>',
-  bg: '<rect x="1.5" y="2.5" width="10" height="8" rx="1.2"/><path d="M2 9.5l3-3.2 2.2 2.2 1.6-1.4L11 9.5"/>',
+  art: '<rect x="1.5" y="2.5" width="10" height="8" rx="1.2"/><path d="M2 9.5l3-3.2 2.2 2.2 1.6-1.4L11 9.5"/>',
   other: '<path d="M2 2h4.6l4.9 4.9-4.6 4.6L2 6.6z"/><circle cx="4.6" cy="4.6" r=".6"/>',
   cast: '<circle cx="6.5" cy="4" r="2.4"/><path d="M2 12c.4-2.8 2.2-4.3 4.5-4.3S10.6 9.2 11 12"/>',
 };

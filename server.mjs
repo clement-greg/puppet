@@ -10,9 +10,10 @@
 // GET  /api/tts/status → { configured, voiceId, modelId }
 // GET  /api/voices     → voices available to the key (for the picker)
 // GET  /api/store      → { settings, scripts, customVoices }   PUT / PATCH (merge keys) / DELETE /api/store/<key>  (files in data/)
-// GET  /api/backgrounds → [{ name, file, kind, url }]   POST (raw image/video body, ?name=) adds   DELETE /api/backgrounds/<file>
 // GET  /api/audio       → [{ name, file, url }]         POST (raw sound file body, ?name=) adds    DELETE /api/audio/<file>
-// GET  /api/art         → [{ name, file, url, w, h }]   POST (raw SVG or PNG/WebP/GIF body, ?name=) adds   DELETE /api/art/<file>
+// GET  /api/art         → [{ name, file, kind, url, w, h }]   POST (raw SVG, image or video body, ?name=) adds   DELETE /api/art/<file>
+//   Art is SVG, PNG, JPEG, WebP, GIF or a video (MP4, WebM, MOV): a stage background is just art at the back.
+// POST /api/art/migrate-backgrounds → { "<old background name>": { name, file } }   moves backgrounds/ into art/ (also done at startup)
 // GET  /api/tts/cache  → { entries, bytes, hits, misses, charsSaved }   DELETE clears it
 //   Every synthesized line is kept in .tts-cache/, so replays cost no credits.
 //
@@ -187,7 +188,8 @@ function serveStatic(req, res) {
       return;
     }
     // uploaded SVG art: never run anything in it, even when opened directly
-    const lock = path.extname(file).toLowerCase() === '.svg' && rel.split(path.sep)[0] === 'art' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:", 'X-Content-Type-Options': 'nosniff' } : {};
+    const inArt = rel.split(path.sep)[0] === 'art';
+    const lock = inArt ? { 'X-Content-Type-Options': 'nosniff', ...(path.extname(file).toLowerCase() === '.svg' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:" } : {}) } : {};
     res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', ...lock });
     fs.createReadStream(file).pipe(res);
   });
@@ -205,10 +207,16 @@ async function readBody(req) {
   for await (const chunk of req) { raw += chunk; if (raw.length > 20000) break; }
   return raw;
 }
-// ---- scene art: vector drawings (and transparent images) placed on the stage, kept in art/ ----
+// ---- scene art: drawings, photos and videos placed on the stage, kept in art/ ----
 const ART_DIR = path.join(ROOT, 'art');
-const ART_EXT = new Set(['.svg', '.png', '.webp', '.gif']);
-const ART_MAX = 10 * 1024 * 1024;
+const ART_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' };
+const ART_VIDEO_EXT = new Set(['.mp4', '.webm', '.mov']);
+const ART_EXT = new Set(['.svg', '.jpeg', ...Object.values(ART_TYPES)]);
+const ART_MAX_SVG = 10 * 1024 * 1024;
+const ART_MAX_IMAGE = 20 * 1024 * 1024;
+const ART_MAX_VIDEO = 300 * 1024 * 1024;
+/** "My Beach (2).JPG" → "my-beach-2": the name of a file in the libraries (and what [show …] / [hide …] call art) */
+const fileSlug = (name) => path.basename(String(name || ''), path.extname(String(name || ''))).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'file';
 /** Width and height an SVG declares (viewBox, else width/height), so the page can keep its proportions. */
 function svgSize(text) {
   const tag = /<svg\b[^>]*>/i.exec(text)?.[0] || '';
@@ -233,41 +241,55 @@ function listArt() {
   return files
     .filter((f) => ART_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'))
     .map((f) => {
-      const st = fs.statSync(path.join(ART_DIR, f));
+      const ext = path.extname(f).toLowerCase(), st = fs.statSync(path.join(ART_DIR, f));
       let size = null;
-      if (path.extname(f).toLowerCase() === '.svg') try { size = svgSize(fs.readFileSync(path.join(ART_DIR, f), 'utf8').slice(0, 4000)); } catch { /* unreadable */ }
-      return { name: bgSlug(f), file: f, url: `/art/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, w: size?.w || null, h: size?.h || null, added: st.mtimeMs };
+      if (ext === '.svg') try { size = svgSize(fs.readFileSync(path.join(ART_DIR, f), 'utf8').slice(0, 4000)); } catch { /* unreadable */ }
+      return { name: fileSlug(f), file: f, kind: ART_VIDEO_EXT.has(ext) ? 'video' : 'image', url: `/art/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, w: size?.w || null, h: size?.h || null, bytes: st.size, added: st.mtimeMs };
     })
     .sort((a, b) => a.added - b.added);
+}
+/** A name for a new file in art/: the slug, or slug-2, slug-3… when it is taken. */
+function freeArtName(base) {
+  const taken = new Set(listArt().map((a) => a.name));
+  let name = base;
+  for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
+  return name;
 }
 
-// ---- stage backgrounds: uploaded images live in backgrounds/ (served as static files) ----
+// ---- backgrounds used to have a library of their own (backgrounds/): they are art now, and move into art/ ----
+// Copied first and checked, and only then is the original removed. art/.bg-moved.json remembers { old name: { name, file } },
+// which is how the page turns the [bg old-name] actions in a show into art.
 const BG_DIR = path.join(ROOT, 'backgrounds');
-const BG_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' };
-const BG_MAX_IMAGE = 20 * 1024 * 1024;
-const BG_MAX_VIDEO = 300 * 1024 * 1024;
-const BG_EXT = new Set(Object.values(BG_TYPES).concat('.jpeg'));
-const BG_VIDEO_EXT = new Set(['.mp4', '.webm', '.mov']);
-/** "My Beach (2).JPG" → "my-beach-2" — also the name used in [bg …] tags */
-const bgSlug = (name) => path.basename(String(name || ''), path.extname(String(name || ''))).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'background';
-function listBackgrounds() {
+const BG_MOVED = path.join(ART_DIR, '.bg-moved.json');
+function migrateBackgrounds() {
+  let moved = {};
+  try { moved = JSON.parse(fs.readFileSync(BG_MOVED, 'utf8')) || {}; } catch { /* none yet */ }
   let files = [];
-  try { files = fs.readdirSync(BG_DIR); } catch { return []; }
-  return files
-    .filter((f) => BG_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'))
-    .map((f) => {
-      const st = fs.statSync(path.join(BG_DIR, f));
-      const kind = BG_VIDEO_EXT.has(path.extname(f).toLowerCase()) ? 'video' : 'image';
-      return { name: bgSlug(f), file: f, kind, url: `/backgrounds/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, bytes: st.size, added: st.mtimeMs };
-    })
-    .sort((a, b) => a.added - b.added);
+  try { files = fs.readdirSync(BG_DIR); } catch { return moved; }
+  files = files.filter((f) => ART_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'));
+  if (!files.length) return moved;
+  fs.mkdirSync(ART_DIR, { recursive: true });
+  for (const f of files) {
+    try {
+      const src = path.join(BG_DIR, f), ext = path.extname(f).toLowerCase();
+      const old = fileSlug(f), name = freeArtName(old), dest = path.join(ART_DIR, name + ext);
+      fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
+      if (fs.statSync(dest).size !== fs.statSync(src).size) { fs.unlinkSync(dest); throw new Error('the copy is not the same size'); }
+      moved[old] = { name, file: name + ext };
+      fs.writeFileSync(BG_MOVED, JSON.stringify(moved, null, 1)); // before the original goes, so a crash can't lose the name
+      fs.unlinkSync(src);
+      console.log(`[art] moved background ${f} into art/${name + ext}`);
+    } catch (e) { console.warn(`[art] could not move background ${f}: ${e.message}`); }
+  }
+  return moved;
 }
+migrateBackgrounds();
 async function readBinary(req, max) {
   const chunks = [];
   let n = 0;
   for await (const c of req) {
     n += c.length;
-    if (n > max) { const e = new Error(`Image is too large (max ${Math.round(max / 1048576)} MB)`); e.status = 413; throw e; }
+    if (n > max) { const e = new Error(`That is too large (max ${Math.round(max / 1048576)} MB)`); e.status = 413; throw e; }
     chunks.push(c);
   }
   return Buffer.concat(chunks);
@@ -278,7 +300,10 @@ function sniffImage(buf) {
   if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
   if (buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   if (buf.length > 6 && buf.toString('ascii', 0, 3) === 'GIF') return 'image/gif';
-  if (buf.length > 12 && buf.toString('ascii', 4, 8) === 'ftyp') return buf.toString('ascii', 8, 12) === 'qt  ' ? 'video/quicktime' : 'video/mp4';
+  if (buf.length > 12 && buf.toString('ascii', 4, 8) === 'ftyp') { // a QuickTime or MP4 video (not a HEIC / AVIF still, which share the box)
+    const brand = buf.toString('ascii', 8, 12);
+    return /^(heic|heix|hevc|hevx|mif1|msf1|avif|avis)$/.test(brand) ? null : brand === 'qt  ' ? 'video/quicktime' : 'video/mp4';
+  }
   if (buf.length > 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm';
   return null;
 }
@@ -294,7 +319,7 @@ function listAudio() {
     .filter((f) => AUDIO_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'))
     .map((f) => {
       const st = fs.statSync(path.join(AUDIO_DIR, f));
-      return { name: bgSlug(f), file: f, url: `/audio/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, bytes: st.size, added: st.mtimeMs };
+      return { name: fileSlug(f), file: f, url: `/audio/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, bytes: st.size, added: st.mtimeMs };
     })
     .sort((a, b) => a.added - b.added);
 }
@@ -426,49 +451,6 @@ http.createServer(async (req, res) => {
         return json(res, 200, { deleted: key });
       }
     }
-    if (pathname === '/api/backgrounds' && req.method === 'GET') return json(res, 200, listBackgrounds());
-    if (pathname === '/api/backgrounds' && req.method === 'POST') {
-      // stream to a hidden temp file (videos can be large), then check what it really is
-      fs.mkdirSync(BG_DIR, { recursive: true });
-      const tmp = path.join(BG_DIR, `.upload-${process.pid}-${Date.now()}`);
-      let bytes = 0;
-      try {
-        await new Promise((resolve, reject) => {
-          const out = fs.createWriteStream(tmp);
-          req.on('data', (c) => {
-            bytes += c.length;
-            if (bytes > BG_MAX_VIDEO) { req.destroy(); out.destroy(); reject(Object.assign(new Error('File is too large (max 300 MB for video)'), { status: 413 })); }
-          });
-          req.on('error', reject);
-          out.on('error', reject);
-          out.on('finish', resolve);
-          req.pipe(out);
-        });
-        const head = Buffer.alloc(16);
-        const fd = fs.openSync(tmp, 'r'); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
-        const type = sniffImage(head);
-        if (!type) throw Object.assign(new Error('Use a PNG, JPEG, WebP or GIF image, or an MP4, WebM or MOV video.'), { status: 415 });
-        if (type.startsWith('image/') && bytes > BG_MAX_IMAGE) throw Object.assign(new Error('Image is too large (max 20 MB)'), { status: 413 });
-        const base = bgSlug(new URL(req.url, 'http://x').searchParams.get('name'));
-        const taken = new Set(listBackgrounds().map((b) => b.name));
-        let name = base;
-        for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
-        const file = name + BG_TYPES[type];
-        fs.renameSync(tmp, path.join(BG_DIR, file));
-        console.log(`[bg] added ${file} (${Math.round(bytes / 1024)} KB)`);
-        return json(res, 200, listBackgrounds().find((b) => b.file === file));
-      } catch (e) {
-        try { fs.unlinkSync(tmp); } catch { /* not written */ }
-        throw e;
-      }
-    }
-    if (pathname.startsWith('/api/backgrounds/') && req.method === 'DELETE') {
-      const file = path.basename(decodeURIComponent(pathname.slice('/api/backgrounds/'.length)));
-      if (!BG_EXT.has(path.extname(file).toLowerCase()) || file.startsWith('.')) return json(res, 400, { error: 'Not a background file' });
-      try { fs.unlinkSync(path.join(BG_DIR, file)); } catch { return json(res, 404, { error: 'No such background' }); }
-      console.log(`[bg] deleted ${file}`);
-      return json(res, 200, { deleted: file });
-    }
     if (pathname === '/api/audio' && req.method === 'GET') return json(res, 200, listAudio());
     if (pathname === '/api/audio' && req.method === 'POST') {
       fs.mkdirSync(AUDIO_DIR, { recursive: true });
@@ -490,7 +472,7 @@ http.createServer(async (req, res) => {
         const fd = fs.openSync(tmp, 'r'); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
         const ext = sniffAudio(head);
         if (!ext) throw Object.assign(new Error('Use an MP3, WAV, OGG, M4A or AAC sound file.'), { status: 415 });
-        const base = bgSlug(new URL(req.url, 'http://x').searchParams.get('name'));
+        const base = fileSlug(new URL(req.url, 'http://x').searchParams.get('name'));
         const taken = new Set(listAudio().map((a) => a.name));
         let name = base;
         for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
@@ -512,26 +494,46 @@ http.createServer(async (req, res) => {
     }
     if (pathname === '/api/art' && req.method === 'GET') return json(res, 200, listArt());
     if (pathname === '/api/art' && req.method === 'POST') {
-      const buf = await readBinary(req, ART_MAX);
-      const raster = sniffImage(buf.subarray(0, 16));
-      let ext;
-      if (raster && raster !== 'image/jpeg' && raster.startsWith('image/')) ext = { 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' }[raster];
-      else if (!raster) {
-        const text = buf.toString('utf8');
-        const why = svgProblem(text);
-        if (why) return json(res, 415, { error: why });
-        ext = '.svg';
-      }
-      if (!ext) return json(res, 415, { error: 'Use an SVG drawing, or a PNG, WebP or GIF image with a transparent background.' });
+      // stream to a hidden temp file (videos can be large), then check what it really is
       fs.mkdirSync(ART_DIR, { recursive: true });
-      const base = bgSlug(new URL(req.url, 'http://x').searchParams.get('name'));
-      const taken = new Set(listArt().map((a) => a.name));
-      let name = base;
-      for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
-      fs.writeFileSync(path.join(ART_DIR, name + ext), buf);
-      console.log(`[art] added ${name + ext} (${Math.round(buf.length / 1024)} KB)`);
-      return json(res, 200, listArt().find((a) => a.file === name + ext));
+      const tmp = path.join(ART_DIR, `.upload-${process.pid}-${Date.now()}`);
+      let bytes = 0;
+      try {
+        await new Promise((resolve, reject) => {
+          const out = fs.createWriteStream(tmp);
+          req.on('data', (c) => {
+            bytes += c.length;
+            if (bytes > ART_MAX_VIDEO) { req.destroy(); out.destroy(); reject(Object.assign(new Error('That file is too large (max 300 MB for a video)'), { status: 413 })); }
+          });
+          req.on('error', reject);
+          out.on('error', reject);
+          out.on('finish', resolve);
+          req.pipe(out);
+        });
+        const head = Buffer.alloc(16);
+        const fd = fs.openSync(tmp, 'r'); const got = fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
+        const type = sniffImage(head.subarray(0, got));
+        let ext;
+        if (type) {
+          if (type.startsWith('image/') && bytes > ART_MAX_IMAGE) throw Object.assign(new Error('That image is too large (max 20 MB)'), { status: 413 });
+          ext = ART_TYPES[type];
+        } else { // not a picture or a video by its bytes: it has to be an SVG drawing
+          if (bytes > ART_MAX_SVG) throw Object.assign(new Error('That drawing is too large (max 10 MB)'), { status: 413 });
+          const why = svgProblem(fs.readFileSync(tmp, 'utf8'));
+          if (why) throw Object.assign(new Error(why), { status: 415 });
+          ext = '.svg';
+        }
+        const name = freeArtName(fileSlug(new URL(req.url, 'http://x').searchParams.get('name')));
+        fs.renameSync(tmp, path.join(ART_DIR, name + ext));
+        console.log(`[art] added ${name + ext} (${Math.round(bytes / 1024)} KB)`);
+        return json(res, 200, listArt().find((a) => a.file === name + ext));
+      } catch (e) {
+        try { fs.unlinkSync(tmp); } catch { /* not written */ }
+        if (!e.status) e.status = 415;
+        throw e;
+      }
     }
+    if (pathname === '/api/art/migrate-backgrounds' && req.method === 'POST') return json(res, 200, migrateBackgrounds());
     if (pathname.startsWith('/api/art/') && req.method === 'DELETE') {
       const file = path.basename(decodeURIComponent(pathname.slice('/api/art/'.length)));
       if (!ART_EXT.has(path.extname(file).toLowerCase()) || file.startsWith('.')) return json(res, 400, { error: 'Not an art file' });

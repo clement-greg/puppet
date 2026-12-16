@@ -21,7 +21,6 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const STAGE_SPOTS = ['topLeft', 'topCenter', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottomCenter', 'bottomRight'];
 const STAGE_MOVES = { move: 'walk', walk: 'walk', glide: 'walk', poof: 'poof', fade: 'fade', teleport: 'beam', beam: 'beam', transport: 'beam', jumpto: 'instant', instant: 'instant' };
 const SPOT_ARROWS = { topLeft: '↖', topCenter: '↑', topRight: '↗', left: '←', center: '●', right: '→', bottomLeft: '↙', bottomCenter: '↓', bottomRight: '↘' };
-let backgrounds = [];  // [{ name, file, kind, url }] from the server
 let soundFiles = [];   // [{ name, file, url }] from the server
 let comp = null;       // the composition being edited
 
@@ -41,7 +40,7 @@ const ACTION = (() => {
     const n = String(name).toLowerCase();
     if (n === 'as' || n === 'after') return 'cast';
     if (n === 'pause') return 'pause';
-    if (n === 'bg' || n === 'background' || n === 'show' || n === 'hide') return 'bg';
+    if (n === 'show' || n === 'hide' || n === 'bg' || n === 'background') return 'art';
     if (STAGE_MOVES[n] || stageOther.has(n)) return 'stage';
     if (G.has(n)) return 'gesture';
     if (F.has(n) || n.startsWith('mouth')) return 'face';
@@ -53,7 +52,6 @@ const ACTION = (() => {
     if (n === 'after') return arg ? `after ${arg}` : 'after…';
     if (n === 'as') return arg ? `${arg}:` : 'speaker';
     if (n === 'pause') return arg ? `pause ${arg}s` : 'pause';
-    if (n === 'bg' || n === 'background') return !arg ? 'background' : arg === 'none' ? 'no background' : `bg: ${arg}`;
     if (n === 'show' || n === 'hide') return arg ? `${n}: ${arg}` : `${n} art`;
     if (n === 'scale' || n === 'size') return arg ? `size ×${arg}` : 'size';
     if (STAGE_SPOTS.includes(arg)) return `${words(name)} ${SPOT_ARROWS[arg]} ${words(arg)}`;
@@ -66,7 +64,6 @@ const ACTION = (() => {
     if (STAGE_MOVES[n]) return { type: 'choice', options: STAGE_SPOTS };
     if (['appear', 'reappear', 'beamin'].includes(n)) return { type: 'choice', options: STAGE_SPOTS, optional: true, optionalLabel: 'where it was' };
     if (n === 'scale' || n === 'size') return { type: 'number', min: 0.2, max: 3, step: 0.05, placeholder: '1', label: '× normal' };
-    if (n === 'bg' || n === 'background') return { type: 'choice', options: [{ value: 'none', label: 'none' }, ...backgrounds.map((b) => b.name)] };
     if (n === 'show' || n === 'hide') return { type: 'choice', options: artNames() };
     return null;
   }
@@ -74,7 +71,7 @@ const ACTION = (() => {
     { label: 'Cast', verbs: ['after'] },
     { label: 'Gestures', verbs: gestures }, { label: 'Poses (held)', verbs: [...poses, 'release'] },
     { label: 'Expression', verbs: expressions }, { label: 'Eyes', verbs: [...eyes, ...gaze] }, { label: 'Mouth', verbs: mouths },
-    { label: 'Stage', verbs: stageVerbs }, { label: 'Scene', verbs: ['bg', 'show', 'hide'] }, { label: 'Timing', verbs: ['pause'] },
+    { label: 'Stage', verbs: stageVerbs }, { label: 'Art', verbs: ['show', 'hide'] }, { label: 'Timing', verbs: ['pause'] },
   ];
   const T = (list) => list.map((x) => `[${x}]`);
   const paletteGroups = [
@@ -87,9 +84,8 @@ const ACTION = (() => {
       { title: 'Size', items: T(['scale 0.5', 'scale 0.75', 'scale 1', 'scale 1.5', 'grow', 'shrink']) },
       { title: 'Everyone', items: ['[resetScene]'] },
     ] },
-    { id: 'bg', kind: 'bg', label: 'Scene', items: () => [
-      { title: 'Background', items: T(['bg none', ...backgrounds.map((b) => 'bg ' + b.name)]) },
-      { title: 'Art: show or hide it during the scene (fades)', items: T(artNames().flatMap((n) => ['show ' + n, 'hide ' + n])) },
+    { id: 'art', kind: 'art', label: 'Art', items: () => [
+      { title: 'Show or hide a piece of art during the scene (it fades). A background is art too.', items: T(artNames().flatMap((n) => ['show ' + n, 'hide ' + n])) },
     ] },
     { id: 'pause', kind: 'pause', label: 'Timing', items: () => [{ title: 'Silence', items: T(['pause', 'pause 1', 'pause 2', 'pause 3', 'pause 5']) }] },
   ];
@@ -580,7 +576,7 @@ function makeActor(cast) {
     else if (n === 'appear' || n === 'reappear') holdFor(moveTo(arg ?? st.spot, 'poof'));
     else if (n === 'beamout') holdFor(vanish('beam'));
     else if (n === 'beamin') holdFor(moveTo(arg ?? st.spot, 'beam'));
-    else if (n === 'bg' || n === 'background') setBackground(arg || 'none');
+    else if (n === 'bg' || n === 'background') console.warn(`[${name}${arg ? ' ' + arg : ''}] backgrounds are art now: put the picture in the scene, send it to the back, and use [show …] / [hide …]`);
     else if (n === 'show' || n === 'hide') setArtVisible(arg, n === 'show');
     else if (n === 'resetscene' || n === 'reset') resetStage({ animate: true });
   });
@@ -622,7 +618,7 @@ function resetLook(a) {
   a.puppet.lookAt(null);
   a.puppet.holdMouth(null);
 }
-/** Everyone home, neutral and still; no background. animate: puppets that aren't home fade there. */
+/** Everyone home, neutral and still. animate: puppets that aren't home fade there. */
 function resetStage({ animate = false } = {}) {
   for (const a of actors.values()) {
     if (!animate) a.puppet.stop();
@@ -632,7 +628,6 @@ function resetStage({ animate = false } = {}) {
     if (!animate) a.goHome();
     else if (!atHome) trackEffect(h.hidden ? a.vanish('fade') : a.moveTo(h.spot || 'center', 'fade', { scale: h.scale ?? 1 }));
   }
-  setBackground('none');
   if (!animate) applyPresence();
   liveUI?.refresh();
 }
@@ -673,39 +668,6 @@ function beamSound(ms, dir) {
     }
     for (const n of nodes) { n.start(t0); n.stop(end + 0.05); }
   } catch (e) { console.warn('[stage] no transporter sound:', e.message); }
-}
-
-// ---- backgrounds: two layers that crossfade -----------------------------------------------------------------
-const bgLayers = [$('#bg-a'), $('#bg-b')];
-let bgFront = 0, bgCurrent = 'none';
-function fillLayer(layer, bg) {
-  clearTimeout(layer._clear);
-  layer.querySelector('video')?.remove();
-  if (bg.kind === 'video') {
-    layer.style.backgroundImage = '';
-    const v = Object.assign(document.createElement('video'), { src: bg.url, muted: true, loop: true, autoplay: true, playsInline: true });
-    v.setAttribute('muted', '');
-    layer.appendChild(v);
-    v.play().catch(() => {});
-  } else layer.style.backgroundImage = `url("${bg.url}")`;
-}
-function fadeOutLayer(layer) {
-  layer.classList.remove('on');
-  clearTimeout(layer._clear);
-  layer._clear = setTimeout(() => { if (!layer.classList.contains('on')) layer.querySelector('video')?.remove(); }, 700);
-}
-function setBackground(name) {
-  name = String(name || 'none').toLowerCase();
-  const bg = backgrounds.find((b) => b.name === name);
-  if (name !== 'none' && !bg) { console.warn(`[bg] no background called "${name}"`); return false; }
-  if ((bg ? bg.name : 'none') === bgCurrent) return true;
-  bgCurrent = bg ? bg.name : 'none';
-  const next = bgLayers[1 - bgFront], prev = bgLayers[bgFront];
-  if (bg) { fillLayer(next, bg); next.classList.add('on'); bgFront = 1 - bgFront; }
-  fadeOutLayer(prev);
-  if (!bg) fadeOutLayer(next);
-  bgUI?.render();
-  return true;
 }
 
 // ============================================ playing scenes and the show ============================================
@@ -762,7 +724,6 @@ function enterPuppet(a, show) {
 async function playScene(sc) {
   const tok = (sceneTok = { alive: true, done: false, t0: performance.now(), sleepers: new Set(), sc, now: () => (performance.now() - tok.t0) / 1000 });
   unfollowAll();
-  if (sc.background) setBackground(sc.background); // its own background; a scene without one leaves the stage's as it is, and [bg …] actions come after
   const fixed = sc.duration > 0 ? +sc.duration : 0;
   const upto = (t) => sleepUntil(tok, t);
   const laneList = (sc.lanes || []).filter((l) => actors.get(l.who));
@@ -1079,14 +1040,11 @@ function autoLen(sc) {
 }
 const runLen = (sc) => (sc.duration > 0 ? +sc.duration : Math.max(5, autoLen(sc)));
 
-/** The scene's background (scene.background: the name of a library background, put up when the scene starts) is a row at the very back. */
-const BG_KEY = 'b:bg';
-const bgLayer = (sc) => (sc?.background ? { key: BG_KEY, kind: 'bg', name: sc.background } : null);
-const layerOf = (sc, key) => sceneLayers(sc).find((x) => x.key === key) || (key === BG_KEY ? bgLayer(sc) : null);
+const layerOf = (sc, key) => sceneLayers(sc).find((x) => x.key === key) || null;
 /** The selected scene's layers in the explorer: front first. */
-const tlRows = () => [...sceneLayers(scene).reverse(), ...(bgLayer(scene) ? [bgLayer(scene)] : [])];
-const tlItem = (L) => (L.kind === 'art' ? L.art : L.kind === 'bg' ? null : laneOf(scene, L.cast.id));
-const layerName = (L) => (L.kind === 'art' ? artName(L.art) : L.kind === 'bg' ? L.name : L.cast.name);
+const tlRows = () => sceneLayers(scene).reverse();
+const tlItem = (L) => (L.kind === 'art' ? L.art : laneOf(scene, L.cast.id));
+const layerName = (L) => (L.kind === 'art' ? artName(L.art) : L.cast.name);
 const puppetColour = (c) => `hsl(${25 + (c.hue || 0)} 78% 52%)`;
 
 function renderTlHead() {
@@ -1111,8 +1069,6 @@ function renderTimeline() {
   const sc = scene, grid = $('#tl-grid'), scroll = $('#tl-scroll');
   const keep = { l: scroll.scrollLeft, t: scroll.scrollTop };
   grid.innerHTML = '';
-  $('#btn-lane-add').disabled = !sc || comp.cast.every((c) => laneOf(sc, c.id));
-  $('#btn-art-add').disabled = !sc || !artFiles.length;
   if (!sc) { tl.cur = { end: 5, view: 8, pps: 40 }; renderTlHead(); grid.innerHTML = '<p class="hint" style="margin:10px">No scene yet: add one with + Scene below.</p>'; return; }
   const end = runLen(sc), view = Math.ceil(end + Math.max(3, end * 0.15));
   const avail = Math.max(200, scroll.clientWidth - TL_NAME_W - 6);
@@ -1148,43 +1104,29 @@ function renderTimeline() {
   if (!rows.length) {
     const nm = el('tl-name tl-empty'), tr = el('tl-track');
     nm.textContent = 'Nothing here yet'; nm.style.gridArea = '2 / 1';
-    tr.textContent = 'Drag a puppet, a drawing or a background in from the Assets panel, or use + Puppet and + Art.'; tr.style.gridArea = '2 / 2';
+    tr.textContent = 'Drag puppets and art here from Assets'; tr.style.gridArea = '2 / 2';
   }
   rows.forEach((L, i) => {
-    const sel = L.key === tl.sel ? ' sel' : '', art = L.kind === 'art', bg = L.kind === 'bg', item = tlItem(L);
+    const sel = L.key === tl.sel ? ' sel' : '', art = L.kind === 'art', item = tlItem(L);
     const nm = el('tl-name' + sel);
     nm.style.gridArea = `${i + 2} / 1`;
-    nm.dataset.key = L.key; nm.draggable = !bg;
-    nm.title = bg ? 'The scene\'s background, put up when it starts. Click to select.' : 'Click to select. Drag to change what is in front of what.';
+    nm.dataset.key = L.key; nm.draggable = true;
+    nm.title = 'Click to select. Drag to change what is in front of what.';
     nm.innerHTML = '<span class="tl-grab">⠿</span><span class="tl-thumb"></span><span class="tl-label"></span><button class="tl-x" title="Take it out of this scene">✕</button>';
-    if (bg) $('.tl-grab', nm).style.visibility = 'hidden'; // it is always the back one
     const thumb = $('.tl-thumb', nm);
-    if (art) { const f = artFile(L.art.file); thumb.innerHTML = '<img alt="">'; if (f) thumb.firstChild.src = f.url; }
-    else if (bg) { const b = backgrounds.find((x) => x.name === L.name); thumb.innerHTML = '<img alt="">'; if (b && b.kind !== 'video') thumb.firstChild.src = b.url; else thumb.textContent = b ? '▶' : ''; }
+    if (art) { const f = artFile(L.art.file); if (f?.kind === 'video') thumb.textContent = '▶'; else { thumb.innerHTML = '<img alt="">'; if (f) thumb.firstChild.src = f.url; } }
     else { thumb.innerHTML = '<i></i>'; thumb.firstChild.style.background = puppetColour(L.cast); }
-    $('.tl-label', nm).textContent = bg ? 'Background: ' + L.name : layerName(L);
-    if (bg && !backgrounds.some((x) => x.name === L.name)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
+    $('.tl-label', nm).textContent = layerName(L);
     if (art && !artFile(L.art.file)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
     else if (art && L.art.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
     nm.onclick = (e) => { if (!e.target.closest('.tl-x')) selectLayer(L.key); };
-    if (bg) $('.tl-x', nm).title = 'Clear the background';
     $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); removeLayer(L); };
     const tr = el('tl-track' + sel);
     tr.style.gridArea = `${i + 2} / 2`;
     tr.dataset.key = L.key;
     tr.style.backgroundImage = tickCss.map((g) => `repeating-linear-gradient(90deg, ${g})`).join(', ');
     tr.onclick = (e) => { if (e.target === tr) selectLayer(L.key); };
-    if (item) drawBar(tr, L, item);
-    else if (bg) { // the whole scene, not draggable: a [bg …] action in a script changes it later
-      const bar = document.createElement('div');
-      bar.className = 'tl-bar bg' + (tl.sel === L.key ? ' sel' : ''); bar.dataset.key = L.key;
-      bar.style.left = '0px'; bar.style.width = Math.max(4, end * pps) + 'px';
-      bar.innerHTML = '<span class="tl-bar-label"></span>';
-      $('.tl-bar-label', bar).textContent = L.name;
-      bar.title = `${L.name}: the background for the whole scene, put up when it starts`;
-      bar.onclick = () => selectLayer(L.key);
-      tr.appendChild(bar);
-    }
+    drawBar(tr, L, item);
   });
   const over = el('tl-over'); // the part after the end of the run, and the playhead's line
   over.style.gridRow = `2 / ${Math.max(rows.length, 1) + 2}`;
@@ -1332,31 +1274,10 @@ function renderDetail() {
   box.innerHTML = '';
   $('#palette').hidden = L?.kind !== 'puppet';
   $('#tl-hint').hidden = !!L;
-  $('#tl-hint').textContent = !scene ? '' : tlRows().length ? 'Select a puppet in the scene explorer to script what it says and does, or a drawing to place and size it.' : 'Add a puppet or a drawing to the scene (drag one in, or use + Puppet and + Art), then select it to work on it.';
+  $('#tl-hint').textContent = !scene ? '' : tlRows().length ? 'Select a puppet in the scene explorer to script what it says and does, or a piece of art to place and size it.' : 'Drag puppets and art into the scene from Assets, then select one to work on it.';
   if (L?.kind === 'art') { renderArtProps(); return; }
-  if (L?.kind === 'bg') { renderBgProps(L); return; }
   $('#art-props').hidden = true;
   if (L?.kind === 'puppet') mountLane(box, laneOf(scene, L.cast.id), L.cast);
-}
-/** The scene's background, in the Script panel's details. */
-function renderBgProps(L) {
-  const box = $('#art-props');
-  box.hidden = false;
-  box.innerHTML = `<div class="span3 art-name"><b></b></div>
-    <p class="span3 hint" style="margin:0">Put up when this scene starts (the preview shows it now), and it stays until a [bg name] action in a script changes it. Drag another background onto the timeline to replace it.</p>
-    <div class="span3"><button type="button" id="bg-clear">Clear the background</button></div>`;
-  $('.art-name b', box).textContent = 'Background: ' + L.name;
-  $('#bg-clear').onclick = () => setSceneBackground(null);
-}
-/** Set (or clear, with null) the background this scene starts with. A scene without one leaves the background as it is. */
-function setSceneBackground(name) {
-  if (!scene || running) return;
-  if (name) scene.background = name; else delete scene.background;
-  save();
-  if (name) setBackground(name);
-  if (!name && tl.sel === BG_KEY) tl.sel = null;
-  renderTimeline();
-  if (name) selectLayer(BG_KEY); else renderDetail();
 }
 /** The selected puppet's lane: when it is in the scene, and its script editor. */
 function mountLane(box, lane, c) {
@@ -1429,7 +1350,6 @@ function addPuppetToScene(castId, { pos, t } = {}) {
 }
 async function removeLayer(L) {
   if (!scene || running) return;
-  if (L.kind === 'bg') return setSceneBackground(null);
   if (L.kind === 'art') return removeArt(L.art.id);
   editorFlush();
   const lane = laneOf(scene, L.cast.id);
@@ -1440,7 +1360,7 @@ async function removeLayer(L) {
   save(); showArt(scene); renderTimeline(); renderDetail(); renderComposer();
 }
 /** Drag and drop in the timeline: rows reorder; a drawing or a puppet from the library comes in at that place (and time). */
-const LAYER_MIME = 'application/x-edgar-layer', PUPPET_MIME = 'application/x-edgar-puppet', AUDIO_MIME = 'application/x-edgar-audio', BG_MIME = 'application/x-edgar-bg';
+const LAYER_MIME = 'application/x-edgar-layer', PUPPET_MIME = 'application/x-edgar-puppet', AUDIO_MIME = 'application/x-edgar-audio';
 const dropClear = () => $$('#tl-grid .drop-before, #tl-grid .drop-after, #timeline.drop').forEach((n) => n.classList.remove('drop-before', 'drop-after', 'drop'));
 function dropTarget(e) { // the row under the pointer, and whether it is the upper half
   const cell = e.target.closest?.('#tl-grid [data-key]');
@@ -1450,8 +1370,8 @@ function dropTarget(e) { // the row under the pointer, and whether it is the upp
 }
 {
   const grid = $('#tl-grid');
-  const kinds = (e) => { const t = [...e.dataTransfer.types]; return { layer: t.includes(LAYER_MIME), art: t.includes(ART_MIME), puppet: t.includes(PUPPET_MIME), audio: t.includes(AUDIO_MIME), bg: t.includes(BG_MIME) }; };
-  const any = (k) => k.layer || k.art || k.puppet || k.audio || k.bg;
+  const kinds = (e) => { const t = [...e.dataTransfer.types]; return { layer: t.includes(LAYER_MIME), art: t.includes(ART_MIME), puppet: t.includes(PUPPET_MIME), audio: t.includes(AUDIO_MIME), files: t.includes('Files') }; };
+  const any = (k) => k.layer || k.art || k.puppet || k.audio || k.files;
   /** The time under the pointer, from the time area (over the names column, or anywhere else: the start). */
   const dropTime = (e) => {
     if (e.target.closest?.('.tl-name, .tl-corner')) return 0;
@@ -1470,7 +1390,7 @@ function dropTarget(e) { // the row under the pointer, and whether it is the upp
     if (running || !any(k) || (k.layer && !grid.contains(e.target))) return;
     e.preventDefault(); e.dataTransfer.dropEffect = k.layer ? 'move' : 'copy';
     dropClear();
-    const d = k.audio || k.bg ? null : dropTarget(e); // a sound or a background belongs to the scene, not to a row
+    const d = k.audio ? null : dropTarget(e); // a sound belongs to the show, not to a row
     if (d) d.cell.parentNode.querySelectorAll(`[data-key="${d.key}"]`).forEach((n) => n.classList.add(d.before ? 'drop-before' : 'drop-after'));
     else if (!k.layer) $('#timeline').classList.add('drop');
   });
@@ -1480,12 +1400,16 @@ function dropTarget(e) { // the row under the pointer, and whether it is the upp
     dropClear();
     if (running || !scene || !any(k)) return;
     e.preventDefault(); e.stopPropagation();
+    if (k.files) { // from the computer: the art goes in the scene here (and the sound becomes a track)
+      const files = [...e.dataTransfer.files], at = d ? { key: d.key, before: d.before } : null;
+      importFiles(files, { pos: at, t: dropTime(e) });
+      return;
+    }
     if (k.audio) { // tracks belong to the show and play under whole scenes: it starts at this scene
       const f = soundFiles.find((x) => x.file === e.dataTransfer.getData(AUDIO_MIME));
       if (f) { addTrack(f, { quiet: true }); toast(`Added "${f.name}" as a track from scene ${sceneIndex() + 1}. Tracks play under whole scenes: drag the ends of its bar in the Scenes panel.`); }
       return;
     }
-    if (k.bg) { setSceneBackground(e.dataTransfer.getData(BG_MIME)); return; }
     const rows = tlRows(), last = rows[rows.length - 1]?.key;
     const pos = d ? { key: d.key, before: d.before } : k.layer ? last && { key: last, before: false } : null; // empty space: the back (a reorder) or the front (new)
     const t = k.layer ? 0 : dropTime(e); // in the time area, it comes in at that time
@@ -1498,14 +1422,6 @@ function dropTarget(e) { // the row under the pointer, and whether it is the upp
     else addArt(e.dataTransfer.getData(ART_MIME), { pos, t });
   });
 }
-$('#btn-lane-add').onclick = (e) => {
-  if (!scene) return;
-  const free = comp.cast.filter((c) => !laneOf(scene, c.id));
-  if (free.length === 1) return addPuppetToScene(free[0].id);
-  menuAt(e.currentTarget, free.map((c) => ({ label: c.name, run: () => addPuppetToScene(c.id) })));
-};
-$('#btn-art-add').onclick = (e) => { if (scene) menuAt(e.currentTarget, artFiles.map((f) => ({ label: f.name, run: () => addArt(f.file) }))); };
-
 // ---- the run time, zoom ----
 $('#tl-duration').addEventListener('input', () => {
   if (!scene) return;
@@ -1543,7 +1459,7 @@ function selectScene(s) {
   $('#scene-name').value = scene ? scene.name : '';
   $('#scene-name').disabled = !scene;
   remember('scene', scene?.id || null);
-  if (!running) { artLive.clear(); showArt(scene); if (scene?.background && backgrounds.length) setBackground(scene.background); } // (before the list has arrived, loadBackgrounds does it)
+  if (!running) { artLive.clear(); showArt(scene); }
   renderTimeline();
   renderDetail();
   renderSceneHead();
@@ -1722,7 +1638,7 @@ function renderTracks() {
   if (!comp.tracks.length) lanes.innerHTML = '<div class="lane-empty" title="Add music or sound that plays under a run of scenes">No audio tracks. "+ Track" adds music or sound that plays under a run of scenes.</div>';
 }
 
-// ---- inspector tabs (Scene, Track, Live) and the Assets panel's tabs (Puppets, Audio, Art, Backgrounds) ----
+// ---- inspector tabs (Scene, Track, Live) and the Assets panel's tabs (Puppets, Audio, Art) ----
 function showTab(name, reveal = true) {
   if (reveal) dock?.reveal('inspector');
   $$('#insp-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
@@ -2102,15 +2018,7 @@ $('#btn-audio-upload').onclick = () => $('#audio-file-in').click();
 $('#audio-file-in').onchange = async () => {
   const files = [...$('#audio-file-in').files];
   $('#audio-file-in').value = '';
-  const problems = [];
-  for (const f of files) {
-    try {
-      const r = await fetch('/api/audio?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f });
-      const out = await r.json().catch(() => ({}));
-      if (!r.ok) problems.push(`${f.name}: ${out.error || r.status}`);
-    } catch (e) { problems.push(`${f.name}: ${e.message}`); }
-  }
-  await loadSounds();
+  const { problems } = await uploadFiles(files, 'audio');
   if (problems.length) ui.alert(problems.join('\n'), 'Some sounds were not added');
 };
 $('#btn-track-add').onclick = (e) => {
@@ -2122,70 +2030,44 @@ $('#btn-track-add').onclick = (e) => {
   ]);
 };
 
-// ---- backgrounds library ----
-const bgUI = {
-  render() {
-    const ul = $('#bg-list');
-    ul.innerHTML = '';
-    const row = (bg) => {
-      let thumb = '∅';
-      if (bg?.kind === 'video') thumb = Object.assign(document.createElement('video'), { src: bg.url + '#t=0.1', muted: true, playsInline: true, preload: 'metadata' });
-      else if (bg) thumb = Object.assign(document.createElement('img'), { src: bg.url, alt: '' });
-      const li = assetRow({
-        thumb, name: bg ? bg.name : 'none', meta: bg ? (bg.kind === 'video' ? 'video' : 'image') : 'no background',
-        title: bg ? `${bg.name}: click to preview, drag onto the timeline to make it this scene's background (or use [bg ${bg.name}] in a script)` : '[bg none]',
-        drag: bg && [BG_MIME, bg.name], run: () => setBackground(bg ? bg.name : 'none'), active: (bg ? bg.name : 'none') === bgCurrent,
-        acts: bg ? [{ text: '✕', title: 'Delete', cls: 'del', run: async () => {
-          if (!(await ui.confirm(`Delete the background "${bg.name}"? Scenes that use [bg ${bg.name}] will skip it.`, { title: 'Delete background', ok: 'Delete', danger: true }))) return;
-          const r = await fetch('/api/backgrounds/' + encodeURIComponent(bg.file), { method: 'DELETE' });
-          if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.', 'Delete background');
-          if (bgCurrent === bg.name) setBackground('none');
-          await loadBackgrounds();
-        } }] : [],
-      });
-      if (!bg) li.classList.add('none');
-      return li;
-    };
-    ul.appendChild(row(null));
-    backgrounds.forEach((bg) => ul.appendChild(row(bg)));
-    filterAssets();
-  },
-};
-async function loadBackgrounds() {
-  try { const r = await fetch('/api/backgrounds'); backgrounds = r.ok ? await r.json() : []; } catch { backgrounds = []; }
-  bgUI.render(); palette.render(); laneEds.forEach((x) => x.ed.refresh());
-  if (scene?.background && !running) setBackground(scene.background); // (the first scene is selected before the list has arrived)
-  renderTimeline();
-}
-$('#btn-bg-upload').onclick = () => $('#bg-file').click();
-$('#bg-file').onchange = async () => {
-  const files = [...$('#bg-file').files];
-  $('#bg-file').value = '';
-  const problems = [];
-  let last = null;
-  for (const f of files) {
-    try {
-      const r = await fetch('/api/backgrounds?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f });
-      const out = await r.json().catch(() => ({}));
-      if (!r.ok) problems.push(`${f.name}: ${out.error || r.status}`); else last = out.name;
-    } catch (e) { problems.push(`${f.name}: ${e.message}`); }
-  }
-  await loadBackgrounds();
-  if (last) setBackground(last);
-  if (problems.length) ui.alert(problems.join('\n'), 'Some files were not added');
-};
-
-// ---- scene art: drawings placed on the stage, layered with the puppets ----------------------------------------
+// ---- scene art: drawings, photos and videos placed on the stage, layered with the puppets -----------------------
 // scene.art    = [{ id, file, x, y, w, rot, flip, hidden?, in?, out? }]  x, y: centre as a fraction of the stage; w: width as a fraction of it
+//                A background is just a piece of art at the back that fills the stage. A video plays muted and looped while it is shown.
 // scene.layers = ['p:<cast id>' | 'a:<art id>', …] back to front. Puppets or art missing from it go in front.
 //                A puppet is a layer only when the scene has a lane for it.
-let artFiles = [];            // [{ name, file, url, w, h }] from the server
+let artFiles = [];            // [{ name, file, kind: 'image' | 'video', url, w, h }] from the server (w, h: natural size, once known)
+let artListed = false;        // did the list come from the server? (an empty one from a server that is away isn't the library)
 let artShown = null;          // the scene whose art is on the stage
 let artSel = null;            // the selected piece (an id in artShown.art)
-const artEls = new Map();     // art id → <img> on the stage
+const artEls = new Map();     // art id → <img> (or <video>) on the stage
 const artSelEl = $('#art-sel');
 const artFile = (file) => artFiles.find((f) => f.file === file);
 const artName = (p) => artFile(p.file)?.name || p.file.replace(/\.[^.]+$/, '');
+const artSizes = new Map();   // file → { w, h }: the natural size of pictures and videos the server couldn't read (found by loading them)
+/** The natural size of a piece of art (null if it won't load), so it can keep its proportions. */
+function artSize(f) {
+  if (!f) return Promise.resolve(null);
+  if (f.w && f.h) return Promise.resolve({ w: f.w, h: f.h });
+  if (artSizes.get(f.file) instanceof Promise) return artSizes.get(f.file);
+  if (artSizes.has(f.file)) return Promise.resolve(artSizes.get(f.file));
+  const video = f.kind === 'video', probe = document.createElement(video ? 'video' : 'img');
+  const got = new Promise((resolve) => {
+    const done = () => {
+      const w = video ? probe.videoWidth : probe.naturalWidth, h = video ? probe.videoHeight : probe.naturalHeight;
+      probe.removeAttribute('src'); if (video) probe.load();
+      if (w && h) { artSizes.set(f.file, { w, h }); f.w = w; f.h = h; resolve({ w, h }); } else { artSizes.delete(f.file); resolve(null); }
+    };
+    probe.addEventListener(video ? 'loadedmetadata' : 'load', done, { once: true });
+    probe.addEventListener('error', done, { once: true });
+    setTimeout(done, 8000);
+    if (video) probe.preload = 'metadata';
+    probe.src = f.url;
+  });
+  artSizes.set(f.file, got);
+  return got;
+}
+/** Width (a fraction of the stage's) that makes a picture of this proportion cover the 16:9 stage, centred and upright. */
+const coverWidth = (size) => (size ? +Math.max(1, size.w / size.h / (16 / 9)).toFixed(4) : 1);
 
 /** A scene's layers, back to front: [{ key, kind: 'art' | 'puppet', art?, cast? }] */
 function sceneLayers(sc) {
@@ -2212,10 +2094,13 @@ function showArt(sc, { fade = 0, live = false } = {}) {
     const p = L.art, f = artFile(p.file);
     keep.add(p.id);
     let el = artEls.get(p.id);
+    if (el && f && el.dataset.kind !== f.kind) { el.remove(); artEls.delete(p.id); el = null; } // (it was made before the list came, as a picture)
     if (!el) {
-      el = Object.assign(document.createElement('img'), { className: 'stage-art', draggable: false, alt: '' });
-      el.dataset.id = p.id;
-      el.addEventListener('load', () => { if (artSel === el.dataset.id) drawArtSel(); });
+      const video = f?.kind === 'video';
+      el = Object.assign(document.createElement(video ? 'video' : 'img'), { className: 'stage-art', draggable: false });
+      if (video) { Object.assign(el, { muted: true, loop: true, playsInline: true, preload: 'auto' }); el.setAttribute('muted', ''); } else el.alt = '';
+      el.dataset.id = p.id; el.dataset.kind = f?.kind || 'image';
+      el.addEventListener(video ? 'loadedmetadata' : 'load', () => { if (artSel === el.dataset.id) drawArtSel(); });
       actorsEl.appendChild(el);
       artEls.set(p.id, el);
       if (fade) { el.style.opacity = '0'; requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = `opacity ${fade}ms ease`; el.style.opacity = ''; })); }
@@ -2229,9 +2114,9 @@ function showArt(sc, { fade = 0, live = false } = {}) {
   for (const [id, el] of artEls) {
     if (keep.has(id)) continue;
     artEls.delete(id);
-    if (!fade) { el.remove(); continue; }
+    if (!fade) { el.pause?.(); el.remove(); continue; }
     el.style.transition = `opacity ${fade}ms ease`; el.style.opacity = '0';
-    setTimeout(() => el.remove(), fade + 50);
+    setTimeout(() => { el.pause?.(); el.remove(); }, fade + 50);
   }
   if (artSel && !keep.has(artSel)) artSel = null;
   drawArtSel();
@@ -2243,6 +2128,13 @@ function artLook(el, p) {
   el.classList.toggle('off', live === false);
   el.classList.toggle('ghost', live === undefined && (!!p.hidden || gone));
   el.title = live !== undefined ? '' : p.hidden ? `${artName(p)}: starts hidden; [show ${artName(p)}] brings it in` : gone ? `${artName(p)}: not in the scene at this time` : '';
+  if (el.tagName === 'VIDEO') videoPlays(el, live !== undefined ? live : !(p.hidden || gone));
+}
+/** A video plays while it is shown, and stops (once it has faded out) when it is hidden. */
+function videoPlays(v, on) {
+  clearTimeout(v._stop);
+  if (on) v.play().catch(() => {});
+  else if (!v.paused) v._stop = setTimeout(() => v.pause(), 500);
 }
 const artNames = () => [...new Set(artFiles.map((f) => f.name))];
 /** [show name] / [hide name]: fade every piece of that art in the scene on stage in or out. */
@@ -2275,18 +2167,29 @@ function artChanged(p, { panel = true } = {}) {
   clearTimeout(artSaveT); artSaveT = setTimeout(save, 250);
   if (panel) renderArtProps();
 }
-function addArt(file, at = {}) {
+/**
+ * Put a piece of art in the scene. at: { x, y } where it was dropped on the stage, { pos, t } where on the timeline (the layer, and
+ * the time it comes in), or backdrop: true to make it fill the stage, at the back. A photo or a video that is about the shape of the stage
+ * and is not dropped anywhere in particular (a click, or empty space in the timeline) does that by itself: it is a backdrop.
+ */
+async function addArt(file, at = {}) {
   if (!scene) return;
-  const f = artFile(file);
+  const f = artFile(file), sc = scene;
   if (!f) return;
+  const size = await artSize(f);
+  if (scene !== sc) return; // (the scene was changed while it loaded)
   const SW = stageEl.clientWidth || 16, SH = stageEl.clientHeight || 9;
   // a quarter of the stage wide, or less for a tall drawing so it fits in half the height
   let w = 0.25;
-  if (f.w && f.h) w = Math.min(w, (0.5 * SH * (f.w / f.h)) / SW);
+  if (size) w = Math.min(w, (0.5 * SH * (size.w / size.h)) / SW);
+  const photo = /^\.(jpe?g)$|^\.(mp4|webm|mov)$/i.test(file.match(/\.\w+$/)?.[0] || '');
+  const backdrop = at.backdrop || (photo && size && !at.pos && at.x === undefined && Math.abs(size.w / size.h / (16 / 9) - 1) < 0.06);
   const p = { id: uid(), file, x: at.x ?? 0.5, y: at.y ?? 0.5, w: +w.toFixed(4), rot: 0, flip: false };
+  if (backdrop) Object.assign(p, { x: 0.5, y: 0.5, w: coverWidth(size) });
   if (at.t > 0.04) p.in = r1(at.t);
   scene.art = [...(scene.art || []), p];
-  placeLayer(scene, 'a:' + p.id, at.pos); // in front, unless it was dropped between layers
+  const back = sceneLayers(scene).find((L) => L.key !== 'a:' + p.id); // the one at the very back now
+  placeLayer(scene, 'a:' + p.id, backdrop ? back && { key: back.key, before: false } : at.pos); // in front, unless it was dropped between layers (or is a backdrop)
   save();
   showArt(scene, { fade: 200 });
   renderTimeline();
@@ -2372,13 +2275,18 @@ document.addEventListener('keydown', (e) => {
 });
 // drop a drawing from the library onto the stage
 const ART_MIME = 'application/x-edgar-art';
-stageFrame.addEventListener('dragover', (e) => { if (!running && [ART_MIME, PUPPET_MIME, BG_MIME].some((m) => e.dataTransfer.types.includes(m))) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; stageFrame.classList.add('art-drop'); } });
+stageFrame.addEventListener('dragover', (e) => { if (!running && [ART_MIME, PUPPET_MIME, 'Files'].some((m) => e.dataTransfer.types.includes(m))) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; stageFrame.classList.add('art-drop'); } });
 stageFrame.addEventListener('dragleave', (e) => { if (!stageFrame.contains(e.relatedTarget)) stageFrame.classList.remove('art-drop'); });
 stageFrame.addEventListener('drop', (e) => {
   stageFrame.classList.remove('art-drop');
-  const file = e.dataTransfer.getData(ART_MIME), who = e.dataTransfer.getData(PUPPET_MIME), bg = e.dataTransfer.getData(BG_MIME);
+  const file = e.dataTransfer.getData(ART_MIME), who = e.dataTransfer.getData(PUPPET_MIME);
   if (running) return;
-  if (bg) { e.preventDefault(); setSceneBackground(bg); return; }
+  if (fileDrag(e)) { // files from the computer: into the libraries, and into the scene where they were dropped
+    e.preventDefault();
+    const r = stageEl.getBoundingClientRect();
+    importFiles([...e.dataTransfer.files], { x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4) });
+    return;
+  }
   if (who) { e.preventDefault(); addPuppetToScene(who, { t: tl.t }); return; }
   if (!file) return;
   e.preventDefault();
@@ -2388,6 +2296,12 @@ stageFrame.addEventListener('drop', (e) => {
 
 // the Assets list: the puppets and the art library (a scene's layers are in the timeline); a selected piece's properties are in the timeline's details
 function renderArtPanel() { renderPuppetRows(); renderArtGrid(); }
+/** Make a piece cover the whole stage: centred, upright, as large as the stage needs for its proportions. */
+async function fillStage(p) {
+  const size = await artSize(artFile(p.file));
+  Object.assign(p, { x: 0.5, y: 0.5, rot: 0, w: coverWidth(size) });
+  artChanged(p);
+}
 /** The selected piece of art, in the timeline's details: when it is in the scene, size, turn, flip, front and back. */
 function renderArtProps() {
   const box = $('#art-props');
@@ -2399,12 +2313,13 @@ function renderArtProps() {
     <div class="span3 art-name"><b></b></div>
     <label for="tl-in">In</label><input id="tl-in" type="number" min="0" step="0.1"><span>s</span>
     <label for="tl-out">Out</label><input id="tl-out" type="number" min="0" step="0.1" placeholder="end"><span>s</span>
-    <label for="art-w">Size</label><input id="art-w" type="range" min="2" max="150" step="1"><span id="art-w-out"></span>
+    <label for="art-w">Size</label><input id="art-w" type="range" min="2" max="300" step="1"><span id="art-w-out"></span>
     <label for="art-r">Turn</label><input id="art-r" type="range" min="-180" max="180" step="1"><span id="art-r-out"></span>
     <div class="span3"><label class="check"><input type="checkbox" id="art-flip"> Flip</label>
       <label class="check" title="Off stage when the scene starts, until a [show …] action brings it in"><input type="checkbox" id="art-hidden"> Starts hidden</label></div>
     <div class="span3">
       <button type="button" id="art-front">To front</button><button type="button" id="art-back">To back</button><button type="button" id="art-centre">Centre</button>
+      <button type="button" id="art-fill" title="Cover the whole stage, centred and upright, like a backdrop (To back puts it behind everything)">Fill stage</button>
       <button type="button" id="art-copy" title="Put this piece, where it is, into every scene that doesn't have it">Copy to all scenes</button></div>`;
   $('.art-name b', box).textContent = artName(p);
   const w = $('#art-w'), r = $('#art-r');
@@ -2426,6 +2341,7 @@ function renderArtProps() {
   $('#art-front').onclick = () => moveLayer('a:' + p.id, 'front');
   $('#art-back').onclick = () => moveLayer('a:' + p.id, 'back');
   $('#art-centre').onclick = () => { p.x = 0.5; p.y = 0.5; artChanged(p); };
+  $('#art-fill').onclick = () => fillStage(p);
   $('#art-copy').onclick = () => {
     let n = 0;
     for (const sc of comp.scenes) {
@@ -2446,14 +2362,16 @@ function renderArtProps() {
 function renderArtGrid() {
   const ul = $('#art-list');
   ul.innerHTML = '';
-  if (!artFiles.length) ul.appendChild(assetEmpty('No art yet: upload an SVG drawing.'));
+  if (!artFiles.length) ul.appendChild(assetEmpty('No art yet: upload a drawing, a photo or a video.'));
   for (const f of artFiles) {
-    ul.appendChild(assetRow({
-      thumb: Object.assign(document.createElement('img'), { src: f.url, alt: '' }), name: f.name,
+    const video = f.kind === 'video';
+    const thumb = video ? Object.assign(document.createElement('video'), { src: f.url + '#t=0.1', muted: true, loop: true, playsInline: true, preload: 'metadata' }) : Object.assign(document.createElement('img'), { src: f.url, alt: '' });
+    const li = assetRow({
+      thumb, name: f.name,
       meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()}${f.w && f.h ? ` · ${Math.round(f.w)}×${Math.round(f.h)}` : ''}`,
-      title: `${f.name}: click to add it to this scene, or drag it onto the stage or the timeline (where it lands on the time line is when it comes in)`,
+      title: `${f.name}: click to add it to this scene, or drag it onto the stage or the timeline (where it lands on the time line is when it comes in)${video ? '. Hover to see it play.' : ''}`,
       drag: [ART_MIME, f.file], run: () => addArt(f.file),
-      acts: [{ text: '✕', title: 'Delete from the library', cls: 'del', run: async () => {
+      acts: [{ text: '▣', title: 'Add to this scene as a backdrop: it fills the stage, at the back', run: () => addArt(f.file, { backdrop: true }) }, { text: '✕', title: 'Delete from the library', cls: 'del', run: async () => {
         const uses = compositions.flatMap((c) => c.scenes).filter((s) => (s.art || []).some((p) => p.file === f.file)).length;
         const msg = `Delete "${f.name}" from the art library?` + (uses ? ` It's used in ${uses} scene${uses > 1 ? 's' : ''}; it will be taken out of ${uses > 1 ? 'them' : 'it'}.` : '');
         if (!(await ui.confirm(msg, { title: 'Delete art', ok: 'Delete', danger: true }))) return;
@@ -2468,12 +2386,18 @@ function renderArtGrid() {
         if (uses) save();
         await loadArt();
       } }],
-    }));
+    });
+    if (video) { // hover to play, like the old background videos
+      li.addEventListener('mouseenter', () => thumb.play().catch(() => {}));
+      li.addEventListener('mouseleave', () => { thumb.pause(); thumb.currentTime = 0.1; });
+    }
+    ul.appendChild(li);
   }
   filterAssets();
 }
 async function loadArt() {
-  try { const r = await fetch('/api/art'); artFiles = r.ok ? await r.json() : []; } catch { artFiles = []; }
+  try { const r = await fetch('/api/art'); artFiles = r.ok ? await r.json() : []; artListed = r.ok; } catch { artFiles = []; artListed = false; }
+  for (const f of artFiles) { const d = artSizes.get(f.file); if (d && !(d instanceof Promise) && !f.w) Object.assign(f, d); }
   if (artShown) showArt(artShown);
   renderArtPanel(); renderTimeline();
   palette.render(); laneEds.forEach((x) => x.ed.refresh());
@@ -2482,19 +2406,179 @@ $('#btn-art-upload').onclick = () => $('#art-file').click();
 $('#art-file').onchange = async () => {
   const files = [...$('#art-file').files];
   $('#art-file').value = '';
-  const problems = [];
-  let last = null;
-  for (const f of files) {
-    try {
-      const r = await fetch('/api/art?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f });
-      const out = await r.json().catch(() => ({}));
-      if (!r.ok) problems.push(`${f.name}: ${out.error || r.status}`); else last = out.file;
-    } catch (e) { problems.push(`${f.name}: ${e.message}`); }
-  }
-  await loadArt();
-  if (last && files.length === 1) addArt(last);
+  const { added, problems } = await uploadFiles(files, 'art');
+  if (added.length === 1) addArt(added[0].file);
   if (problems.length) ui.alert(problems.join('\n'), 'Some files were not added');
 };
+
+// ---- uploading: the buttons and dropping files from the computer use the same code ---------------------------------------------
+const AUDIO_FILE = /\.(mp3|wav|ogg|m4a|aac)$/i, ART_FILE = /\.(svg|png|jpe?g|webp|gif|mp4|webm|mov)$/i;
+/** Which library a file from the computer belongs in: its extension, else its type. null = neither. */
+const libraryOf = (f) => (AUDIO_FILE.test(f.name) || /^audio\//.test(f.type) ? 'audio' : ART_FILE.test(f.name) || /^(image|video)\//.test(f.type) ? 'art' : null);
+const uploadNote = $('#asset-upload');
+/**
+ * Send files to the sound library ('audio') or the art library ('art'), one at a time, with the server's checks (type, size, SVG safety).
+ * Reloads the library. Returns { added: [what the server made], problems: ['name: why'] }.
+ */
+async function uploadFiles(files, library) {
+  const added = [], problems = [];
+  for (const [i, f] of files.entries()) {
+    uploadNote.hidden = false;
+    uploadNote.textContent = `Uploading${files.length > 1 ? ` ${i + 1} of ${files.length}` : ''}: ${f.name}…`;
+    try {
+      const r = await fetch(`/api/${library}?name=` + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) problems.push(`${f.name}: ${out.error || r.status}`); else added.push(out);
+    } catch (e) { problems.push(`${f.name}: ${e.message}`); }
+  }
+  uploadNote.hidden = true;
+  await (library === 'audio' ? loadSounds() : loadArt());
+  return { added, problems };
+}
+/**
+ * Files dropped from the computer: sounds go to the sound library, pictures and videos to the art library, anything else is
+ * refused with a message. at: where they were dropped on the stage or the timeline ({ x, y } / { pos, t }): the new art is put in the
+ * scene there and a sound becomes a track. Without it they are only added to the libraries.
+ */
+async function importFiles(files, at = null) {
+  const sorted = { audio: [], art: [] }, problems = [];
+  for (const f of files) {
+    const lib = libraryOf(f);
+    if (lib) sorted[lib].push(f); else problems.push(`${f.name}: not a sound (MP3, WAV, OGG, M4A, AAC), a picture (SVG, PNG, JPEG, WebP, GIF) or a video (MP4, WebM, MOV)`);
+  }
+  const sounds = await uploadFiles(sorted.audio, 'audio'), art = await uploadFiles(sorted.art, 'art');
+  problems.push(...sounds.problems, ...art.problems);
+  if (at && scene && !running) {
+    for (const out of art.added) await addArt(out.file, at);
+    for (const out of sounds.added) { const f = soundFiles.find((x) => x.file === out.file); if (f) addTrack(f, { quiet: true }); }
+  }
+  const n = sounds.added.length + art.added.length;
+  if (n) toast(`Added ${n} file${n > 1 ? 's' : ''} to the libraries.`);
+  if (problems.length) ui.alert(problems.join('\n'), 'Some files were not added');
+}
+const fileDrag = (e) => e.dataTransfer?.types.includes('Files');
+{
+  // the Assets panel takes files dropped on it anywhere; the stage and the timeline (below) put them in the scene
+  const panel = $('[data-panel="assets"]');
+  let depth = 0;
+  panel.addEventListener('dragenter', (e) => { if (fileDrag(e)) { depth++; panel.classList.add('file-drop'); } });
+  panel.addEventListener('dragover', (e) => { if (fileDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  panel.addEventListener('dragleave', (e) => { if (fileDrag(e) && --depth <= 0) { depth = 0; panel.classList.remove('file-drop'); } });
+  panel.addEventListener('drop', (e) => {
+    if (!fileDrag(e)) return;
+    e.preventDefault(); depth = 0; panel.classList.remove('file-drop');
+    importFiles([...e.dataTransfer.files]);
+  });
+  // anywhere else on the page a dropped file does nothing (the browser would otherwise open it, and leave the editor)
+  for (const type of ['dragover', 'drop']) document.addEventListener(type, (e) => { if (fileDrag(e) && !e.defaultPrevented) { e.preventDefault(); if (type === 'dragover') e.dataTransfer.dropEffect = 'none'; } });
+  document.addEventListener('dragend', () => { depth = 0; panel.classList.remove('file-drop'); });
+}
+
+// ---- backgrounds used to be their own thing: [bg name] actions and scene.background. They are art now. ----------------------
+// Once for each composition (comp.bgMigrated), on load and on import: every background becomes a piece of art that fills the stage
+// (cover fit), at the very back of the scene, and the actions become [show …] / [hide …]. The server has moved the files from
+// backgrounds/ into art/ (and says which old name went where: /api/art/migrate-backgrounds). Rules, per scene, in order:
+//  - the background in force when the scene starts is its own `background`, else the one left by the scene before (a background
+//    used to stay up from scene to scene until another [bg] changed it), else none. It is a full-stage piece in this scene, shown;
+//  - a [bg name] that is the first thing in a lane that starts at 0 changes that starting background (and is taken out);
+//  - any other [bg name] becomes [hide old] [show new] (the fades cross over, as the old backgrounds did); the new piece is in the
+//    scene, hidden at the start. [bg none] is [hide old]. A [bg] that changes nothing is taken out;
+//  - the same background is the same art id in every scene, so it just stays put from scene to scene (see Copy to all scenes).
+const BG_TAG = /\[\s*(?:bg|background)(?:\s+([^\]\s]*))?\s*\]\s?/gi;
+const hasBackgrounds = (c) => c.scenes.some((sc) => sc.background || (sc.lanes || []).some((l) => /\[\s*(?:bg|background)\b/i.test(l.text || '')));
+/** moved: { old background name: { name, file } } from the server. Needs the art library (artFiles) to be there. Returns how many scenes changed. */
+async function convertBackgrounds(c, moved) {
+  if (c.bgMigrated) return 0;
+  const find = (name) => {
+    const key = String(name || '').toLowerCase();
+    return artFile(moved[key]?.file) || artFiles.find((f) => f.name === key) || null;
+  };
+  const named = c.scenes.flatMap((sc) => [sc.background, ...(sc.lanes || []).flatMap((l) => [...String(l.text || '').matchAll(BG_TAG)].map((m) => m[1]))]);
+  await Promise.all([...new Set(named)].map((n) => (n && n !== 'none' ? artSize(find(n)) : null))); // so each can be sized to cover the stage
+  const ids = new Map(); // art file → its id, the same in every scene
+  const castIds = new Set(c.cast.map((x) => x.id));
+  let cur = null, changed = 0; // cur: the background file in force
+  for (const sc of c.scenes) {
+    let start = cur ? artFile(cur) : null, edited = false; // what the scene before left up
+    if (sc.background) {
+      const f = sc.background === 'none' ? null : find(sc.background);
+      if (f || sc.background === 'none') start = f; else console.warn(`[bg] "${sc.background}" has no file any more: scene "${sc.name}" keeps what was up`);
+      edited = true;
+    }
+    delete sc.background;
+    const lanes = (sc.lanes || []).filter((l) => castIds.has(l.who)); // (a lane with nobody to play it never ran its actions)
+    const here = new Map(), made = []; // this scene's backgrounds: file → piece, and their layer keys, back to front
+    const piece = (f, hidden) => {
+      let p = here.get(f.file);
+      if (!p) {
+        const id = ids.get(f.file) || uid();
+        ids.set(f.file, id);
+        p = { id, file: f.file, x: 0.5, y: 0.5, w: coverWidth(f.w && f.h ? { w: f.w, h: f.h } : null), rot: 0, flip: false };
+        if (hidden) p.hidden = true;
+        sc.art = [...(sc.art || []), p];
+        here.set(f.file, p); made.push('a:' + id);
+        edited = true;
+      }
+      return p;
+    };
+    // 1. what is up when the scene starts: [bg …] first in a lane that starts at 0
+    for (const l of lanes) {
+      if (l.in > 0) continue;
+      l.text = String(l.text || '').replace(BG_TAG, (tag, arg, at, whole) => {
+        if (whole.slice(0, at).replace(BG_TAG, '').trim()) return tag;
+        const name = String(arg || 'none').toLowerCase(), f = name === 'none' ? null : find(name);
+        if (name !== 'none' && !f) return tag;
+        start = f; edited = true;
+        return '';
+      });
+    }
+    if (start) piece(start, false);
+    cur = start ? start.file : null;
+    // 2. the others become [hide old] [show new]
+    for (const l of lanes) {
+      l.text = String(l.text || '').replace(BG_TAG, (tag, arg) => {
+        const name = String(arg || 'none').toLowerCase(), f = name === 'none' ? null : find(name);
+        if (name !== 'none' && !f) { console.warn(`[bg ${name}] has no file: left as it is`); return tag; }
+        edited = true;
+        if ((f ? f.file : null) === cur) return '';
+        const out = [];
+        if (cur) out.push(`[hide ${artFile(cur).name}]`);
+        if (f) { piece(f, true); out.push(`[show ${f.name}]`); }
+        cur = f ? f.file : null;
+        return out.join(' ') + ' ';
+      });
+    }
+    if (made.length) sc.layers = [...made, ...sceneLayers(sc).map((L) => L.key).filter((k) => !made.includes(k))]; // beneath everything else
+    if (edited) changed++;
+  }
+  c.bgMigrated = true;
+  return changed;
+}
+/** What the server moved out of backgrounds/ into art/ ({ old name: { name, file } }), or null if it can't say (the server is away). */
+async function movedBackgrounds() {
+  if (!artListed) return null;
+  try {
+    const r = await fetch('/api/art/migrate-backgrounds', { method: 'POST' });
+    if (!r.ok) return null;
+    const moved = await r.json();
+    await loadArt(); // (the art that was just moved in)
+    return moved;
+  } catch { return null; }
+}
+/** Convert the compositions that still have backgrounds in them. */
+async function convertAllBackgrounds() {
+  const todo = compositions.filter((c) => !c.bgMigrated);
+  const moved = todo.length ? await movedBackgrounds() : null;
+  if (!moved) return;
+  let n = 0;
+  for (const c of todo) {
+    const had = hasBackgrounds(c), k = await convertBackgrounds(c, moved);
+    if (had) console.info(`[bg] "${c.name}": backgrounds are art now (${k} scene${k === 1 ? '' : 's'} changed)`);
+    n += k;
+  }
+  save();
+  if (n && scene) { editorFlush(); selectScene(scene); }
+}
 
 // ---- live controls: try things on one puppet ----
 const liveUI = (() => {
@@ -2670,6 +2754,7 @@ importIn.onchange = async () => {
     c = { cast: [], tracks: [], ...structuredClone(c), id: uid(), created: Date.now() };
     if (!c.cast.length) c.cast.push(newPuppet('Edgar'));
     migrateScenes(c);
+    if (!c.bgMigrated) { const moved = await movedBackgrounds(); if (moved) await convertBackgrounds(c, moved); } // an old show: its backgrounds become art
     compositions.push(c); save(); openComposition(c);
   } catch (e) { ui.alert('That file is not an Edgar composition: ' + e.message, 'Import'); }
 };
@@ -2707,7 +2792,7 @@ importIn.onchange = async () => {
 addEventListener('pagehide', () => { editorFlush(); store.flush(); });
 
 // ---- [action] autocomplete in the scene editor ----
-const ACTION_KINDS = { cast: 'wait for this puppet', gesture: 'gesture', pose: 'pose · held', expression: 'expression', eyes: 'eyes', other: 'release pose', pause: 'silence · 0.5s', pause2: 'silence · seconds', gaze: 'eyes · look', gazeReset: 'eyes · glance freely', mouth: 'mouth frame · held', mouthAuto: 'mouth · back to lip sync', bg: 'background', art: 'scene art · fades', stage: 'stage · move', stageFx: 'stage · effect', stageScale: 'stage · size', stageReset: 'everyone home' };
+const ACTION_KINDS = { cast: 'wait for this puppet', gesture: 'gesture', pose: 'pose · held', expression: 'expression', eyes: 'eyes', other: 'release pose', pause: 'silence · 0.5s', pause2: 'silence · seconds', gaze: 'eyes · look', gazeReset: 'eyes · glance freely', mouth: 'mouth frame · held', mouthAuto: 'mouth · back to lip sync', art: 'art · fades', stage: 'stage · move', stageFx: 'stage · effect', stageScale: 'stage · size', stageReset: 'everyone home' };
 function allActions() {
   const seen = new Set();
   return [
@@ -2727,7 +2812,6 @@ function allActions() {
     ...['0.5', '0.75', '1', '1.5', '2'].map((n) => ({ name: 'scale ' + n, kind: 'stageScale' })),
     { name: 'grow', kind: 'stageScale' }, { name: 'shrink', kind: 'stageScale' },
     { name: 'resetScene', kind: 'stageReset' },
-    { name: 'bg none', kind: 'bg' }, ...backgrounds.map((b) => ({ name: 'bg ' + b.name, kind: 'bg' })),
     ...artNames().flatMap((n) => [{ name: 'show ' + n, kind: 'art' }, { name: 'hide ' + n, kind: 'art' }]),
   ].filter((a) => !seen.has(a.name.toLowerCase()) && seen.add(a.name.toLowerCase()));
 }
@@ -2827,8 +2911,7 @@ showTab(settings.tab && $(`#insp-tabs button[data-tab="${settings.tab}"]`) ? set
 
 saveStatus.textContent = store.online ? 'All changes saved' : 'Server offline: saving in this browser';
 refreshCache();
-loadBackgrounds();
-loadArt();
+loadArt().then(convertAllBackgrounds);
 loadSounds();
 loadElevenVoices();
-window.theatre = { lanesFromText, playScene, tl, get scene() { return scene; }, selectScene, get comp() { return comp; }, actors, run, present, stopAll, resetStage, setBackground, audio };
+window.theatre = { lanesFromText, playScene, tl, get scene() { return scene; }, selectScene, get comp() { return comp; }, actors, run, present, stopAll, resetStage, audio };

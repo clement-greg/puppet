@@ -45,10 +45,6 @@
   display: none;
 }
 
-/* stage backgrounds: two layers that crossfade */
-.bg-layer { position: absolute; inset: 0; background: center / cover no-repeat; opacity: 0; transition: opacity .6s ease; pointer-events: none; z-index: 0; }
-.bg-layer.on { opacity: 1; }
-
 .smoke { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
 .smoke span { position: absolute; border-radius: 50%; opacity: 0;
   background: radial-gradient(circle at 38% 35%, #fff 0%, #f1ede8 38%, rgba(214, 206, 198, .9) 62%, rgba(200, 192, 184, 0) 72%);
