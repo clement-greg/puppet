@@ -1,8 +1,9 @@
 // Edgar puppet theatre: build a composition out of scenes, preview it, then present it full screen.
 //
 //   composition  = a cast of puppets + an ordered list of scenes + audio tracks
-//   scene        = one lane per puppet (its dialogue and [actions]), all starting together, and a trigger that
-//                  says how the show moves on afterwards; [after Name] in a lane waits for that puppet to finish
+//   scene        = a timeline: one lane per puppet in it (its dialogue and [actions]) and pieces of art, each in the
+//                  scene from an `in` to an `out` time, in a stacking order, and a trigger that says how the show
+//                  moves on afterwards; [after Name] in a lane waits for that puppet to finish
 //   cast         = puppets on the stage, each with a name, colour, ElevenLabs voice and home spot
 //   track        = a sound file that plays under a run of scenes (from one scene to another)
 //
@@ -221,7 +222,10 @@ const voiceFrom = (o = {}) => ({ engine: 'elevenlabs', elevenVoice: o.elevenVoic
 const newPuppet = (name, hue = 0, home = { spot: 'center', scale: 1, hidden: false }, voice = voiceFrom(settings), kind = 'edgar') => ({ id: uid(), name, kind, hue, voice, home });
 // A scene is one lane per puppet. Every lane starts when the scene starts, so puppets can talk and act at once;
 // [after Name] in a lane waits until that puppet finishes what it is doing (to take turns).
-const newScene = (name, text = '', who = null) => ({ id: uid(), name, lanes: [{ id: uid(), who, text }], trigger: { type: 'click', delay: 2 } });
+// A puppet is in a scene when the scene has a lane for it. lane.in / lane.out (and art.in / art.out) are seconds from the
+// scene's start (in defaults to 0, out to the end of the scene); scene.duration is the run time, absent = Auto (it lasts
+// until its scripts finish). tl: 1 marks a scene that has been through the timeline migration.
+const newScene = (name, text = '', who = null) => ({ id: uid(), name, lanes: [{ id: uid(), who, text }], trigger: { type: 'click', delay: 2 }, tl: 1 });
 /** Old scenes were one text where [as Name] handed the lines to a puppet: make lanes that take turns the same way. */
 function lanesFromText(text, cast) {
   text = String(text || '');
@@ -251,6 +255,11 @@ function migrateScenes(c) {
   for (const s of c.scenes) {
     if (!Array.isArray(s.lanes)) { s.lanes = lanesFromText(s.text, c.cast); delete s.text; }
     for (const l of s.lanes) { l.id ||= uid(); l.text = String(l.text || ''); if (!c.cast.some((x) => x.id === l.who)) l.who = c.cast.find((x) => !s.lanes.some((o) => o.who === x.id))?.id ?? null; }
+    if (!s.tl) { // before the timeline every puppet was in every scene: give each one a (maybe empty) lane, so old shows look the same
+      s.tl = 1;
+      s.lanes = s.lanes.filter((l) => l.who || l.text.trim());
+      for (const x of c.cast) if (!s.lanes.some((l) => l.who === x.id)) s.lanes.push({ id: uid(), who: x.id, text: '' });
+    }
   }
 }
 
@@ -532,17 +541,27 @@ function makeActor(cast) {
     place(target(st.spot, st.scale), ms);
   }
   /** Straight to its home spot and size (or hidden, if it starts off stage). */
-  function goHome() {
+  function goHome({ show = false } = {}) { // show: arrives on stage even if it starts off stage
     ++token; st.away = 0;
     freeze();
     const h = cast.home || {};
     st.spot = spotName(h.spot) || 'center';
     st.scale = clampScale(h.scale ?? 1);
-    st.hidden = !!h.hidden;
+    st.hidden = show ? false : !!h.hidden;
     wrap.getAnimations().forEach((an) => an.cancel());
     place(target(st.spot, st.scale));
     wrap.style.transition = 'none';
     wrap.style.opacity = st.hidden ? '0' : '';
+  }
+  /** Whether it is in the scene right now: 'on', a faint 'ghost' (the editor shows it outside its in / out) or 'off'. It has
+   *  a layer of its own (the svg's opacity), apart from the wrapper's, which the poof, fade and beam effects use. */
+  let level = 'on';
+  function setPresence(lv, ms = 0) {
+    level = lv;
+    svg.style.transition = ms ? `opacity ${ms}ms ease` : 'none';
+    if (ms) void svg.getBoundingClientRect(); // so the fade starts from where it is
+    svg.style.opacity = lv === 'on' ? '' : lv === 'ghost' ? '0.28' : '0';
+    wrap.style.pointerEvents = lv === 'off' ? 'none' : '';
   }
   function relayout() { figure = null; if (!st.away) place(target(st.spot, st.scale)); }
   function applyLook() { svg.style.filter = cast.hue ? `hue-rotate(${cast.hue}deg)` : ''; }
@@ -566,7 +585,7 @@ function makeActor(cast) {
   puppet.on('tts', (e) => ttsNote(e));
   puppet.on('error', (e) => console.warn(`[voice] ${cast.name}:`, e?.message || e));
 
-  Object.defineProperties(a, Object.getOwnPropertyDescriptors({ moveTo, vanish, setScale, goHome, relayout, applyLook, spotName, get spot() { return st.spot; }, get scale() { return st.scale; }, get hidden() { return st.hidden; } }));
+  Object.defineProperties(a, Object.getOwnPropertyDescriptors({ moveTo, vanish, setScale, goHome, setPresence, relayout, applyLook, spotName, get here() { return level === 'on'; }, get spot() { return st.spot; }, get scale() { return st.scale; }, get hidden() { return st.hidden; } }));
   applyLook();
   return a;
 }
@@ -594,21 +613,25 @@ function layoutActors() {
 }
 new ResizeObserver(() => layoutActors()).observe(stageEl);
 
+function resetLook(a) {
+  a.puppet.resetRig();
+  a.puppet.setExpression('neutral');
+  a.puppet.setEyes('auto');
+  a.puppet.lookAt(null);
+  a.puppet.holdMouth(null);
+}
 /** Everyone home, neutral and still; no background. animate: puppets that aren't home fade there. */
 function resetStage({ animate = false } = {}) {
   for (const a of actors.values()) {
     if (!animate) a.puppet.stop();
-    a.puppet.resetRig();
-    a.puppet.setExpression('neutral');
-    a.puppet.setEyes('auto');
-    a.puppet.lookAt(null);
-    a.puppet.holdMouth(null);
+    resetLook(a);
     const h = a.cast.home || {};
     const atHome = a.spot === (a.spotName(h.spot) || 'center') && Math.abs(a.scale - (h.scale ?? 1)) < 0.01 && a.hidden === !!h.hidden;
     if (!animate) a.goHome();
     else if (!atHome) trackEffect(h.hidden ? a.vanish('fade') : a.moveTo(h.spot || 'center', 'fade', { scale: h.scale ?? 1 }));
   }
   setBackground('none');
+  if (!animate) applyPresence();
   liveUI?.refresh();
 }
 
@@ -685,7 +708,7 @@ function setBackground(name) {
 
 // ============================================ playing scenes and the show ============================================
 let runToken = 0;          // bumps when everything stops
-let sceneTok = { alive: false };
+let sceneTok = { alive: false };  // the scene playing now: { alive, done, t0 (performance.now at its start), sleepers, sc, end }
 let running = null;        // { present, index } while a run is going
 const artLive = new Map(); // art id → shown? while scenes play ([show …] / [hide …]); empty in the editor
 const mimeMode = () => $('#mime-mode').checked;
@@ -709,29 +732,66 @@ function speakAs(actor, text) {
   // ElevenLabs; if it isn't set up or fails, the puppet acts the line out silently
   return actor.puppet.speakElevenLabs(text, { voice: v.elevenVoice || undefined, model: v.model || undefined, rate: v.rate ?? 1 });
 }
+/** Sleep until `t` seconds into the scene: true when it gets there, false when the scene was stopped (or is over) first. */
+function sleepUntil(tok, t) {
+  if (!tok.alive || tok.done) return Promise.resolve(false);
+  const ms = t * 1000 - (performance.now() - tok.t0);
+  if (ms <= 0) return Promise.resolve(true);
+  return new Promise((res) => {
+    const wake = () => { clearTimeout(h); tok.sleepers.delete(wake); res(false); };
+    const h = setTimeout(() => { tok.sleepers.delete(wake); res(true); }, ms);
+    tok.sleepers.add(wake);
+  });
+}
+/** A puppet comes on stage (from the timeline, or when the scene starts and it isn't there): home, neutral, fading in. */
+function enterPuppet(a, show) {
+  resetLook(a);
+  a.setPresence('off');
+  a.goHome({ show });
+  a.setPresence('on', 400);
+}
 /**
- * Play one scene: every puppet's lane at once. [after Name] waits for that puppet's next stop: the end of
- * what it is doing (it reaches an [after …] of its own, or the end of its lane). If it has finished already, no wait.
+ * Play one scene: its timeline. Each puppet's lane starts at its `in` (the puppet comes on) and is cut at its `out`;
+ * art comes and goes at its in / out. [after Name] waits for that puppet's next stop: the end of what it is doing (it
+ * reaches an [after …] of its own, or the end of its lane). If it has finished already, no wait. With a run time the
+ * scene ends exactly then; on Auto, once everything has finished (and not before the last in / out).
  * Resolves true when the scene finished by itself, false when stopped or skipped.
  */
 async function playScene(sc) {
-  const tok = (sceneTok = { alive: true });
+  const tok = (sceneTok = { alive: true, done: false, t0: performance.now(), sleepers: new Set(), sc, now: () => (performance.now() - tok.t0) / 1000 });
   unfollowAll();
-  const lanes = (sc.lanes || []).filter((l) => actors.get(l.who) && l.text.trim());
-  const state = new Map(lanes.map((l) => [l.who, { done: false, waiters: [] }]));
+  const fixed = sc.duration > 0 ? +sc.duration : 0;
+  const upto = (t) => sleepUntil(tok, t);
+  const laneList = (sc.lanes || []).filter((l) => actors.get(l.who));
+  const state = new Map(laneList.filter((l) => l.text.trim()).map((l) => [l.who, { done: false, waiters: [] }]));
+  const ctls = new Map(laneList.map((l) => [l, { cut: false }]));
   const settle = (who) => { const st = state.get(who); const w = st.waiters; st.waiters = []; w.forEach((f) => f()); };
   const after = (who) => { const st = state.get(who); return !st || st.done ? null : new Promise((r) => st.waiters.push(r)); };
-  async function runLane(lane) {
-    const a = actors.get(lane.who);
+  let measured = false;
+  // who is on stage when it starts: no lane, gone; in at 0, stays as it is if it is there, or comes on; in later, gone until then
+  for (const a of actors.values()) {
+    const lane = laneOf(sc, a.cast.id), seen = a.here && !a.hidden;
+    if (!lane || spanIn(lane) > 0) a.setPresence('off', seen ? 400 : 0);
+    else if (!seen) enterPuppet(a, false);
+  }
+  // art that comes and goes
+  const cutAt = (x) => (x.out > 0 && (!fixed || x.out < fixed) ? +x.out : Infinity);
+  for (const p of sc.art || []) {
+    if (spanIn(p) > 0 && (!fixed || p.in < fixed)) upto(spanIn(p)).then((ok) => ok && setArtLive(p, true));
+    if (cutAt(p) < Infinity) upto(cutAt(p)).then((ok) => ok && setArtLive(p, false));
+  }
+  async function runLane(lane, ctl) {
+    const a = actors.get(lane.who), dead = () => !tok.alive || ctl.cut, began = tok.now();
+    let completed = false;
     try {
       for (const part of splitAfter(lane.text)) {
-        if (!tok.alive) return false;
+        if (dead()) return false;
         if (part.after) {
           const c = castByName(part.after);
           if (!c || c.id === lane.who) continue;
           const p = after(c.id); // listen first, then tell anyone waiting for this puppet that it has stopped
           settle(lane.who);
-          if (p) await Promise.race([p, new Promise((r) => { const t = setInterval(() => { if (!tok.alive) { clearInterval(t); r(); } }, 200); p.then(() => clearInterval(t)); })]);
+          if (p) await Promise.race([p, new Promise((r) => { const t = setInterval(() => { if (dead()) { clearInterval(t); r(); } }, 200); p.then(() => clearInterval(t)); })]);
           continue;
         }
         // highlight the word or action being performed, when the editor shows this scene
@@ -742,23 +802,48 @@ async function playScene(sc) {
         let ok;
         try {
           ok = await speakAs(a, part.text);
-          if (ok !== false && tok.alive) await a.puppet.actionsDone(); // its gestures finish before the lane moves on
+          if (ok !== false && !dead()) await a.puppet.actionsDone(); // its gestures finish before the lane moves on
         } finally { off(); }
-        if (!tok.alive || ok === false) return false;
+        if (dead() || ok === false) return false;
       }
+      completed = true;
       return true;
     } finally {
       state.get(lane.who).done = true;
       settle(lane.who);
+      if (completed) { lane.len = +(tok.now() - began).toFixed(1); lane.lenH = hashText(lane.text); measured = true; }
     }
   }
-  const results = await Promise.all(lanes.map(runLane));
-  if (!tok.alive || results.includes(false)) return false;
-  // let moves and effects started by its last actions finish (at most a few seconds)
-  await Promise.race([Promise.allSettled([...effects]), wait(4000)]);
-  return tok.alive;
+  async function driveLane(lane) {
+    const a = actors.get(lane.who), ctl = ctls.get(lane);
+    if (spanIn(lane) > 0) { if (!(await upto(spanIn(lane)))) return true; enterPuppet(a, true); }
+    const out = cutAt(lane);
+    if (out < Infinity) upto(out).then((ok) => { if (!ok) return; ctl.cut = true; a.puppet.stop(); a.setPresence('off', 350); });
+    const ok = lane.text.trim() ? await runLane(lane, ctl) : true;
+    return ctl.cut || ok; // a lane cut at its out finished normally
+  }
+  try {
+    const results = Promise.all(laneList.map(driveLane));
+    if (fixed) {
+      if (!(await upto(fixed))) return false;
+      for (const [l, ctl] of ctls) if (state.get(l.who) && !state.get(l.who).done) { ctl.cut = true; actors.get(l.who).puppet.stop(); } // still talking: that's the end
+      tok.end = tok.now(); tok.done = true; [...tok.sleepers].forEach((f) => f());
+      return !(await results).includes(false);
+    }
+    if ((await results).includes(false) || !tok.alive) return false;
+    // never before the last time anything comes or goes
+    const last = Math.max(0, ...laneList.flatMap((l) => [spanIn(l), l.out > 0 ? +l.out : 0]), ...(sc.art || []).flatMap((p) => [spanIn(p), p.out > 0 ? +p.out : 0]));
+    if (!(await upto(last))) return false;
+    // let moves and effects started by its last actions finish (at most a few seconds)
+    await Promise.race([Promise.allSettled([...effects]), wait(4000)]);
+    return tok.alive;
+  } finally {
+    tok.end ??= tok.now();
+    tok.done = true; [...tok.sleepers].forEach((f) => f());
+    if (measured) { save(); if (sc === scene) renderTimeline(); }
+  }
 }
-function stopScene() { sceneTok.alive = false; unfollowAll(); for (const a of actors.values()) a.puppet.stop(); }
+function stopScene() { sceneTok.alive = false; sceneTok.sleepers?.forEach((f) => f()); sceneTok.sleepers?.clear(); unfollowAll(); for (const a of actors.values()) a.puppet.stop(); }
 
 // user input while a run is going: next / prev
 let inputWaiter = null;
@@ -773,6 +858,7 @@ function stopAll() {
   running = null;
   document.body.classList.remove('running');
   if (artLive.size) { artLive.clear(); if (artShown) showArt(artShown); }
+  applyPresence();
   $('#hud-wait').hidden = true;
   $('#show-end').hidden = true;
   markPlaying(-1);
@@ -784,6 +870,7 @@ async function run(start, { present = false, only = false } = {}) {
   const token = ++runToken;
   running = { present, index: start };
   document.body.classList.add('running');
+  if (!tl.raf) tl.raf = requestAnimationFrame(tlTick);
   if (!only) resetStage();
   let i = start;
   for (;;) {
@@ -935,11 +1022,11 @@ const audio = (() => {
 })();
 
 // ============================================ the builder ============================================
-// ---- scene editor ----
+// ---- scene editor: a timeline (the scene explorer, one bar per layer) and the details of the selected layer ----
 let scene = null;
 const sceneIndex = () => Math.max(0, comp.scenes.indexOf(scene));
 const castOf = (id) => comp.cast.find((c) => c.id === id);
-let laneEds = [];   // the lanes on screen: { lane, ed, el, dispose }
+let laneEds = [];   // the script editor on screen, the selected puppet's: { lane, ed, el, dispose }
 let activeLane = null;
 const unfollowAll = () => laneEds.forEach((x) => x.ed.unfollow());
 const palette = createActionPalette($('#palette'), {
@@ -961,82 +1048,448 @@ function setActiveLane(x) {
   activeLane = x;
   laneEds.forEach((o) => o.el.classList.toggle('active', o === x));
 }
-/** Draw the selected scene's lanes: a puppet picker and a script editor each. */
-function renderLanes(focusId) { // callers save the editors first (editorFlush) if the lanes may have changed
+
+// timeline state: t = the playhead the editor shows, now = scene time while a scene plays, pps = pixels per second (0: fit)
+const tl = { t: 0, sel: null, fit: 0, pps: +settings.tlZoom || 0, cur: { end: 5, view: 8, pps: 40 }, raf: 0 };
+const TL_NAME_W = 230, TL_ROW = 28, TL_RULER = 26;
+const r1 = (v) => Math.round(v * 10) / 10;
+const grab = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch { /* the pointer is gone */ } }; // pointer events follow the pointer out of the element
+const fmtT = (t) => { const d = Math.round(Math.max(0, t) * 10); return `${Math.floor(d / 600)}:${((d % 600) / 10).toFixed(1).padStart(4, '0')}`; };
+const laneOf = (sc, castId) => sc?.lanes?.find((l) => l.who === castId);
+const spanIn = (x) => Math.max(0, +x.in || 0);
+const spanOut = (x, end) => (x.out > 0 ? Math.min(+x.out, end) : end);
+const hashText = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
+/** About how long a script takes: ~0.38 s a word, plus its [pause n]s. */
+function estimateSecs(text) {
+  let s = 0;
+  for (const m of String(text).matchAll(/\[pause(?:\s+([\d.]+))?\s*\]/gi)) s += Math.min(10, parseFloat(m[1]) || 0.5);
+  return s + clean(text).split(/\s+/).filter(Boolean).length * 0.38;
+}
+/** [seconds the script runs, is that an estimate?]: measured the last time it played, or guessed from the words. */
+const laneSecs = (l) => (l.len > 0 && l.lenH === hashText(l.text) ? [l.len, false] : [estimateSecs(l.text), true]);
+/** The length of a scene on Auto: the latest thing that comes or goes, or the end of the longest script. */
+function autoLen(sc) {
+  let t = 0;
+  for (const l of sc.lanes || []) if (castOf(l.who)) t = Math.max(t, spanIn(l), +l.out || 0, l.out > 0 ? 0 : spanIn(l) + laneSecs(l)[0]);
+  for (const p of sc.art || []) t = Math.max(t, spanIn(p), +p.out || 0);
+  return r1(t);
+}
+const runLen = (sc) => (sc.duration > 0 ? +sc.duration : Math.max(5, autoLen(sc)));
+
+/** The selected scene's layers in the explorer: front first. */
+const tlRows = () => sceneLayers(scene).reverse();
+const tlItem = (L) => (L.kind === 'art' ? L.art : laneOf(scene, L.cast.id));
+const layerName = (L) => (L.kind === 'art' ? artName(L.art) : L.cast.name);
+const puppetColour = (c) => `hsl(${25 + (c.hue || 0)} 78% 52%)`;
+
+function renderTlHead() {
+  const sc = scene, auto = !(sc?.duration > 0);
+  $('#tl-duration').disabled = $('#tl-auto').disabled = !sc;
+  if (document.activeElement !== $('#tl-duration')) $('#tl-duration').value = sc ? +runLen(sc).toFixed(1) : '';
+  $('#tl-auto').checked = auto;
+  $('#tl-duration').classList.toggle('auto', auto);
+  $('#tl-zoom').value = Math.round(tl.cur.pps);
+}
+function updatePlayhead(t, follow = false) {
+  const { pps, end } = tl.cur, x = t * pps;
+  const line = $('.tl-line'), head = $('.tl-ph');
+  if (line) line.style.left = x + 'px';
+  if (head) head.style.left = x + 'px';
+  $('#tl-timecode').textContent = `${fmtT(t)} / ${fmtT(end)}`;
+  const sc = $('#tl-scroll');
+  if (follow && (x + TL_NAME_W > sc.scrollLeft + sc.clientWidth - 20 || x + TL_NAME_W < sc.scrollLeft + TL_NAME_W)) sc.scrollLeft = Math.max(0, x - 60);
+}
+/** Redraw the whole timeline panel's grid. */
+function renderTimeline() {
+  const sc = scene, grid = $('#tl-grid'), scroll = $('#tl-scroll');
+  const keep = { l: scroll.scrollLeft, t: scroll.scrollTop };
+  grid.innerHTML = '';
+  $('#btn-lane-add').disabled = !sc || comp.cast.every((c) => laneOf(sc, c.id));
+  $('#btn-art-add').disabled = !sc || !artFiles.length;
+  if (!sc) { tl.cur = { end: 5, view: 8, pps: 40 }; renderTlHead(); grid.innerHTML = '<p class="hint" style="margin:10px">No scene yet: add one with + Scene below.</p>'; return; }
+  const end = runLen(sc), view = Math.ceil(end + Math.max(3, end * 0.15));
+  const avail = Math.max(200, scroll.clientWidth - TL_NAME_W - 6);
+  const pps = tl.pps || (tl.fit ||= Math.min(120, Math.max(10, avail / view))); // fitting is done once, so the scale doesn't jump while you edit
+  tl.cur = { end, view, pps };
+  const rows = tlRows();
+  const el = (cls, parent = grid, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
+  grid.style.gridTemplateColumns = `${TL_NAME_W}px ${Math.ceil(view * pps)}px`;
+  grid.style.gridTemplateRows = `${TL_RULER}px repeat(${Math.max(rows.length, 1)}, ${TL_ROW}px)`;
+  // the ruler: ticks at a step that suits the zoom, m:ss labels, the end of the run (drag it), the playhead's handle
+  const corner = el('tl-corner');
+  corner.textContent = rows.length ? `${rows.length} layer${rows.length === 1 ? '' : 's'}, front to back` : '';
+  const ruler = el('tl-ruler');
+  ruler.title = 'Click or drag to move the playhead';
+  const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+  const major = STEPS.find((s) => s * pps >= 64) || 600, minor = [5, 4, 2].map((n) => major / n).find((s) => s * pps >= 9);
+  const tickCss = [`rgba(60, 30, 0, .22) 0 1px, transparent 1px ${major * pps}px`];
+  if (minor) tickCss.push(`rgba(60, 30, 0, .07) 0 1px, transparent 1px ${minor * pps}px`);
+  for (let k = 0; k * major <= view + 1e-6; k++) {
+    const t = k * major, tick = el('tl-tick', ruler);
+    tick.style.left = t * pps + 'px';
+    tick.textContent = major < 1 ? t.toFixed(1) + 's' : `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
+  }
+  const endMark = el('tl-end', ruler);
+  endMark.style.left = end * pps + 'px';
+  endMark.title = sc.duration > 0 ? 'Run time: drag to change' : 'The scene is on Auto: it ends when its scripts finish. Drag to set a run time.';
+  el('tl-ph', ruler).style.left = tl.t * pps + 'px';
+  endMark.addEventListener('pointerdown', (e) => endDrag(e, endMark));
+  ruler.addEventListener('pointerdown', (e) => { if (e.target !== endMark) scrub(e, ruler); });
+  // one row per layer: the explorer cell, and the bar in the time area
+  if (!rows.length) {
+    const nm = el('tl-name tl-empty'), tr = el('tl-track');
+    nm.textContent = 'Nothing here yet'; nm.style.gridArea = '2 / 1';
+    tr.textContent = 'Drag a puppet or a drawing in, or use + Puppet and + Art.'; tr.style.gridArea = '2 / 2';
+  }
+  rows.forEach((L, i) => {
+    const sel = L.key === tl.sel ? ' sel' : '', art = L.kind === 'art', item = tlItem(L);
+    const nm = el('tl-name' + sel);
+    nm.style.gridArea = `${i + 2} / 1`;
+    nm.dataset.key = L.key; nm.draggable = true;
+    nm.title = 'Click to select. Drag to change what is in front of what.';
+    nm.innerHTML = '<span class="tl-grab">⠿</span><span class="tl-thumb"></span><span class="tl-label"></span><button class="tl-x" title="Take it out of this scene">✕</button>';
+    const thumb = $('.tl-thumb', nm);
+    if (art) { const f = artFile(L.art.file); thumb.innerHTML = '<img alt="">'; if (f) thumb.firstChild.src = f.url; } else { thumb.innerHTML = '<i></i>'; thumb.firstChild.style.background = puppetColour(L.cast); }
+    $('.tl-label', nm).textContent = layerName(L);
+    if (art && !artFile(L.art.file)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
+    else if (art && L.art.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
+    nm.onclick = (e) => { if (!e.target.closest('.tl-x')) selectLayer(L.key); };
+    $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); removeLayer(L); };
+    const tr = el('tl-track' + sel);
+    tr.style.gridArea = `${i + 2} / 2`;
+    tr.dataset.key = L.key;
+    tr.style.backgroundImage = tickCss.map((g) => `repeating-linear-gradient(90deg, ${g})`).join(', ');
+    tr.onclick = (e) => { if (e.target === tr) selectLayer(L.key); };
+    if (item) drawBar(tr, L, item);
+  });
+  const over = el('tl-over'); // the part after the end of the run, and the playhead's line
+  over.style.gridRow = `2 / ${Math.max(rows.length, 1) + 2}`;
+  el('tl-shade', over).style.left = end * pps + 'px';
+  el('tl-line', over).style.left = tl.t * pps + 'px';
+  renderTlHead();
+  updatePlayhead(running ? tl.live ?? 0 : tl.t);
+  scroll.scrollLeft = keep.l; scroll.scrollTop = keep.t;
+}
+/** One layer's bar: where it is in the scene, with the length of its script as a lighter stripe. */
+function drawBar(tr, L, item) {
+  const { end, pps } = tl.cur, a = spanIn(item), b = Math.max(a, spanOut(item, end));
+  const bar = document.createElement('div');
+  bar.className = 'tl-bar ' + L.kind + (tl.sel === L.key ? ' sel' : '');
+  bar.dataset.key = L.key;
+  bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
+  if (L.kind === 'puppet') bar.style.setProperty('--bar', puppetColour(L.cast));
+  bar.innerHTML = '<i class="tl-grip l"></i><span class="tl-bar-label"></span><i class="tl-grip r"></i>';
+  $('.tl-bar-label', bar).textContent = layerName(L);
+  let tip = `${layerName(L)}: in at ${fmtT(a)}, ${item.out > 0 ? `out at ${fmtT(b)}` : 'until the end'}`;
+  if (L.kind === 'puppet') {
+    const [secs, est] = laneSecs(item);
+    if (secs > 0) {
+      const stripe = document.createElement('i');
+      stripe.className = 'tl-len' + (est ? ' est' : '');
+      stripe.style.width = Math.min(secs, b - a) * pps + 'px';
+      bar.appendChild(stripe);
+      tip += `\nIts script runs ${secs.toFixed(1)} s${est ? ' (an estimate: play the scene to measure it)' : ' (measured the last time it played)'}`;
+      if (a + secs > b + 0.05) { // runs past where it is cut
+        const over = document.createElement('i');
+        over.className = 'tl-len-over';
+        over.style.left = b * pps + 'px'; over.style.width = (a + secs - b) * pps + 'px';
+        over.title = `The script runs ${(a + secs - b).toFixed(1)} s past ${item.out > 0 || scene.duration > 0 ? 'where it is cut' : 'the end'}`;
+        tr.appendChild(over);
+        tip += `\n${(a + secs - b).toFixed(1)} s of it runs past the end and will be cut off`;
+      }
+    }
+  }
+  bar.title = tip;
+  bar.addEventListener('pointerdown', (e) => barDrag(e, bar, L, item));
+  tr.appendChild(bar);
+}
+/** Drag a bar: the body moves it, its edges change the in or the out. Snaps to 0.1 s and stays inside the run. */
+function barDrag(e, bar, L, item) {
+  if (e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  if (tl.sel !== L.key) selectLayer(L.key);
+  if (running) return;
+  const { end, view, pps } = tl.cur, fixed = scene.duration > 0, lim = fixed ? end : view;
+  const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move';
+  const a0 = spanIn(item), b0 = Math.max(a0, spanOut(item, end)), x0 = e.clientX, outDefault = !(item.out > 0);
+  const clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  grab(bar, e);
+  let changed = false;
+  const move = (ev) => {
+    const dx = (ev.clientX - x0) / pps;
+    let a = a0, b = b0;
+    if (mode === 'l') a = clampTo(r1(a0 + dx), 0, b0 - 0.1);
+    else if (mode === 'r') b = clampTo(r1(b0 + dx), a0 + 0.1, lim);
+    else { const len = b0 - a0; a = clampTo(r1(a0 + dx), 0, Math.max(0, lim - len)); b = a + len; }
+    if (a === spanIn(item) && b === Math.max(a, spanOut(item, end))) return;
+    changed = true;
+    if (a > 0.04) item.in = r1(a); else delete item.in;
+    if (fixed ? b >= end - 0.04 : outDefault && Math.abs(b - b0) < 0.04) delete item.out; else item.out = r1(b);
+    bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
+    syncSpanFields(item);
+    applyPresence();
+  };
+  const up = () => {
+    bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
+    if (changed) { save(); renderTimeline(); renderComposer(); }
+  };
+  bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+}
+/** The in / out boxes in the details follow a bar being dragged. */
+function syncSpanFields(item) {
+  const i = $('#tl-in'), o = $('#tl-out');
+  if (i && document.activeElement !== i) i.value = spanIn(item) || 0;
+  if (o && document.activeElement !== o) o.value = item.out > 0 ? +item.out : '';
+}
+/** Drag the end marker on the ruler: sets the run time. */
+function endDrag(e, mark) {
+  if (e.button !== 0 || running) return;
+  e.preventDefault(); e.stopPropagation();
+  const { view, pps } = tl.cur, x0 = mark.parentNode.getBoundingClientRect().left;
+  grab(mark, e);
+  const move = (ev) => {
+    const d = Math.max(0.5, Math.min(view, r1((ev.clientX - x0) / pps)));
+    scene.duration = d;
+    mark.style.left = d * pps + 'px';
+    const shade = $('.tl-shade'); if (shade) shade.style.left = d * pps + 'px';
+    $('#tl-duration').value = d; $('#tl-auto').checked = false; $('#tl-duration').classList.remove('auto');
+    tl.cur.end = d; updatePlayhead(tl.t);
+  };
+  const up = () => { mark.removeEventListener('pointermove', move); mark.removeEventListener('pointerup', up); mark.removeEventListener('pointercancel', up); save(); renderTimeline(); renderSceneHead(); renderComposer(); applyPresence(); };
+  mark.addEventListener('pointermove', move); mark.addEventListener('pointerup', up); mark.addEventListener('pointercancel', up);
+}
+/** Click or drag on the ruler: move the playhead, and the stage shows what is in the scene at that time. */
+function scrub(e, ruler) {
+  if (e.button !== 0 || running) return;
+  e.preventDefault();
+  const x0 = ruler.getBoundingClientRect().left;
+  grab(ruler, e);
+  const at = (ev) => setPlayhead(Math.max(0, Math.min(tl.cur.view, r1((ev.clientX - x0) / tl.cur.pps))));
+  at(e);
+  const up = () => { ruler.removeEventListener('pointermove', at); ruler.removeEventListener('pointerup', up); ruler.removeEventListener('pointercancel', up); };
+  ruler.addEventListener('pointermove', at); ruler.addEventListener('pointerup', up); ruler.addEventListener('pointercancel', up);
+}
+function setPlayhead(t) {
+  tl.t = t;
+  updatePlayhead(t);
+  applyPresence();
+}
+/** While a scene plays the playhead follows its clock. */
+function tlTick() {
+  tl.raf = 0;
+  if (!running) { tl.live = null; updatePlayhead(tl.t); return; }
+  const tok = sceneTok;
+  tl.live = tok.sc === scene && tok.t0 ? (tok.end ?? tok.now()) : 0;
+  updatePlayhead(tl.live, true);
+  tl.raf = requestAnimationFrame(tlTick);
+}
+
+// ---- the selected layer ----
+/** Select a layer by its key ('p:<cast id>' or 'a:<art id>'): a puppet shows its script, art its properties. */
+function selectLayer(key) {
+  const L = key && sceneLayers(scene).find((x) => x.key === key);
+  tl.sel = L ? key : null;
+  const artId = L?.kind === 'art' ? L.art.id : null;
+  if (artSel !== artId) { artSel = artId; drawArtSel(); }
+  syncSel();
+  renderDetail();
+}
+function syncSel() {
+  $$('#tl-grid [data-key]').forEach((n) => n.classList.toggle('sel', n.dataset.key === tl.sel));
+  $$('#tl-grid .tl-bar').forEach((n) => n.classList.toggle('sel', n.dataset.key === tl.sel));
+}
+/** Draw the details of the selected layer under the timeline: a puppet's script, or a piece of art's properties. */
+function renderDetail() {
+  editorFlush();
   for (const x of laneEds) x.dispose();
   laneEds = []; activeLane = null;
-  const box = $('#lanes');
+  const box = $('#lanes'), L = tl.sel && scene ? sceneLayers(scene).find((x) => x.key === tl.sel) : null;
   box.innerHTML = '';
-  $('#btn-lane-add').disabled = !scene || comp.cast.every((c) => scene.lanes.some((l) => l.who === c.id));
-  if (!scene) return;
-  if (!scene.lanes.length) box.innerHTML = '<p class="hint">No puppets in this scene yet. <b>+ Puppet</b> adds one.</p>';
-  for (const lane of scene.lanes) {
-    const c = castOf(lane.who);
-    const el = document.createElement('div');
-    el.className = 'lane';
-    el.innerHTML = `
-      <div class="lane-head">
-        <span class="cast-swatch"></span>
-        <select class="lane-who" title="Which puppet this lane is for"></select>
-        <span class="lane-note"></span>
-        <button class="small lane-del" title="Take this puppet out of the scene">✕</button>
-      </div>
-      <div class="editor-wrap lane-wrap"><div class="lane-script"></div></div>`;
-    $('.cast-swatch', el).style.filter = `hue-rotate(${c?.hue || 0}deg)`;
-    const free = comp.cast.filter((x) => x.id === lane.who || !scene.lanes.some((l) => l.who === x.id));
-    setOptions($('.lane-who', el), [...(c ? [] : [{ value: '', label: 'Choose a puppet…' }]), ...free.map((x) => ({ value: x.id, label: x.name }))], lane.who || '');
-    $('.lane-who', el).onchange = (e) => { editorFlush(); lane.who = e.target.value || null; save(); renderLanes(lane.id); renderComposer(); };
-    $('.lane-del', el).onclick = async () => {
-      editorFlush();
-      if (lane.text.trim() && !(await ui.confirm(`Take ${c?.name || 'this puppet'} out of this scene? Its lines and actions here are deleted.`, { title: 'Remove from scene', ok: 'Remove', danger: true }))) return;
-      scene.lanes = scene.lanes.filter((l) => l !== lane);
-      save(); renderLanes(); renderComposer();
-    };
-    const name = c?.name || 'this puppet';
-    const ed = createScriptEditor($('.lane-script', el), {
-      catalog: ACTION,
-      placeholder: `What ${name} says and does. It starts when the scene starts; [after Name] waits for another puppet. Type [ for actions.`,
-    });
-    loadingScene = true;
-    try { ed.value = lane.text; } finally { loadingScene = false; }
-    const x = { lane, ed, el, dispose: null };
-    const note = () => { $('.lane-note', el).textContent = /^\s*\[after[ :]/i.test(ed.value) ? 'waits, then starts' : 'starts with the scene'; };
+  $('#palette').hidden = L?.kind !== 'puppet';
+  $('#tl-hint').hidden = !!L;
+  $('#tl-hint').textContent = !scene ? '' : tlRows().length ? 'Select a puppet in the scene explorer to script what it says and does, or a drawing to place and size it.' : 'Add a puppet or a drawing to the scene (drag one in, or use + Puppet and + Art), then select it to work on it.';
+  if (L?.kind === 'art') { renderArtProps(); return; }
+  $('#art-props').hidden = true;
+  if (L?.kind === 'puppet') mountLane(box, laneOf(scene, L.cast.id), L.cast);
+}
+/** The selected puppet's lane: when it is in the scene, and its script editor. */
+function mountLane(box, lane, c) {
+  const el = document.createElement('div');
+  el.className = 'lane';
+  el.innerHTML = `
+    <div class="lane-head">
+      <span class="cast-swatch"></span><b class="lane-who"></b>
+      <label class="tl-field" title="When it comes on stage, in seconds from the start of the scene">In <input type="number" id="tl-in" min="0" step="0.1"> s</label>
+      <label class="tl-field" title="When it leaves (cut mid-sentence if its script is still running). Empty: it stays to the end of the scene">Out <input type="number" id="tl-out" min="0" step="0.1" placeholder="end"> s</label>
+      <span class="lane-note"></span>
+    </div>
+    <div class="editor-wrap lane-wrap"><div class="lane-script"></div></div>`;
+  $('.cast-swatch', el).style.filter = `hue-rotate(${c.hue || 0}deg)`;
+  $('.lane-who', el).textContent = c.name;
+  const setSpanField = () => {
+    const a = Math.max(0, parseFloat($('#tl-in', el).value) || 0), o = parseFloat($('#tl-out', el).value);
+    if (a > 0) lane.in = r1(a); else delete lane.in;
+    if (o > a) lane.out = r1(o); else delete lane.out;
+    save(); renderTimeline(); renderComposer(); applyPresence();
+  };
+  $('#tl-in', el).value = spanIn(lane); $('#tl-out', el).value = lane.out > 0 ? +lane.out : '';
+  $('#tl-in', el).onchange = setSpanField; $('#tl-out', el).onchange = setSpanField;
+  const ed = createScriptEditor($('.lane-script', el), {
+    catalog: ACTION,
+    placeholder: `What ${c.name} says and does. It starts when ${c.name} comes on. Type [ for actions; [after Name] waits for another puppet.`,
+  });
+  loadingScene = true;
+  try { ed.value = lane.text; } finally { loadingScene = false; }
+  const x = { lane, ed, el, dispose: null };
+  const note = () => { $('.lane-note', el).textContent = /^\s*\[after[ :]/i.test(ed.value) ? 'waits, then starts' : 'starts when it comes on'; };
+  note();
+  let barsT = 0;
+  ed.el.addEventListener('input', () => {
+    if (loadingScene) return;
+    lane.text = ed.value;
     note();
-    ed.el.addEventListener('input', () => {
-      if (loadingScene) return;
-      lane.text = ed.value;
-      note();
-      save();
-      clearTimeout(cardT); cardT = setTimeout(renderComposer, 250);
-    });
-    for (const ev of ['focusin', 'pointerdown', 'keydown']) el.addEventListener(ev, () => { if (activeLane !== x) setActiveLane(x); });
-    const offAc = attachAutocomplete(ed.el, ed.autocomplete);
-    x.dispose = () => { offAc(); ed.destroy(); };
-    laneEds.push(x);
-    box.appendChild(el);
-    if (lane.id === focusId) setTimeout(() => ed.focus(), 0);
+    save();
+    clearTimeout(cardT); cardT = setTimeout(renderComposer, 250);
+    clearTimeout(barsT); barsT = setTimeout(() => { if (laneEds.includes(x)) renderTimeline(); }, 400); // the script stripe follows the words
+  });
+  for (const ev of ['focusin', 'pointerdown', 'keydown']) el.addEventListener(ev, () => { if (activeLane !== x) setActiveLane(x); });
+  const offAc = attachAutocomplete(ed.el, ed.autocomplete);
+  x.dispose = () => { clearTimeout(barsT); offAc(); ed.destroy(); };
+  laneEds.push(x);
+  box.appendChild(el);
+  setActiveLane(x);
+}
+
+// ---- layers: add, remove and reorder (the order is scene.layers, back to front) ----
+/** Put a layer at a place in the order: `pos` = { key, before } relative to a row in the explorer (front is up), or in front. */
+function placeLayer(sc, key, pos) {
+  const disp = sceneLayers(sc).map((L) => L.key).reverse().filter((k) => k !== key); // front first
+  const i = pos ? disp.indexOf(pos.key) : -1;
+  disp.splice(i < 0 ? (pos ? disp.length : 0) : pos.before ? i : i + 1, 0, key);
+  sc.layers = disp.reverse();
+}
+function addPuppetToScene(castId, { pos, t } = {}) {
+  const c = castOf(castId);
+  if (!scene || !c || running) return;
+  editorFlush();
+  if (!laneOf(scene, c.id)) {
+    const lane = { id: uid(), who: c.id, text: '' };
+    if (t > 0.04) lane.in = r1(t);
+    scene.lanes.push(lane);
+    placeLayer(scene, 'p:' + c.id, pos);
+    save(); renderComposer();
   }
-  setActiveLane(laneEds.find((x) => x.lane.id === focusId) || laneEds[0] || null);
+  showArt(scene); renderTimeline(); selectLayer('p:' + c.id);
+}
+async function removeLayer(L) {
+  if (!scene || running) return;
+  if (L.kind === 'art') return removeArt(L.art.id);
+  editorFlush();
+  const lane = laneOf(scene, L.cast.id);
+  if (lane?.text.trim() && !(await ui.confirm(`Take ${L.cast.name} out of this scene? Its lines and actions here are deleted.`, { title: 'Remove from scene', ok: 'Remove', danger: true }))) return;
+  scene.lanes = scene.lanes.filter((l) => l !== lane);
+  scene.layers = (scene.layers || []).filter((k) => k !== L.key);
+  if (tl.sel === L.key) tl.sel = null;
+  save(); showArt(scene); renderTimeline(); renderDetail(); renderComposer();
+}
+/** Drag and drop in the timeline: rows reorder; a drawing or a puppet from the library comes in at that place (and time). */
+const LAYER_MIME = 'application/x-edgar-layer', PUPPET_MIME = 'application/x-edgar-puppet';
+const dropClear = () => $$('#tl-grid .drop-before, #tl-grid .drop-after, #timeline.drop').forEach((n) => n.classList.remove('drop-before', 'drop-after', 'drop'));
+function dropTarget(e) { // the row under the pointer, and whether it is the upper half
+  const cell = e.target.closest?.('#tl-grid [data-key]');
+  if (!cell) return null;
+  const r = cell.getBoundingClientRect();
+  return { key: cell.dataset.key, before: e.clientY < r.top + r.height / 2, cell };
+}
+{
+  const grid = $('#tl-grid');
+  const kinds = (e) => { const t = [...e.dataTransfer.types]; return { layer: t.includes(LAYER_MIME), art: t.includes(ART_MIME), puppet: t.includes(PUPPET_MIME) }; };
+  grid.addEventListener('dragstart', (e) => {
+    const n = e.target.closest?.('.tl-name[data-key]');
+    if (!n || running) { e.preventDefault(); return; }
+    e.dataTransfer.setData(LAYER_MIME, n.dataset.key); e.dataTransfer.effectAllowed = 'move';
+    n.classList.add('dragging');
+  });
+  grid.addEventListener('dragend', () => { dropClear(); $$('#tl-grid .dragging').forEach((n) => n.classList.remove('dragging')); });
+  $('#timeline').addEventListener('dragover', (e) => {
+    const k = kinds(e);
+    if (running || !(k.layer || k.art || k.puppet) || (k.layer && !grid.contains(e.target))) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = k.layer ? 'move' : 'copy';
+    dropClear();
+    const d = dropTarget(e);
+    if (d) d.cell.parentNode.querySelectorAll(`[data-key="${d.key}"]`).forEach((n) => n.classList.add(d.before ? 'drop-before' : 'drop-after'));
+    else if (!k.layer) $('#timeline').classList.add('drop');
+  });
+  $('#timeline').addEventListener('dragleave', (e) => { if (!$('#timeline').contains(e.relatedTarget)) dropClear(); });
+  $('#timeline').addEventListener('drop', (e) => {
+    const k = kinds(e), d = dropTarget(e);
+    dropClear();
+    if (running || !scene || !(k.layer || k.art || k.puppet)) return;
+    e.preventDefault(); e.stopPropagation();
+    const rows = tlRows(), last = rows[rows.length - 1]?.key;
+    const pos = d ? { key: d.key, before: d.before } : k.layer ? last && { key: last, before: false } : null; // empty space: the back (a reorder) or the front (new)
+    // dropped on a bar's row, in the time area: it comes in at that time
+    const track = e.target.closest?.('.tl-track'), t = track && !k.layer ? r1((e.clientX - track.getBoundingClientRect().left) / tl.cur.pps) : 0;
+    if (k.layer) {
+      const key = e.dataTransfer.getData(LAYER_MIME);
+      if (!key || !pos || pos.key === key) return;
+      placeLayer(scene, key, pos);
+      save(); showArt(scene); renderTimeline();
+    } else if (k.puppet) addPuppetToScene(e.dataTransfer.getData(PUPPET_MIME), { pos, t });
+    else addArt(e.dataTransfer.getData(ART_MIME), { pos, t });
+  });
 }
 $('#btn-lane-add').onclick = (e) => {
   if (!scene) return;
-  const free = comp.cast.filter((c) => !scene.lanes.some((l) => l.who === c.id));
-  const add = (c) => { const lane = { id: uid(), who: c.id, text: '' }; editorFlush(); scene.lanes.push(lane); save(); renderLanes(lane.id); renderComposer(); };
-  if (free.length === 1) return add(free[0]);
-  menuAt(e.currentTarget, free.map((c) => ({ label: c.name, run: () => add(c) })));
+  const free = comp.cast.filter((c) => !laneOf(scene, c.id));
+  if (free.length === 1) return addPuppetToScene(free[0].id);
+  menuAt(e.currentTarget, free.map((c) => ({ label: c.name, run: () => addPuppetToScene(c.id) })));
 };
+$('#btn-art-add').onclick = (e) => { if (scene) menuAt(e.currentTarget, artFiles.map((f) => ({ label: f.name, run: () => addArt(f.file) }))); };
+
+// ---- the run time, zoom ----
+$('#tl-duration').addEventListener('input', () => {
+  if (!scene) return;
+  const v = parseFloat($('#tl-duration').value);
+  if (!(v > 0)) return;
+  scene.duration = Math.min(3600, Math.max(0.5, v));
+  $('#tl-auto').checked = false; $('#tl-duration').classList.remove('auto');
+  save(); renderComposer(); clearTimeout(tl.durT); tl.durT = setTimeout(() => { renderTimeline(); applyPresence(); }, 350);
+});
+$('#tl-duration').addEventListener('change', () => { renderTimeline(); });
+$('#tl-auto').addEventListener('change', (e) => {
+  if (!scene) return;
+  if (e.target.checked) delete scene.duration; else scene.duration = Math.max(1, +runLen(scene).toFixed(1));
+  save(); renderTimeline(); renderComposer(); applyPresence();
+});
+$('#tl-zoom').addEventListener('input', (e) => { tl.pps = +e.target.value; remember('tlZoom', tl.pps); renderTimeline(); });
+$('#btn-tl-fit').onclick = () => { tl.pps = tl.fit = 0; remember('tlZoom', 0); renderTimeline(); };
+new ResizeObserver(() => { if (!tl.pps && scene) { clearTimeout(tl.fitT); tl.fitT = setTimeout(() => { tl.fit = 0; renderTimeline(); }, 120); } }).observe($('#tl-scroll'));
+
+/** The editor's view of the scene at the playhead: who is in it (faint when they are out of their in / out) and the art. */
+function applyPresence(sc = scene, t = tl.t) {
+  if (running) return;
+  sc = comp.scenes.includes(sc) ? sc : null;
+  for (const a of actors.values()) {
+    const lane = laneOf(sc, a.cast.id);
+    a.setPresence(!sc ? 'on' : !lane ? 'off' : t >= spanIn(lane) - 1e-6 && (!(lane.out > 0) || t < lane.out) ? 'on' : 'ghost');
+  }
+  for (const [id, el] of artEls) { const p = artShown?.art?.find((q) => q.id === id); if (p) artLook(el, p); }
+}
 
 function selectScene(s) {
   editorFlush();
   scene = s || comp.scenes[0] || null;
-  renderLanes();
+  tl.t = 0; tl.sel = null; tl.fit = 0; artSel = null;
   $('#scene-name').value = scene ? scene.name : '';
   $('#scene-name').disabled = !scene;
   remember('scene', scene?.id || null);
+  if (!running) { artLive.clear(); showArt(scene); }
+  renderTimeline();
+  renderDetail();
   renderSceneHead();
   renderTrigger();
   renderComposer();
-  if (!running) { artLive.clear(); showArt(scene); }
   renderArtPanel();
 }
 function triggerText(t = { type: 'click' }) {
@@ -1116,8 +1569,8 @@ function renderComposer() {
     card.innerHTML = `<div class="sc-top"><span class="sc-num">${i + 1}</span><span class="sc-name"></span></div><div class="sc-text"></div><div class="sc-trig" title="How the show moves on after this scene"></div>`;
     $('.sc-name', card).textContent = s.name || 'Untitled';
     $('.sc-text', card).textContent = preview(s) || '(actions only)';
-    $('.sc-trig', card).textContent = trig;
-    card.title = `${s.name}\n${triggerText(t)}`;
+    $('.sc-trig', card).textContent = trig + (s.duration > 0 ? ` · ${+(+s.duration).toFixed(1)}s` : '');
+    card.title = `${s.name}\n${s.duration > 0 ? `runs ${+(+s.duration).toFixed(1)} s, ` : ''}${triggerText(t)}`;
     card.onclick = () => { if (s !== scene) selectScene(s); };
     card.ondblclick = () => { $('#scene-name').focus(); $('#scene-name').select(); };
     card.oncontextmenu = (e) => { e.preventDefault(); selectScene(s); menuAt(card, [
@@ -1294,7 +1747,10 @@ function renderCast() {
 
     q('.cast-hue').oninput = () => { c.hue = +q('.cast-hue').value; q('.cast-swatch').style.filter = `hue-rotate(${c.hue}deg)`; actors.get(c.id)?.applyLook(); save(); };
     q('.cast-name').onchange = () => renamePuppet(c, q('.cast-name'));
-    q('.cast-hue').onchange = () => renderLanes();
+    q('.cast-hue').onchange = () => { renderTimeline(); renderPuppetTiles(); };
+    q('.cast-swatch').draggable = true;
+    q('.cast-swatch').title = 'Drag into the scene explorer, the timeline or the stage to put it in this scene';
+    q('.cast-swatch').ondragstart = (e) => { e.dataTransfer.setData(PUPPET_MIME, c.id); e.dataTransfer.effectAllowed = 'copy'; };
     q('.cast-name').onkeydown = (e) => { if (e.key === 'Enter') q('.cast-name').blur(); };
     q('.v-eleven-sel').onchange = () => { v.elevenVoice = q('.v-eleven-sel').value; save(); };
     q('.v-model').onchange = () => { v.model = q('.v-model').value; save(); };
@@ -1311,7 +1767,8 @@ function renderCast() {
       if (!(await ui.confirm(`Remove ${c.name} from the cast?${used ? ` It has lines or actions in ${used} scene${used === 1 ? '' : 's'}; those are deleted.` : ''}`, { title: 'Remove puppet', ok: 'Remove', danger: true }))) return;
       comp.cast = comp.cast.filter((x) => x !== c);
       for (const s of comp.scenes) s.lanes = s.lanes.filter((l) => l.who !== c.id);
-      save(); syncActors(); renderCast(); palette.render(); liveUI.refresh(); renderLanes(); renderComposer();
+      if (tl.sel === 'p:' + c.id) tl.sel = null;
+      save(); syncActors(); renderCast(); palette.render(); liveUI.refresh(); renderTimeline(); renderDetail(); renderPuppetTiles(); renderComposer();
     };
     list.appendChild(card);
   }
@@ -1328,7 +1785,7 @@ function renamePuppet(c, input) {
   editorFlush();
   const re = new RegExp(`\\[(after|as)([ :]+)${old.replace(/[.]/g, '\\.')}(\\s*)\\]`, 'gi');
   for (const s of comp.scenes) for (const l of s.lanes) l.text = l.text.replace(re, `[$1$2${name}$3]`);
-  save(); palette.render(); renderLanes(); renderComposer(); liveUI.refresh();
+  save(); palette.render(); renderTimeline(); renderDetail(); renderPuppetTiles(); renderComposer(); liveUI.refresh();
   actors.get(c.id)?.svg.setAttribute('aria-label', name);
 }
 $('#btn-cast-add').onclick = (e) => {
@@ -1348,7 +1805,8 @@ function addPuppet(kind) {
   const spot = ['right', 'left', 'bottomRight', 'bottomLeft', 'topRight', 'topLeft'].find((s) => !usedSpots.has(s)) || 'center';
   const c = newPuppet(name, hue, { spot, scale: kind === 'edgar' ? 0.7 : 1, hidden: false }, structuredClone(comp.cast[0]?.voice || voiceFrom(settings)), kind);
   comp.cast.push(c);
-  save(); syncActors(); renderCast(); palette.render(); liveUI.refresh(); renderLanes();
+  save(); syncActors(); renderCast(); palette.render(); liveUI.refresh(); renderPuppetTiles();
+  if (scene) addPuppetToScene(c.id); // so it shows up: a puppet is only in the scenes it has been put in
 }
 
 // voice library (ElevenLabs): search, preview, add; or paste an ID
@@ -1560,8 +2018,9 @@ $('#bg-file').onchange = async () => {
 };
 
 // ---- scene art: drawings placed on the stage, layered with the puppets ----------------------------------------
-// scene.art    = [{ id, file, x, y, w, rot, flip }]  x, y: centre as a fraction of the stage; w: width as a fraction of it
+// scene.art    = [{ id, file, x, y, w, rot, flip, hidden?, in?, out? }]  x, y: centre as a fraction of the stage; w: width as a fraction of it
 // scene.layers = ['p:<cast id>' | 'a:<art id>', …] back to front. Puppets or art missing from it go in front.
+//                A puppet is a layer only when the scene has a lane for it.
 let artFiles = [];            // [{ name, file, url, w, h }] from the server
 let artShown = null;          // the scene whose art is on the stage
 let artSel = null;            // the selected piece (an id in artShown.art)
@@ -1573,7 +2032,7 @@ const artName = (p) => artFile(p.file)?.name || p.file.replace(/\.[^.]+$/, '');
 /** A scene's layers, back to front: [{ key, kind: 'art' | 'puppet', art?, cast? }] */
 function sceneLayers(sc) {
   const art = sc?.art || [];
-  const known = new Map([...comp.cast.map((c) => ['p:' + c.id, { kind: 'puppet', cast: c }]), ...art.map((p) => ['a:' + p.id, { kind: 'art', art: p }])]);
+  const known = new Map([...comp.cast.filter((c) => laneOf(sc, c.id)).map((c) => ['p:' + c.id, { kind: 'puppet', cast: c }]), ...art.map((p) => ['a:' + p.id, { kind: 'art', art: p }])]);
   const order = (sc?.layers || []).filter((k, i, all) => known.has(k) && all.indexOf(k) === i);
   for (const k of known.keys()) if (!order.includes(k)) order.push(k);
   return order.map((key) => ({ key, ...known.get(key) }));
@@ -1587,7 +2046,7 @@ function placeArt(el, p) {
 /** Put a scene's art on the stage (and stack the puppets as it says). fade: ms for art coming and going. */
 function showArt(sc, { fade = 0, live = false } = {}) {
   artShown = sc;
-  if (live) { artLive.clear(); for (const p of sc?.art || []) artLive.set(p.id, !p.hidden); } // a scene starts: as it's set
+  if (live) { artLive.clear(); for (const p of sc?.art || []) artLive.set(p.id, !p.hidden && !(spanIn(p) > 0)); } // a scene starts: as it's set (art that comes in later waits)
   const keep = new Set();
   sceneLayers(sc).forEach((L, i) => {
     const z = String(i + 1);
@@ -1618,13 +2077,14 @@ function showArt(sc, { fade = 0, live = false } = {}) {
   }
   if (artSel && !keep.has(artSel)) artSel = null;
   drawArtSel();
+  applyPresence(sc); // who is in the scene (editor only)
 }
-/** Shown, hidden ([hide …] while playing) or a see-through ghost (starts hidden, in the editor). */
+/** Shown, hidden ([hide …] or out, while playing) or a see-through ghost (starts hidden, or outside its in / out at the playhead, in the editor). */
 function artLook(el, p) {
-  const live = artLive.get(p.id);
+  const live = artLive.get(p.id), gone = live === undefined && !(tl.t >= spanIn(p) - 1e-6 && (!(p.out > 0) || tl.t < p.out));
   el.classList.toggle('off', live === false);
-  el.classList.toggle('ghost', live === undefined && !!p.hidden);
-  el.title = live === undefined && p.hidden ? `${artName(p)}: starts hidden; [show ${artName(p)}] brings it in` : '';
+  el.classList.toggle('ghost', live === undefined && (!!p.hidden || gone));
+  el.title = live !== undefined ? '' : p.hidden ? `${artName(p)}: starts hidden; [show ${artName(p)}] brings it in` : gone ? `${artName(p)}: not in the scene at this time` : '';
 }
 const artNames = () => [...new Set(artFiles.map((f) => f.name))];
 /** [show name] / [hide name]: fade every piece of that art in the scene on stage in or out. */
@@ -1632,8 +2092,9 @@ function setArtVisible(name, on) {
   const want = String(name || '').toLowerCase();
   const hits = (artShown?.art || []).filter((p) => artName(p).toLowerCase() === want);
   if (!hits.length) { console.warn(`[${on ? 'show' : 'hide'}] no art called "${name}" in this scene`); return; }
-  for (const p of hits) { artLive.set(p.id, on); const el = artEls.get(p.id); if (el) artLook(el, p); }
+  for (const p of hits) setArtLive(p, on);
 }
+function setArtLive(p, on) { artLive.set(p.id, on); const el = artEls.get(p.id); if (el) artLook(el, p); }
 const selectedArt = () => artShown?.art?.find((p) => p.id === artSel) || null;
 function drawArtSel() {
   const p = selectedArt(), el = p && artEls.get(p.id);
@@ -1641,10 +2102,11 @@ function drawArtSel() {
   artSelEl.hidden = false;
   Object.assign(artSelEl.style, { left: p.x * 100 + '%', top: p.y * 100 + '%', width: p.w * 100 + '%', height: el.offsetHeight + 'px', transform: `translate(-50%, -50%) rotate(${p.rot || 0}deg)` });
 }
-function selectArt(id) {
+function selectArt(id) { // on the stage: the explorer follows
   artSel = id;
   drawArtSel();
-  renderArtPanel();
+  if (id) selectLayer('a:' + id);
+  else if (tl.sel?.startsWith('a:')) selectLayer(null);
 }
 /** Changed a piece's place or size: draw it, and save soon. */
 let artSaveT = 0;
@@ -1664,20 +2126,21 @@ function addArt(file, at = {}) {
   let w = 0.25;
   if (f.w && f.h) w = Math.min(w, (0.5 * SH * (f.w / f.h)) / SW);
   const p = { id: uid(), file, x: at.x ?? 0.5, y: at.y ?? 0.5, w: +w.toFixed(4), rot: 0, flip: false };
+  if (at.t > 0.04) p.in = r1(at.t);
   scene.art = [...(scene.art || []), p];
-  scene.layers = [...sceneLayers(scene).map((L) => L.key).filter((k) => k !== 'a:' + p.id), 'a:' + p.id]; // in front
+  placeLayer(scene, 'a:' + p.id, at.pos); // in front, unless it was dropped between layers
   save();
   showArt(scene, { fade: 200 });
+  renderTimeline();
   selectArt(p.id);
 }
 function removeArt(id, sc = artShown) {
   if (!sc?.art) return;
   sc.art = sc.art.filter((p) => p.id !== id);
   sc.layers = (sc.layers || []).filter((k) => k !== 'a:' + id);
-  if (artSel === id) artSel = null;
+  if (artSel === id) { artSel = null; if (tl.sel === 'a:' + id) tl.sel = null; }
   save();
-  if (sc === artShown) showArt(sc);
-  renderArtPanel();
+  if (sc === artShown) { showArt(sc); renderTimeline(); renderDetail(); }
 }
 /** dir +1: one layer nearer the front; -1: one further back; 'front' / 'back': all the way. */
 function moveLayer(key, dir) {
@@ -1691,7 +2154,7 @@ function moveLayer(key, dir) {
   scene.layers = order;
   save();
   showArt(scene);
-  renderArtPanel();
+  renderTimeline();
 }
 
 // on the stage: drag to move, the corner handle resizes (about the centre), the round handle turns it
@@ -1728,7 +2191,12 @@ function artDrag(e, mode) {
 actorsEl.addEventListener('pointerdown', (e) => {
   if (running || e.button !== 0) return;
   const img = e.target.closest('.stage-art');
-  if (!img) { if (artSel) selectArt(null); return; }
+  if (!img) { // a puppet selects its layer (and its script); empty stage deselects
+    const who = [...actors.values()].find((a) => a.wrap.contains(e.target));
+    if (who && laneOf(scene, who.cast.id)) selectLayer('p:' + who.cast.id);
+    else if (artSel) selectArt(null);
+    return;
+  }
   if (artSel !== img.dataset.id) selectArt(img.dataset.id);
   artDrag(e, 'move');
 });
@@ -1746,63 +2214,47 @@ document.addEventListener('keydown', (e) => {
 });
 // drop a drawing from the library onto the stage
 const ART_MIME = 'application/x-edgar-art';
-stageFrame.addEventListener('dragover', (e) => { if (!running && [...e.dataTransfer.types].includes(ART_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; stageFrame.classList.add('art-drop'); } });
+stageFrame.addEventListener('dragover', (e) => { if (!running && [ART_MIME, PUPPET_MIME].some((m) => e.dataTransfer.types.includes(m))) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; stageFrame.classList.add('art-drop'); } });
 stageFrame.addEventListener('dragleave', (e) => { if (!stageFrame.contains(e.relatedTarget)) stageFrame.classList.remove('art-drop'); });
 stageFrame.addEventListener('drop', (e) => {
   stageFrame.classList.remove('art-drop');
-  const file = e.dataTransfer.getData(ART_MIME);
-  if (!file || running) return;
+  const file = e.dataTransfer.getData(ART_MIME), who = e.dataTransfer.getData(PUPPET_MIME);
+  if (running) return;
+  if (who) { e.preventDefault(); addPuppetToScene(who); return; }
+  if (!file) return;
   e.preventDefault();
   const r = stageEl.getBoundingClientRect();
   addArt(file, { x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4) });
 });
 
-// the Art tab: this scene's layers, the selected piece, and the library
-function renderArtPanel() { renderArtLayers(); renderArtProps(); renderArtGrid(); }
-function renderArtLayers() {
-  const ul = $('#art-layers');
-  ul.innerHTML = '';
-  if (!scene) { ul.innerHTML = '<li class="lay-empty">No scene selected.</li>'; return; }
-  const layers = sceneLayers(scene).reverse(); // front first
-  if (!(scene.art || []).length) {
-    const li = document.createElement('li'); li.className = 'lay-empty';
-    li.textContent = 'No art in this scene yet: add some from the library below.';
-    ul.appendChild(li);
+// the Art tab: the puppets and the library (a scene's layers are in the timeline); a selected piece's properties are in the timeline's details
+function renderArtPanel() { renderPuppetTiles(); renderArtGrid(); }
+function renderPuppetTiles() {
+  const grid = $('#puppet-grid');
+  grid.innerHTML = '';
+  for (const c of comp.cast) {
+    const t = document.createElement('div');
+    t.className = 'art-tile puppet-tile'; t.tabIndex = 0; t.draggable = true;
+    t.title = `${c.name}: click to put it in this scene, or drag it onto the stage or the timeline`;
+    t.innerHTML = '<i class="tile-dot"></i><span class="bg-name"></span>';
+    t.firstChild.style.background = puppetColour(c); t.lastChild.textContent = c.name;
+    t.onclick = () => addPuppetToScene(c.id);
+    t.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addPuppetToScene(c.id); } };
+    t.ondragstart = (e) => { e.dataTransfer.setData(PUPPET_MIME, c.id); e.dataTransfer.effectAllowed = 'copy'; };
+    grid.appendChild(t);
   }
-  layers.forEach((L, i) => {
-    const li = document.createElement('li');
-    const btn = (txt, title, fn, off) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: txt, title, disabled: !!off }); b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
-    if (L.kind === 'art') {
-      const f = artFile(L.art.file);
-      li.className = L.art.id === artSel ? 'sel' : '';
-      const img = Object.assign(document.createElement('img'), { className: 'lay-thumb', src: f?.url || '', alt: '' });
-      const name = document.createElement('span'); name.className = 'lay-name'; name.textContent = artName(L.art);
-      if (!f) name.insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
-      else if (L.art.hidden) name.insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
-      li.append(img, name);
-      li.onclick = () => selectArt(L.art.id);
-    } else {
-      li.className = 'puppet';
-      const dot = document.createElement('span'); dot.className = 'lay-dot';
-      dot.innerHTML = '<i></i>'; dot.firstChild.style.background = `hsl(${25 + (L.cast.hue || 0)} 80% 52%)`;
-      const name = document.createElement('span'); name.className = 'lay-name'; name.textContent = L.cast.name; name.insertAdjacentHTML('beforeend', ' <small>puppet</small>');
-      li.append(dot, name);
-    }
-    li.append(
-      btn('▲', 'Bring forward (in front of the layer above)', () => moveLayer(L.key, +1), i === 0),
-      btn('▼', 'Send backward (behind the layer below)', () => moveLayer(L.key, -1), i === layers.length - 1),
-    );
-    if (L.kind === 'art') li.append(btn('✕', 'Remove from this scene', () => removeArt(L.art.id)));
-    ul.appendChild(li);
-  });
 }
+/** The selected piece of art, in the timeline's details: when it is in the scene, size, turn, flip, front and back. */
 function renderArtProps() {
   const box = $('#art-props');
-  const p = scene && artShown === scene ? selectedArt() : null;
+  const p = scene && artShown === scene && tl.sel === 'a:' + artSel ? selectedArt() : null;
   box.hidden = !p;
   if (!p) { box.innerHTML = ''; return; }
   const pct = (v) => Math.round(v * 100);
   box.innerHTML = `
+    <div class="span3 art-name"><b></b></div>
+    <label for="tl-in">In</label><input id="tl-in" type="number" min="0" step="0.1"><span>s</span>
+    <label for="tl-out">Out</label><input id="tl-out" type="number" min="0" step="0.1" placeholder="end"><span>s</span>
     <label for="art-w">Size</label><input id="art-w" type="range" min="2" max="150" step="1"><span id="art-w-out"></span>
     <label for="art-r">Turn</label><input id="art-r" type="range" min="-180" max="180" step="1"><span id="art-r-out"></span>
     <div class="span3"><label class="check"><input type="checkbox" id="art-flip"> Flip</label>
@@ -1810,14 +2262,23 @@ function renderArtProps() {
     <div class="span3">
       <button type="button" id="art-front">To front</button><button type="button" id="art-back">To back</button><button type="button" id="art-centre">Centre</button>
       <button type="button" id="art-copy" title="Put this piece, where it is, into every scene that doesn't have it">Copy to all scenes</button></div>`;
+  $('.art-name b', box).textContent = artName(p);
   const w = $('#art-w'), r = $('#art-r');
   const out = () => { $('#art-w-out').textContent = pct(p.w) + '%'; $('#art-r-out').textContent = Math.round(p.rot || 0) + '°'; };
   w.value = pct(p.w); r.value = Math.round(p.rot || 0); $('#art-flip').checked = !!p.flip; out();
+  $('#tl-in').value = spanIn(p); $('#tl-out').value = p.out > 0 ? +p.out : '';
+  const span = () => {
+    const a = Math.max(0, parseFloat($('#tl-in').value) || 0), o = parseFloat($('#tl-out').value);
+    if (a > 0) p.in = r1(a); else delete p.in;
+    if (o > a) p.out = r1(o); else delete p.out;
+    save(); renderTimeline(); applyPresence();
+  };
+  $('#tl-in').onchange = span; $('#tl-out').onchange = span;
   w.oninput = () => { p.w = +w.value / 100; artChanged(p, { panel: false }); out(); };
   r.oninput = () => { p.rot = +r.value; artChanged(p, { panel: false }); out(); };
   $('#art-flip').onchange = (e) => { p.flip = e.target.checked; artChanged(p, { panel: false }); };
   $('#art-hidden').checked = !!p.hidden;
-  $('#art-hidden').onchange = (e) => { if (e.target.checked) p.hidden = true; else delete p.hidden; artChanged(p, { panel: false }); const el = artEls.get(p.id); if (el) artLook(el, p); renderArtLayers(); };
+  $('#art-hidden').onchange = (e) => { if (e.target.checked) p.hidden = true; else delete p.hidden; artChanged(p, { panel: false }); const el = artEls.get(p.id); if (el) artLook(el, p); renderTimeline(); };
   $('#art-front').onclick = () => moveLayer('a:' + p.id, 'front');
   $('#art-back').onclick = () => moveLayer('a:' + p.id, 'back');
   $('#art-centre').onclick = () => { p.x = 0.5; p.y = 0.5; artChanged(p); };
@@ -1825,7 +2286,8 @@ function renderArtProps() {
     let n = 0;
     for (const sc of comp.scenes) {
       if (sc === scene || (sc.art || []).some((q) => q.id === p.id)) continue;
-      sc.art = [...(sc.art || []), { ...p }]; // the same id: it stays put (or glides) from scene to scene
+      const { in: _in, out: _out, ...copy } = p; // where it is in the scene's time belongs to this scene
+      sc.art = [...(sc.art || []), copy]; // the same id: it stays put (or glides) from scene to scene
       const key = 'a:' + p.id, here = sceneLayers(scene).map((L) => L.key);
       sc.layers = sceneLayers(sc).map((L) => L.key).filter((k) => k !== key);
       // the same place in the stack as here: in front of whatever is just behind it in this scene
@@ -1874,7 +2336,7 @@ function renderArtGrid() {
 async function loadArt() {
   try { const r = await fetch('/api/art'); artFiles = r.ok ? await r.json() : []; } catch { artFiles = []; }
   if (artShown) showArt(artShown);
-  renderArtPanel();
+  renderArtPanel(); renderTimeline();
   palette.render(); laneEds.forEach((x) => x.ed.refresh());
 }
 $('#btn-art-upload').onclick = () => $('#art-file').click();
@@ -2222,4 +2684,4 @@ loadBackgrounds();
 loadArt();
 loadSounds();
 loadElevenVoices();
-window.theatre = { lanesFromText, playScene, selectScene, get comp() { return comp; }, actors, run, present, stopAll, resetStage, setBackground, audio };
+window.theatre = { lanesFromText, playScene, tl, get scene() { return scene; }, selectScene, get comp() { return comp; }, actors, run, present, stopAll, resetStage, setBackground, audio };

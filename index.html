@@ -44,15 +44,31 @@
       <span id="tts-cache" class="tts-cache"><span id="tts-last"></span> <span id="tts-cache-info"></span> <a href="#" id="btn-tts-clear">Clear audio cache</a></span>
     </div>
 
-    <div class="scene-editor">
-      <div class="editor-head">
+    <div class="scene-editor timeline" id="timeline">
+      <div class="editor-head tl-head">
         <span class="scene-num" id="scene-num"></span>
         <input id="scene-name" class="scene-title" type="text" placeholder="Name this scene…" spellcheck="false" autocomplete="off" />
         <span id="scene-trigger-badge" class="trigger-badge"></span>
-        <button id="btn-lane-add" class="small" title="Give another puppet a lane in this scene">+ Puppet</button>
+        <span class="tl-run" title="How long the scene runs. Auto: until its scripts finish (and never before the last in / out time). Or drag the end marker on the ruler.">
+          <label for="tl-duration">Run time</label>
+          <input id="tl-duration" type="number" min="0.5" max="3600" step="0.5"><span>s</span>
+          <label class="check"><input type="checkbox" id="tl-auto"> Auto</label>
+        </span>
+        <span id="tl-timecode" class="tl-timecode" title="Playhead / run time">0:00.0</span>
+        <label class="tl-zoom" title="Zoom the timeline">Zoom <input id="tl-zoom" type="range" min="10" max="240" step="5"></label>
+        <button id="btn-tl-fit" class="small" title="Fit the whole scene in the panel">Fit</button>
+        <button id="btn-lane-add" class="small" title="Put another cast member in this scene (or drag one in from the Art tab or the Cast tab)">+ Puppet</button>
+        <button id="btn-art-add" class="small" title="Put a drawing from the art library in this scene (or drag one in from the Art tab)">+ Art</button>
       </div>
-      <div id="lanes" class="lanes"></div>
-      <div id="palette" title="Drag an action into a puppet's lane, or click one to add it at the cursor. Type [ for the full list. A Cast chip [after Name] waits until that puppet finishes what it is doing. Click an action in a lane to change or remove it."></div>
+      <div class="tl-body">
+        <div class="tl-scroll" id="tl-scroll"><div class="tl-grid" id="tl-grid"></div></div>
+        <div class="tl-detail" id="tl-detail">
+          <div id="lanes" class="lanes"></div>
+          <div id="art-props" class="art-props" hidden></div>
+          <p id="tl-hint" class="hint" hidden></p>
+          <div id="palette" title="Drag an action into the script, or click one to add it at the cursor. Type [ for the full list. A Cast chip [after Name] waits until that puppet finishes what it is doing. Click an action in the script to change or remove it."></div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -126,16 +142,15 @@
     </div>
 
     <div class="insp-body" data-tab="art" hidden>
-      <h4>In this scene <span class="h-note">front to back</span></h4>
-      <ul id="art-layers" class="art-layers"></ul>
-      <div id="art-props" class="art-props"></div>
+      <h4>Puppets <span class="h-note">click or drag into the scene</span></h4>
+      <div id="puppet-grid" class="art-grid"></div>
       <h4>Art library</h4>
       <div id="art-grid" class="art-grid"></div>
       <div class="row">
         <button id="btn-art-upload">Upload art…</button>
         <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/webp,image/gif" multiple hidden />
       </div>
-      <p class="hint">SVG drawings (or PNG / WebP / GIF with a transparent background). Click one, or drag it onto the stage, to add it to this scene. On the stage, drag art to move it; the corner handle resizes it and the round handle turns it. Arrow keys nudge it, Delete removes it. ▲ ▼ move a layer in front of or behind the others, puppets included.</p>
+      <p class="hint">SVG drawings (or PNG / WebP / GIF with a transparent background). Click one, or drag it onto the stage or the timeline, to add it to this scene. The scene editor under the stage lists the scene's layers (drag a row to change what is in front) and when each one is in the scene. On the stage, drag art to move it; the corner handle resizes it and the round handle turns it. Arrow keys nudge it, Delete removes it.</p>
     </div>
 
     <div class="insp-body" data-tab="live" hidden>
