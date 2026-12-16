@@ -283,16 +283,59 @@ kbd { font: 11px ui-monospace, Menlo, monospace; padding: 0 4px; border: 1px sol
 .comp-name:focus { border-color: var(--accent); outline: none; background: #fff; }
 .save-status { color: var(--muted); font-size: 12px; }
 
-/* three areas: work (preview + editor), inspector, composer */
-.builder { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "work insp" "comp comp"; }
-.work { grid-area: work; min-height: 0; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
-/* the preview takes whatever height is left, so the editor and palette always stay in view */
-.work .stage-frame { flex: 1 1 0; min-height: clamp(150px, 28vh, 230px); max-height: 640px; border-radius: 10px; }
+/* the dock: panels (.panel, in .dock-layer) sit over the empty slots of the skeleton (.dock-tree) that dock.js renders */
+.builder { flex: 1; min-height: 0; position: relative; }
+.dock-tree { position: absolute; inset: 0; display: flex; padding: 6px; }
+.dock-split { display: flex; min-width: 0; min-height: 0; }
+.dock-split.d-row { flex-direction: row; }
+.dock-split.d-col { flex-direction: column; }
+.dock-group { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 9px; background: #fff; overflow: hidden; }
+.dock-slot { flex: 1; min-height: 0; }
+.dock-head { flex: none; height: 34px; display: flex; align-items: stretch; gap: 2px; padding: 0 4px 0 2px; background: #faf4ec; border-bottom: 1px solid var(--line); user-select: none; cursor: grab; }
+.dock-group.collapsed .dock-head { border-bottom: 0; }
+.dock-tabs { flex: 1; min-width: 0; display: flex; overflow: hidden; }
+.dock-tab { padding: 0 11px; display: flex; align-items: center; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); white-space: nowrap; border-bottom: 2px solid transparent; cursor: grab; }
+.dock-tab.active { color: var(--ink); border-bottom-color: var(--accent); }
+.dock-tab:not(.active):hover { color: var(--ink); }
+.dock-btn { align-self: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); font-size: 14px; line-height: 1; }
+.dock-btn:hover { background: #f0e3d3; color: var(--ink); }
+.dock-head.rail { height: auto; flex: 1; flex-direction: column; padding: 4px 0; border: 0; cursor: pointer; }
+.dock-head.rail .dock-tabs { flex-direction: column; order: 2; align-items: center; }
+.dock-head.rail .dock-tab { writing-mode: vertical-rl; padding: 10px 0; border: 0; cursor: pointer; }
+.dock-head.rail .dock-tab.active { color: var(--accent); }
+.dock-head.rail .dock-btn { order: 1; align-self: center; }
+.dock-head.rail .dock-fold { order: 0; }
+.dock-group.collapsed:not(:has(.rail)) .dock-head { cursor: pointer; }
+.dock-gutter { flex: none; position: relative; z-index: 2; }
+.dock-gutter.d-row { width: 6px; cursor: col-resize; }
+.dock-gutter.d-col { height: 6px; cursor: row-resize; }
+.dock-gutter.off { display: none; }
+.dock-gutter::after { content: ''; position: absolute; border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity .12s; }
+.dock-gutter.d-row::after { left: 2px; right: 2px; top: 0; bottom: 0; }
+.dock-gutter.d-col::after { top: 2px; bottom: 2px; left: 0; right: 0; }
+.dock-gutter:hover::after, .dock-gutter.drag::after { opacity: .55; }
+.dock-empty { margin: auto; color: var(--muted); }
+.dock-layer { position: absolute; inset: 0; pointer-events: none; } /* no transform / contain here: the full-screen stage is position: fixed inside a panel */
+.panel { position: absolute; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; pointer-events: auto; background: var(--bg); border-radius: 0 0 8px 8px; }
+.panel { visibility: hidden; } /* until the dock has put it in place */
+.dock.ready .panel { visibility: visible; }
+.panel.off { display: none; }
+.dock.ready .panel.bg { visibility: hidden; pointer-events: none; }
+.panel[data-panel=preview] { padding: 8px 10px; gap: 8px; }
+.panel[data-panel=timeline] { overflow: auto; padding: 8px 10px; }
+.panel.inspector, .panel.composer { background: #fff; }
+.dock-drop { position: absolute; z-index: 40; pointer-events: none; border: 2px solid var(--accent); border-radius: 9px; background: rgba(236, 124, 35, .16); transition: left .08s, top .08s, width .08s, height .08s; }
+.dock-drop.tab { border-style: dashed; background: rgba(236, 124, 35, .1); }
+.dock-ghost { position: fixed; z-index: 90; padding: 4px 10px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; pointer-events: none; box-shadow: 0 6px 18px rgba(60, 30, 10, .25); }
+body.dock-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+body.dock-dragging .panel { pointer-events: none; }
+/* the preview takes whatever height is left; the stage inside it stays 16:9 */
+.panel[data-panel=preview] .stage-frame { flex: 1 1 0; min-height: 0; border-radius: 10px; }
 .transport { flex: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .transport .check { margin: 0 0 0 6px; }
 .tts-cache { color: var(--muted); font-size: 12px; }
 .tts-cache a { color: var(--muted); }
-.scene-editor { flex: none; }
+.scene-editor { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 320px; container-type: size; }
 .scene-num { flex: none; font-size: 12px; font-weight: 700; color: #fff; background: var(--accent); border-radius: 999px; padding: 2px 9px; }
 .scene-title { flex: 1; min-width: 0; font: inherit; font-size: 18px; font-weight: 700; color: var(--ink); padding: 3px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; }
 .scene-title:hover { border-color: var(--line); }
@@ -324,8 +367,9 @@ kbd { font: 11px ui-monospace, Menlo, monospace; padding: 0 4px; border: 1px sol
 .tl-timecode { flex: none; min-width: 9.5ch; font: 600 13px ui-monospace, Menlo, monospace; color: var(--ink); text-align: right; }
 .tl-zoom { color: var(--muted); font-size: 12px; }
 .tl-zoom input { width: 80px; }
-.tl-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 1fr); gap: 8px; height: clamp(190px, 38vh, 270px); min-height: 150px; max-height: 70vh; resize: vertical; overflow: hidden; }
-.tl-scroll { min-width: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; position: relative; }
+/* the grid (explorer + ruler + bars) takes the full width and the height its rows need; the selected layer's details go under it and take the rest */
+.tl-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.tl-scroll { flex: 0 1 auto; min-height: 118px; max-height: 58cqh; min-width: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; position: relative; }
 .tl-grid { display: grid; width: max-content; min-width: 100%; position: relative; }
 .tl-grid > .hint { grid-column: 1 / -1; }
 .tl-corner, .tl-ruler { position: sticky; top: 0; z-index: 4; background: #faf4ec; border-bottom: 1px solid var(--line); }
@@ -368,7 +412,9 @@ kbd { font: 11px ui-monospace, Menlo, monospace; padding: 0 4px; border: 1px sol
 .tl-name.drop-before, .tl-track.drop-before { box-shadow: inset 0 3px 0 var(--accent); }
 .tl-name.drop-after, .tl-track.drop-after { box-shadow: inset 0 -3px 0 var(--accent); }
 .timeline.drop .tl-scroll { outline: 3px dashed var(--accent); outline-offset: -3px; }
-.tl-detail { min-width: 0; overflow-y: auto; padding-right: 2px; }
+.tl-detail { flex: 1 1 0; min-height: 0; min-width: 0; overflow-y: auto; padding-right: 2px; }
+.tl-body.nosel .tl-scroll { flex: 1 1 auto; max-height: none; } /* nothing selected: just a hint, and the timeline gets the room */
+.tl-body.nosel .tl-detail { flex: none; overflow: visible; }
 .tl-detail .lanes { max-height: none; overflow: visible; }
 .tl-detail .art-props { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; margin: 0; }
 .tl-detail .hint { margin: 4px 2px; }
@@ -376,10 +422,9 @@ kbd { font: 11px ui-monospace, Menlo, monospace; padding: 0 4px; border: 1px sol
 .tl-field { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; margin: 0; }
 .tl-field input { width: 62px; padding: 2px 5px; }
 .lane-head { flex-wrap: wrap; }
-@media (max-width: 1100px) { .tl-body { grid-template-columns: minmax(0, 1fr); height: 420px; } }
 
 /* inspector */
-.inspector { grid-area: insp; min-height: 0; display: flex; flex-direction: column; background: #fff; border-left: 1px solid var(--line); }
+.inspector { min-height: 0; }
 .insp-tabs { flex: none; display: flex; gap: 2px; padding: 8px 8px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .insp-tabs button { border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: none; color: var(--muted); padding: 6px 10px; margin-bottom: -1px; white-space: nowrap; }
 .insp-tabs button.active { color: var(--ink); background: #fff; border-color: var(--line); font-weight: 650; }
@@ -411,11 +456,10 @@ label.radio input[type=number] { width: 64px; padding: 2px 5px; }
 .insp-body .bg-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
 
 /* composer */
-.composer { grid-area: comp; border-top: 1px solid var(--line); background: #fff; min-width: 0; }
-.composer-head { display: flex; align-items: center; gap: 8px; padding: 6px 14px; }
+.composer { min-width: 0; }
+.composer-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px 6px; }
 .composer-head .hint { margin: 0; }
-.col-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-.composer-scroll { overflow-x: auto; padding: 2px 14px 10px; }
+.composer-scroll { flex: 1; min-height: 0; overflow: auto; padding: 2px 14px 10px; }
 .scene-row { display: flex; gap: var(--gap, 14px); align-items: stretch; }
 .scene-card { flex: none; width: var(--card-w, 168px); height: 92px; display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 10px; background: #fffcf8; cursor: pointer; position: relative; user-select: none; }
 .scene-card:hover { border-color: #e9b98d; }
@@ -424,7 +468,7 @@ label.radio input[type=number] { width: 64px; padding: 2px 5px; }
 .scene-card.dragging { opacity: .4; }
 .scene-card.drop-before::before, .scene-card.drop-after::after { content: ''; position: absolute; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: var(--accent); }
 .scene-card.drop-before::before { left: -9px; }
-.scene-card.drop-after::after { right: -9px; }
+.scene-card.drop-after::after { right: -9px; top: 0; bottom: 0; }
 .sc-top { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
 .sc-num { flex: none; font-size: 11px; font-weight: 700; color: var(--muted); }
 .sc-name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -432,7 +476,7 @@ label.radio input[type=number] { width: 64px; padding: 2px 5px; }
 .sc-trig { font-size: 11px; color: #6f5d4d; }
 .scene-add { flex: none; width: 52px; font-size: 22px; color: var(--muted); border-style: dashed; border-radius: 10px; }
 .track-lanes { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-.track-lane { position: relative; height: 24px; background: repeating-linear-gradient(90deg, #f6eee5 0 calc(var(--card-w, 168px)), transparent 0 calc(var(--card-w, 168px) + 14px)); border-radius: 6px; }
+.track-lane { position: relative; height: 24px; background: repeating-linear-gradient(90deg, #f6eee5 0 var(--card-w, 168px), transparent 0 calc(var(--card-w, 168px) + var(--gap, 14px))); border-radius: 6px; }
 .track-bar { position: absolute; top: 0; height: 24px; display: flex; align-items: center; border-radius: 6px; background: #6141b8; color: #fff; font-size: 12px; cursor: pointer; overflow: hidden; }
 .track-bar.active { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #6141b8; }
 .track-bar.missing { background: #9a8f86; }
@@ -440,6 +484,20 @@ label.radio input[type=number] { width: 64px; padding: 2px 5px; }
 .grip { flex: none; width: 10px; align-self: stretch; cursor: ew-resize; background: rgba(255, 255, 255, .25); }
 .grip:hover { background: rgba(255, 255, 255, .5); }
 .lane-empty { color: var(--muted); font-size: 12px; padding: 2px 0; }
+/* narrow panel (docked left / right): the cards stack, the tracks are columns beside them */
+.composer.vert .composer-scroll { display: flex; align-items: flex-start; gap: 10px; }
+.composer.vert #composer-hint, .composer.vert .lane-empty { display: none; }
+.composer.vert .scene-row { flex: 1; min-width: 0; flex-direction: column; }
+.composer.vert .scene-card { width: auto; }
+.composer.vert .scene-add { width: auto; height: 34px; }
+.composer.vert .scene-card.drop-before::before, .composer.vert .scene-card.drop-after::after { left: 0; right: 0; width: auto; height: 3px; }
+.composer.vert .scene-card.drop-before::before { top: -6px; }
+.composer.vert .scene-card.drop-after::after { top: auto; bottom: -6px; right: 0; }
+.composer.vert .track-lanes { flex: none; flex-direction: row; margin-top: 0; }
+.composer.vert .track-lane { width: 24px; background: repeating-linear-gradient(180deg, #f6eee5 0 var(--card-h, 92px), transparent 0 calc(var(--card-h, 92px) + var(--gap, 8px))); }
+.composer.vert .track-bar { left: 0; width: 24px; height: auto; flex-direction: column; }
+.composer.vert .grip { width: auto; height: 10px; cursor: ns-resize; }
+.composer.vert .tb-name { writing-mode: vertical-rl; padding: 6px 0; }
 
 /* while a run is going in the preview */
 .show-hud { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: none; justify-content: space-between; align-items: center; padding: 6px 10px; font-size: 12px; color: rgba(255, 255, 255, .85); background: linear-gradient(transparent, rgba(0, 0, 0, .35)); pointer-events: none; }
@@ -458,9 +516,6 @@ body.presenting .stage-frame:hover .show-hud { opacity: 1; }
 body.presenting .stage-frame { cursor: none; }
 body.presenting .stage-frame:hover { cursor: default; }
 
-@media (max-width: 980px) {
-  .builder { grid-template-columns: minmax(0, 1fr) 300px; }
-}
 
 /* following along while a scene plays */
 ::highlight(scene-now) { background-color: #ffd98a; color: inherit; }

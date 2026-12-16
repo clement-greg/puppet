@@ -18,13 +18,16 @@
   </div>
   <span id="save-status" class="save-status"></span>
   <span class="spacer"></span>
+  <button id="btn-layout" title="Show or hide panels, reset the layout. Drag a panel's title bar to dock it somewhere else.">Layout ▾</button>
   <button id="btn-present-here" title="Present from the selected scene (Shift+F5)">▶ From this scene</button>
   <button id="btn-present" class="primary" title="Present from the beginning (F5)">▶ Present</button>
 </header>
 
-<main class="builder">
-  <!-- ======================= preview + scene editor ======================= -->
-  <section class="work">
+<main class="builder dock" id="dock">
+ <div class="dock-tree" id="dock-tree"></div>
+ <div class="dock-layer" id="dock-layer">
+  <!-- ======================= preview ======================= -->
+  <section class="panel" data-panel="preview">
     <div class="stage-frame" id="stage-frame">
       <div class="stage" id="stage">
         <div class="bg-layer" id="bg-a"></div><div class="bg-layer" id="bg-b"></div>
@@ -43,7 +46,10 @@
       <span class="spacer"></span>
       <span id="tts-cache" class="tts-cache"><span id="tts-last"></span> <span id="tts-cache-info"></span> <a href="#" id="btn-tts-clear">Clear audio cache</a></span>
     </div>
+  </section>
 
+  <!-- ======================= scene editor ======================= -->
+  <section class="panel" data-panel="timeline">
     <div class="scene-editor timeline" id="timeline">
       <div class="editor-head tl-head">
         <span class="scene-num" id="scene-num"></span>
@@ -73,7 +79,7 @@
   </section>
 
   <!-- ======================= inspector ======================= -->
-  <aside class="inspector">
+  <section class="panel inspector" data-panel="inspector">
     <nav class="insp-tabs" id="insp-tabs">
       <button data-tab="scene" class="active">Scene</button>
       <button data-tab="cast">Cast</button>
@@ -129,7 +135,7 @@
         <button id="btn-audio-upload">Upload sound files…</button>
         <input id="audio-file-in" type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/aac,.mp3,.wav,.ogg,.m4a,.aac" multiple hidden />
       </div>
-      <p class="hint">Add a sound to the composition with "+ Track", then drag the ends of its bar in the composer to choose which scenes it plays under.</p>
+      <p class="hint">Add a sound to the composition with "+ Track", then drag the ends of its bar in the Scenes panel to choose which scenes it plays under.</p>
     </div>
 
     <div class="insp-body" data-tab="bg" hidden>
@@ -208,12 +214,11 @@
       <label>Audio file <input id="audio-file" type="file" accept="audio/*"></label>
       <div class="row"><button id="btn-mic">Use microphone</button></div>
     </div>
-  </aside>
+  </section>
 
-  <!-- ======================= composer ======================= -->
-  <section class="composer" id="composer">
+  <!-- ======================= scenes + audio tracks ======================= -->
+  <section class="panel composer" data-panel="scenes" id="composer">
     <div class="composer-head">
-      <span class="col-title">Composition</span>
       <button id="btn-scene-add" class="small primary">+ Scene</button>
       <button id="btn-track-add" class="small">+ Track</button>
       <span class="spacer"></span>
@@ -224,6 +229,7 @@
       <div class="track-lanes" id="track-lanes"></div>
     </div>
   </section>
+ </div>
 </main>
 
 <template id="puppet-template">

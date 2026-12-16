@@ -7,8 +7,9 @@
 //   cast         = puppets on the stage, each with a name, colour, ElevenLabs voice and home spot
 //   track        = a sound file that plays under a run of scenes (from one scene to another)
 //
-// The page is a builder (preview, scene editor, inspector, composer). Present puts the same stage full screen.
+// The page is a builder (preview, scene editor, inspector, scenes) in dockable panels (dock.js). Present puts the same stage full screen.
 import { createScriptEditor, createActionPalette } from './script-editor.js';
+import { initDock } from './dock.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -1125,7 +1126,9 @@ function renderTimeline() {
   const tickCss = [`rgba(60, 30, 0, .22) 0 1px, transparent 1px ${major * pps}px`];
   if (minor) tickCss.push(`rgba(60, 30, 0, .07) 0 1px, transparent 1px ${minor * pps}px`);
   for (let k = 0; k * major <= view + 1e-6; k++) {
-    const t = k * major, tick = el('tl-tick', ruler);
+    const t = k * major;
+    if (k && (view - t) * pps < 36) break; // a label this close to the end would stick out past the grid and make it scroll
+    const tick = el('tl-tick', ruler);
     tick.style.left = t * pps + 'px';
     tick.textContent = major < 1 ? t.toFixed(1) + 's' : `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
   }
@@ -1307,6 +1310,7 @@ function renderDetail() {
   box.innerHTML = '';
   $('#palette').hidden = L?.kind !== 'puppet';
   $('#tl-hint').hidden = !!L;
+  $('.tl-body').classList.toggle('nosel', !L);
   $('#tl-hint').textContent = !scene ? '' : tlRows().length ? 'Select a puppet in the scene explorer to script what it says and does, or a drawing to place and size it.' : 'Add a puppet or a drawing to the scene (drag one in, or use + Puppet and + Art), then select it to work on it.';
   if (L?.kind === 'art') { renderArtProps(); return; }
   $('#art-props').hidden = true;
@@ -1548,17 +1552,26 @@ $('#btn-scene-dup').onclick = () => duplicateScene();
 $('#btn-scene-del').onclick = () => deleteScene();
 
 // ---- the composer: scenes in order, and audio tracks under the scenes they span ----
-const CARD_W = 168, GAP = 14, STEP = CARD_W + GAP;
+// cards run along a row when the panel is wide (docked top / bottom) and down a column when it is narrow (docked left / right)
+const CARD_W = 168, CARD_H = 92, composerEl = $('#composer');
+let vert = false;
+const geo = () => (vert ? { len: CARD_H, gap: 8 } : { len: CARD_W, gap: 14 });
+function detectOrientation() { const w = composerEl.clientWidth; if (w) vert = vert ? w < 580 : w < 520; }
+new ResizeObserver(() => { const was = vert; detectOrientation(); if (vert !== was) renderComposer(); }).observe(composerEl);
 const clean = (text) => String(text).replace(/\[[^\]]*\]\s*/g, '').replace(/\s+/g, ' ').trim();
 const preview = (s) => { const ls = (s.lanes || []).filter((l) => clean(l.text)); return ls.length === 1 ? clean(ls[0].text) : ls.map((l) => `${castOf(l.who)?.name || '?'}: ${clean(l.text)}`).join(' · '); };
-let playingIndex = -1, selectedTrack = null;
+let playingIndex = -1, selectedTrack = null, dock = null; // dock: the panel layout (see start, at the end)
 function markPlaying(i) { playingIndex = i; $$('.scene-card').forEach((c, k) => c.classList.toggle('playing', k === i)); }
 
 function renderComposer() {
   const row = $('#scene-row');
   row.innerHTML = '';
-  row.style.setProperty('--card-w', CARD_W + 'px');
-  row.style.setProperty('--gap', GAP + 'px');
+  detectOrientation();
+  composerEl.classList.toggle('vert', vert);
+  composerEl.style.setProperty('--card-w', CARD_W + 'px');
+  composerEl.style.setProperty('--card-h', CARD_H + 'px');
+  composerEl.style.setProperty('--gap', geo().gap + 'px');
+  const before = (e, r) => (vert ? e.clientY < r.top + r.height / 2 : e.clientX < r.left + r.width / 2);
   comp.scenes.forEach((s, i) => {
     const card = document.createElement('div');
     card.className = 'scene-card' + (s === scene ? ' active' : '') + (i === playingIndex ? ' playing' : '');
@@ -1587,16 +1600,16 @@ function renderComposer() {
     card.addEventListener('dragover', (e) => {
       if (![...e.dataTransfer.types].includes('application/x-edgar-scene')) return;
       e.preventDefault();
-      const r = card.getBoundingClientRect(), before = e.clientX < r.left + r.width / 2;
+      const r = card.getBoundingClientRect(), bf = before(e, r);
       $$('.scene-card').forEach((c) => c.classList.remove('drop-before', 'drop-after'));
-      card.classList.add(before ? 'drop-before' : 'drop-after');
+      card.classList.add(bf ? 'drop-before' : 'drop-after');
     });
     card.addEventListener('drop', (e) => {
       const from = +e.dataTransfer.getData('application/x-edgar-scene');
       if (!Number.isFinite(from)) return;
       e.preventDefault();
-      const r = card.getBoundingClientRect(), before = e.clientX < r.left + r.width / 2;
-      let to = i + (before ? 0 : 1);
+      const r = card.getBoundingClientRect();
+      let to = i + (before(e, r) ? 0 : 1);
       const [moved] = comp.scenes.splice(from, 1);
       if (from < to) to--;
       comp.scenes.splice(to, 0, moved);
@@ -1616,14 +1629,15 @@ function renderComposer() {
 function renderTracks() {
   const lanes = $('#track-lanes');
   lanes.innerHTML = '';
-  const n = comp.scenes.length;
+  const n = comp.scenes.length, { len, gap } = geo(), step = len + gap;
+  const [at, along, coord] = vert ? ['top', 'height', 'clientY'] : ['left', 'width', 'clientX'];
   for (const t of comp.tracks) {
     const lane = document.createElement('div');
     lane.className = 'track-lane';
-    lane.style.width = Math.max(1, n) * STEP - GAP + 'px';
+    lane.style[along] = Math.max(1, n) * step - gap + 'px';
     const bar = document.createElement('div');
     bar.className = 'track-bar' + (t === selectedTrack ? ' active' : '') + (soundFiles.some((f) => f.file === t.file) ? '' : ' missing');
-    const place = ([a, b]) => { bar.style.left = a * STEP + 'px'; bar.style.width = (b - a + 1) * STEP - GAP + 'px'; };
+    const place = ([a, b]) => { bar.style[at] = a * step + 'px'; bar.style[along] = (b - a + 1) * step - gap + 'px'; };
     place(n ? audio.span(t) : [0, 0]);
     bar.innerHTML = `<span class="grip l" title="Drag: the scene it starts at"></span><span class="tb-name"></span><span class="grip r" title="Drag: the scene it ends after"></span>`;
     $('.tb-name', bar).textContent = `♪ ${t.name}${t.loop ? ' ⟳' : ''}`;
@@ -1634,9 +1648,9 @@ function renderTracks() {
       grip.addEventListener('pointerdown', (e) => {
         e.preventDefault(); e.stopPropagation();
         grip.setPointerCapture(e.pointerId);
-        const laneX = lane.getBoundingClientRect().left;
+        const laneX = lane.getBoundingClientRect()[at];
         const move = (ev) => {
-          const k = Math.max(0, Math.min(n - 1, Math.floor((ev.clientX - laneX + GAP / 2) / STEP)));
+          const k = Math.max(0, Math.min(n - 1, Math.floor((ev[coord] - laneX + gap / 2) / step)));
           let [a, b] = audio.span(t);
           if (side === 'l') a = Math.min(k, b); else b = Math.max(k, a);
           t.from = comp.scenes[a]?.id; t.to = comp.scenes[b]?.id;
@@ -1650,11 +1664,12 @@ function renderTracks() {
     lane.appendChild(bar);
     lanes.appendChild(lane);
   }
-  if (!comp.tracks.length) lanes.innerHTML = '<div class="lane-empty">No audio tracks. "+ Track" adds music or sound that plays under a run of scenes.</div>';
+  if (!comp.tracks.length) lanes.innerHTML = '<div class="lane-empty" title="Add music or sound that plays under a run of scenes">No audio tracks. "+ Track" adds music or sound that plays under a run of scenes.</div>';
 }
 
 // ---- inspector tabs ----
-function showTab(name) {
+function showTab(name, reveal = true) {
+  if (reveal) dock?.reveal('inspector');
   $$('#insp-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   $$('.insp-body').forEach((p) => { p.hidden = p.dataset.tab !== name; });
   remember('tab', name);
@@ -1897,7 +1912,7 @@ function addTrack(f) {
 function renderTrackEdit() {
   const box = $('#track-edit');
   const t = comp.tracks.includes(selectedTrack) ? selectedTrack : null;
-  if (!t) { box.innerHTML = comp.tracks.length ? '<p class="hint" style="margin-top:0">Click a track in the composer to change it.</p>' : ''; return; }
+  if (!t) { box.innerHTML = comp.tracks.length ? '<p class="hint" style="margin-top:0">Click a track in the Scenes panel to change it.</p>' : ''; return; }
   const [a, b] = audio.span(t);
   const opts = comp.scenes.map((s, i) => `<option value="${s.id}">${i + 1}. ${esc(s.name)}</option>`).join('');
   box.innerHTML = `
@@ -2549,7 +2564,7 @@ importIn.onchange = async () => {
       url.searchParams.set('v', Date.now());
       const next = link.cloneNode();
       next.href = url.href;
-      next.onload = () => { link.remove(); layoutActors(); };
+      next.onload = () => { link.remove(); layoutActors(); dock.sync(); };
       next.onerror = () => next.remove();
       link.after(next);
     }
@@ -2670,6 +2685,13 @@ function attachAutocomplete(ta, io) {
 }
 
 // ============================================ start ============================================
+dock = initDock({
+  root: $('#dock'), saved: settings.layout, save: (l) => remember('layout', l), menuAt,
+  locked: () => document.body.classList.contains('presenting'),
+  changed: () => { layoutActors(); drawArtSel(); }, // the stage may have a new size: puppets and the art selection follow it
+});
+$('#dock').classList.add('ready');
+$('#btn-layout').onclick = (e) => dock.menu(e.currentTarget);
 compName.value = comp.name;
 document.title = `${comp.name} – Edgar`;
 syncActors();
@@ -2677,7 +2699,7 @@ layoutActors();
 for (const a of actors.values()) a.goHome();
 liveUI.refresh();
 selectScene(comp.scenes.find((s) => s.id === settings.scene) || comp.scenes[0] || null);
-showTab(settings.tab && $(`#insp-tabs button[data-tab="${settings.tab}"]`) ? settings.tab : 'scene');
+showTab(settings.tab && $(`#insp-tabs button[data-tab="${settings.tab}"]`) ? settings.tab : 'scene', false);
 saveStatus.textContent = store.online ? 'All changes saved' : 'Server offline: saving in this browser';
 refreshCache();
 loadBackgrounds();
