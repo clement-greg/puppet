@@ -1,0 +1,68 @@
+/* Edgar's rig and the stage (the builder's own styles are in builder.css) */
+:root {
+  --bg: #fdf6ee;
+  --panel: #ffffff;
+  --ink: #2b1d12;
+  --muted: #8a7563;
+  --accent: #ec7c23;
+  --line: #ead9c6;
+}
+
+/* ---- the stage: always 16:9, so the preview and the show look the same ---- */
+.stage-frame { position: relative; container-type: size; display: grid; place-items: center; background: #1b130d; overflow: hidden; }
+.stage { position: relative; width: min(100cqw, calc(100cqh * 16 / 9)); aspect-ratio: 16 / 9; background: var(--bg); overflow: hidden; }
+.actors { position: absolute; inset: 0; z-index: 1; }
+/* one puppet: the wrapper moves, fades and scales; the SVG inside carries the colour */
+.actor { position: absolute; transform-origin: 50% 50%; will-change: transform; }
+.actor > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+/* ---- Rig parts ---- */
+/* Mouth frames */
+.m-int    { fill: #4b1a12; }
+.m-line   { fill: none; stroke: #754c24; stroke-width: 4.5; stroke-linejoin: round; stroke-linecap: round; }
+.m-line.thin { stroke-width: 3.5; }
+.m-crease { fill: none; stroke: #c25f16; stroke-width: 3; stroke-linecap: round; }
+.m-crease.thin { stroke-width: 2; }
+.m-lip    { fill: #f39545; stroke: #c25f16; stroke-width: 2; }
+.m-tongue { fill: #e45d7b; }
+.m-groove { fill: none; stroke: #c43d5c; stroke-width: 2.5; stroke-linecap: round; }
+.m-teeth  { fill: #fff; }
+.m-gap    { fill: none; stroke: #d9c8b4; stroke-width: 1.2; }
+
+.leg-line { fill: none; stroke: #f86832; stroke-width: 16; stroke-linecap: round; }
+
+/* draggable joint handles (edgar.showHandles(true)) */
+.rig-handle { fill: rgba(40, 120, 255, .55); stroke: #fff; stroke-width: 2; cursor: grab; }
+.rig-handle.end { fill: rgba(255, 60, 120, .6); }
+.rig-handle.held { stroke: #ffd400; stroke-width: 3; }
+.rig-handle:active { cursor: grabbing; }
+
+.eye-closed {
+  fill: none;
+  stroke: #754c24;
+  stroke-width: 4;
+  stroke-linecap: round;
+  display: none;
+}
+
+/* stage backgrounds: two layers that crossfade */
+.bg-layer { position: absolute; inset: 0; background: center / cover no-repeat; opacity: 0; transition: opacity .6s ease; pointer-events: none; z-index: 0; }
+.bg-layer.on { opacity: 1; }
+
+.smoke { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+.smoke span { position: absolute; border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle at 38% 35%, #fff 0%, #f1ede8 38%, rgba(214, 206, 198, .9) 62%, rgba(200, 192, 184, 0) 72%);
+  filter: blur(1px); }
+/* transporter beam */
+.beam { position: absolute; z-index: 3; pointer-events: none; transform-origin: 50% 50%; }
+.beam-col, .beam-scan { position: absolute; inset: 0; border-radius: 40% / 6%; }
+.beam-col {
+  background: linear-gradient(90deg, rgba(120, 210, 255, 0) 0%, rgba(120, 210, 255, .28) 18%, rgba(220, 248, 255, .55) 50%, rgba(120, 210, 255, .28) 82%, rgba(120, 210, 255, 0) 100%);
+  box-shadow: 0 0 40px 10px rgba(140, 220, 255, .35);
+  mix-blend-mode: screen;
+}
+.beam-scan {
+  background: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0) 0 7px, rgba(255, 255, 255, .35) 7px 9px);
+  mix-blend-mode: screen; opacity: .7;
+}
+.beam span { position: absolute; border-radius: 50%; background: #fff; box-shadow: 0 0 6px 2px rgba(160, 230, 255, .9); opacity: 0; }

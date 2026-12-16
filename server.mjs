@@ -1,0 +1,564 @@
+// Edgar's local server: serves the puppet page and proxies ElevenLabs TTS so the
+// API key never reaches the browser.
+//
+//   node --watch server.mjs    (reads ./.env — see .env.example; --watch restarts it when server.mjs changes)
+//
+// Hot reload: GET /api/livereload is an event stream. When index.html, a .js or a .css file next to this one
+// changes, open pages swap the stylesheet in place (CSS) or reload (everything else). LIVE_RELOAD=0 turns it off.
+//
+// POST /api/tts        { text, voice?, model? } → { audio_base64, alignment, normalized_alignment }
+// GET  /api/tts/status → { configured, voiceId, modelId }
+// GET  /api/voices     → voices available to the key (for the picker)
+// GET  /api/store      → { settings, scripts, customVoices }   PUT / PATCH (merge keys) / DELETE /api/store/<key>  (files in data/)
+// GET  /api/backgrounds → [{ name, file, kind, url }]   POST (raw image/video body, ?name=) adds   DELETE /api/backgrounds/<file>
+// GET  /api/audio       → [{ name, file, url }]         POST (raw sound file body, ?name=) adds    DELETE /api/audio/<file>
+// GET  /api/art         → [{ name, file, url, w, h }]   POST (raw SVG or PNG/WebP/GIF body, ?name=) adds   DELETE /api/art/<file>
+// GET  /api/tts/cache  → { entries, bytes, hits, misses, charsSaved }   DELETE clears it
+//   Every synthesized line is kept in .tts-cache/, so replays cost no credits.
+//
+// Uses ElevenLabs' /with-timestamps endpoint: along with the mp3 it returns the
+// start/end time of every character, which drives frame-accurate lip sync.
+// Defaults: model eleven_turbo_v2_5, mp3_44100_128, a per-request character cap,
+// and one retry on a transient failure.
+
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+
+// ---- tiny .env loader (no dependencies) ----
+const envFile = path.join(ROOT, '.env');
+if (fs.existsSync(envFile)) {
+  for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+}
+
+const PORT = +(process.env.PORT || 8123);
+const API_KEY = (process.env.ELEVENLABS_API_KEY || '').trim();
+const VOICE = (process.env.ELEVENLABS_VOICE || '').trim();
+const MODEL_OVERRIDE = (process.env.ELEVENLABS_MODEL || '').trim();
+
+const API = process.env.ELEVENLABS_API_BASE || 'https://api.elevenlabs.io/v1'; // override only for testing
+const DEFAULT_MODEL_ID = 'eleven_turbo_v2_5';
+const OUTPUT_FORMAT = 'mp3_44100_128';
+const MAX_TEXT_CHARS = 1500;
+const ATTEMPT_DEADLINE_MS = 15000;
+const CACHE_MAX = 100; // identical lines are not billed twice while the server runs
+
+// ---- voice string: <voiceId>[-<model>][-<speed>_<stability>_<similarity>] ----
+//   UgBBYS2sOqTuMpoF3BR0
+//   UgBBYS2sOqTuMpoF3BR0-1.0_0.5_0.75                (speed_stability_similarity)
+//   UgBBYS2sOqTuMpoF3BR0-turbo_v2_5-0.95_0.65_0.8
+const SETTINGS_SUFFIX = /(?:^|[-_])(\d+(?:\.\d+)?)_(\d+(?:\.\d+)?)_(\d+(?:\.\d+)?)$/;
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+function parseVoice(raw) {
+  const value = (raw || '').trim();
+  const dash = value.indexOf('-');
+  if (dash < 0) return { voiceId: value, modelId: null, settings: {} };
+  const voiceId = value.slice(0, dash);
+  let tail = value.slice(dash + 1);
+  const settings = {};
+  const m = tail.match(SETTINGS_SUFFIX);
+  if (m) {
+    settings.speed = clamp(parseFloat(m[1]), 0.7, 1.2);
+    settings.stability = clamp(parseFloat(m[2]), 0, 1);
+    settings.similarity_boost = clamp(parseFloat(m[3]), 0, 1);
+    tail = tail.slice(0, tail.length - m[0].length);
+  }
+  const model = tail.replace(/^[-_]+|[-_]+$/g, '');
+  return { voiceId, modelId: model ? (model.startsWith('eleven_') ? model : `eleven_${model}`) : null, settings };
+}
+
+const cache = new Map();
+
+// ---- disk cache: a line is paid for once, then replayed from .tts-cache/ forever ----
+// Keyed by voice + model + settings + exact text, so a different voice or model is a new line.
+// The folder starts with a dot, so the static server never serves it.
+const CACHE_DIR = process.env.TTS_CACHE_DIR || path.join(ROOT, '.tts-cache');
+const stats = { hits: 0, misses: 0, charsSaved: 0 };
+const cacheFile = (key) => path.join(CACHE_DIR, key + '.json');
+function diskGet(key) {
+  try { return JSON.parse(fs.readFileSync(cacheFile(key), 'utf8')); } catch { return null; }
+}
+function diskPut(key, entry) {
+  try {
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+    const tmp = cacheFile(key) + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(entry));
+    fs.renameSync(tmp, cacheFile(key)); // never leave a half-written entry
+  } catch (e) { console.warn('[tts] could not write cache:', e.message); }
+}
+function cacheInfo() {
+  let entries = 0, bytes = 0;
+  try {
+    for (const f of fs.readdirSync(CACHE_DIR)) {
+      if (!f.endsWith('.json')) continue;
+      entries++;
+      bytes += fs.statSync(path.join(CACHE_DIR, f)).size;
+    }
+  } catch { /* no cache yet */ }
+  return { entries, bytes, ...stats };
+}
+
+async function synthesize(text, voiceStr, modelStr) {
+  const voice = parseVoice(voiceStr || VOICE);
+  if (!API_KEY || !voice.voiceId) {
+    const err = new Error('ElevenLabs is not configured: set ELEVENLABS_API_KEY and ELEVENLABS_VOICE in .env');
+    err.status = 503;
+    throw err;
+  }
+  const spoken = String(text || '').trim().slice(0, MAX_TEXT_CHARS);
+  if (!spoken) { const e = new Error('text is required'); e.status = 400; throw e; }
+  const modelId = modelStr || MODEL_OVERRIDE || voice.modelId || DEFAULT_MODEL_ID;
+  const body = {
+    text: spoken,
+    model_id: modelId,
+    ...(Object.keys(voice.settings).length ? { voice_settings: voice.settings } : {}),
+  };
+
+  const key = crypto.createHash('sha1').update(JSON.stringify([voice.voiceId, body])).digest('hex');
+  const hit = cache.get(key) || diskGet(key);
+  if (hit) {
+    cache.set(key, hit);
+    stats.hits++; stats.charsSaved += spoken.length;
+    console.log(`[tts] cache hit (${spoken.length} chars, no credits)`);
+    return { ...hit, cached: true };
+  }
+  stats.misses++;
+
+  const attempt = async () => {
+    const res = await fetch(`${API}/text-to-speech/${encodeURIComponent(voice.voiceId)}/with-timestamps?output_format=${OUTPUT_FORMAT}`, {
+      method: 'POST',
+      headers: { 'xi-api-key': API_KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(ATTEMPT_DEADLINE_MS),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      const e = new Error(`ElevenLabs ${res.status}: ${detail.slice(0, 300)}`);
+      e.status = res.status;
+      throw e;
+    }
+    return res.json();
+  };
+
+  let data;
+  try {
+    data = await attempt();
+  } catch (e) {
+    // retry once on a stall / network failure / 5xx; a 4xx is our request or key
+    if (typeof e.status === 'number' && e.status < 500) throw e;
+    console.warn(`[tts] attempt failed (${e.status ?? e.name}); retrying once`);
+    data = await attempt();
+  }
+  const out = { audio_base64: data.audio_base64, alignment: data.alignment, normalized_alignment: data.normalized_alignment };
+  cache.set(key, out);
+  diskPut(key, { ...out, text: spoken, voiceId: voice.voiceId, modelId, created: new Date().toISOString() });
+  console.log(`[tts] synthesized ${spoken.length} chars with ElevenLabs (cached for replays)`);
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+  return out;
+}
+
+// ---- static files ----
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.md': 'text/markdown', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac' };
+function serveStatic(req, res) {
+  const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  const file = path.normalize(path.join(ROOT, url === '/' ? 'index.html' : url));
+  const rel = path.relative(ROOT, file);
+  if (rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep).some((p) => p.startsWith('.')) || rel.split(path.sep)[0] === 'data') { // data/ only via /api/store
+    res.writeHead(404).end('Not found');
+    return;
+  }
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) { res.writeHead(404).end('Not found'); return; }
+    const type = TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (range && (range[1] || range[2])) { // partial content, used by <video> to stream, loop and seek
+      let start = range[1] ? +range[1] : Math.max(0, st.size - +range[2]);
+      let end = range[1] && range[2] ? Math.min(+range[2], st.size - 1) : st.size - 1;
+      if (start >= st.size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }).end(); return; }
+      res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': 'no-cache' });
+      fs.createReadStream(file, { start, end }).pipe(res);
+      return;
+    }
+    // uploaded SVG art: never run anything in it, even when opened directly
+    const lock = path.extname(file).toLowerCase() === '.svg' && rel.split(path.sep)[0] === 'art' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:", 'X-Content-Type-Options': 'nosniff' } : {};
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', ...lock });
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+const eleven = (p, init = {}) =>
+  fetch(`${API}${p}`, { ...init, headers: { 'xi-api-key': API_KEY, ...(init.headers || {}) }, signal: AbortSignal.timeout(ATTEMPT_DEADLINE_MS) });
+const elevenError = async (r) => {
+  const body = await r.json().catch(() => ({}));
+  const d = body.detail;
+  return `ElevenLabs ${r.status}: ${typeof d === 'string' ? d : d?.message || d?.status || r.statusText}`;
+};
+async function readBody(req) {
+  let raw = '';
+  for await (const chunk of req) { raw += chunk; if (raw.length > 20000) break; }
+  return raw;
+}
+// ---- scene art: vector drawings (and transparent images) placed on the stage, kept in art/ ----
+const ART_DIR = path.join(ROOT, 'art');
+const ART_EXT = new Set(['.svg', '.png', '.webp', '.gif']);
+const ART_MAX = 10 * 1024 * 1024;
+/** Width and height an SVG declares (viewBox, else width/height), so the page can keep its proportions. */
+function svgSize(text) {
+  const tag = /<svg\b[^>]*>/i.exec(text)?.[0] || '';
+  const vb = /viewBox\s*=\s*["']\s*([-\d.e]+)[\s,]+([-\d.e]+)[\s,]+([\d.e]+)[\s,]+([\d.e]+)/i.exec(tag);
+  if (vb) return { w: +vb[3], h: +vb[4] };
+  const num = (a) => parseFloat(new RegExp(`\\b${a}\\s*=\\s*["']?([\\d.]+)`, 'i').exec(tag)?.[1]);
+  const w = num('width'), h = num('height');
+  return w && h ? { w, h } : null;
+}
+/** Refuse SVGs that could run code or pull things in from elsewhere (they're shown on the stage and served from here). */
+function svgProblem(text) {
+  if (!/<svg\b/i.test(text)) return 'That file is not an SVG drawing.';
+  if (/<script\b|<foreignObject\b|<iframe\b|<embed\b|<object\b/i.test(text)) return 'That SVG contains scripts or embedded content, which art can\'t have.';
+  if (/\son[a-z]+\s*=/i.test(text)) return 'That SVG contains event handlers (onclick, onload…), which art can\'t have.';
+  if (/javascript:/i.test(text)) return 'That SVG contains a javascript: link, which art can\'t have.';
+  if (/(?:href|src)\s*=\s*["']\s*(?:https?:|\/\/)/i.test(text)) return 'That SVG links to files on the internet; embed them in the drawing instead.';
+  return null;
+}
+function listArt() {
+  let files = [];
+  try { files = fs.readdirSync(ART_DIR); } catch { return []; }
+  return files
+    .filter((f) => ART_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'))
+    .map((f) => {
+      const st = fs.statSync(path.join(ART_DIR, f));
+      let size = null;
+      if (path.extname(f).toLowerCase() === '.svg') try { size = svgSize(fs.readFileSync(path.join(ART_DIR, f), 'utf8').slice(0, 4000)); } catch { /* unreadable */ }
+      return { name: bgSlug(f), file: f, url: `/art/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, w: size?.w || null, h: size?.h || null, added: st.mtimeMs };
+    })
+    .sort((a, b) => a.added - b.added);
+}
+
+// ---- stage backgrounds: uploaded images live in backgrounds/ (served as static files) ----
+const BG_DIR = path.join(ROOT, 'backgrounds');
+const BG_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' };
+const BG_MAX_IMAGE = 20 * 1024 * 1024;
+const BG_MAX_VIDEO = 300 * 1024 * 1024;
+const BG_EXT = new Set(Object.values(BG_TYPES).concat('.jpeg'));
+const BG_VIDEO_EXT = new Set(['.mp4', '.webm', '.mov']);
+/** "My Beach (2).JPG" → "my-beach-2" — also the name used in [bg …] tags */
+const bgSlug = (name) => path.basename(String(name || ''), path.extname(String(name || ''))).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'background';
+function listBackgrounds() {
+  let files = [];
+  try { files = fs.readdirSync(BG_DIR); } catch { return []; }
+  return files
+    .filter((f) => BG_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'))
+    .map((f) => {
+      const st = fs.statSync(path.join(BG_DIR, f));
+      const kind = BG_VIDEO_EXT.has(path.extname(f).toLowerCase()) ? 'video' : 'image';
+      return { name: bgSlug(f), file: f, kind, url: `/backgrounds/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, bytes: st.size, added: st.mtimeMs };
+    })
+    .sort((a, b) => a.added - b.added);
+}
+async function readBinary(req, max) {
+  const chunks = [];
+  let n = 0;
+  for await (const c of req) {
+    n += c.length;
+    if (n > max) { const e = new Error(`Image is too large (max ${Math.round(max / 1048576)} MB)`); e.status = 413; throw e; }
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
+}
+/** Check the bytes really are the image type claimed (magic numbers), so nothing else gets saved and served. */
+function sniffImage(buf) {
+  if (buf.length > 8 && buf[0] === 0x89 && buf.toString('ascii', 1, 4) === 'PNG') return 'image/png';
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (buf.length > 6 && buf.toString('ascii', 0, 3) === 'GIF') return 'image/gif';
+  if (buf.length > 12 && buf.toString('ascii', 4, 8) === 'ftyp') return buf.toString('ascii', 8, 12) === 'qt  ' ? 'video/quicktime' : 'video/mp4';
+  if (buf.length > 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm';
+  return null;
+}
+
+// ---- audio for composition tracks: uploaded sound files live in audio/ (served as static files) ----
+const AUDIO_DIR = path.join(ROOT, 'audio');
+const AUDIO_EXT = new Set(['.mp3', '.wav', '.ogg', '.m4a', '.aac']);
+const AUDIO_MAX = 100 * 1024 * 1024;
+function listAudio() {
+  let files = [];
+  try { files = fs.readdirSync(AUDIO_DIR); } catch { return []; }
+  return files
+    .filter((f) => AUDIO_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'))
+    .map((f) => {
+      const st = fs.statSync(path.join(AUDIO_DIR, f));
+      return { name: bgSlug(f), file: f, url: `/audio/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, bytes: st.size, added: st.mtimeMs };
+    })
+    .sort((a, b) => a.added - b.added);
+}
+/** What kind of sound file the bytes really are (magic numbers), or null. */
+function sniffAudio(buf) {
+  if (buf.length > 3 && buf.toString('ascii', 0, 3) === 'ID3') return '.mp3';
+  if (buf.length > 2 && buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0) return (buf[1] & 0x06) === 0 ? '.aac' : '.mp3'; // MPEG / ADTS frame sync
+  if (buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WAVE') return '.wav';
+  if (buf.length > 4 && buf.toString('ascii', 0, 4) === 'OggS') return '.ogg';
+  if (buf.length > 12 && buf.toString('ascii', 4, 8) === 'ftyp') return '.m4a';
+  return null;
+}
+
+// ---- saved configuration (settings, scripts, pasted voice IDs) in data/*.json, shared by every browser ----
+const DATA_DIR = path.join(ROOT, 'data');
+const STORE_KEYS = new Set(['settings', 'scripts', 'customVoices', 'compositions']);
+const storeFile = (key) => path.join(DATA_DIR, key + '.json');
+function storeRead(key) {
+  try { return JSON.parse(fs.readFileSync(storeFile(key), 'utf8')); } catch { return null; }
+}
+function storeWrite(key, value) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmp = storeFile(key) + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
+  fs.renameSync(tmp, storeFile(key)); // never leave a half-written file
+}
+
+// ---- hot reload: watch the page's files and tell open pages ----
+const BOOT_ID = crypto.randomBytes(6).toString('hex'); // pages reload when this changes, i.e. the server restarted
+const liveClients = new Set();
+if (process.env.LIVE_RELOAD !== '0') {
+  const timers = new Map();
+  try {
+    const onChange = (dir) => (_evt, base) => {
+      const name = base && (dir ? `${dir}/${base}` : base);
+      if (!name || !/\.(html|js|css|svg)$/i.test(name) || base.startsWith('.')) return;
+      clearTimeout(timers.get(name)); // editors fire several events per save
+      timers.set(name, setTimeout(() => {
+        timers.delete(name);
+        if (!fs.existsSync(path.join(ROOT, name))) return; // mid-rename; the final name fires too
+        console.log(`[live] ${name} changed → ${liveClients.size} page(s)`);
+        for (const c of liveClients) c.write(`event: change\ndata: ${JSON.stringify({ file: name })}\n\n`);
+      }, 120));
+    };
+    fs.watch(ROOT, onChange(''));
+    if (fs.existsSync(path.join(ROOT, 'puppets'))) fs.watch(path.join(ROOT, 'puppets'), onChange('puppets')); // puppet drawings
+  } catch (e) { console.warn('[live] file watching unavailable:', e.message); }
+  setInterval(() => { for (const c of liveClients) c.write(': ping\n\n'); }, 25000).unref();
+}
+
+const json = (res, status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+
+http.createServer(async (req, res) => {
+  try {
+    const { pathname } = new URL(req.url, 'http://x');
+    if (pathname === '/api/tts/status') {
+      const v = parseVoice(VOICE);
+      return json(res, 200, { configured: !!(API_KEY && v.voiceId), voiceId: v.voiceId || null, modelId: MODEL_OVERRIDE || v.modelId || DEFAULT_MODEL_ID });
+    }
+    if (pathname === '/api/voices' && req.method === 'GET') {
+      if (!API_KEY) return json(res, 503, { error: 'ELEVENLABS_API_KEY is not set' });
+      const r = await eleven('/voices');
+      if (!r.ok) return json(res, r.status, { error: await elevenError(r) });
+      const { voices = [] } = await r.json();
+      return json(res, 200, voices.map((v) => ({ id: v.voice_id, name: v.name, category: v.category, preview: v.preview_url || null })));
+    }
+    // Search ElevenLabs' shared voice library (read-only, free).
+    if (pathname === '/api/voice-library' && req.method === 'GET') {
+      if (!API_KEY) return json(res, 503, { error: 'ELEVENLABS_API_KEY is not set' });
+      const q = new URL(req.url, 'http://x').searchParams;
+      const params = new URLSearchParams({ page_size: '20', page: q.get('page') || '0' });
+      for (const k of ['search', 'gender', 'age', 'accent', 'language', 'use_cases']) if (q.get(k)) params.set(k, q.get(k));
+      const r = await eleven(`/shared-voices?${params}`);
+      if (!r.ok) return json(res, r.status, { error: await elevenError(r) });
+      const data = await r.json();
+      return json(res, 200, {
+        hasMore: !!data.has_more,
+        voices: (data.voices || []).map((v) => ({
+          ownerId: v.public_owner_id, id: v.voice_id, name: v.name,
+          description: v.description || v.descriptive || '',
+          gender: v.gender, age: v.age, accent: v.accent, language: v.language, useCase: v.use_case,
+          preview: v.preview_url || null,
+        })),
+      });
+    }
+    // Add a shared-library voice to the account behind ELEVENLABS_API_KEY (uses a voice slot).
+    if (pathname === '/api/voices/add' && req.method === 'POST') {
+      if (!API_KEY) return json(res, 503, { error: 'ELEVENLABS_API_KEY is not set' });
+      const { ownerId, voiceId, name } = JSON.parse((await readBody(req)) || '{}');
+      if (!/^[A-Za-z0-9]+$/.test(ownerId || '') || !/^[A-Za-z0-9]+$/.test(voiceId || '')) return json(res, 400, { error: 'ownerId and voiceId are required' });
+      const r = await eleven(`/voices/add/${ownerId}/${voiceId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ new_name: String(name || voiceId).slice(0, 100) }),
+      });
+      if (!r.ok) return json(res, r.status, { error: await elevenError(r) });
+      const data = await r.json();
+      console.log(`[voices] added ${name || voiceId} → ${data.voice_id}`);
+      return json(res, 200, { id: data.voice_id, name });
+    }
+    if (pathname === '/api/livereload') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.write(`retry: 1000\nevent: hello\ndata: ${JSON.stringify({ boot: BOOT_ID, enabled: process.env.LIVE_RELOAD !== '0' })}\n\n`);
+      liveClients.add(res);
+      req.on('close', () => liveClients.delete(res));
+      return;
+    }
+    if (pathname === '/api/store' && req.method === 'GET') {
+      return json(res, 200, Object.fromEntries([...STORE_KEYS].map((k) => [k, storeRead(k)])));
+    }
+    if (pathname.startsWith('/api/store/')) {
+      const key = pathname.slice('/api/store/'.length);
+      if (!STORE_KEYS.has(key)) return json(res, 404, { error: 'Unknown store key' });
+      if (req.method === 'PUT') {
+        const value = JSON.parse((await readBinary(req, 5 * 1024 * 1024)).toString('utf8') || 'null');
+        storeWrite(key, value);
+        return json(res, 200, { saved: key });
+      }
+      if (req.method === 'PATCH') { // merge some keys into an object (pages save only what they changed)
+        const patch = JSON.parse((await readBinary(req, 5 * 1024 * 1024)).toString('utf8') || '{}');
+        const cur = storeRead(key);
+        const next = { ...(cur && typeof cur === 'object' && !Array.isArray(cur) ? cur : {}), ...patch };
+        for (const [k, v] of Object.entries(patch)) if (v === null) delete next[k];
+        storeWrite(key, next);
+        return json(res, 200, { saved: key });
+      }
+      if (req.method === 'DELETE') {
+        try { fs.unlinkSync(storeFile(key)); } catch { /* already gone */ }
+        return json(res, 200, { deleted: key });
+      }
+    }
+    if (pathname === '/api/backgrounds' && req.method === 'GET') return json(res, 200, listBackgrounds());
+    if (pathname === '/api/backgrounds' && req.method === 'POST') {
+      // stream to a hidden temp file (videos can be large), then check what it really is
+      fs.mkdirSync(BG_DIR, { recursive: true });
+      const tmp = path.join(BG_DIR, `.upload-${process.pid}-${Date.now()}`);
+      let bytes = 0;
+      try {
+        await new Promise((resolve, reject) => {
+          const out = fs.createWriteStream(tmp);
+          req.on('data', (c) => {
+            bytes += c.length;
+            if (bytes > BG_MAX_VIDEO) { req.destroy(); out.destroy(); reject(Object.assign(new Error('File is too large (max 300 MB for video)'), { status: 413 })); }
+          });
+          req.on('error', reject);
+          out.on('error', reject);
+          out.on('finish', resolve);
+          req.pipe(out);
+        });
+        const head = Buffer.alloc(16);
+        const fd = fs.openSync(tmp, 'r'); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
+        const type = sniffImage(head);
+        if (!type) throw Object.assign(new Error('Use a PNG, JPEG, WebP or GIF image, or an MP4, WebM or MOV video.'), { status: 415 });
+        if (type.startsWith('image/') && bytes > BG_MAX_IMAGE) throw Object.assign(new Error('Image is too large (max 20 MB)'), { status: 413 });
+        const base = bgSlug(new URL(req.url, 'http://x').searchParams.get('name'));
+        const taken = new Set(listBackgrounds().map((b) => b.name));
+        let name = base;
+        for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
+        const file = name + BG_TYPES[type];
+        fs.renameSync(tmp, path.join(BG_DIR, file));
+        console.log(`[bg] added ${file} (${Math.round(bytes / 1024)} KB)`);
+        return json(res, 200, listBackgrounds().find((b) => b.file === file));
+      } catch (e) {
+        try { fs.unlinkSync(tmp); } catch { /* not written */ }
+        throw e;
+      }
+    }
+    if (pathname.startsWith('/api/backgrounds/') && req.method === 'DELETE') {
+      const file = path.basename(decodeURIComponent(pathname.slice('/api/backgrounds/'.length)));
+      if (!BG_EXT.has(path.extname(file).toLowerCase()) || file.startsWith('.')) return json(res, 400, { error: 'Not a background file' });
+      try { fs.unlinkSync(path.join(BG_DIR, file)); } catch { return json(res, 404, { error: 'No such background' }); }
+      console.log(`[bg] deleted ${file}`);
+      return json(res, 200, { deleted: file });
+    }
+    if (pathname === '/api/audio' && req.method === 'GET') return json(res, 200, listAudio());
+    if (pathname === '/api/audio' && req.method === 'POST') {
+      fs.mkdirSync(AUDIO_DIR, { recursive: true });
+      const tmp = path.join(AUDIO_DIR, `.upload-${process.pid}-${Date.now()}`);
+      let bytes = 0;
+      try {
+        await new Promise((resolve, reject) => {
+          const out = fs.createWriteStream(tmp);
+          req.on('data', (c) => {
+            bytes += c.length;
+            if (bytes > AUDIO_MAX) { req.destroy(); out.destroy(); reject(Object.assign(new Error('File is too large (max 100 MB)'), { status: 413 })); }
+          });
+          req.on('error', reject);
+          out.on('error', reject);
+          out.on('finish', resolve);
+          req.pipe(out);
+        });
+        const head = Buffer.alloc(16);
+        const fd = fs.openSync(tmp, 'r'); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
+        const ext = sniffAudio(head);
+        if (!ext) throw Object.assign(new Error('Use an MP3, WAV, OGG, M4A or AAC sound file.'), { status: 415 });
+        const base = bgSlug(new URL(req.url, 'http://x').searchParams.get('name'));
+        const taken = new Set(listAudio().map((a) => a.name));
+        let name = base;
+        for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
+        const file = name + ext;
+        fs.renameSync(tmp, path.join(AUDIO_DIR, file));
+        console.log(`[audio] added ${file} (${Math.round(bytes / 1024)} KB)`);
+        return json(res, 200, listAudio().find((a) => a.file === file));
+      } catch (e) {
+        try { fs.unlinkSync(tmp); } catch { /* not written */ }
+        throw e;
+      }
+    }
+    if (pathname.startsWith('/api/audio/') && req.method === 'DELETE') {
+      const file = path.basename(decodeURIComponent(pathname.slice('/api/audio/'.length)));
+      if (!AUDIO_EXT.has(path.extname(file).toLowerCase()) || file.startsWith('.')) return json(res, 400, { error: 'Not an audio file' });
+      try { fs.unlinkSync(path.join(AUDIO_DIR, file)); } catch { return json(res, 404, { error: 'No such audio file' }); }
+      console.log(`[audio] deleted ${file}`);
+      return json(res, 200, { deleted: file });
+    }
+    if (pathname === '/api/art' && req.method === 'GET') return json(res, 200, listArt());
+    if (pathname === '/api/art' && req.method === 'POST') {
+      const buf = await readBinary(req, ART_MAX);
+      const raster = sniffImage(buf.subarray(0, 16));
+      let ext;
+      if (raster && raster !== 'image/jpeg' && raster.startsWith('image/')) ext = { 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' }[raster];
+      else if (!raster) {
+        const text = buf.toString('utf8');
+        const why = svgProblem(text);
+        if (why) return json(res, 415, { error: why });
+        ext = '.svg';
+      }
+      if (!ext) return json(res, 415, { error: 'Use an SVG drawing, or a PNG, WebP or GIF image with a transparent background.' });
+      fs.mkdirSync(ART_DIR, { recursive: true });
+      const base = bgSlug(new URL(req.url, 'http://x').searchParams.get('name'));
+      const taken = new Set(listArt().map((a) => a.name));
+      let name = base;
+      for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
+      fs.writeFileSync(path.join(ART_DIR, name + ext), buf);
+      console.log(`[art] added ${name + ext} (${Math.round(buf.length / 1024)} KB)`);
+      return json(res, 200, listArt().find((a) => a.file === name + ext));
+    }
+    if (pathname.startsWith('/api/art/') && req.method === 'DELETE') {
+      const file = path.basename(decodeURIComponent(pathname.slice('/api/art/'.length)));
+      if (!ART_EXT.has(path.extname(file).toLowerCase()) || file.startsWith('.')) return json(res, 400, { error: 'Not an art file' });
+      try { fs.unlinkSync(path.join(ART_DIR, file)); } catch { return json(res, 404, { error: 'No such art' }); }
+      console.log(`[art] deleted ${file}`);
+      return json(res, 200, { deleted: file });
+    }
+    if (pathname === '/api/tts/cache' && req.method === 'GET') return json(res, 200, cacheInfo());
+    if (pathname === '/api/tts/cache' && req.method === 'DELETE') {
+      cache.clear();
+      let removed = 0;
+      try {
+        for (const f of fs.readdirSync(CACHE_DIR)) if (f.endsWith('.json')) { fs.unlinkSync(path.join(CACHE_DIR, f)); removed++; }
+      } catch { /* nothing cached */ }
+      console.log(`[tts] cache cleared (${removed} lines)`);
+      return json(res, 200, { removed });
+    }
+    if (pathname === '/api/tts' && req.method === 'POST') {
+      const { text, voice, model } = JSON.parse((await readBody(req)) || '{}');
+      return json(res, 200, await synthesize(text, voice, model));
+    }
+    if (req.method === 'GET') return serveStatic(req, res);
+    res.writeHead(405).end();
+  } catch (e) {
+    json(res, e.status && e.status < 600 ? e.status : 500, { error: e.message });
+  }
+}).listen(PORT, () => {
+  const v = parseVoice(VOICE);
+  console.log(`Edgar on http://localhost:${PORT}  ·  ElevenLabs ${API_KEY && v.voiceId ? `ready (voice ${v.voiceId})` : 'not configured (see .env.example)'}`);
+});

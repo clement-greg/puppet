@@ -1,0 +1,2225 @@
+// Edgar puppet theatre: build a composition out of scenes, preview it, then present it full screen.
+//
+//   composition  = a cast of puppets + an ordered list of scenes + audio tracks
+//   scene        = one lane per puppet (its dialogue and [actions]), all starting together, and a trigger that
+//                  says how the show moves on afterwards; [after Name] in a lane waits for that puppet to finish
+//   cast         = puppets on the stage, each with a name, colour, ElevenLabs voice and home spot
+//   track        = a sound file that plays under a run of scenes (from one scene to another)
+//
+// The page is a builder (preview, scene editor, inspector, composer). Present puts the same stage full screen.
+import { createScriptEditor, createActionPalette } from './script-editor.js';
+
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---- stage geometry and the action catalog ------------------------------------------------------------------
+const STAGE_SPOTS = ['topLeft', 'topCenter', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottomCenter', 'bottomRight'];
+const STAGE_MOVES = { move: 'walk', walk: 'walk', glide: 'walk', poof: 'poof', fade: 'fade', teleport: 'beam', beam: 'beam', transport: 'beam', jumpto: 'instant', instant: 'instant' };
+const SPOT_ARROWS = { topLeft: '↖', topCenter: '↑', topRight: '↗', left: '←', center: '●', right: '→', bottomLeft: '↙', bottomCenter: '↓', bottomRight: '↘' };
+let backgrounds = [];  // [{ name, file, kind, url }] from the server
+let soundFiles = [];   // [{ name, file, url }] from the server
+let comp = null;       // the composition being edited
+
+const ACTION = (() => {
+  const keys = (o) => Object.keys(o);
+  const lower = (list) => new Set(list.map((x) => x.toLowerCase()));
+  const gestures = keys(EdgarPuppet.GESTURES), poses = keys(EdgarPuppet.POSES), expressions = keys(EdgarPuppet.EXPRESSIONS);
+  const eyes = ['open', 'half', 'closed', 'blink', 'wink'];
+  const gaze = ['lookLeft', 'lookRight', 'lookUp', 'lookDown', 'lookCenter'];
+  const mouths = [...EdgarPuppet.FRAMES.map((f) => 'mouth' + f[0].toUpperCase() + f.slice(1)), 'mouthAuto'];
+  const stageVerbs = ['move', 'poof', 'fade', 'teleport', 'jumpTo', 'vanish', 'appear', 'beamOut', 'beamIn', 'scale', 'grow', 'shrink', 'resetScene'];
+  const stageOther = lower(['vanish', 'disappear', 'appear', 'reappear', 'beamOut', 'beamIn', 'scale', 'size', 'grow', 'bigger', 'shrink', 'smaller', 'resetScene', 'reset']);
+  const G = lower([...gestures, ...poses, 'release']), F = lower([...expressions, ...eyes, ...gaze, ...mouths]);
+  const words = (x) => String(x).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  const castNames = () => (comp?.cast || []).map((c) => c.name);
+  function kindOf(name) {
+    const n = String(name).toLowerCase();
+    if (n === 'as' || n === 'after') return 'cast';
+    if (n === 'pause') return 'pause';
+    if (n === 'bg' || n === 'background' || n === 'show' || n === 'hide') return 'bg';
+    if (STAGE_MOVES[n] || stageOther.has(n)) return 'stage';
+    if (G.has(n)) return 'gesture';
+    if (F.has(n) || n.startsWith('mouth')) return 'face';
+    return 'other';
+  }
+  function label(name, arg) {
+    if (!name) return STAGE_SPOTS.includes(arg) ? `${SPOT_ARROWS[arg]} ${words(arg)}` : arg;
+    const n = name.toLowerCase();
+    if (n === 'after') return arg ? `after ${arg}` : 'after…';
+    if (n === 'as') return arg ? `${arg}:` : 'speaker';
+    if (n === 'pause') return arg ? `pause ${arg}s` : 'pause';
+    if (n === 'bg' || n === 'background') return !arg ? 'background' : arg === 'none' ? 'no background' : `bg: ${arg}`;
+    if (n === 'show' || n === 'hide') return arg ? `${n}: ${arg}` : `${n} art`;
+    if (n === 'scale' || n === 'size') return arg ? `size ×${arg}` : 'size';
+    if (STAGE_SPOTS.includes(arg)) return `${words(name)} ${SPOT_ARROWS[arg]} ${words(arg)}`;
+    return words(name) + (arg ? ' ' + arg : '');
+  }
+  function argFor(verb) {
+    const n = String(verb).toLowerCase();
+    if (n === 'as' || n === 'after') return { type: 'choice', options: castNames().map((c) => ({ value: c, label: c })) };
+    if (n === 'pause') return { type: 'number', min: 0, max: 30, step: 0.5, placeholder: '0.5', label: 'seconds' };
+    if (STAGE_MOVES[n]) return { type: 'choice', options: STAGE_SPOTS };
+    if (['appear', 'reappear', 'beamin'].includes(n)) return { type: 'choice', options: STAGE_SPOTS, optional: true, optionalLabel: 'where it was' };
+    if (n === 'scale' || n === 'size') return { type: 'number', min: 0.2, max: 3, step: 0.05, placeholder: '1', label: '× normal' };
+    if (n === 'bg' || n === 'background') return { type: 'choice', options: [{ value: 'none', label: 'none' }, ...backgrounds.map((b) => b.name)] };
+    if (n === 'show' || n === 'hide') return { type: 'choice', options: artNames() };
+    return null;
+  }
+  const verbGroups = () => [
+    { label: 'Cast', verbs: ['after'] },
+    { label: 'Gestures', verbs: gestures }, { label: 'Poses (held)', verbs: [...poses, 'release'] },
+    { label: 'Expression', verbs: expressions }, { label: 'Eyes', verbs: [...eyes, ...gaze] }, { label: 'Mouth', verbs: mouths },
+    { label: 'Stage', verbs: stageVerbs }, { label: 'Scene', verbs: ['bg', 'show', 'hide'] }, { label: 'Timing', verbs: ['pause'] },
+  ];
+  const T = (list) => list.map((x) => `[${x}]`);
+  const paletteGroups = [
+    { id: 'cast', kind: 'cast', label: 'Cast', items: () => [{ title: 'Wait until this puppet finishes what it is doing', items: castNames().map((n) => `[after ${n}]`) }] },
+    { id: 'gesture', kind: 'gesture', label: 'Gestures', items: () => [{ title: 'Gestures', items: T(gestures) }, { title: 'Poses (held until released)', items: T([...poses, 'release']) }] },
+    { id: 'face', kind: 'face', label: 'Face', items: () => [{ title: 'Expression', items: T(expressions) }, { title: 'Eyes', items: T([...eyes, ...gaze]) }, { title: 'Mouth (held)', items: T(mouths) }] },
+    { id: 'stage', kind: 'stage', label: 'Stage', spotPicker: true, items: ({ spot }) => [
+      { title: 'Go to the chosen spot', items: [`[move ${spot}]`, `[poof ${spot}]`, `[fade ${spot}]`, `[teleport ${spot}]`, `[jumpTo ${spot}]`] },
+      { title: 'Disappear and appear', items: ['[vanish]', `[appear ${spot}]`, '[beamOut]', `[beamIn ${spot}]`] },
+      { title: 'Size', items: T(['scale 0.5', 'scale 0.75', 'scale 1', 'scale 1.5', 'grow', 'shrink']) },
+      { title: 'Everyone', items: ['[resetScene]'] },
+    ] },
+    { id: 'bg', kind: 'bg', label: 'Scene', items: () => [
+      { title: 'Background', items: T(['bg none', ...backgrounds.map((b) => 'bg ' + b.name)]) },
+      { title: 'Art: show or hide it during the scene (fades)', items: T(artNames().flatMap((n) => ['show ' + n, 'hide ' + n])) },
+    ] },
+    { id: 'pause', kind: 'pause', label: 'Timing', items: () => [{ title: 'Silence', items: T(['pause', 'pause 1', 'pause 2', 'pause 3', 'pause 5']) }] },
+  ];
+  return { gestures, poses, expressions, eyes, gaze, mouths, kindOf, label, argFor, verbGroups, paletteGroups };
+})();
+
+// ---- light box: in-page alert / confirm / prompt -------------------------------------------------------------
+function setOptions(sel, options, keep = sel.value) {
+  sel.innerHTML = '';
+  for (const o of options) sel.add(new Option(o.label, o.value));
+  sel.value = options.some((o) => o.value === keep) ? keep : options[0]?.value ?? '';
+}
+function openDialog({ title = '', message = '', fields = [], ok = 'OK', cancel = 'Cancel', danger = false, validate } = {}) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'lightbox';
+    const form = document.createElement('form');
+    form.method = 'dialog';
+    if (title) form.appendChild(Object.assign(document.createElement('h2'), { textContent: title }));
+    if (message) form.appendChild(Object.assign(document.createElement('p'), { className: 'lb-msg', textContent: message }));
+    const inputs = {};
+    for (const f of fields) {
+      const label = Object.assign(document.createElement('label'), { textContent: f.label || '' });
+      const el = document.createElement(f.options ? 'select' : f.multiline ? 'textarea' : 'input');
+      if (f.options) setOptions(el, f.options, f.value); else el.value = f.value ?? '';
+      if (f.multiline) el.rows = f.rows || 7;
+      if (f.readonly) el.readOnly = true;
+      el.name = f.name;
+      label.appendChild(el);
+      form.appendChild(label);
+      inputs[f.name] = el;
+    }
+    const err = Object.assign(document.createElement('p'), { className: 'lb-error', hidden: true });
+    form.appendChild(err);
+    const row = Object.assign(document.createElement('div'), { className: 'row lb-buttons' });
+    if (cancel) row.appendChild(Object.assign(document.createElement('button'), { type: 'button', textContent: cancel, onclick: () => finish(null) }));
+    const okBtn = Object.assign(document.createElement('button'), { type: 'submit', textContent: ok, className: danger ? 'danger' : 'primary' });
+    row.appendChild(okBtn);
+    form.appendChild(row);
+    dlg.appendChild(form);
+    document.body.appendChild(dlg);
+    let done = false;
+    function finish(result) { if (done) return; done = true; dlg.close(); dlg.remove(); resolve(result); }
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const values = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
+      const problem = validate?.(values);
+      if (problem) { err.textContent = problem; err.hidden = false; return; }
+      finish(values);
+    });
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(null); });
+    dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) finish(null); });
+    dlg.showModal();
+    const first = fields.find((f) => !f.readonly);
+    (first ? inputs[first.name] : okBtn).focus();
+    if (first && !first.multiline && !first.options) inputs[first.name].select();
+  });
+}
+const ui = {
+  alert: (message, title = '') => openDialog({ title, message, cancel: null }),
+  confirm: async (message, opts = {}) => !!(await openDialog({ message, ...opts })),
+  prompt: async (title, value, opts = {}) => (await openDialog({ title, fields: [{ name: 'v', label: opts.label || '', value }], ...opts }))?.v ?? null,
+};
+/** A small menu under a button. items: [{ label, run, danger }] or null for a separator. */
+function menuAt(anchor, items) {
+  $('.panel-menu')?.remove();
+  const menu = document.createElement('ul');
+  menu.className = 'panel-menu';
+  for (const it of items) {
+    if (!it) { menu.appendChild(Object.assign(document.createElement('li'), { className: 'sep' })); continue; }
+    const li = document.createElement('li');
+    li.textContent = it.label;
+    if (it.danger) li.className = 'danger';
+    if (it.current) li.className = 'current';
+    li.onclick = () => { menu.remove(); it.run(); };
+    menu.appendChild(li);
+  }
+  document.body.appendChild(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + 'px';
+  menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+  setTimeout(() => document.addEventListener('pointerdown', function off(ev) { if (!menu.contains(ev.target)) { menu.remove(); document.removeEventListener('pointerdown', off); } }), 0);
+}
+
+// ---- saved data: on the server (data/*.json), with a copy in this browser for when the server is away -------------
+const store = await (async () => {
+  const LOCAL = { settings: 'edgar.settings', scripts: 'edgar.scripts', customVoices: 'edgar.customVoices', compositions: 'edgar.compositions' };
+  const readLocal = (k) => { try { return JSON.parse(localStorage.getItem(LOCAL[k])); } catch { return null; } };
+  let server = null;
+  try { const r = await fetch('/api/store'); if (r.ok) server = await r.json(); } catch { /* offline */ }
+  const data = {};
+  for (const k of Object.keys(LOCAL)) data[k] = server ? server[k] ?? null : readLocal(k);
+  let timers = {};
+  const patches = {};
+  const push = (k, keepalive = false) => {
+    const body = patches[k] ? JSON.stringify(patches[k]) : JSON.stringify(data[k] ?? null);
+    const method = patches[k] ? 'PATCH' : 'PUT';
+    delete patches[k];
+    return fetch('/api/store/' + k, { method, headers: { 'Content-Type': 'application/json' }, body, keepalive }).catch(() => {});
+  };
+  const local = (k) => { try { localStorage.setItem(LOCAL[k], JSON.stringify(data[k])); } catch { /* full */ } };
+  return {
+    online: !!server,
+    get: (k, fallback) => data[k] ?? fallback,
+    set(k, v) {
+      data[k] = v; delete patches[k]; local(k);
+      if (!server) return;
+      clearTimeout(timers[k]);
+      timers[k] = setTimeout(() => { delete timers[k]; push(k); }, 400);
+    },
+    patch(k, part) {
+      data[k] = { ...(data[k] || {}), ...part }; local(k);
+      if (!server) return;
+      patches[k] = { ...(patches[k] || {}), ...Object.fromEntries(Object.entries(part).map(([key, v]) => [key, v === undefined ? null : v])) };
+      clearTimeout(timers[k]);
+      timers[k] = setTimeout(() => { delete timers[k]; push(k); }, 300);
+    },
+    pending: () => Object.keys(timers).length > 0,
+    flush() { for (const k of Object.keys(timers)) { clearTimeout(timers[k]); push(k, true); } timers = {}; },
+  };
+})();
+window.edgarStore = store;
+const settings = { ...(store.get('settings') || {}) };
+function remember(key, value) { settings[key] = value; store.patch('settings', { [key]: value }); }
+
+// ---- compositions -----------------------------------------------------------------------------------------------
+const HUES = [0, 200, 110, 285, 45, 330, 160];
+const NAMES = ['Edgar', 'Edna', 'Otto', 'Mabel', 'Ezra', 'Elsie', 'Felix'];
+const slugName = (s) => String(s || '').trim().replace(/\s+/g, '-').replace(/[^\w.-]/g, '').slice(0, 24);
+const voiceFrom = (o = {}) => ({ engine: 'elevenlabs', elevenVoice: o.elevenVoice || '', model: o.model || '', rate: +o.rate || 1 });
+const newPuppet = (name, hue = 0, home = { spot: 'center', scale: 1, hidden: false }, voice = voiceFrom(settings), kind = 'edgar') => ({ id: uid(), name, kind, hue, voice, home });
+// A scene is one lane per puppet. Every lane starts when the scene starts, so puppets can talk and act at once;
+// [after Name] in a lane waits until that puppet finishes what it is doing (to take turns).
+const newScene = (name, text = '', who = null) => ({ id: uid(), name, lanes: [{ id: uid(), who, text }], trigger: { type: 'click', delay: 2 } });
+/** Old scenes were one text where [as Name] handed the lines to a puppet: make lanes that take turns the same way. */
+function lanesFromText(text, cast) {
+  text = String(text || '');
+  const byName = (n) => cast.find((c) => c.name.toLowerCase() === String(n).toLowerCase());
+  const segs = [];
+  let who = cast[0]?.id ?? null, last = 0;
+  const push = (t) => { if (!t.trim()) return; const prev = segs[segs.length - 1]; if (prev && prev.who === who) prev.text += t; else segs.push({ who, text: t }); };
+  for (const m of text.matchAll(/\[as[ :]+([\w.-]+)\s*\]\s*/gi)) {
+    push(text.slice(last, m.index));
+    const c = byName(m[1]);
+    if (c) who = c.id;
+    last = m.index + m[0].length;
+  }
+  push(text.slice(last));
+  if (!segs.length) return [{ id: uid(), who: cast[0]?.id ?? null, text: '' }];
+  const lanes = [];
+  segs.forEach((sg, i) => {
+    let lane = lanes.find((l) => l.who === sg.who);
+    if (!lane) lanes.push((lane = { id: uid(), who: sg.who, text: '' }));
+    const prev = segs[i - 1];
+    const wait = prev ? `[after ${cast.find((c) => c.id === prev.who)?.name}] ` : '';
+    lane.text += (lane.text && !/\s$/.test(lane.text) ? ' ' : '') + wait + sg.text.trim();
+  });
+  return lanes;
+}
+function migrateScenes(c) {
+  for (const s of c.scenes) {
+    if (!Array.isArray(s.lanes)) { s.lanes = lanesFromText(s.text, c.cast); delete s.text; }
+    for (const l of s.lanes) { l.id ||= uid(); l.text = String(l.text || ''); if (!c.cast.some((x) => x.id === l.who)) l.who = c.cast.find((x) => !s.lanes.some((o) => o.who === x.id))?.id ?? null; }
+  }
+}
+
+let compositions = store.get('compositions');
+if (!Array.isArray(compositions) || !compositions.length) {
+  // first run: the saved scripts become the scenes of a first composition (the scripts themselves stay saved too)
+  const scripts = store.get('scripts') || [];
+  const edgar = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, voiceFrom(scripts[0] || settings));
+  const scenes = scripts.map((sc) => newScene(sc.name, sc.text, edgar.id));
+  if (!scenes.length) scenes.push(newScene('Hello', settings.text || '[wave] Hi there! My name is Edgar. [happy] Pretty cool, right?', edgar.id));
+  compositions = [{ id: uid(), name: 'My first show', cast: [edgar], scenes, tracks: [], created: Date.now() }];
+  store.set('compositions', compositions);
+}
+comp = compositions.find((c) => c.id === settings.composition) || compositions[0];
+for (const c of compositions) { c.cast ||= []; c.scenes ||= []; c.tracks ||= []; migrateScenes(c); }
+
+const saveStatus = $('#save-status');
+let saveT = 0;
+function save() {
+  comp.updated = Date.now();
+  store.set('compositions', compositions);
+  saveStatus.textContent = 'Saving…';
+  clearTimeout(saveT);
+  saveT = setTimeout(() => { saveStatus.textContent = store.online ? 'All changes saved' : 'Saved in this browser (server offline)'; }, 700);
+}
+
+// ============================================ the stage and its puppets ============================================
+const stageEl = $('#stage'), stageFrame = $('#stage-frame'), actorsEl = $('#actors');
+const TEMPLATE_SVG = $('#puppet-template').content.firstElementChild;
+// the art's shared styles and gradients live once, in a hidden SVG; each puppet copy gets its own ids for the rest
+const artHolder = (() => {
+  const holder = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  holder.setAttribute('width', '0'); holder.setAttribute('height', '0');
+  holder.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+  holder.setAttribute('aria-hidden', 'true');
+  holder.appendChild(TEMPLATE_SVG.querySelector('defs').cloneNode(true));
+  document.body.prepend(holder);
+  return holder;
+})();
+
+// The puppets a cast member can be. Edgar's drawing is in the page; the others load from puppets/*.svg.
+// A drawing with data-rig="cutout" on its <svg> is a cut-out puppet (rigid parts on pivots, see puppet.js).
+const PUPPET_KINDS = {
+  edgar: { label: 'Edgar', about: 'letter puppet', svg: TEMPLATE_SVG },
+  bill: { label: 'Bill', about: 'cut-out man', url: 'puppets/bill.svg' },
+};
+async function loadPuppetKind(k) {
+  try {
+    const r = await fetch(k.url, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const doc = new DOMParser().parseFromString(await r.text(), 'image/svg+xml');
+    const svg = doc.documentElement;
+    if (svg.nodeName !== 'svg') throw new Error('not an SVG');
+    svg.removeAttribute('id');
+    svg.classList.add('puppet-svg');
+    // its <style> goes to the shared holder once (each copy loses its own, like Edgar's)
+    const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    svg.querySelectorAll('style').forEach((st) => defs.appendChild(document.importNode(st, true)));
+    artHolder.appendChild(defs);
+    k.svg = document.importNode(svg, true);
+  } catch (e) { console.warn(`[puppets] couldn't load ${k.url}:`, e.message); }
+}
+await Promise.all(Object.values(PUPPET_KINDS).filter((k) => k.url).map(loadPuppetKind));
+const kindId = (c) => (PUPPET_KINDS[c.kind]?.svg ? c.kind : 'edgar');
+function prefixIds(root, p) {
+  root.querySelectorAll('style').forEach((s) => s.remove()); // shared, see above
+  const ids = new Set();
+  root.querySelectorAll('[id]').forEach((el) => { ids.add(el.id); el.id = p + el.id; });
+  const fix = (v) => v.replace(/url\(#([^)]+)\)/g, (m, id) => (ids.has(id) ? `url(#${p}${id})` : m));
+  for (const el of root.querySelectorAll('*')) {
+    for (const a of [...el.attributes]) {
+      if ((a.name === 'href' || a.name === 'xlink:href') && a.value.startsWith('#') && ids.has(a.value.slice(1))) el.setAttribute(a.name, '#' + p + a.value.slice(1));
+      else if (a.value.includes('url(#')) el.setAttribute(a.name, fix(a.value));
+    }
+  }
+}
+
+const actors = new Map(); // cast id → actor
+const effects = new Set(); // stage effects still running (a scene ends after they finish)
+function trackEffect(p) { const q = Promise.resolve(p).catch(() => {}); effects.add(q); q.finally(() => effects.delete(q)); return p; }
+
+let audioCtx = null;
+const ac = () => { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); return audioCtx; };
+
+/** A puppet on the stage: the EdgarPuppet plus where it stands, and the stage directions that move it. */
+function makeActor(cast) {
+  const prefix = 'p' + cast.id + '-';
+  const kind = kindId(cast);
+  const svg = PUPPET_KINDS[kind].svg.cloneNode(true);
+  const VIEWBOX = svg.viewBox.baseVal;
+  prefixIds(svg, prefix);
+  svg.setAttribute('aria-label', cast.name);
+  const wrap = document.createElement('div');
+  wrap.className = 'actor';
+  wrap.appendChild(svg);
+  actorsEl.appendChild(wrap);
+  const puppet = EdgarPuppet.create(svg, { idPrefix: prefix });
+  const a = { cast, kind, vb: VIEWBOX, wrap, svg, puppet, st: { spot: 'center', scale: 1, hidden: false, away: 0 } };
+  const st = a.st;
+  let cur = { x: 0, y: 0, s: 1 }, token = 0, figure = null, walking = false;
+  const clampScale = (v) => { v = parseFloat(v); return Number.isFinite(v) ? Math.min(3, Math.max(0.2, v)) : 1; };
+  const ALIASES = { top: 'topCenter', bottom: 'bottomCenter', middle: 'center', home: 'center', centre: 'center', mid: 'center',
+    upperleft: 'topLeft', upperright: 'topRight', lowerleft: 'bottomLeft', lowerright: 'bottomRight',
+    centerleft: 'left', leftcenter: 'left', centerright: 'right', rightcenter: 'right', topmiddle: 'topCenter', bottommiddle: 'bottomCenter' };
+  const spotName = (arg) => {
+    const k = String(arg || '').replace(/[-_\s]/g, '').toLowerCase();
+    return STAGE_SPOTS.find((n) => n.toLowerCase() === k) || ALIASES[k] || null;
+  };
+
+  // the drawn figure (body, limbs, shadow) as a fraction of the SVG box, so "left" puts the puppet at the edge, not its margin
+  function figureBox() {
+    if (figure) return figure;
+    let b;
+    try { b = svg.getBBox(); } catch { b = null; }
+    if (!b || !b.width) b = { x: VIEWBOX.x, y: VIEWBOX.y, width: VIEWBOX.width, height: VIEWBOX.height };
+    figure = { x0: (b.x - VIEWBOX.x) / VIEWBOX.width, x1: (b.x + b.width - VIEWBOX.x) / VIEWBOX.width, y0: (b.y - VIEWBOX.y) / VIEWBOX.height, y1: (b.y + b.height - VIEWBOX.y) / VIEWBOX.height };
+    return figure;
+  }
+  /** translate (px from the stage centre) and scale that put the figure at a spot */
+  function target(spot, s) {
+    const W = wrap.clientWidth, H = wrap.clientHeight, SW = stageEl.clientWidth, SH = stageEl.clientHeight;
+    if (!W || !H) return { x: 0, y: 0, s };
+    const f = figureBox(), m = Math.max(4, Math.min(SW, SH) * 0.03);
+    const fx0 = s * (f.x0 - 0.5) * W, fx1 = s * (f.x1 - 0.5) * W, fy0 = s * (f.y0 - 0.5) * H, fy1 = s * (f.y1 - 0.5) * H;
+    const col = /Left$|^left$/.test(spot) ? 'l' : /Right$|^right$/.test(spot) ? 'r' : 'c';
+    const row = /^top/.test(spot) ? 't' : /^bottom/.test(spot) ? 'b' : 'm';
+    const x = col === 'l' ? -SW / 2 + m - fx0 : col === 'r' ? SW / 2 - m - fx1 : -(fx0 + fx1) / 2;
+    const y = row === 't' ? -SH / 2 + m - fy0 : row === 'b' ? SH / 2 - m - fy1 : -(fy0 + fy1) / 2;
+    return { x, y, s };
+  }
+  function place(t, ms = 0, ease = 'cubic-bezier(.45,.05,.35,1)') {
+    wrap.style.transition = ms ? `transform ${ms}ms ${ease}` : 'none';
+    wrap.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) scale(${t.s})`;
+    cur = t;
+  }
+  function freeze() { // stop a walk or resize where the puppet is on screen now
+    const tf = getComputedStyle(wrap).transform;
+    const m = new DOMMatrixReadOnly(tf === 'none' ? undefined : tf);
+    place({ x: m.e, y: m.f, s: Math.hypot(m.a, m.b) || cur.s });
+    if (walking) { walking = false; if (puppet._gesture?.name === 'march') { puppet._gesture.resolve(false); puppet._gesture = null; } }
+  }
+  const show = (on, ms = 150) => {
+    wrap.style.transition = (wrap.style.transition && wrap.style.transition !== 'none' ? wrap.style.transition + ', ' : '') + `opacity ${ms}ms ease`;
+    wrap.style.opacity = on ? '' : '0';
+  };
+  function figRect(t) {
+    const W = wrap.clientWidth, H = wrap.clientHeight, f = figureBox();
+    return {
+      w: (f.x1 - f.x0) * W * t.s, h: (f.y1 - f.y0) * H * t.s,
+      cx: stageEl.clientWidth / 2 + t.x + ((f.x0 + f.x1) / 2 - 0.5) * W * t.s,
+      cy: stageEl.clientHeight / 2 + t.y + ((f.y0 + f.y1) / 2 - 0.5) * H * t.s,
+    };
+  }
+  function smoke(t) {
+    const r = figRect(t), fw = r.w, fh = r.h;
+    const cloud = document.createElement('div');
+    cloud.className = 'smoke';
+    stageEl.appendChild(cloud);
+    const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+    let longest = 0;
+    for (let i = 0; i < 22; i++) {
+      const puff = document.createElement('span');
+      const d = rand(0.32, 0.55) * Math.max(fw, fh * 0.75);
+      const px = r.cx + rand(-0.45, 0.45) * fw, py = r.cy + rand(-0.2, 0.5) * fh;
+      Object.assign(puff.style, { width: d + 'px', height: d + 'px', left: px - d / 2 + 'px', top: py - d / 2 + 'px' });
+      cloud.appendChild(puff);
+      const dur = rand(900, 1400), delay = rand(0, 180), rise = rand(0.35, 0.7) * fh, drift = rand(-0.2, 0.2) * fw;
+      longest = Math.max(longest, dur + delay);
+      puff.animate([
+        { transform: 'translate(0,0) scale(.15)', opacity: 0 },
+        { transform: `translate(${drift * 0.3}px, ${-rise * 0.2}px) scale(1)`, opacity: 0.95, offset: 0.22 },
+        { transform: `translate(${drift}px, ${-rise}px) scale(1.45)`, opacity: 0 },
+      ], { duration: dur, delay, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' });
+    }
+    setTimeout(() => cloud.remove(), longest + 50);
+  }
+  function beam(t, ms = 1500, dir = 'out') {
+    beamSound(ms, dir);
+    const r = figRect(t);
+    const el = document.createElement('div');
+    el.className = 'beam';
+    const bw = r.w * 0.95, bh = r.h * 1.12;
+    Object.assign(el.style, { left: r.cx - bw / 2 + 'px', top: r.cy - bh / 2 + 'px', width: bw + 'px', height: bh + 'px' });
+    el.innerHTML = '<div class="beam-col"></div><div class="beam-scan"></div>';
+    stageEl.appendChild(el);
+    el.animate([{ opacity: 0, transform: 'scaleX(.15)' }, { opacity: 1, transform: 'scaleX(1)', offset: 0.2 }, { opacity: 1, transform: 'scaleX(1)', offset: 0.75 }, { opacity: 0, transform: 'scaleX(.3)' }],
+      { duration: ms, easing: 'ease-in-out', fill: 'both' });
+    el.querySelector('.beam-scan').animate([{ backgroundPosition: '0 0' }, { backgroundPosition: `0 ${-bh}px` }], { duration: ms, easing: 'linear' });
+    const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+    for (let i = 0; i < 110; i++) {
+      const sp = document.createElement('span');
+      const d = rand(2, 5) * Math.max(0.6, t.s * stageEl.clientHeight / 800);
+      Object.assign(sp.style, { width: d + 'px', height: d + 'px', left: rand(0.08, 0.92) * bw + 'px', top: rand(0.05, 0.98) * bh + 'px' });
+      el.appendChild(sp);
+      const dur = rand(350, 750), delay = rand(0.1, 0.8) * ms - dur / 2;
+      sp.animate([{ opacity: 0, transform: 'translateY(0) scale(.4)' }, { opacity: 1, transform: `translateY(${-rand(6, 24)}px) scale(1.3)`, offset: 0.4 }, { opacity: 0, transform: `translateY(${-rand(26, 50)}px) scale(.5)` }],
+        { duration: dur, delay: Math.max(0, delay), easing: 'ease-out', fill: 'both' });
+    }
+    setTimeout(() => el.remove(), ms + 900);
+  }
+  function shimmer(dir, ms) {
+    const glow = 'brightness(1.9) saturate(.6) drop-shadow(0 0 10px rgba(150, 230, 255, .95))';
+    const frames = dir === 'out'
+      ? [{ opacity: 1, filter: 'none' }, { opacity: 1, filter: glow, offset: 0.3 }, { opacity: 0.45, offset: 0.5 }, { opacity: 0.85, offset: 0.58 }, { opacity: 0.25, offset: 0.72 }, { opacity: 0.55, offset: 0.8 }, { opacity: 0, filter: glow }]
+      : [{ opacity: 0, filter: glow }, { opacity: 0.5, offset: 0.25 }, { opacity: 0.2, offset: 0.35 }, { opacity: 0.75, offset: 0.5 }, { opacity: 0.45, offset: 0.6 }, { opacity: 1, filter: glow, offset: 0.75 }, { opacity: 1, filter: 'none' }];
+    return wrap.animate(frames, { duration: ms, easing: 'linear', fill: 'forwards' });
+  }
+
+  async function moveTo(spotArg, how = 'walk', { scale } = {}) {
+    const spot = spotName(spotArg) || (spotArg == null ? st.spot : null);
+    if (!spot) { console.warn(`[stage] ${cast.name}: unknown spot`, spotArg); return; }
+    const my = ++token;
+    st.spot = spot;
+    if (scale != null) st.scale = clampScale(scale);
+    const t = target(spot, st.scale);
+    if (how === 'instant') { place(t); if (st.hidden) { st.hidden = false; show(true, 0); } return; }
+    if (how === 'walk' && !st.hidden) {
+      const dist = Math.hypot(t.x - cur.x, t.y - cur.y);
+      const ms = Math.round(Math.min(2600, 500 + dist * 1.6 * (800 / Math.max(300, stageEl.clientHeight))));
+      if (dist > 20 && !puppet._gesture) { walking = true; puppet.gesture('march', { duration: ms }).then(() => { walking = false; }, () => {}); }
+      place(t, ms);
+      await wait(ms); return;
+    }
+    st.away++; // until it reappears, a [scale] only changes the size it comes back at
+    try { await (how === 'beam' ? beamTo(my) : swapTo(my, how)); } finally { st.away--; }
+  }
+  async function swapTo(my, how) {
+    const out = how === 'poof' ? 230 : 0, fadeMs = how === 'poof' ? 120 : 350;
+    if (!st.hidden) {
+      freeze();
+      if (how === 'poof') smoke(cur);
+      await wait(out); if (my !== token) return;
+      show(false, fadeMs); await wait(fadeMs + 60); if (my !== token) return;
+    }
+    place(target(st.spot, st.scale));
+    await wait(how === 'poof' ? 220 : 60); if (my !== token) return;
+    if (how === 'poof') smoke(cur);
+    await wait(how === 'poof' ? 180 : 0); if (my !== token) return;
+    st.hidden = false;
+    show(true, how === 'poof' ? 160 : 350);
+    await wait(how === 'poof' ? 220 : 360);
+  }
+  async function beamOut(my) {
+    if (st.hidden) return true;
+    freeze();
+    beam(cur, 1500);
+    await wait(250); if (my !== token) return false;
+    const an = shimmer('out', 1000);
+    await wait(1000);
+    wrap.style.transition = 'none'; wrap.style.opacity = '0'; an.cancel();
+    st.hidden = true;
+    return my === token;
+  }
+  async function beamIn(my) {
+    place(target(st.spot, st.scale));
+    wrap.style.opacity = '0';
+    beam(cur, 1500, 'in');
+    await wait(300); if (my !== token) return;
+    const an = shimmer('in', 1000);
+    await wait(1000);
+    wrap.style.transition = 'none'; wrap.style.opacity = ''; an.cancel();
+    st.hidden = false;
+    await wait(250);
+  }
+  async function beamTo(my) { if (!(await beamOut(my))) return; await wait(250); if (my !== token) return; await beamIn(my); }
+  async function vanish(how = 'poof') {
+    const my = ++token;
+    if (how === 'beam') { await beamOut(my); return; }
+    if (st.hidden) return;
+    freeze();
+    if (how === 'poof') { smoke(cur); await wait(230); if (my !== token) return; }
+    st.hidden = true;
+    show(false, how === 'poof' ? 120 : 350);
+    await wait(how === 'poof' ? 160 : 380);
+  }
+  function setScale(v, ms = 600) {
+    st.scale = clampScale(v);
+    if (st.hidden || st.away) return;
+    place(target(st.spot, st.scale), ms);
+  }
+  /** Straight to its home spot and size (or hidden, if it starts off stage). */
+  function goHome() {
+    ++token; st.away = 0;
+    freeze();
+    const h = cast.home || {};
+    st.spot = spotName(h.spot) || 'center';
+    st.scale = clampScale(h.scale ?? 1);
+    st.hidden = !!h.hidden;
+    wrap.getAnimations().forEach((an) => an.cancel());
+    place(target(st.spot, st.scale));
+    wrap.style.transition = 'none';
+    wrap.style.opacity = st.hidden ? '0' : '';
+  }
+  function relayout() { figure = null; if (!st.away) place(target(st.spot, st.scale)); }
+  function applyLook() { svg.style.filter = cast.hue ? `hue-rotate(${cast.hue}deg)` : ''; }
+
+  // [actions] this puppet reaches in its lines
+  const holdFor = (p) => { if (settings.waitEffects === true && puppet._speaking) puppet.holdSpeechUntil(p); return trackEffect(p); };
+  puppet.on('tag', (name, arg) => {
+    const n = name.toLowerCase();
+    if (STAGE_MOVES[n]) { const p = moveTo(arg ?? 'center', STAGE_MOVES[n]); STAGE_MOVES[n] === 'walk' || STAGE_MOVES[n] === 'instant' ? trackEffect(p) : holdFor(p); }
+    else if (n === 'scale' || n === 'size') setScale(arg ?? 1);
+    else if (n === 'grow' || n === 'bigger') setScale(st.scale * (parseFloat(arg) || 1.25));
+    else if (n === 'shrink' || n === 'smaller') setScale(st.scale / (parseFloat(arg) || 1.25));
+    else if (n === 'vanish' || n === 'disappear') holdFor(vanish('poof'));
+    else if (n === 'appear' || n === 'reappear') holdFor(moveTo(arg ?? st.spot, 'poof'));
+    else if (n === 'beamout') holdFor(vanish('beam'));
+    else if (n === 'beamin') holdFor(moveTo(arg ?? st.spot, 'beam'));
+    else if (n === 'bg' || n === 'background') setBackground(arg || 'none');
+    else if (n === 'show' || n === 'hide') setArtVisible(arg, n === 'show');
+    else if (n === 'resetscene' || n === 'reset') resetStage({ animate: true });
+  });
+  puppet.on('tts', (e) => ttsNote(e));
+  puppet.on('error', (e) => console.warn(`[voice] ${cast.name}:`, e?.message || e));
+
+  Object.defineProperties(a, Object.getOwnPropertyDescriptors({ moveTo, vanish, setScale, goHome, relayout, applyLook, spotName, get spot() { return st.spot; }, get scale() { return st.scale; }, get hidden() { return st.hidden; } }));
+  applyLook();
+  return a;
+}
+
+/** Make the stage match the cast: add new puppets, drop removed ones, refresh colours. */
+function syncActors() {
+  for (const [id, a] of actors) if (!comp.cast.includes(a.cast)) { a.puppet.stop(); a.wrap.remove(); actors.delete(id); }
+  for (const c of comp.cast) {
+    let a = actors.get(c.id);
+    if (a && (a.cast !== c || a.kind !== kindId(c))) { a.puppet.stop(); a.wrap.remove(); actors.delete(c.id); a = null; }
+    if (!a) { a = makeActor(c); actors.set(c.id, a); layoutActors(); a.goHome(); }
+    a.cast = c; a.applyLook();
+  }
+  if (artShown) showArt(artShown); // puppets take their place in the layers
+}
+function layoutActors() {
+  const SW = stageEl.clientWidth, SH = stageEl.clientHeight;
+  if (!SW || !SH) return;
+  const h = SH * 0.92;
+  for (const a of actors.values()) {
+    const w = h * a.vb.width / a.vb.height;
+    Object.assign(a.wrap.style, { width: w + 'px', height: h + 'px', left: (SW - w) / 2 + 'px', top: (SH - h) / 2 + 'px' });
+    a.relayout();
+  }
+}
+new ResizeObserver(() => layoutActors()).observe(stageEl);
+
+/** Everyone home, neutral and still; no background. animate: puppets that aren't home fade there. */
+function resetStage({ animate = false } = {}) {
+  for (const a of actors.values()) {
+    if (!animate) a.puppet.stop();
+    a.puppet.resetRig();
+    a.puppet.setExpression('neutral');
+    a.puppet.setEyes('auto');
+    a.puppet.lookAt(null);
+    a.puppet.holdMouth(null);
+    const h = a.cast.home || {};
+    const atHome = a.spot === (a.spotName(h.spot) || 'center') && Math.abs(a.scale - (h.scale ?? 1)) < 0.01 && a.hidden === !!h.hidden;
+    if (!animate) a.goHome();
+    else if (!atHome) trackEffect(h.hidden ? a.vanish('fade') : a.moveTo(h.spot || 'center', 'fade', { scale: h.scale ?? 1 }));
+  }
+  setBackground('none');
+  liveUI?.refresh();
+}
+
+/** Transporter sound, made on the fly: a pulsing, rising shimmer, an upward noise swish and sparkle pings. */
+function beamSound(ms, dir) {
+  if (settings.beamSound === false) return;
+  try {
+    const ctx = ac(), t0 = ctx.currentTime + 0.02, dur = ms / 1000, end = t0 + dur;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0, t0);
+    out.gain.linearRampToValueAtTime(0.16, t0 + 0.25);
+    out.gain.setValueAtTime(0.16, end - 0.45);
+    out.gain.linearRampToValueAtTime(0, end);
+    const trem = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
+    trem.gain.value = 0.6; lfo.frequency.value = 21; depth.gain.value = 0.4;
+    lfo.connect(depth).connect(trem.gain);
+    trem.connect(out).connect(ctx.destination);
+    const rise = dir === 'in' ? 1.08 : 1.04, nodes = [lfo];
+    [[880, 0.22], [1318.5, 0.16], [1760, 0.11], [2637, 0.07], [3520, 0.04]].forEach(([f, g], i) => {
+      const o = ctx.createOscillator(), og = ctx.createGain();
+      o.frequency.setValueAtTime(f, t0); o.frequency.exponentialRampToValueAtTime(f * rise, end);
+      o.detune.value = i % 2 ? 6 : -6; og.gain.value = g;
+      o.connect(og).connect(trem); nodes.push(o);
+    });
+    const len = Math.ceil(ctx.sampleRate * (dur + 0.2)), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+    noise.buffer = buf; bp.type = 'bandpass'; bp.Q.value = 6;
+    bp.frequency.setValueAtTime(1200, t0); bp.frequency.exponentialRampToValueAtTime(5200, end);
+    ng.gain.value = 0.3;
+    noise.connect(bp).connect(ng).connect(out); nodes.push(noise);
+    for (let i = 0; i < 16; i++) {
+      const at = t0 + 0.15 + Math.random() * (dur - 0.4), o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 3000 + Math.random() * 3500;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.05, at + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.12);
+      o.connect(g).connect(ctx.destination); o.start(at); o.stop(at + 0.14);
+    }
+    for (const n of nodes) { n.start(t0); n.stop(end + 0.05); }
+  } catch (e) { console.warn('[stage] no transporter sound:', e.message); }
+}
+
+// ---- backgrounds: two layers that crossfade -----------------------------------------------------------------
+const bgLayers = [$('#bg-a'), $('#bg-b')];
+let bgFront = 0, bgCurrent = 'none';
+function fillLayer(layer, bg) {
+  clearTimeout(layer._clear);
+  layer.querySelector('video')?.remove();
+  if (bg.kind === 'video') {
+    layer.style.backgroundImage = '';
+    const v = Object.assign(document.createElement('video'), { src: bg.url, muted: true, loop: true, autoplay: true, playsInline: true });
+    v.setAttribute('muted', '');
+    layer.appendChild(v);
+    v.play().catch(() => {});
+  } else layer.style.backgroundImage = `url("${bg.url}")`;
+}
+function fadeOutLayer(layer) {
+  layer.classList.remove('on');
+  clearTimeout(layer._clear);
+  layer._clear = setTimeout(() => { if (!layer.classList.contains('on')) layer.querySelector('video')?.remove(); }, 700);
+}
+function setBackground(name) {
+  name = String(name || 'none').toLowerCase();
+  const bg = backgrounds.find((b) => b.name === name);
+  if (name !== 'none' && !bg) { console.warn(`[bg] no background called "${name}"`); return false; }
+  if ((bg ? bg.name : 'none') === bgCurrent) return true;
+  bgCurrent = bg ? bg.name : 'none';
+  const next = bgLayers[1 - bgFront], prev = bgLayers[bgFront];
+  if (bg) { fillLayer(next, bg); next.classList.add('on'); bgFront = 1 - bgFront; }
+  fadeOutLayer(prev);
+  if (!bg) fadeOutLayer(next);
+  bgUI?.render();
+  return true;
+}
+
+// ============================================ playing scenes and the show ============================================
+let runToken = 0;          // bumps when everything stops
+let sceneTok = { alive: false };
+let running = null;        // { present, index } while a run is going
+const artLive = new Map(); // art id → shown? while scenes play ([show …] / [hide …]); empty in the editor
+const mimeMode = () => $('#mime-mode').checked;
+const castByName = (name) => comp.cast.find((c) => c.name.toLowerCase() === String(name).toLowerCase());
+
+/** A lane's text in parts: what the puppet says and does, and [after Name] waits in between. */
+function splitAfter(text) {
+  const parts = [];
+  let last = 0;
+  for (const m of String(text).matchAll(/\[after[ :]+([\w.-]+)\s*\]\s*/gi)) {
+    if (text.slice(last, m.index).trim()) parts.push({ text: text.slice(last, m.index), start: last });
+    parts.push({ after: m[1] });
+    last = m.index + m[0].length;
+  }
+  if (String(text).slice(last).trim()) parts.push({ text: String(text).slice(last), start: last });
+  return parts;
+}
+function speakAs(actor, text) {
+  const v = actor.cast.voice || {};
+  if (mimeMode()) return actor.puppet.mime(text, { rate: v.rate ?? 1 });
+  // ElevenLabs; if it isn't set up or fails, the puppet acts the line out silently
+  return actor.puppet.speakElevenLabs(text, { voice: v.elevenVoice || undefined, model: v.model || undefined, rate: v.rate ?? 1 });
+}
+/**
+ * Play one scene: every puppet's lane at once. [after Name] waits for that puppet's next stop: the end of
+ * what it is doing (it reaches an [after …] of its own, or the end of its lane). If it has finished already, no wait.
+ * Resolves true when the scene finished by itself, false when stopped or skipped.
+ */
+async function playScene(sc) {
+  const tok = (sceneTok = { alive: true });
+  unfollowAll();
+  const lanes = (sc.lanes || []).filter((l) => actors.get(l.who) && l.text.trim());
+  const state = new Map(lanes.map((l) => [l.who, { done: false, waiters: [] }]));
+  const settle = (who) => { const st = state.get(who); const w = st.waiters; st.waiters = []; w.forEach((f) => f()); };
+  const after = (who) => { const st = state.get(who); return !st || st.done ? null : new Promise((r) => st.waiters.push(r)); };
+  async function runLane(lane) {
+    const a = actors.get(lane.who);
+    try {
+      for (const part of splitAfter(lane.text)) {
+        if (!tok.alive) return false;
+        if (part.after) {
+          const c = castByName(part.after);
+          if (!c || c.id === lane.who) continue;
+          const p = after(c.id); // listen first, then tell anyone waiting for this puppet that it has stopped
+          settle(lane.who);
+          if (p) await Promise.race([p, new Promise((r) => { const t = setInterval(() => { if (!tok.alive) { clearInterval(t); r(); } }, 200); p.then(() => clearInterval(t)); })]);
+          continue;
+        }
+        // highlight the word or action being performed, when the editor shows this scene
+        const off = a.puppet.on('cue', (c) => {
+          const x = laneEds.find((e) => e.lane === lane);
+          if (tok.alive && sc === scene && x && x.ed.value === lane.text) x.ed.follow({ ...c, pos: part.start + c.pos });
+        });
+        let ok;
+        try {
+          ok = await speakAs(a, part.text);
+          if (ok !== false && tok.alive) await a.puppet.actionsDone(); // its gestures finish before the lane moves on
+        } finally { off(); }
+        if (!tok.alive || ok === false) return false;
+      }
+      return true;
+    } finally {
+      state.get(lane.who).done = true;
+      settle(lane.who);
+    }
+  }
+  const results = await Promise.all(lanes.map(runLane));
+  if (!tok.alive || results.includes(false)) return false;
+  // let moves and effects started by its last actions finish (at most a few seconds)
+  await Promise.race([Promise.allSettled([...effects]), wait(4000)]);
+  return tok.alive;
+}
+function stopScene() { sceneTok.alive = false; unfollowAll(); for (const a of actors.values()) a.puppet.stop(); }
+
+// user input while a run is going: next / prev
+let inputWaiter = null;
+const nextInput = () => new Promise((r) => { inputWaiter = r; });
+function sendInput(dir) { const w = inputWaiter; inputWaiter = null; w?.(dir); }
+
+function stopAll() {
+  runToken++;
+  stopScene();
+  sendInput('stop');
+  audio.stopAll(0.4);
+  running = null;
+  document.body.classList.remove('running');
+  if (artLive.size) { artLive.clear(); if (artShown) showArt(artShown); }
+  $('#hud-wait').hidden = true;
+  $('#show-end').hidden = true;
+  markPlaying(-1);
+}
+
+/** Play scenes from `start` to the end, moving on by each scene's trigger (or a click / arrow key). */
+async function run(start, { present = false, only = false } = {}) {
+  stopAll();
+  const token = ++runToken;
+  running = { present, index: start };
+  document.body.classList.add('running');
+  if (!only) resetStage();
+  let i = start;
+  for (;;) {
+  while (token === runToken && i >= 0 && i < comp.scenes.length) {
+    const sc = comp.scenes[i];
+    running.index = i;
+    if (!present && scene !== sc) selectScene(sc); // the editor follows the run
+    showArt(sc, { fade: 400, live: true });
+    markPlaying(i);
+    $('#hud-pos').textContent = `${i + 1} / ${comp.scenes.length}`;
+    audio.enter(i);
+    const input = nextInput();
+    const how = await Promise.race([playScene(sc).then((ok) => (ok ? 'done' : 'stopped')), input]);
+    if (token !== runToken) return;
+    let go = how;
+    if (how === 'done') {
+      if (only) break;
+      const t = sc.trigger || { type: 'click' };
+      if (t.type === 'auto') go = 'next';
+      else if (t.type === 'delay') go = await Promise.race([wait(Math.max(0, +t.delay || 0) * 1000).then(() => 'next'), input]);
+      else { $('#hud-wait').hidden = false; go = await input; $('#hud-wait').hidden = true; }
+      if (token !== runToken) return;
+    } else if (how === 'stopped') { // stopped from inside (another puppet took over the line, …): treat as skipped
+      if (only) break;
+      go = 'next';
+    } else stopScene();
+    if (go === 'stop') return;
+    if (only) break;
+    i = go === 'prev' ? Math.max(0, i - 1) : i + 1;
+  }
+  if (token !== runToken) return;
+  audio.stopAll(only ? 0.8 : 2);
+  markPlaying(-1);
+  if (present) {
+    $('#show-end').hidden = false;
+    const r = await nextInput();
+    if (token !== runToken || r === 'stop') return;
+    $('#show-end').hidden = true;
+    if (r === 'prev' && comp.scenes.length) { i = comp.scenes.length - 1; continue; } // back from the end screen to the last scene
+    exitPresent();
+    return;
+  }
+  break;
+  }
+  running = null;
+  document.body.classList.remove('running');
+  artLive.clear();
+  if (artShown) showArt(artShown);
+}
+
+// presenting: the stage full screen (or filling the window if the browser won't go full screen)
+async function present(from = 0) {
+  if (!comp.scenes.length) return;
+  editorFlush();
+  document.body.classList.add('presenting');
+  // some embedded browsers never answer a full-screen request: after a moment, fill the window instead
+  const fs = stageFrame.requestFullscreen ? stageFrame.requestFullscreen({ navigationUI: 'hide' }).then(() => true, () => false) : Promise.resolve(false);
+  const ok = await Promise.race([fs, wait(700).then(() => false)]);
+  if (!document.body.classList.contains('presenting')) return; // Esc while waiting
+  if (!ok && !document.fullscreenElement) document.body.classList.add('fake-fullscreen');
+  layoutActors();
+  run(from, { present: true });
+}
+function exitPresent() {
+  if (!document.body.classList.contains('presenting')) return;
+  stopAll();
+  document.body.classList.remove('presenting', 'fake-fullscreen');
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  showArt(scene);
+  requestAnimationFrame(layoutActors);
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) exitPresent(); });
+
+const typing = (e) => e.target.closest?.('input, textarea, select, [contenteditable="true"]');
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'F5') { e.preventDefault(); present(e.shiftKey ? sceneIndex() : 0); return; }
+  if (e.key === 'Escape' && document.body.classList.contains('presenting')) { e.preventDefault(); exitPresent(); return; }
+  if (!running) return;
+  if (e.key === 'Escape') { e.preventDefault(); running.present ? exitPresent() : stopAll(); return; }
+  if (!running.present && typing(e)) return;
+  if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n'].includes(e.key)) { e.preventDefault(); sendInput('next'); }
+  else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p'].includes(e.key)) { e.preventDefault(); sendInput('prev'); }
+});
+stageFrame.addEventListener('click', () => { if (running && !running.only) sendInput('next'); });
+stageFrame.addEventListener('contextmenu', (e) => { if (running?.present) { e.preventDefault(); sendInput('prev'); } });
+
+// ---- audio tracks ----------------------------------------------------------------------------------------------
+const audio = (() => {
+  const live = new Map(); // track id → { el, gain, t }
+  const sceneAt = (id) => comp.scenes.findIndex((s) => s.id === id);
+  function span(t) {
+    let a = sceneAt(t.from), b = sceneAt(t.to);
+    if (a < 0) a = 0;
+    if (b < 0) b = comp.scenes.length - 1;
+    return a <= b ? [a, b] : [b, a];
+  }
+  function start(t) {
+    const f = soundFiles.find((x) => x.file === t.file);
+    if (!f) { console.warn(`[audio] "${t.name}": its sound file is gone`); return; }
+    const ctx = ac();
+    const el = new Audio(f.url);
+    el.loop = !!t.loop;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    ctx.createMediaElementSource(el).connect(g).connect(ctx.destination);
+    el.play().catch((e) => console.warn('[audio]', e.message));
+    const L = { el, g, t, level: 1 };
+    live.set(t.id, L);
+    ramp(L, Math.max(0.05, +t.fadeIn || 0));
+    el.onended = () => { if (live.get(t.id) === L) live.delete(t.id); };
+  }
+  function ramp(L, secs) {
+    const ctx = ac(), now = ctx.currentTime, to = Math.max(0, Math.min(1, L.t.volume ?? 0.6)) * L.level;
+    L.g.gain.cancelScheduledValues(now);
+    L.g.gain.setValueAtTime(L.g.gain.value, now);
+    L.g.gain.linearRampToValueAtTime(to, now + secs);
+  }
+  function stop(id, fade) {
+    const L = live.get(id);
+    if (!L) return;
+    live.delete(id);
+    const ctx = ac(), now = ctx.currentTime;
+    L.g.gain.cancelScheduledValues(now);
+    L.g.gain.setValueAtTime(L.g.gain.value, now);
+    L.g.gain.linearRampToValueAtTime(0, now + Math.max(0.05, fade));
+    setTimeout(() => { L.el.pause(); L.el.removeAttribute('src'); L.el.load(); }, Math.max(0.05, fade) * 1000 + 80);
+  }
+  /** Scene i is starting: start the tracks that cover it, fade out the ones that ended. */
+  function enter(i) {
+    for (const t of comp.tracks) {
+      const [a, b] = span(t), on = i >= a && i <= b;
+      if (on && !live.has(t.id)) start(t);
+      else if (!on && live.has(t.id)) stop(t.id, +t.fadeOut || 1.5);
+    }
+    for (const id of [...live.keys()]) if (!comp.tracks.some((t) => t.id === id)) stop(id, 0.3);
+  }
+  function stopAll(fade = 0.5) { for (const id of [...live.keys()]) stop(id, live.get(id).t.fadeOut ? Math.min(fade, +live.get(id).t.fadeOut) : fade); }
+  /** A track's settings changed while it plays. */
+  function update(t) { const L = live.get(t.id); if (L) { L.t = t; L.el.loop = !!t.loop; ramp(L, 0.2); } }
+  // dip tracks under dialogue
+  let speaking = false;
+  setInterval(() => {
+    const now = [...actors.values()].some((a) => a.puppet._speaking) && !mimeMode();
+    if (now === speaking) return;
+    speaking = now;
+    for (const L of live.values()) { L.level = speaking && L.t.duck !== false ? 0.3 : 1; ramp(L, speaking ? 0.25 : 0.8); }
+  }, 100);
+  return { enter, stopAll, update, span, live };
+})();
+
+// ============================================ the builder ============================================
+// ---- scene editor ----
+let scene = null;
+const sceneIndex = () => Math.max(0, comp.scenes.indexOf(scene));
+const castOf = (id) => comp.cast.find((c) => c.id === id);
+let laneEds = [];   // the lanes on screen: { lane, ed, el, dispose }
+let activeLane = null;
+const unfollowAll = () => laneEds.forEach((x) => x.ed.unfollow());
+const palette = createActionPalette($('#palette'), {
+  catalog: ACTION,
+  groups: ACTION.paletteGroups,
+  spots: STAGE_SPOTS,
+  spotIcons: SPOT_ARROWS,
+  initial: settings.palette || { tab: 'gesture' },
+  onState: (st) => remember('palette', { tab: st.tab, spot: st.spot }),
+  onInsert: (raw) => { const x = activeLane || laneEds[0]; if (!x) return; x.ed.focus(); x.ed.insertTag(raw); },
+});
+let loadingScene = false, cardT = 0;
+function editorFlush() {
+  let changed = false;
+  for (const x of laneEds) if (x.lane.text !== x.ed.value) { x.lane.text = x.ed.value; changed = true; }
+  if (changed) save();
+}
+function setActiveLane(x) {
+  activeLane = x;
+  laneEds.forEach((o) => o.el.classList.toggle('active', o === x));
+}
+/** Draw the selected scene's lanes: a puppet picker and a script editor each. */
+function renderLanes(focusId) { // callers save the editors first (editorFlush) if the lanes may have changed
+  for (const x of laneEds) x.dispose();
+  laneEds = []; activeLane = null;
+  const box = $('#lanes');
+  box.innerHTML = '';
+  $('#btn-lane-add').disabled = !scene || comp.cast.every((c) => scene.lanes.some((l) => l.who === c.id));
+  if (!scene) return;
+  if (!scene.lanes.length) box.innerHTML = '<p class="hint">No puppets in this scene yet. <b>+ Puppet</b> adds one.</p>';
+  for (const lane of scene.lanes) {
+    const c = castOf(lane.who);
+    const el = document.createElement('div');
+    el.className = 'lane';
+    el.innerHTML = `
+      <div class="lane-head">
+        <span class="cast-swatch"></span>
+        <select class="lane-who" title="Which puppet this lane is for"></select>
+        <span class="lane-note"></span>
+        <button class="small lane-del" title="Take this puppet out of the scene">✕</button>
+      </div>
+      <div class="editor-wrap lane-wrap"><div class="lane-script"></div></div>`;
+    $('.cast-swatch', el).style.filter = `hue-rotate(${c?.hue || 0}deg)`;
+    const free = comp.cast.filter((x) => x.id === lane.who || !scene.lanes.some((l) => l.who === x.id));
+    setOptions($('.lane-who', el), [...(c ? [] : [{ value: '', label: 'Choose a puppet…' }]), ...free.map((x) => ({ value: x.id, label: x.name }))], lane.who || '');
+    $('.lane-who', el).onchange = (e) => { editorFlush(); lane.who = e.target.value || null; save(); renderLanes(lane.id); renderComposer(); };
+    $('.lane-del', el).onclick = async () => {
+      editorFlush();
+      if (lane.text.trim() && !(await ui.confirm(`Take ${c?.name || 'this puppet'} out of this scene? Its lines and actions here are deleted.`, { title: 'Remove from scene', ok: 'Remove', danger: true }))) return;
+      scene.lanes = scene.lanes.filter((l) => l !== lane);
+      save(); renderLanes(); renderComposer();
+    };
+    const name = c?.name || 'this puppet';
+    const ed = createScriptEditor($('.lane-script', el), {
+      catalog: ACTION,
+      placeholder: `What ${name} says and does. It starts when the scene starts; [after Name] waits for another puppet. Type [ for actions.`,
+    });
+    loadingScene = true;
+    try { ed.value = lane.text; } finally { loadingScene = false; }
+    const x = { lane, ed, el, dispose: null };
+    const note = () => { $('.lane-note', el).textContent = /^\s*\[after[ :]/i.test(ed.value) ? 'waits, then starts' : 'starts with the scene'; };
+    note();
+    ed.el.addEventListener('input', () => {
+      if (loadingScene) return;
+      lane.text = ed.value;
+      note();
+      save();
+      clearTimeout(cardT); cardT = setTimeout(renderComposer, 250);
+    });
+    for (const ev of ['focusin', 'pointerdown', 'keydown']) el.addEventListener(ev, () => { if (activeLane !== x) setActiveLane(x); });
+    const offAc = attachAutocomplete(ed.el, ed.autocomplete);
+    x.dispose = () => { offAc(); ed.destroy(); };
+    laneEds.push(x);
+    box.appendChild(el);
+    if (lane.id === focusId) setTimeout(() => ed.focus(), 0);
+  }
+  setActiveLane(laneEds.find((x) => x.lane.id === focusId) || laneEds[0] || null);
+}
+$('#btn-lane-add').onclick = (e) => {
+  if (!scene) return;
+  const free = comp.cast.filter((c) => !scene.lanes.some((l) => l.who === c.id));
+  const add = (c) => { const lane = { id: uid(), who: c.id, text: '' }; editorFlush(); scene.lanes.push(lane); save(); renderLanes(lane.id); renderComposer(); };
+  if (free.length === 1) return add(free[0]);
+  menuAt(e.currentTarget, free.map((c) => ({ label: c.name, run: () => add(c) })));
+};
+
+function selectScene(s) {
+  editorFlush();
+  scene = s || comp.scenes[0] || null;
+  renderLanes();
+  $('#scene-name').value = scene ? scene.name : '';
+  $('#scene-name').disabled = !scene;
+  remember('scene', scene?.id || null);
+  renderSceneHead();
+  renderTrigger();
+  renderComposer();
+  if (!running) { artLive.clear(); showArt(scene); }
+  renderArtPanel();
+}
+function triggerText(t = { type: 'click' }) {
+  return t.type === 'auto' ? 'then automatically' : t.type === 'delay' ? `then after ${+t.delay || 0}s` : 'then on click';
+}
+function renderSceneHead() {
+  $('#scene-num').textContent = scene ? `Scene ${sceneIndex() + 1}` : 'No scenes yet';
+  $('#scene-trigger-badge').textContent = scene ? triggerText(scene.trigger) : '';
+}
+$('#scene-name').addEventListener('input', () => { if (!scene) return; scene.name = $('#scene-name').value; save(); clearTimeout(cardT); cardT = setTimeout(renderComposer, 150); });
+$('#scene-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); (activeLane || laneEds[0])?.ed.focus(); } });
+$('#scene-trigger-badge').onclick = () => showTab('scene');
+
+// ---- trigger (Scene tab) ----
+function renderTrigger() {
+  const t = scene?.trigger || { type: 'click', delay: 2 };
+  $$('#trigger-pick input[name=trigger]').forEach((r) => { r.checked = r.value === t.type; r.disabled = !scene; });
+  $('#trigger-delay').value = t.delay ?? 2;
+}
+$('#trigger-pick').addEventListener('change', (e) => {
+  if (!scene) return;
+  const type = $('#trigger-pick input[name=trigger]:checked')?.value || 'click';
+  scene.trigger = { type, delay: Math.max(0, parseFloat($('#trigger-delay').value) || 0) };
+  if (e.target.id === 'trigger-delay') { scene.trigger.type = 'delay'; renderTrigger(); }
+  save(); renderSceneHead(); renderComposer();
+});
+$('#trigger-delay').addEventListener('input', (e) => $('#trigger-pick').dispatchEvent(new Event('change', { bubbles: true })) || e);
+
+// ---- scenes: add, duplicate, delete, reorder ----
+function addScene(after = scene) {
+  const s = newScene(`Scene ${comp.scenes.length + 1}`, '', comp.cast[0]?.id ?? null);
+  const at = after ? comp.scenes.indexOf(after) + 1 : comp.scenes.length;
+  comp.scenes.splice(at, 0, s);
+  save(); selectScene(s);
+  $('#scene-name').focus(); $('#scene-name').select();
+}
+function duplicateScene(s = scene) {
+  if (!s) return;
+  const copy = { ...structuredClone(s), id: uid(), name: s.name + ' (copy)' };
+  comp.scenes.splice(comp.scenes.indexOf(s) + 1, 0, copy);
+  save(); selectScene(copy);
+}
+async function deleteScene(s = scene) {
+  if (!s) return;
+  if (!(await ui.confirm(`Delete the scene "${s.name}"?`, { title: 'Delete scene', ok: 'Delete', danger: true }))) return;
+  const k = comp.scenes.indexOf(s);
+  // tracks that started or ended on it move to its neighbour
+  const nb = comp.scenes[k + 1] || comp.scenes[k - 1];
+  for (const t of comp.tracks) { if (t.from === s.id) t.from = nb?.id; if (t.to === s.id) t.to = (comp.scenes[k - 1] || nb)?.id; }
+  comp.scenes.splice(k, 1);
+  save();
+  selectScene(comp.scenes[Math.min(k, comp.scenes.length - 1)] || null);
+}
+$('#btn-scene-add').onclick = () => addScene();
+$('#btn-scene-dup').onclick = () => duplicateScene();
+$('#btn-scene-del').onclick = () => deleteScene();
+
+// ---- the composer: scenes in order, and audio tracks under the scenes they span ----
+const CARD_W = 168, GAP = 14, STEP = CARD_W + GAP;
+const clean = (text) => String(text).replace(/\[[^\]]*\]\s*/g, '').replace(/\s+/g, ' ').trim();
+const preview = (s) => { const ls = (s.lanes || []).filter((l) => clean(l.text)); return ls.length === 1 ? clean(ls[0].text) : ls.map((l) => `${castOf(l.who)?.name || '?'}: ${clean(l.text)}`).join(' · '); };
+let playingIndex = -1, selectedTrack = null;
+function markPlaying(i) { playingIndex = i; $$('.scene-card').forEach((c, k) => c.classList.toggle('playing', k === i)); }
+
+function renderComposer() {
+  const row = $('#scene-row');
+  row.innerHTML = '';
+  row.style.setProperty('--card-w', CARD_W + 'px');
+  row.style.setProperty('--gap', GAP + 'px');
+  comp.scenes.forEach((s, i) => {
+    const card = document.createElement('div');
+    card.className = 'scene-card' + (s === scene ? ' active' : '') + (i === playingIndex ? ' playing' : '');
+    card.draggable = true;
+    card.dataset.i = i;
+    const t = s.trigger || { type: 'click' };
+    const trig = t.type === 'auto' ? '⏵ auto' : t.type === 'delay' ? `⏱ ${+t.delay || 0}s` : '🖱 click';
+    card.innerHTML = `<div class="sc-top"><span class="sc-num">${i + 1}</span><span class="sc-name"></span></div><div class="sc-text"></div><div class="sc-trig" title="How the show moves on after this scene"></div>`;
+    $('.sc-name', card).textContent = s.name || 'Untitled';
+    $('.sc-text', card).textContent = preview(s) || '(actions only)';
+    $('.sc-trig', card).textContent = trig;
+    card.title = `${s.name}\n${triggerText(t)}`;
+    card.onclick = () => { if (s !== scene) selectScene(s); };
+    card.ondblclick = () => { $('#scene-name').focus(); $('#scene-name').select(); };
+    card.oncontextmenu = (e) => { e.preventDefault(); selectScene(s); menuAt(card, [
+      { label: 'Play this scene', run: () => run(i, { only: true }) },
+      { label: 'Present from here', run: () => present(i) },
+      null,
+      { label: 'New scene after this', run: () => addScene(s) },
+      { label: 'Duplicate', run: () => duplicateScene(s) },
+      { label: 'Delete…', danger: true, run: () => deleteScene(s) },
+    ]); };
+    // drag to reorder
+    card.addEventListener('dragstart', (e) => { e.dataTransfer.setData('application/x-edgar-scene', String(i)); e.dataTransfer.effectAllowed = 'move'; card.classList.add('dragging'); });
+    card.addEventListener('dragend', () => { card.classList.remove('dragging'); $$('.scene-card').forEach((c) => c.classList.remove('drop-before', 'drop-after')); });
+    card.addEventListener('dragover', (e) => {
+      if (![...e.dataTransfer.types].includes('application/x-edgar-scene')) return;
+      e.preventDefault();
+      const r = card.getBoundingClientRect(), before = e.clientX < r.left + r.width / 2;
+      $$('.scene-card').forEach((c) => c.classList.remove('drop-before', 'drop-after'));
+      card.classList.add(before ? 'drop-before' : 'drop-after');
+    });
+    card.addEventListener('drop', (e) => {
+      const from = +e.dataTransfer.getData('application/x-edgar-scene');
+      if (!Number.isFinite(from)) return;
+      e.preventDefault();
+      const r = card.getBoundingClientRect(), before = e.clientX < r.left + r.width / 2;
+      let to = i + (before ? 0 : 1);
+      const [moved] = comp.scenes.splice(from, 1);
+      if (from < to) to--;
+      comp.scenes.splice(to, 0, moved);
+      save(); renderComposer(); renderSceneHead();
+    });
+    row.appendChild(card);
+  });
+  const add = document.createElement('button');
+  add.className = 'scene-add';
+  add.textContent = '+';
+  add.title = 'Add a scene at the end';
+  add.onclick = () => addScene(comp.scenes[comp.scenes.length - 1]);
+  row.appendChild(add);
+  renderTracks();
+}
+
+function renderTracks() {
+  const lanes = $('#track-lanes');
+  lanes.innerHTML = '';
+  const n = comp.scenes.length;
+  for (const t of comp.tracks) {
+    const lane = document.createElement('div');
+    lane.className = 'track-lane';
+    lane.style.width = Math.max(1, n) * STEP - GAP + 'px';
+    const bar = document.createElement('div');
+    bar.className = 'track-bar' + (t === selectedTrack ? ' active' : '') + (soundFiles.some((f) => f.file === t.file) ? '' : ' missing');
+    const place = ([a, b]) => { bar.style.left = a * STEP + 'px'; bar.style.width = (b - a + 1) * STEP - GAP + 'px'; };
+    place(n ? audio.span(t) : [0, 0]);
+    bar.innerHTML = `<span class="grip l" title="Drag: the scene it starts at"></span><span class="tb-name"></span><span class="grip r" title="Drag: the scene it ends after"></span>`;
+    $('.tb-name', bar).textContent = `♪ ${t.name}${t.loop ? ' ⟳' : ''}`;
+    bar.title = `${t.name}: plays from scene ${audio.span(t)[0] + 1} to scene ${audio.span(t)[1] + 1}`;
+    bar.onclick = (e) => { if (!e.target.classList.contains('grip')) { selectedTrack = t; showTab('audio'); renderTracks(); renderTrackEdit(); } };
+    for (const side of ['l', 'r']) {
+      const grip = $('.grip.' + side, bar);
+      grip.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        grip.setPointerCapture(e.pointerId);
+        const laneX = lane.getBoundingClientRect().left;
+        const move = (ev) => {
+          const k = Math.max(0, Math.min(n - 1, Math.floor((ev.clientX - laneX + GAP / 2) / STEP)));
+          let [a, b] = audio.span(t);
+          if (side === 'l') a = Math.min(k, b); else b = Math.max(k, a);
+          t.from = comp.scenes[a]?.id; t.to = comp.scenes[b]?.id;
+          place([a, b]);
+        };
+        const up = () => { grip.removeEventListener('pointermove', move); save(); renderTracks(); renderTrackEdit(); };
+        grip.addEventListener('pointermove', move);
+        grip.addEventListener('pointerup', up, { once: true });
+      });
+    }
+    lane.appendChild(bar);
+    lanes.appendChild(lane);
+  }
+  if (!comp.tracks.length) lanes.innerHTML = '<div class="lane-empty">No audio tracks. "+ Track" adds music or sound that plays under a run of scenes.</div>';
+}
+
+// ---- inspector tabs ----
+function showTab(name) {
+  $$('#insp-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  $$('.insp-body').forEach((p) => { p.hidden = p.dataset.tab !== name; });
+  remember('tab', name);
+  if (name === 'cast') renderCast();
+  if (name === 'audio') { renderTrackEdit(); renderSoundLib(); }
+  if (name === 'art') renderArtPanel();
+}
+$('#insp-tabs').onclick = (e) => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); };
+
+// ---- cast ----
+let elevenVoices = null, elevenNote = '';
+const previews = {};
+const customVoices = () => store.get('customVoices', []) || [];
+async function loadElevenVoices(force = false) {
+  if (elevenVoices && !force) return;
+  try {
+    const st = await fetch('/api/tts/status').then((r) => r.json());
+    if (!st.configured) { elevenNote = 'ElevenLabs is not set up: add ELEVENLABS_API_KEY to .env and restart the server. Until then the puppets act their lines out silently.'; elevenVoices = []; return; }
+    elevenNote = `Default ElevenLabs voice ${st.voiceId} · ${st.modelId}`;
+    const vr = await fetch('/api/voices');
+    const list = vr.ok ? await vr.json() : [];
+    if (!vr.ok) {
+      const err = (await vr.json().catch(() => ({}))).error || '';
+      elevenNote = /voices_read|permission/i.test(err)
+        ? 'This API key can only speak: it lacks the "Voices" permission, so it can\'t list or add voices. Paste voice IDs under "Find more ElevenLabs voices…".'
+        : `Couldn't list ElevenLabs voices: ${err}`;
+    }
+    const mine = new Set();
+    elevenVoices = list.map((v) => { mine.add(v.id); if (v.preview) previews[v.id] = v.preview; return { id: v.id, name: `${v.name}${v.category ? ` (${v.category})` : ''}` }; });
+    for (const c of customVoices()) if (!mine.has(c.id)) elevenVoices.push({ id: c.id, name: `${c.name} (pasted ID)` });
+  } catch { elevenNote = 'Start the page with "node server.mjs" to use ElevenLabs.'; elevenVoices = []; }
+  finally { $('#eleven-status').textContent = elevenNote; renderCast(); }
+}
+
+let sample = null;
+function playSample(url, btn) {
+  if (sample) { sample.audio.pause(); if (sample.btn) sample.btn.textContent = '▶'; }
+  if (!url || sample?.url === url) { sample = null; return; }
+  const au = new Audio(url);
+  sample = { audio: au, url, btn };
+  if (btn) btn.textContent = '■';
+  au.onended = () => { if (btn) btn.textContent = '▶'; sample = null; };
+  au.play().catch(() => { if (btn) btn.textContent = '▶'; });
+}
+
+function renderCast() {
+  const list = $('#cast-list');
+  if (!list || $('.insp-body[data-tab=cast]').hidden) return;
+  if (list.contains(document.activeElement) && document.activeElement.matches('input[type=text]')) return; // don't redraw under the cursor
+  list.innerHTML = '';
+  for (const c of comp.cast) {
+    const v = c.voice ||= voiceFrom();
+    const card = document.createElement('div');
+    card.className = 'cast-card';
+    card.innerHTML = `
+      <div class="cast-head">
+        <span class="cast-swatch" title="Colour"></span>
+        <input type="text" class="cast-name" spellcheck="false" title="Name (used in [as Name])">
+        <button class="small cast-test" title="Hear this puppet's voice">▶ Voice</button>
+        <button class="small cast-del" title="Remove from the cast">✕</button>
+      </div>
+      <label>Colour <input type="range" class="cast-hue" min="0" max="359" step="1"></label>
+      <div class="cast-grid">
+        <label class="span2">Puppet <select class="c-kind"></select></label>
+        <label class="v-eleven">ElevenLabs voice <select class="v-eleven-sel"></select></label>
+        <label class="v-eleven">Model <select class="v-model">
+          <option value="">Default (from .env)</option>
+          <option value="eleven_turbo_v2_5">Turbo v2.5 · 0.5 credit/char</option>
+          <option value="eleven_flash_v2_5">Flash v2.5 · fastest</option>
+          <option value="eleven_multilingual_v2">Multilingual v2 · richest</option>
+        </select></label>
+        <label>Home <select class="h-spot"></select></label>
+        <label>Size <input type="number" class="h-scale" min="0.2" max="3" step="0.05"></label>
+      </div>
+      <label class="check"><input type="checkbox" class="h-hidden"> Starts off stage (bring it on with [appear] or [beamIn])</label>`;
+    const q = (s) => $(s, card);
+    q('.cast-swatch').style.filter = `hue-rotate(${c.hue || 0}deg)`;
+    q('.cast-name').value = c.name;
+    setOptions(q('.c-kind'), Object.entries(PUPPET_KINDS).filter(([, k]) => k.svg).map(([id, k]) => ({ value: id, label: `${k.label} (${k.about})` })), kindId(c));
+    q('.c-kind').onchange = () => { c.kind = q('.c-kind').value; save(); syncActors(); layoutActors(); actors.get(c.id)?.goHome(); };
+    q('.cast-hue').value = c.hue || 0;
+    const ev = [{ value: '', label: 'Default (from .env)' }, ...(elevenVoices || []).map((x) => ({ value: x.id, label: x.name }))];
+    if (v.elevenVoice && !ev.some((o) => o.value === v.elevenVoice)) ev.push({ value: v.elevenVoice, label: v.elevenVoice.slice(0, 8) + '… (saved ID)' });
+    setOptions(q('.v-eleven-sel'), ev, v.elevenVoice || '');
+    q('.v-model').value = v.model || '';
+    setOptions(q('.h-spot'), STAGE_SPOTS.map((s) => ({ value: s, label: ACTION.label('', s) })), c.home?.spot || 'center');
+    q('.h-scale').value = c.home?.scale ?? 1;
+    q('.h-hidden').checked = !!c.home?.hidden;
+    q('.cast-del').disabled = comp.cast.length < 2;
+
+    q('.cast-hue').oninput = () => { c.hue = +q('.cast-hue').value; q('.cast-swatch').style.filter = `hue-rotate(${c.hue}deg)`; actors.get(c.id)?.applyLook(); save(); };
+    q('.cast-name').onchange = () => renamePuppet(c, q('.cast-name'));
+    q('.cast-hue').onchange = () => renderLanes();
+    q('.cast-name').onkeydown = (e) => { if (e.key === 'Enter') q('.cast-name').blur(); };
+    q('.v-eleven-sel').onchange = () => { v.elevenVoice = q('.v-eleven-sel').value; save(); };
+    q('.v-model').onchange = () => { v.model = q('.v-model').value; save(); };
+    const home = () => { c.home = { spot: q('.h-spot').value, scale: Math.min(3, Math.max(0.2, parseFloat(q('.h-scale').value) || 1)), hidden: q('.h-hidden').checked }; save(); if (!running) actors.get(c.id)?.goHome(); };
+    q('.h-spot').onchange = home; q('.h-scale').onchange = home; q('.h-hidden').onchange = home;
+    q('.cast-test').onclick = (e) => {
+      const a = actors.get(c.id);
+      if (previews[v.elevenVoice]) return playSample(previews[v.elevenVoice], e.currentTarget);
+      if (a) speakAs(a, `[wave] Hi, I'm ${c.name}.`);
+    };
+    q('.cast-del').onclick = async () => {
+      editorFlush();
+      const used = comp.scenes.filter((s) => s.lanes.some((l) => l.who === c.id && l.text.trim())).length;
+      if (!(await ui.confirm(`Remove ${c.name} from the cast?${used ? ` It has lines or actions in ${used} scene${used === 1 ? '' : 's'}; those are deleted.` : ''}`, { title: 'Remove puppet', ok: 'Remove', danger: true }))) return;
+      comp.cast = comp.cast.filter((x) => x !== c);
+      for (const s of comp.scenes) s.lanes = s.lanes.filter((l) => l.who !== c.id);
+      save(); syncActors(); renderCast(); palette.render(); liveUI.refresh(); renderLanes(); renderComposer();
+    };
+    list.appendChild(card);
+  }
+  loadElevenVoices();
+}
+function renamePuppet(c, input) {
+  const name = slugName(input.value);
+  if (!name) { input.value = c.name; return; }
+  if (comp.cast.some((x) => x !== c && x.name.toLowerCase() === name.toLowerCase())) { ui.alert(`There's already a puppet called ${name}.`, 'Rename'); input.value = c.name; return; }
+  const old = c.name;
+  c.name = name;
+  input.value = name;
+  // the scenes' [after Old] become [after New]
+  editorFlush();
+  const re = new RegExp(`\\[(after|as)([ :]+)${old.replace(/[.]/g, '\\.')}(\\s*)\\]`, 'gi');
+  for (const s of comp.scenes) for (const l of s.lanes) l.text = l.text.replace(re, `[$1$2${name}$3]`);
+  save(); palette.render(); renderLanes(); renderComposer(); liveUI.refresh();
+  actors.get(c.id)?.svg.setAttribute('aria-label', name);
+}
+$('#btn-cast-add').onclick = (e) => {
+  const kinds = Object.entries(PUPPET_KINDS).filter(([, k]) => k.svg);
+  if (kinds.length < 2) return addPuppet('edgar');
+  menuAt(e.currentTarget, kinds.map(([id, k]) => ({ label: `${k.label} (${k.about})`, run: () => addPuppet(id) })));
+};
+function addPuppet(kind) {
+  const taken = new Set(comp.cast.map((c) => c.name.toLowerCase()));
+  const own = PUPPET_KINDS[kind].label; // a new Bill is called Bill, if that name is free
+  const name = (kind !== 'edgar' && !taken.has(own.toLowerCase()) ? own : null)
+    || NAMES.find((n) => !taken.has(n.toLowerCase())) || `Puppet-${comp.cast.length + 1}`;
+  const sameKind = comp.cast.filter((c) => kindId(c) === kind);
+  const hue = kind !== 'edgar' && !sameKind.length ? 0 // the first one keeps its own colours
+    : HUES.find((h) => !sameKind.some((c) => (c.hue || 0) === h)) ?? Math.floor(Math.random() * 360);
+  const usedSpots = new Set(comp.cast.map((c) => c.home?.spot));
+  const spot = ['right', 'left', 'bottomRight', 'bottomLeft', 'topRight', 'topLeft'].find((s) => !usedSpots.has(s)) || 'center';
+  const c = newPuppet(name, hue, { spot, scale: kind === 'edgar' ? 0.7 : 1, hidden: false }, structuredClone(comp.cast[0]?.voice || voiceFrom(settings)), kind);
+  comp.cast.push(c);
+  save(); syncActors(); renderCast(); palette.render(); liveUI.refresh(); renderLanes();
+}
+
+// voice library (ElevenLabs): search, preview, add; or paste an ID
+const libResults = $('#lib-results');
+let libPage = 0;
+async function searchLibrary(more = false) {
+  libPage = more ? libPage + 1 : 0;
+  if (!more) libResults.innerHTML = '<li class="empty">Searching…</li>';
+  const params = new URLSearchParams({ page: libPage });
+  if ($('#lib-search').value.trim()) params.set('search', $('#lib-search').value.trim());
+  if ($('#lib-gender').value) params.set('gender', $('#lib-gender').value);
+  const r = await fetch('/api/voice-library?' + params);
+  const data = await r.json().catch(() => ({}));
+  if (!more) libResults.innerHTML = '';
+  if (!r.ok) {
+    const li = document.createElement('li'); li.className = 'empty';
+    li.textContent = /voices_read|permission/i.test(data.error || '') ? 'This API key lacks the ElevenLabs "Voices" permission (read + write needed to browse and add voices). Paste a voice ID below instead.' : data.error || 'Search failed';
+    libResults.appendChild(li); $('#btn-lib-more').hidden = true; return;
+  }
+  if (!data.voices.length && !more) libResults.innerHTML = '<li class="empty">No voices found</li>';
+  const mine = new Set((elevenVoices || []).map((v) => v.id));
+  for (const v of data.voices) {
+    const li = document.createElement('li');
+    li.innerHTML = `<button class="play" title="Play sample">▶</button><div class="info"><div class="name"></div><div class="meta"></div></div><button class="add"></button>`;
+    $('.name', li).textContent = v.name;
+    $('.meta', li).textContent = [v.gender, v.age, v.accent, v.useCase].filter(Boolean).join(' · ') + (v.description ? ' — ' + v.description : '');
+    const play = $('.play', li); play.disabled = !v.preview; play.onclick = () => playSample(v.preview, play);
+    const add = $('.add', li); add.textContent = mine.has(v.id) ? 'Added' : 'Add'; add.disabled = mine.has(v.id);
+    add.onclick = async () => {
+      add.disabled = true; add.textContent = 'Adding…';
+      const res = await fetch('/api/voices/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerId: v.ownerId, voiceId: v.id, name: v.name }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) { add.textContent = 'Add'; add.disabled = false; $('#eleven-status').textContent = out.error || 'Could not add voice'; return; }
+      add.textContent = 'Added';
+      if (v.preview) previews[out.id] = v.preview;
+      await loadElevenVoices(true);
+      $('#eleven-status').textContent = `Added "${v.name}". Pick it in a puppet's ElevenLabs voice list.`;
+    };
+    libResults.appendChild(li);
+  }
+  $('#btn-lib-more').hidden = !data.hasMore;
+}
+$('#btn-lib-search').onclick = () => searchLibrary();
+$('#lib-search').onkeydown = (e) => { if (e.key === 'Enter') searchLibrary(); };
+$('#btn-lib-more').onclick = () => searchLibrary(true);
+$('#voice-library').ontoggle = (e) => { if (e.target.open && !libResults.children.length) searchLibrary(); };
+$('#btn-custom-voice').onclick = async () => {
+  const id = $('#custom-voice-id').value.trim();
+  if (!/^[A-Za-z0-9]{10,}$/.test(id)) { $('#eleven-status').textContent = 'That does not look like an ElevenLabs voice ID.'; return; }
+  store.set('customVoices', [...customVoices().filter((c) => c.id !== id), { id, name: id.slice(0, 8) + '…' }]);
+  $('#custom-voice-id').value = '';
+  await loadElevenVoices(true);
+  $('#eleven-status').textContent = 'Voice ID added. Pick it in a puppet\'s ElevenLabs voice list.';
+};
+
+// ---- audio: the sound library and the selected track ----
+async function loadSounds() {
+  try { const r = await fetch('/api/audio'); soundFiles = r.ok ? await r.json() : []; } catch { soundFiles = []; }
+  renderSoundLib(); renderTracks(); renderTrackEdit();
+}
+function renderSoundLib() {
+  const ul = $('#audio-lib');
+  ul.innerHTML = soundFiles.length ? '' : '<li class="empty">No sounds yet. Upload music or sound effects (MP3, WAV, OGG, M4A).</li>';
+  for (const f of soundFiles) {
+    const li = document.createElement('li');
+    li.innerHTML = `<button class="play" title="Listen">▶</button><div class="info"><div class="name"></div><div class="meta"></div></div><button class="use small" title="Add as a track under the selected scene">+ Track</button><button class="del small" title="Delete the file">✕</button>`;
+    $('.name', li).textContent = f.name;
+    const uses = compositions.flatMap((c) => c.tracks).filter((t) => t.file === f.file).length;
+    $('.meta', li).textContent = `${Math.max(1, Math.round(f.bytes / 1024))} KB${uses ? ` · used by ${uses} track${uses === 1 ? '' : 's'}` : ''}`;
+    $('.play', li).onclick = (e) => playSample(f.url, e.currentTarget);
+    $('.use', li).onclick = () => addTrack(f);
+    $('.del', li).onclick = async () => {
+      if (!(await ui.confirm(`Delete the sound "${f.name}"?${uses ? ' Tracks that use it will be silent.' : ''}`, { title: 'Delete sound', ok: 'Delete', danger: true }))) return;
+      const r = await fetch('/api/audio/' + encodeURIComponent(f.file), { method: 'DELETE' });
+      if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.');
+      loadSounds();
+    };
+    ul.appendChild(li);
+  }
+}
+function addTrack(f) {
+  const s = scene || comp.scenes[0];
+  const t = { id: uid(), name: f.name, file: f.file, from: s?.id, to: comp.scenes[comp.scenes.length - 1]?.id, volume: 0.6, loop: true, fadeIn: 1, fadeOut: 2, duck: true };
+  comp.tracks.push(t);
+  selectedTrack = t;
+  save(); showTab('audio'); renderTracks(); renderTrackEdit();
+}
+function renderTrackEdit() {
+  const box = $('#track-edit');
+  const t = comp.tracks.includes(selectedTrack) ? selectedTrack : null;
+  if (!t) { box.innerHTML = comp.tracks.length ? '<p class="hint" style="margin-top:0">Click a track in the composer to change it.</p>' : ''; return; }
+  const [a, b] = audio.span(t);
+  const opts = comp.scenes.map((s, i) => `<option value="${s.id}">${i + 1}. ${esc(s.name)}</option>`).join('');
+  box.innerHTML = `
+    <h4 style="margin-top:0">Track</h4>
+    <div class="track-card">
+      <label>Name <input type="text" class="t-name"></label>
+      <label>Sound <select class="t-file"></select></label>
+      <div class="cast-grid">
+        <label>From scene <select class="t-from">${opts}</select></label>
+        <label>Until the end of <select class="t-to">${opts}</select></label>
+        <label>Volume <input type="range" class="t-vol" min="0" max="1" step="0.05"></label>
+        <label>Fade in (s) <input type="number" class="t-in" min="0" max="20" step="0.5"></label>
+        <label>Fade out (s) <input type="number" class="t-out" min="0" max="20" step="0.5"></label>
+      </div>
+      <label class="check"><input type="checkbox" class="t-loop"> Loop until its last scene ends</label>
+      <label class="check"><input type="checkbox" class="t-duck"> Dip under dialogue</label>
+      <div class="row"><button class="t-del danger-text">Remove track</button></div>
+    </div>`;
+  const q = (s) => $(s, box);
+  q('.t-name').value = t.name;
+  setOptions(q('.t-file'), soundFiles.map((f) => ({ value: f.file, label: f.name })).concat(soundFiles.some((f) => f.file === t.file) ? [] : [{ value: t.file, label: `${t.file} (missing)` }]), t.file);
+  q('.t-from').value = comp.scenes[a]?.id; q('.t-to').value = comp.scenes[b]?.id;
+  q('.t-vol').value = t.volume ?? 0.6; q('.t-in').value = t.fadeIn ?? 1; q('.t-out').value = t.fadeOut ?? 2;
+  q('.t-loop').checked = !!t.loop; q('.t-duck').checked = t.duck !== false;
+  const upd = () => {
+    t.name = q('.t-name').value.trim() || t.name; t.file = q('.t-file').value;
+    t.from = q('.t-from').value; t.to = q('.t-to').value;
+    t.volume = +q('.t-vol').value; t.fadeIn = Math.max(0, +q('.t-in').value || 0); t.fadeOut = Math.max(0, +q('.t-out').value || 0);
+    t.loop = q('.t-loop').checked; t.duck = q('.t-duck').checked;
+    save(); renderTracks(); audio.update(t);
+  };
+  box.querySelectorAll('input, select').forEach((el) => el.addEventListener(el.type === 'range' ? 'input' : 'change', upd));
+  q('.t-del').onclick = () => { comp.tracks = comp.tracks.filter((x) => x !== t); selectedTrack = null; save(); renderTracks(); renderTrackEdit(); renderSoundLib(); };
+}
+$('#btn-audio-upload').onclick = () => $('#audio-file-in').click();
+$('#audio-file-in').onchange = async () => {
+  const files = [...$('#audio-file-in').files];
+  $('#audio-file-in').value = '';
+  const problems = [];
+  for (const f of files) {
+    try {
+      const r = await fetch('/api/audio?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) problems.push(`${f.name}: ${out.error || r.status}`);
+    } catch (e) { problems.push(`${f.name}: ${e.message}`); }
+  }
+  await loadSounds();
+  if (problems.length) ui.alert(problems.join('\n'), 'Some sounds were not added');
+};
+$('#btn-track-add').onclick = (e) => {
+  if (!soundFiles.length) { showTab('audio'); $('#btn-audio-upload').click(); return; }
+  menuAt(e.currentTarget, [
+    ...soundFiles.map((f) => ({ label: `♪ ${f.name}`, run: () => addTrack(f) })),
+    null,
+    { label: 'Upload a sound file…', run: () => { showTab('audio'); $('#btn-audio-upload').click(); } },
+  ]);
+};
+
+// ---- backgrounds library ----
+const bgUI = {
+  render() {
+    const grid = $('#bg-grid');
+    grid.innerHTML = '';
+    const tile = (bg) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'bg-tile' + (bg ? '' : ' none') + ((bg ? bg.name : 'none') === bgCurrent ? ' active' : '');
+      b.title = bg ? `[bg ${bg.name}]` : '[bg none]';
+      b.innerHTML = '<span class="bg-name"></span>';
+      b.firstChild.textContent = bg ? bg.name : 'none';
+      if (bg?.kind === 'video') {
+        const v = Object.assign(document.createElement('video'), { src: bg.url + '#t=0.1', muted: true, loop: true, playsInline: true, preload: 'metadata' });
+        v.className = 'bg-thumb';
+        b.prepend(v);
+        b.append(Object.assign(document.createElement('span'), { className: 'bg-kind', textContent: '▶ video' }));
+        b.onmouseenter = () => v.play().catch(() => {});
+        b.onmouseleave = () => v.pause();
+      } else if (bg) b.style.backgroundImage = `url("${bg.url}")`;
+      b.onclick = () => setBackground(bg ? bg.name : 'none');
+      if (bg) {
+        const del = Object.assign(document.createElement('span'), { className: 'bg-del', textContent: '✕', title: 'Delete', role: 'button' });
+        del.onclick = async (e) => {
+          e.stopPropagation();
+          if (!(await ui.confirm(`Delete the background "${bg.name}"? Scenes that use [bg ${bg.name}] will skip it.`, { title: 'Delete background', ok: 'Delete', danger: true }))) return;
+          const r = await fetch('/api/backgrounds/' + encodeURIComponent(bg.file), { method: 'DELETE' });
+          if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.', 'Delete background');
+          if (bgCurrent === bg.name) setBackground('none');
+          await loadBackgrounds();
+        };
+        b.appendChild(del);
+      }
+      return b;
+    };
+    grid.appendChild(tile(null));
+    backgrounds.forEach((bg) => grid.appendChild(tile(bg)));
+  },
+};
+async function loadBackgrounds() {
+  try { const r = await fetch('/api/backgrounds'); backgrounds = r.ok ? await r.json() : []; } catch { backgrounds = []; }
+  bgUI.render(); palette.render(); laneEds.forEach((x) => x.ed.refresh());
+}
+$('#btn-bg-upload').onclick = () => $('#bg-file').click();
+$('#bg-file').onchange = async () => {
+  const files = [...$('#bg-file').files];
+  $('#bg-file').value = '';
+  const problems = [];
+  let last = null;
+  for (const f of files) {
+    try {
+      const r = await fetch('/api/backgrounds?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) problems.push(`${f.name}: ${out.error || r.status}`); else last = out.name;
+    } catch (e) { problems.push(`${f.name}: ${e.message}`); }
+  }
+  await loadBackgrounds();
+  if (last) setBackground(last);
+  if (problems.length) ui.alert(problems.join('\n'), 'Some files were not added');
+};
+
+// ---- scene art: drawings placed on the stage, layered with the puppets ----------------------------------------
+// scene.art    = [{ id, file, x, y, w, rot, flip }]  x, y: centre as a fraction of the stage; w: width as a fraction of it
+// scene.layers = ['p:<cast id>' | 'a:<art id>', …] back to front. Puppets or art missing from it go in front.
+let artFiles = [];            // [{ name, file, url, w, h }] from the server
+let artShown = null;          // the scene whose art is on the stage
+let artSel = null;            // the selected piece (an id in artShown.art)
+const artEls = new Map();     // art id → <img> on the stage
+const artSelEl = $('#art-sel');
+const artFile = (file) => artFiles.find((f) => f.file === file);
+const artName = (p) => artFile(p.file)?.name || p.file.replace(/\.[^.]+$/, '');
+
+/** A scene's layers, back to front: [{ key, kind: 'art' | 'puppet', art?, cast? }] */
+function sceneLayers(sc) {
+  const art = sc?.art || [];
+  const known = new Map([...comp.cast.map((c) => ['p:' + c.id, { kind: 'puppet', cast: c }]), ...art.map((p) => ['a:' + p.id, { kind: 'art', art: p }])]);
+  const order = (sc?.layers || []).filter((k, i, all) => known.has(k) && all.indexOf(k) === i);
+  for (const k of known.keys()) if (!order.includes(k)) order.push(k);
+  return order.map((key) => ({ key, ...known.get(key) }));
+}
+function placeArt(el, p) {
+  Object.assign(el.style, {
+    left: p.x * 100 + '%', top: p.y * 100 + '%', width: p.w * 100 + '%',
+    transform: `translate(-50%, -50%) rotate(${p.rot || 0}deg)${p.flip ? ' scaleX(-1)' : ''}`,
+  });
+}
+/** Put a scene's art on the stage (and stack the puppets as it says). fade: ms for art coming and going. */
+function showArt(sc, { fade = 0, live = false } = {}) {
+  artShown = sc;
+  if (live) { artLive.clear(); for (const p of sc?.art || []) artLive.set(p.id, !p.hidden); } // a scene starts: as it's set
+  const keep = new Set();
+  sceneLayers(sc).forEach((L, i) => {
+    const z = String(i + 1);
+    if (L.kind === 'puppet') { const a = actors.get(L.cast.id); if (a) a.wrap.style.zIndex = z; return; }
+    const p = L.art, f = artFile(p.file);
+    keep.add(p.id);
+    let el = artEls.get(p.id);
+    if (!el) {
+      el = Object.assign(document.createElement('img'), { className: 'stage-art', draggable: false, alt: '' });
+      el.dataset.id = p.id;
+      el.addEventListener('load', () => { if (artSel === el.dataset.id) drawArtSel(); });
+      actorsEl.appendChild(el);
+      artEls.set(p.id, el);
+      if (fade) { el.style.opacity = '0'; requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = `opacity ${fade}ms ease`; el.style.opacity = ''; })); }
+    }
+    if (f && el.dataset.src !== f.url) { el.src = f.url; el.dataset.src = f.url; }
+    el.hidden = !f; // its file was deleted
+    el.style.zIndex = z;
+    artLook(el, p);
+    placeArt(el, p);
+  });
+  for (const [id, el] of artEls) {
+    if (keep.has(id)) continue;
+    artEls.delete(id);
+    if (!fade) { el.remove(); continue; }
+    el.style.transition = `opacity ${fade}ms ease`; el.style.opacity = '0';
+    setTimeout(() => el.remove(), fade + 50);
+  }
+  if (artSel && !keep.has(artSel)) artSel = null;
+  drawArtSel();
+}
+/** Shown, hidden ([hide …] while playing) or a see-through ghost (starts hidden, in the editor). */
+function artLook(el, p) {
+  const live = artLive.get(p.id);
+  el.classList.toggle('off', live === false);
+  el.classList.toggle('ghost', live === undefined && !!p.hidden);
+  el.title = live === undefined && p.hidden ? `${artName(p)}: starts hidden; [show ${artName(p)}] brings it in` : '';
+}
+const artNames = () => [...new Set(artFiles.map((f) => f.name))];
+/** [show name] / [hide name]: fade every piece of that art in the scene on stage in or out. */
+function setArtVisible(name, on) {
+  const want = String(name || '').toLowerCase();
+  const hits = (artShown?.art || []).filter((p) => artName(p).toLowerCase() === want);
+  if (!hits.length) { console.warn(`[${on ? 'show' : 'hide'}] no art called "${name}" in this scene`); return; }
+  for (const p of hits) { artLive.set(p.id, on); const el = artEls.get(p.id); if (el) artLook(el, p); }
+}
+const selectedArt = () => artShown?.art?.find((p) => p.id === artSel) || null;
+function drawArtSel() {
+  const p = selectedArt(), el = p && artEls.get(p.id);
+  if (!p || !el || el.hidden) { artSelEl.hidden = true; return; }
+  artSelEl.hidden = false;
+  Object.assign(artSelEl.style, { left: p.x * 100 + '%', top: p.y * 100 + '%', width: p.w * 100 + '%', height: el.offsetHeight + 'px', transform: `translate(-50%, -50%) rotate(${p.rot || 0}deg)` });
+}
+function selectArt(id) {
+  artSel = id;
+  drawArtSel();
+  renderArtPanel();
+}
+/** Changed a piece's place or size: draw it, and save soon. */
+let artSaveT = 0;
+function artChanged(p, { panel = true } = {}) {
+  const el = artEls.get(p.id);
+  if (el) placeArt(el, p);
+  drawArtSel();
+  clearTimeout(artSaveT); artSaveT = setTimeout(save, 250);
+  if (panel) renderArtProps();
+}
+function addArt(file, at = {}) {
+  if (!scene) return;
+  const f = artFile(file);
+  if (!f) return;
+  const SW = stageEl.clientWidth || 16, SH = stageEl.clientHeight || 9;
+  // a quarter of the stage wide, or less for a tall drawing so it fits in half the height
+  let w = 0.25;
+  if (f.w && f.h) w = Math.min(w, (0.5 * SH * (f.w / f.h)) / SW);
+  const p = { id: uid(), file, x: at.x ?? 0.5, y: at.y ?? 0.5, w: +w.toFixed(4), rot: 0, flip: false };
+  scene.art = [...(scene.art || []), p];
+  scene.layers = [...sceneLayers(scene).map((L) => L.key).filter((k) => k !== 'a:' + p.id), 'a:' + p.id]; // in front
+  save();
+  showArt(scene, { fade: 200 });
+  selectArt(p.id);
+}
+function removeArt(id, sc = artShown) {
+  if (!sc?.art) return;
+  sc.art = sc.art.filter((p) => p.id !== id);
+  sc.layers = (sc.layers || []).filter((k) => k !== 'a:' + id);
+  if (artSel === id) artSel = null;
+  save();
+  if (sc === artShown) showArt(sc);
+  renderArtPanel();
+}
+/** dir +1: one layer nearer the front; -1: one further back; 'front' / 'back': all the way. */
+function moveLayer(key, dir) {
+  if (!scene) return;
+  const order = sceneLayers(scene).map((L) => L.key);
+  const i = order.indexOf(key);
+  if (i < 0) return;
+  order.splice(i, 1);
+  const j = dir === 'front' ? order.length : dir === 'back' ? 0 : Math.max(0, Math.min(order.length, i + dir));
+  order.splice(j, 0, key);
+  scene.layers = order;
+  save();
+  showArt(scene);
+  renderArtPanel();
+}
+
+// on the stage: drag to move, the corner handle resizes (about the centre), the round handle turns it
+function artDrag(e, mode) {
+  const p = selectedArt();
+  if (!p) return;
+  e.preventDefault(); e.stopPropagation();
+  const r = stageEl.getBoundingClientRect(), SW = r.width, SH = r.height;
+  const cx = r.left + p.x * SW, cy = r.top + p.y * SH;
+  const start = { x: e.clientX, y: e.clientY, p: { ...p } };
+  const d0 = Math.hypot(e.clientX - cx, e.clientY - cy) || 1, a0 = Math.atan2(e.clientY - cy, e.clientX - cx);
+  const target = e.target;
+  target.setPointerCapture?.(e.pointerId);
+  const move = (ev) => {
+    if (mode === 'move') {
+      p.x = +Math.max(-0.25, Math.min(1.25, start.p.x + (ev.clientX - start.x) / SW)).toFixed(4);
+      p.y = +Math.max(-0.25, Math.min(1.25, start.p.y + (ev.clientY - start.y) / SH)).toFixed(4);
+    } else if (mode === 'size') {
+      p.w = +Math.max(0.02, Math.min(3, start.p.w * Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0)).toFixed(4);
+    } else {
+      let rot = start.p.rot + ((Math.atan2(ev.clientY - cy, ev.clientX - cx) - a0) * 180) / Math.PI;
+      rot = ((rot % 360) + 540) % 360 - 180;
+      const snap = Math.round(rot / 45) * 45; // snaps to upright, sideways and diagonals when close
+      if (!ev.shiftKey && Math.abs(rot - snap) < 4) rot = snap;
+      p.rot = Math.round(rot * 10) / 10;
+    }
+    artChanged(p, { panel: false });
+  };
+  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); renderArtProps(); };
+  target.addEventListener('pointermove', move);
+  target.addEventListener('pointerup', up);
+  target.addEventListener('pointercancel', up);
+}
+actorsEl.addEventListener('pointerdown', (e) => {
+  if (running || e.button !== 0) return;
+  const img = e.target.closest('.stage-art');
+  if (!img) { if (artSel) selectArt(null); return; }
+  if (artSel !== img.dataset.id) selectArt(img.dataset.id);
+  artDrag(e, 'move');
+});
+artSelEl.querySelector('.art-size').addEventListener('pointerdown', (e) => artDrag(e, 'size'));
+artSelEl.querySelector('.art-rot').addEventListener('pointerdown', (e) => artDrag(e, 'rot'));
+new ResizeObserver(() => drawArtSel()).observe(stageEl);
+document.addEventListener('keydown', (e) => {
+  const p = selectedArt();
+  if (!p || running || typing(e) || e.metaKey || e.ctrlKey) return;
+  const step = e.shiftKey ? 0.02 : 0.004;
+  const nudge = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+  if (nudge) { e.preventDefault(); p.x = +(p.x + nudge[0]).toFixed(4); p.y = +(p.y + nudge[1]).toFixed(4); artChanged(p); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeArt(p.id); }
+  else if (e.key === 'Escape') selectArt(null);
+});
+// drop a drawing from the library onto the stage
+const ART_MIME = 'application/x-edgar-art';
+stageFrame.addEventListener('dragover', (e) => { if (!running && [...e.dataTransfer.types].includes(ART_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; stageFrame.classList.add('art-drop'); } });
+stageFrame.addEventListener('dragleave', (e) => { if (!stageFrame.contains(e.relatedTarget)) stageFrame.classList.remove('art-drop'); });
+stageFrame.addEventListener('drop', (e) => {
+  stageFrame.classList.remove('art-drop');
+  const file = e.dataTransfer.getData(ART_MIME);
+  if (!file || running) return;
+  e.preventDefault();
+  const r = stageEl.getBoundingClientRect();
+  addArt(file, { x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4) });
+});
+
+// the Art tab: this scene's layers, the selected piece, and the library
+function renderArtPanel() { renderArtLayers(); renderArtProps(); renderArtGrid(); }
+function renderArtLayers() {
+  const ul = $('#art-layers');
+  ul.innerHTML = '';
+  if (!scene) { ul.innerHTML = '<li class="lay-empty">No scene selected.</li>'; return; }
+  const layers = sceneLayers(scene).reverse(); // front first
+  if (!(scene.art || []).length) {
+    const li = document.createElement('li'); li.className = 'lay-empty';
+    li.textContent = 'No art in this scene yet: add some from the library below.';
+    ul.appendChild(li);
+  }
+  layers.forEach((L, i) => {
+    const li = document.createElement('li');
+    const btn = (txt, title, fn, off) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: txt, title, disabled: !!off }); b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
+    if (L.kind === 'art') {
+      const f = artFile(L.art.file);
+      li.className = L.art.id === artSel ? 'sel' : '';
+      const img = Object.assign(document.createElement('img'), { className: 'lay-thumb', src: f?.url || '', alt: '' });
+      const name = document.createElement('span'); name.className = 'lay-name'; name.textContent = artName(L.art);
+      if (!f) name.insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
+      else if (L.art.hidden) name.insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
+      li.append(img, name);
+      li.onclick = () => selectArt(L.art.id);
+    } else {
+      li.className = 'puppet';
+      const dot = document.createElement('span'); dot.className = 'lay-dot';
+      dot.innerHTML = '<i></i>'; dot.firstChild.style.background = `hsl(${25 + (L.cast.hue || 0)} 80% 52%)`;
+      const name = document.createElement('span'); name.className = 'lay-name'; name.textContent = L.cast.name; name.insertAdjacentHTML('beforeend', ' <small>puppet</small>');
+      li.append(dot, name);
+    }
+    li.append(
+      btn('▲', 'Bring forward (in front of the layer above)', () => moveLayer(L.key, +1), i === 0),
+      btn('▼', 'Send backward (behind the layer below)', () => moveLayer(L.key, -1), i === layers.length - 1),
+    );
+    if (L.kind === 'art') li.append(btn('✕', 'Remove from this scene', () => removeArt(L.art.id)));
+    ul.appendChild(li);
+  });
+}
+function renderArtProps() {
+  const box = $('#art-props');
+  const p = scene && artShown === scene ? selectedArt() : null;
+  box.hidden = !p;
+  if (!p) { box.innerHTML = ''; return; }
+  const pct = (v) => Math.round(v * 100);
+  box.innerHTML = `
+    <label for="art-w">Size</label><input id="art-w" type="range" min="2" max="150" step="1"><span id="art-w-out"></span>
+    <label for="art-r">Turn</label><input id="art-r" type="range" min="-180" max="180" step="1"><span id="art-r-out"></span>
+    <div class="span3"><label class="check"><input type="checkbox" id="art-flip"> Flip</label>
+      <label class="check" title="Off stage when the scene starts, until a [show …] action brings it in"><input type="checkbox" id="art-hidden"> Starts hidden</label></div>
+    <div class="span3">
+      <button type="button" id="art-front">To front</button><button type="button" id="art-back">To back</button><button type="button" id="art-centre">Centre</button>
+      <button type="button" id="art-copy" title="Put this piece, where it is, into every scene that doesn't have it">Copy to all scenes</button></div>`;
+  const w = $('#art-w'), r = $('#art-r');
+  const out = () => { $('#art-w-out').textContent = pct(p.w) + '%'; $('#art-r-out').textContent = Math.round(p.rot || 0) + '°'; };
+  w.value = pct(p.w); r.value = Math.round(p.rot || 0); $('#art-flip').checked = !!p.flip; out();
+  w.oninput = () => { p.w = +w.value / 100; artChanged(p, { panel: false }); out(); };
+  r.oninput = () => { p.rot = +r.value; artChanged(p, { panel: false }); out(); };
+  $('#art-flip').onchange = (e) => { p.flip = e.target.checked; artChanged(p, { panel: false }); };
+  $('#art-hidden').checked = !!p.hidden;
+  $('#art-hidden').onchange = (e) => { if (e.target.checked) p.hidden = true; else delete p.hidden; artChanged(p, { panel: false }); const el = artEls.get(p.id); if (el) artLook(el, p); renderArtLayers(); };
+  $('#art-front').onclick = () => moveLayer('a:' + p.id, 'front');
+  $('#art-back').onclick = () => moveLayer('a:' + p.id, 'back');
+  $('#art-centre').onclick = () => { p.x = 0.5; p.y = 0.5; artChanged(p); };
+  $('#art-copy').onclick = () => {
+    let n = 0;
+    for (const sc of comp.scenes) {
+      if (sc === scene || (sc.art || []).some((q) => q.id === p.id)) continue;
+      sc.art = [...(sc.art || []), { ...p }]; // the same id: it stays put (or glides) from scene to scene
+      const key = 'a:' + p.id, here = sceneLayers(scene).map((L) => L.key);
+      sc.layers = sceneLayers(sc).map((L) => L.key).filter((k) => k !== key);
+      // the same place in the stack as here: in front of whatever is just behind it in this scene
+      const behind = here.slice(0, here.indexOf(key)).reverse().find((k) => sc.layers.includes(k));
+      sc.layers.splice(behind ? sc.layers.indexOf(behind) + 1 : 0, 0, key);
+      n++;
+    }
+    save();
+    ui.alert(n ? `Added to ${n} more scene${n > 1 ? 's' : ''}. Changing it in one scene doesn't change the others.` : 'Every scene has it already.', 'Copy to all scenes');
+  };
+}
+function renderArtGrid() {
+  const grid = $('#art-grid');
+  grid.innerHTML = '';
+  if (!artFiles.length) { grid.innerHTML = '<p class="hint" style="grid-column:1/-1;margin:0">No art yet: upload an SVG drawing.</p>'; return; }
+  for (const f of artFiles) {
+    const t = document.createElement('div');
+    t.className = 'art-tile'; t.tabIndex = 0; t.draggable = true;
+    t.title = `${f.name}: click to add it to this scene, or drag it onto the stage`;
+    t.innerHTML = '<img alt=""><span class="bg-name"></span>';
+    t.firstChild.src = f.url; t.lastChild.textContent = f.name;
+    t.onclick = () => addArt(f.file);
+    t.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addArt(f.file); } };
+    t.ondragstart = (e) => { e.dataTransfer.setData(ART_MIME, f.file); e.dataTransfer.effectAllowed = 'copy'; };
+    const del = Object.assign(document.createElement('span'), { className: 'bg-del', textContent: '✕', title: 'Delete from the library', role: 'button' });
+    del.onclick = async (e) => {
+      e.stopPropagation();
+      const uses = compositions.flatMap((c) => c.scenes).filter((s) => (s.art || []).some((p) => p.file === f.file)).length;
+      const msg = `Delete "${f.name}" from the art library?` + (uses ? ` It's used in ${uses} scene${uses > 1 ? 's' : ''}; it will be taken out of ${uses > 1 ? 'them' : 'it'}.` : '');
+      if (!(await ui.confirm(msg, { title: 'Delete art', ok: 'Delete', danger: true }))) return;
+      const r = await fetch('/api/art/' + encodeURIComponent(f.file), { method: 'DELETE' });
+      if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.', 'Delete art');
+      for (const s of compositions.flatMap((c) => c.scenes)) {
+        const gone = (s.art || []).filter((p) => p.file === f.file).map((p) => 'a:' + p.id);
+        if (!gone.length) continue;
+        s.art = s.art.filter((p) => p.file !== f.file);
+        s.layers = (s.layers || []).filter((k) => !gone.includes(k));
+      }
+      if (uses) save();
+      await loadArt();
+    };
+    t.appendChild(del);
+    grid.appendChild(t);
+  }
+}
+async function loadArt() {
+  try { const r = await fetch('/api/art'); artFiles = r.ok ? await r.json() : []; } catch { artFiles = []; }
+  if (artShown) showArt(artShown);
+  renderArtPanel();
+  palette.render(); laneEds.forEach((x) => x.ed.refresh());
+}
+$('#btn-art-upload').onclick = () => $('#art-file').click();
+$('#art-file').onchange = async () => {
+  const files = [...$('#art-file').files];
+  $('#art-file').value = '';
+  const problems = [];
+  let last = null;
+  for (const f of files) {
+    try {
+      const r = await fetch('/api/art?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) problems.push(`${f.name}: ${out.error || r.status}`); else last = out.file;
+    } catch (e) { problems.push(`${f.name}: ${e.message}`); }
+  }
+  await loadArt();
+  if (last && files.length === 1) addArt(last);
+  if (problems.length) ui.alert(problems.join('\n'), 'Some files were not added');
+};
+
+// ---- live controls: try things on one puppet ----
+const liveUI = (() => {
+  const sel = $('#live-puppet');
+  const actor = () => actors.get(sel.value) || actors.values().next().value;
+  const P = () => actor()?.puppet;
+  function refresh() {
+    setOptions(sel, comp.cast.map((c) => ({ value: c.id, label: c.name })), sel.value);
+    const a = actor();
+    if (!a) return;
+    $$('#stage-grid button').forEach((b) => b.classList.toggle('active', b.dataset.spot === a.spot));
+    $('#stage-scale').value = a.scale;
+    $('#stage-scale-out').textContent = '×' + (+a.scale).toFixed(2).replace(/\.?0+$/, '');
+    $$('#expressions button').forEach((b) => b.classList.toggle('active', b.textContent === a.puppet.expressionName));
+    $('#auto-blink').checked = a.puppet.autoBlink; $('#idle').checked = a.puppet.idle;
+  }
+  sel.onchange = refresh;
+  for (const spot of STAGE_SPOTS) {
+    const b = document.createElement('button');
+    b.textContent = SPOT_ARROWS[spot]; b.title = spot; b.dataset.spot = spot;
+    b.onclick = async () => { const p = actor()?.moveTo(spot, $('#stage-how').value); refresh(); await p; refresh(); };
+    $('#stage-grid').appendChild(b);
+  }
+  $('#stage-how').value = settings.stageHow || 'walk';
+  $('#stage-how').onchange = () => remember('stageHow', $('#stage-how').value);
+  $('#stage-scale').oninput = () => { actor()?.setScale($('#stage-scale').value, 150); refresh(); };
+  $('#btn-stage-vanish').onclick = () => actor()?.vanish('poof');
+  $('#btn-stage-appear').onclick = () => { const a = actor(); a?.moveTo(a.spot, 'poof'); };
+  $('#stage-beam-sound').checked = settings.beamSound !== false;
+  $('#stage-beam-sound').onchange = (e) => remember('beamSound', e.target.checked);
+  $('#stage-wait').checked = settings.waitEffects === true;
+  $('#stage-wait').onchange = (e) => remember('waitEffects', e.target.checked);
+  for (const name of ACTION.expressions) {
+    const b = document.createElement('button'); b.textContent = name;
+    b.onclick = () => { P()?.setExpression(name); refresh(); };
+    $('#expressions').appendChild(b);
+  }
+  $$('[data-eyes]').forEach((b) => { b.onclick = () => { const p = P(), e = b.dataset.eyes; if (!p) return; if (e === 'blink') p.blink(); else if (e === 'wink') p.wink('left'); else p.setEyes(e === 'open' ? 'auto' : e); }; });
+  $('#auto-blink').onchange = (e) => { const p = P(); if (p) p.autoBlink = e.target.checked; };
+  $('#follow').onchange = (e) => { for (const a of actors.values()) a.puppet.followPointer(false); if (e.target.checked) P()?.followPointer(true); };
+  $('#idle').onchange = (e) => { const p = P(); if (p) p.idle = e.target.checked; };
+  EdgarPuppet.FRAMES.forEach((name) => {
+    const b = document.createElement('button'); b.textContent = name;
+    b.onpointerdown = () => P()?.setMouth(name);
+    b.onpointerup = b.onpointerleave = () => P()?.setMouth(null);
+    $('#visemes').appendChild(b);
+  });
+  ACTION.gestures.filter((n) => n !== 'hello').forEach((name) => {
+    const b = document.createElement('button'); b.textContent = name;
+    b.onclick = () => P()?.gesture(name);
+    $('#gestures').appendChild(b);
+  });
+  ACTION.poses.forEach((name) => {
+    const b = document.createElement('button'); b.textContent = name;
+    b.onclick = () => {
+      const on = !b.classList.contains('active');
+      $$('#poses button').forEach((x) => x.classList.remove('active'));
+      P()?.hold(on ? name : null);
+      b.classList.toggle('active', on);
+    };
+    $('#poses').appendChild(b);
+  });
+  $('#handles').onchange = (e) => { for (const a of actors.values()) a.puppet.showHandles(false); if (e.target.checked) P()?.showHandles(true); };
+  $('#btn-reset-rig').onclick = () => { P()?.resetRig(); $$('#poses button').forEach((x) => x.classList.remove('active')); };
+  $('#btn-copy-pose').onclick = async () => {
+    const json = JSON.stringify(await P()?.getPose());
+    try { await navigator.clipboard.writeText(json); $('#btn-copy-pose').textContent = 'Copied!'; }
+    catch { openDialog({ title: 'Pose JSON', message: 'Copy it from here:', fields: [{ name: 'json', value: json, multiline: true, readonly: true }], cancel: null, ok: 'Close' }); }
+    setTimeout(() => ($('#btn-copy-pose').textContent = 'Copy pose'), 1200);
+  };
+  $('#audio-file').onchange = (e) => { const f = e.target.files[0]; if (f) P()?.speakAudio(URL.createObjectURL(f)); };
+  $('#btn-mic').onclick = async (e) => {
+    const btn = e.currentTarget;
+    if (btn.classList.contains('active')) { P()?.stop(); btn.classList.remove('active'); return; }
+    try { await P()?.listen(); btn.classList.add('active'); } catch (err) { ui.alert('Microphone unavailable: ' + err.message); }
+  };
+  return { refresh };
+})();
+
+// ---- ElevenLabs audio cache note ----
+const mb = (b) => (!b ? 'empty' : b < 1e6 ? `${Math.max(1, Math.round(b / 1e3))} KB` : `${(b / 1e6).toFixed(1)} MB`);
+let ttsRun = { cached: 0, paid: 0 };
+async function refreshCache() {
+  try {
+    const c = await fetch('/api/tts/cache').then((r) => (r.ok ? r.json() : null));
+    if (c) $('#tts-cache-info').textContent = c.entries ? `Voice cache: ${c.entries} lines, ${mb(c.bytes)}.` : 'Voice cache is empty.';
+  } catch { /* no server */ }
+}
+function ttsNote(e) {
+  if (e.index === 0) ttsRun = { cached: 0, paid: 0 };
+  ttsRun[e.cached ? 'cached' : 'paid'] += e.chars;
+  $('#tts-last').textContent = ttsRun.paid ? `Last line: ${ttsRun.paid} characters from ElevenLabs${ttsRun.cached ? `, ${ttsRun.cached} cached` : ''}.` : 'Last line: from the cache, no credits used.';
+  refreshCache();
+}
+$('#btn-tts-clear').onclick = async (e) => {
+  e.preventDefault();
+  if (!(await ui.confirm('Lines will be made again (and use credits) the next time they play.', { title: 'Delete all cached ElevenLabs audio?', ok: 'Delete', danger: true }))) return;
+  await fetch('/api/tts/cache', { method: 'DELETE' });
+  $('#tts-last').textContent = '';
+  refreshCache();
+};
+
+// ---- transport and present buttons ----
+$('#btn-play-scene').onclick = () => { editorFlush(); if (scene) run(sceneIndex(), { only: true }); };
+$('#btn-play-from').onclick = () => { editorFlush(); if (scene) run(sceneIndex()); };
+$('#btn-stop').onclick = () => stopAll();
+$('#btn-reset-stage').onclick = () => { stopAll(); resetStage(); };
+$('#btn-present').onclick = () => present(0);
+$('#btn-present-here').onclick = () => present(sceneIndex());
+$('#mime-mode').checked = !!settings.mime;
+$('#mime-mode').onchange = (e) => remember('mime', e.target.checked);
+
+// ---- compositions: rename, new, open, duplicate, export, import, delete ----
+const compName = $('#comp-name');
+compName.addEventListener('input', () => { comp.name = compName.value; save(); });
+compName.addEventListener('keydown', (e) => { if (e.key === 'Enter') compName.blur(); });
+function openComposition(c) {
+  stopAll();
+  editorFlush();
+  comp = c;
+  remember('composition', c.id);
+  compName.value = c.name;
+  selectedTrack = null;
+  syncActors();
+  resetStage();
+  palette.render();
+  liveUI.refresh();
+  const want = c.scenes.find((s) => s.id === settings.scene);
+  selectScene(want || c.scenes[0] || null);
+  renderCast(); renderTrackEdit();
+  document.title = `${c.name} – Edgar`;
+}
+function download(data, file) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: file });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+$('#btn-comp-menu').onclick = (e) => menuAt(e.currentTarget, [
+  ...compositions.map((c) => ({ label: (c === comp ? '✓ ' : ' ') + c.name, current: c === comp, run: () => openComposition(c) })),
+  null,
+  { label: 'New composition', run: () => {
+    const ed = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, structuredClone(comp.cast[0]?.voice || voiceFrom(settings)));
+    const c = { id: uid(), name: 'Untitled show', cast: [ed], scenes: [newScene('Scene 1', '', ed.id)], tracks: [], created: Date.now() };
+    compositions.push(c); save(); openComposition(c); compName.focus(); compName.select();
+  } },
+  { label: 'Duplicate this composition', run: () => {
+    const c = { ...structuredClone(comp), id: uid(), name: comp.name + ' (copy)', created: Date.now() };
+    compositions.push(c); save(); openComposition(c);
+  } },
+  { label: 'Export…', run: () => download({ edgarComposition: 1, composition: comp }, `${(comp.name || 'show').replace(/[^\w.-]+/g, '-')}.json`) },
+  { label: 'Import…', run: () => $('#comp-import').click() },
+  null,
+  { label: 'Delete this composition…', danger: true, run: async () => {
+    if (compositions.length < 2) return ui.alert('This is the only composition. Make a new one first, then delete this one.', 'Delete composition');
+    if (!(await ui.confirm(`Delete "${comp.name}" and its scenes? This can't be undone (unless you exported it).`, { title: 'Delete composition', ok: 'Delete', danger: true }))) return;
+    compositions = compositions.filter((c) => c !== comp);
+    save(); openComposition(compositions[0]);
+  } },
+]);
+const importIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/json,.json', hidden: true, id: 'comp-import' });
+document.body.appendChild(importIn);
+importIn.onchange = async () => {
+  const f = importIn.files[0]; importIn.value = '';
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    let c = data.composition;
+    if (!c && Array.isArray(data.scripts)) { // an old scripts export: each script becomes a scene
+      c = { name: f.name.replace(/\.json$/i, ''), cast: [structuredClone(comp.cast[0])], scenes: data.scripts.filter((s) => typeof s?.text === 'string').map((s) => newScene(s.name || 'Scene', s.text, comp.cast[0]?.id)), tracks: [] };
+    }
+    if (!c || !Array.isArray(c.scenes)) throw new Error('no composition in it');
+    c = { cast: [], tracks: [], ...structuredClone(c), id: uid(), created: Date.now() };
+    if (!c.cast.length) c.cast.push(newPuppet('Edgar'));
+    migrateScenes(c);
+    compositions.push(c); save(); openComposition(c);
+  } catch (e) { ui.alert('That file is not an Edgar composition: ' + e.message, 'Import'); }
+};
+
+// ---- hot reload: restyle in place for .css; reload for anything else, or a restarted server ----
+(function hotReload() {
+  if (!window.EventSource) return;
+  let boot = null, pending = false;
+  const es = new EventSource('/api/livereload');
+  es.addEventListener('hello', (e) => { const info = JSON.parse(e.data); if (boot && info.boot !== boot) reloadSoon('server restarted'); boot = info.boot; });
+  es.addEventListener('change', (e) => { const { file } = JSON.parse(e.data); if (/\.css$/i.test(file)) swapCss(file); else reloadSoon(file); });
+  function swapCss(file) {
+    for (const link of $$('link[rel="stylesheet"]')) {
+      const url = new URL(link.href, location.href);
+      if (!url.pathname.endsWith('/' + file)) continue;
+      url.searchParams.set('v', Date.now());
+      const next = link.cloneNode();
+      next.href = url.href;
+      next.onload = () => { link.remove(); layoutActors(); };
+      next.onerror = () => next.remove();
+      link.after(next);
+    }
+  }
+  function reloadSoon(why) { // not in the middle of a show or an open light box
+    if (pending) return;
+    pending = true;
+    console.log(`[live] ${why} changed — reloading`);
+    const tryNow = () => {
+      if ($('dialog[open]') || document.body.classList.contains('presenting')) return setTimeout(tryNow, 500);
+      editorFlush(); store.flush(); location.reload();
+    };
+    tryNow();
+  }
+})();
+addEventListener('pagehide', () => { editorFlush(); store.flush(); });
+
+// ---- [action] autocomplete in the scene editor ----
+const ACTION_KINDS = { cast: 'wait for this puppet', gesture: 'gesture', pose: 'pose · held', expression: 'expression', eyes: 'eyes', other: 'release pose', pause: 'silence · 0.5s', pause2: 'silence · seconds', gaze: 'eyes · look', gazeReset: 'eyes · glance freely', mouth: 'mouth frame · held', mouthAuto: 'mouth · back to lip sync', bg: 'background', art: 'scene art · fades', stage: 'stage · move', stageFx: 'stage · effect', stageScale: 'stage · size', stageReset: 'everyone home' };
+function allActions() {
+  const seen = new Set();
+  return [
+    ...comp.cast.map((c) => ({ name: 'after ' + c.name, kind: 'cast' })),
+    ...ACTION.gestures.map((name) => ({ name, kind: 'gesture' })),
+    ...ACTION.poses.map((name) => ({ name, kind: 'pose' })),
+    { name: 'pause', kind: 'pause' }, { name: 'pause 1', kind: 'pause2' }, { name: 'pause 2', kind: 'pause2' },
+    { name: 'release', kind: 'other' },
+    ...ACTION.expressions.map((name) => ({ name, kind: 'expression' })),
+    ...ACTION.eyes.map((name) => ({ name, kind: 'eyes' })),
+    ...ACTION.gaze.map((name) => ({ name, kind: name === 'lookCenter' ? 'gazeReset' : 'gaze' })),
+    ...ACTION.mouths.map((name) => ({ name, kind: name === 'mouthAuto' ? 'mouthAuto' : 'mouth' })),
+    ...['move', 'poof', 'fade', 'teleport'].flatMap((v) => STAGE_SPOTS.map((p) => ({ name: `${v} ${p}`, kind: v === 'move' ? 'stage' : 'stageFx' }))),
+    { name: 'vanish', kind: 'stageFx' }, { name: 'appear', kind: 'stageFx' }, { name: 'beamOut', kind: 'stageFx' }, { name: 'beamIn', kind: 'stageFx' },
+    ...STAGE_SPOTS.map((p) => ({ name: 'beamIn ' + p, kind: 'stageFx' })),
+    ...STAGE_SPOTS.map((p) => ({ name: 'appear ' + p, kind: 'stageFx' })),
+    ...['0.5', '0.75', '1', '1.5', '2'].map((n) => ({ name: 'scale ' + n, kind: 'stageScale' })),
+    { name: 'grow', kind: 'stageScale' }, { name: 'shrink', kind: 'stageScale' },
+    { name: 'resetScene', kind: 'stageReset' },
+    { name: 'bg none', kind: 'bg' }, ...backgrounds.map((b) => ({ name: 'bg ' + b.name, kind: 'bg' })),
+    ...artNames().flatMap((n) => [{ name: 'show ' + n, kind: 'art' }, { name: 'hide ' + n, kind: 'art' }]),
+  ].filter((a) => !seen.has(a.name.toLowerCase()) && seen.add(a.name.toLowerCase()));
+}
+function attachAutocomplete(ta, io) {
+  const menu = document.createElement('ul');
+  menu.className = 'ac-menu';
+  menu.setAttribute('role', 'listbox');
+  menu.hidden = true;
+  document.body.appendChild(menu);
+  menu.addEventListener('mousedown', (e) => e.preventDefault());
+  let items = [], active = 0, start = -1, matchLen = 0, lastMouse = { x: -1, y: -1 };
+  const close = () => { menu.hidden = true; items = []; start = -1; };
+  function render() {
+    menu.innerHTML = '';
+    items.forEach((a, i) => {
+      const li = document.createElement('li');
+      li.setAttribute('role', 'option');
+      li.className = (i === active ? 'active ' : '') + 'k-' + ACTION.kindOf(a.name.split(' ')[0]);
+      li.innerHTML = '<span class="ac-name"></span><span class="ac-kind"></span>';
+      li.firstChild.textContent = `[${a.name}]`;
+      li.lastChild.textContent = ACTION_KINDS[a.kind];
+      li.onmousemove = (e) => { if (e.screenX === lastMouse.x && e.screenY === lastMouse.y) return; lastMouse = { x: e.screenX, y: e.screenY }; if (active !== i) setActive(i, false); };
+      li.onclick = () => accept(i);
+      menu.appendChild(li);
+    });
+    menu.children[active]?.scrollIntoView({ block: 'nearest' });
+  }
+  function setActive(i, scroll = true) {
+    active = i;
+    [...menu.children].forEach((c, k) => c.classList.toggle('active', k === i));
+    if (scroll) menu.children[i]?.scrollIntoView({ block: 'nearest' });
+  }
+  function update() {
+    const before = io.before();
+    const m = before?.match(/\[([A-Za-z]*(?: [\w.-]*)?)$/);
+    if (!m) return close();
+    const q = m[1].toLowerCase();
+    const all = allActions();
+    const next = [...all.filter((a) => a.name.toLowerCase().startsWith(q)), ...all.filter((a) => !a.name.toLowerCase().startsWith(q) && a.name.toLowerCase().includes(q))];
+    if (!next.length) return close();
+    const newStart = before.length - m[0].length;
+    if (newStart !== start || next.length !== items.length) active = 0;
+    start = newStart; matchLen = m[0].length; items = next;
+    active = Math.min(active, items.length - 1);
+    render();
+    const { x, y, h } = io.caretXY();
+    menu.hidden = false;
+    const w = menu.offsetWidth, mh = menu.offsetHeight;
+    menu.style.left = Math.max(4, Math.min(x, innerWidth - w - 8)) + 'px';
+    menu.style.top = (y + h + mh + 8 > innerHeight ? y - mh - 4 : y + h + 2) + 'px';
+  }
+  function accept(i = active) {
+    const a = items[i];
+    if (!a) return;
+    const after = (io.after().match(/^[\w.-]*\]\s?/) || [''])[0];
+    const len = matchLen;
+    close();
+    io.replaceBefore(len, `[${a.name}] `, after.length);
+    ta.focus();
+  }
+  ta.addEventListener('input', update);
+  ta.addEventListener('click', update);
+  ta.addEventListener('keyup', (e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) update(); });
+  ta.addEventListener('blur', close);
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === ' ' && e.ctrlKey) { e.preventDefault(); io.insert('['); return update(); }
+    if (menu.hidden) return;
+    if (e.key === 'Escape') e.stopPropagation();
+    if (e.key === 'ArrowDown') setActive((active + 1) % items.length);
+    else if (e.key === 'ArrowUp') setActive((active - 1 + items.length) % items.length);
+    else if (e.key === 'Enter' || e.key === 'Tab') accept();
+    else if (e.key === 'Escape') close();
+    else return;
+    e.preventDefault();
+  }, true);
+  addEventListener('resize', close);
+  ta.closest('.editor-wrap')?.addEventListener('scroll', () => { if (!menu.hidden) update(); });
+  return () => { close(); menu.remove(); removeEventListener('resize', close); };
+}
+
+// ============================================ start ============================================
+compName.value = comp.name;
+document.title = `${comp.name} – Edgar`;
+syncActors();
+layoutActors();
+for (const a of actors.values()) a.goHome();
+liveUI.refresh();
+selectScene(comp.scenes.find((s) => s.id === settings.scene) || comp.scenes[0] || null);
+showTab(settings.tab && $(`#insp-tabs button[data-tab="${settings.tab}"]`) ? settings.tab : 'scene');
+saveStatus.textContent = store.online ? 'All changes saved' : 'Server offline: saving in this browser';
+refreshCache();
+loadBackgrounds();
+loadArt();
+loadSounds();
+loadElevenVoices();
+window.theatre = { lanesFromText, playScene, selectScene, get comp() { return comp; }, actors, run, present, stopAll, resetStage, setBackground, audio };

@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edgar – Puppet Theatre</title>
+<link rel="stylesheet" href="puppet.css">
+<link rel="stylesheet" href="builder.css">
+</head>
+<body class="building">
+
+<!-- ======================= top bar ======================= -->
+<header class="topbar">
+  <span class="brand">Edgar</span>
+  <div class="comp-pick">
+    <input id="comp-name" class="comp-name" spellcheck="false" autocomplete="off" title="Composition name" />
+    <button id="btn-comp-menu" class="small" title="Compositions: new, open, duplicate, export…">▾</button>
+  </div>
+  <span id="save-status" class="save-status"></span>
+  <span class="spacer"></span>
+  <button id="btn-present-here" title="Present from the selected scene (Shift+F5)">▶ From this scene</button>
+  <button id="btn-present" class="primary" title="Present from the beginning (F5)">▶ Present</button>
+</header>
+
+<main class="builder">
+  <!-- ======================= preview + scene editor ======================= -->
+  <section class="work">
+    <div class="stage-frame" id="stage-frame">
+      <div class="stage" id="stage">
+        <div class="bg-layer" id="bg-a"></div><div class="bg-layer" id="bg-b"></div>
+        <div class="actors" id="actors"></div>
+        <div class="art-sel" id="art-sel" hidden><span class="art-h art-rot" title="Drag to turn it"></span><span class="art-h art-size" title="Drag to resize"></span></div>
+        <div class="show-hud" id="show-hud"><span id="hud-pos"></span><span id="hud-wait" class="hud-wait" hidden>click or → for the next scene</span></div>
+        <div class="show-end" id="show-end" hidden><div>End of the show</div><small>Click or press Esc to go back</small></div>
+      </div>
+    </div>
+    <div class="transport">
+      <button id="btn-play-scene" class="primary" title="Play the selected scene in the preview">▶ Play scene</button>
+      <button id="btn-play-from" title="Play from the selected scene to the end, with the scene triggers and the audio tracks">⏵ Play from here</button>
+      <button id="btn-stop" title="Stop">■ Stop</button>
+      <button id="btn-reset-stage" title="Put every puppet home, clear the background">⟲ Reset stage</button>
+      <label class="check" title="Act it out without voices: free, and quick to check the timing of actions"><input type="checkbox" id="mime-mode"> Silent rehearsal</label>
+      <span class="spacer"></span>
+      <span id="tts-cache" class="tts-cache"><span id="tts-last"></span> <span id="tts-cache-info"></span> <a href="#" id="btn-tts-clear">Clear audio cache</a></span>
+    </div>
+
+    <div class="scene-editor">
+      <div class="editor-head">
+        <span class="scene-num" id="scene-num"></span>
+        <input id="scene-name" class="scene-title" type="text" placeholder="Name this scene…" spellcheck="false" autocomplete="off" />
+        <span id="scene-trigger-badge" class="trigger-badge"></span>
+        <button id="btn-lane-add" class="small" title="Give another puppet a lane in this scene">+ Puppet</button>
+      </div>
+      <div id="lanes" class="lanes"></div>
+      <div id="palette" title="Drag an action into a puppet's lane, or click one to add it at the cursor. Type [ for the full list. A Cast chip [after Name] waits until that puppet finishes what it is doing. Click an action in a lane to change or remove it."></div>
+    </div>
+  </section>
+
+  <!-- ======================= inspector ======================= -->
+  <aside class="inspector">
+    <nav class="insp-tabs" id="insp-tabs">
+      <button data-tab="scene" class="active">Scene</button>
+      <button data-tab="cast">Cast</button>
+      <button data-tab="audio">Audio</button>
+      <button data-tab="bg">Backgrounds</button>
+      <button data-tab="art">Art</button>
+      <button data-tab="live">Live</button>
+    </nav>
+
+    <div class="insp-body" data-tab="scene">
+      <h4>Advance to the next scene</h4>
+      <div class="trigger-pick" id="trigger-pick">
+        <label class="radio"><input type="radio" name="trigger" value="auto"> <b>Automatically</b><span>when this scene finishes</span></label>
+        <label class="radio"><input type="radio" name="trigger" value="delay"> <b>After a delay</b><span><input type="number" id="trigger-delay" min="0" max="600" step="0.5" value="2"> seconds after it finishes</span></label>
+        <label class="radio"><input type="radio" name="trigger" value="click"> <b>On click</b><span>a mouse click, Space or the → key</span></label>
+      </div>
+      <p class="hint">A click or → always moves on, even before the scene finishes; ← goes back a scene. Esc ends the show.</p>
+      <h4>Scene</h4>
+      <div class="row wrap">
+        <button id="btn-scene-dup">Duplicate</button>
+        <button id="btn-scene-del" class="danger-text">Delete scene…</button>
+      </div>
+    </div>
+
+    <div class="insp-body" data-tab="cast" hidden>
+      <div id="cast-list" class="cast-list"></div>
+      <button id="btn-cast-add">+ Add a puppet</button>
+      <details id="voice-library" class="lib">
+        <summary>Find more ElevenLabs voices…</summary>
+        <div class="row">
+          <input id="lib-search" type="search" placeholder="Search the voice library (e.g. deep narrator)">
+          <select id="lib-gender" title="Gender">
+            <option value="">Any</option><option value="male">Male</option><option value="female">Female</option><option value="neutral">Neutral</option>
+          </select>
+          <button id="btn-lib-search">Search</button>
+        </div>
+        <ul id="lib-results" class="lib-results"></ul>
+        <button id="btn-lib-more" hidden>More results</button>
+        <p class="hint">"Add" saves the voice to the ElevenLabs account behind your key (it uses one of its voice slots).</p>
+        <div class="row">
+          <input id="custom-voice-id" placeholder="…or paste a voice ID you already have">
+          <button id="btn-custom-voice">Use</button>
+        </div>
+      </details>
+      <p class="hint" id="eleven-status"></p>
+    </div>
+
+    <div class="insp-body" data-tab="audio" hidden>
+      <div id="track-edit"></div>
+      <h4>Sound library</h4>
+      <ul id="audio-lib" class="lib-results"></ul>
+      <div class="row">
+        <button id="btn-audio-upload">Upload sound files…</button>
+        <input id="audio-file-in" type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/aac,.mp3,.wav,.ogg,.m4a,.aac" multiple hidden />
+      </div>
+      <p class="hint">Add a sound to the composition with "+ Track", then drag the ends of its bar in the composer to choose which scenes it plays under.</p>
+    </div>
+
+    <div class="insp-body" data-tab="bg" hidden>
+      <div id="bg-grid" class="bg-grid"></div>
+      <div class="row">
+        <button id="btn-bg-upload">Upload images or videos…</button>
+        <input id="bg-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov" multiple hidden />
+      </div>
+      <p class="hint">Click one to show it in the preview now. To change the background during a scene, use the Scene tab of the action palette (<code>[bg name]</code>).</p>
+    </div>
+
+    <div class="insp-body" data-tab="art" hidden>
+      <h4>In this scene <span class="h-note">front to back</span></h4>
+      <ul id="art-layers" class="art-layers"></ul>
+      <div id="art-props" class="art-props"></div>
+      <h4>Art library</h4>
+      <div id="art-grid" class="art-grid"></div>
+      <div class="row">
+        <button id="btn-art-upload">Upload art…</button>
+        <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/webp,image/gif" multiple hidden />
+      </div>
+      <p class="hint">SVG drawings (or PNG / WebP / GIF with a transparent background). Click one, or drag it onto the stage, to add it to this scene. On the stage, drag art to move it; the corner handle resizes it and the round handle turns it. Arrow keys nudge it, Delete removes it. ▲ ▼ move a layer in front of or behind the others, puppets included.</p>
+    </div>
+
+    <div class="insp-body" data-tab="live" hidden>
+      <p class="hint" style="margin-top:0">Try things on the preview straight away; nothing here is saved into a scene.</p>
+      <label>Puppet <select id="live-puppet"></select></label>
+      <h4>Stage</h4>
+      <div class="stage-ctl">
+        <div id="stage-grid" class="stage-grid" aria-label="Move the puppet"></div>
+        <div class="stage-side">
+          <label>Transition
+            <select id="stage-how">
+              <option value="walk">Walk</option>
+              <option value="poof">Puff of smoke</option>
+              <option value="fade">Fade</option>
+              <option value="beam">Transporter beam</option>
+              <option value="instant">Instant</option>
+            </select>
+          </label>
+          <label>Size <span id="stage-scale-out"></span><input id="stage-scale" type="range" min="0.3" max="2" step="0.05" value="1" /></label>
+          <div class="row wrap">
+            <button id="btn-stage-vanish">Vanish</button>
+            <button id="btn-stage-appear">Appear</button>
+          </div>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="stage-beam-sound" checked /> Transporter sound</label>
+      <label class="check" title="Teleport, poof, fade, vanish and appear pause the speech until the puppet is back"><input type="checkbox" id="stage-wait" /> Wait for effects before talking</label>
+      <h4>Expression</h4>
+      <div class="row wrap" id="expressions"></div>
+      <h4>Eyes</h4>
+      <div class="row wrap">
+        <button data-eyes="blink">Blink</button>
+        <button data-eyes="open">Open</button>
+        <button data-eyes="half">Half</button>
+        <button data-eyes="closed">Closed</button>
+        <button data-eyes="wink">Wink</button>
+      </div>
+      <div class="row wrap">
+        <label class="check"><input id="auto-blink" type="checkbox" checked> Auto-blink</label>
+        <label class="check"><input id="follow" type="checkbox"> Follow pointer</label>
+        <label class="check"><input id="idle" type="checkbox" checked> Idle motion</label>
+      </div>
+      <h4>Gestures</h4>
+      <div class="row wrap" id="gestures"></div>
+      <h4>Body rig</h4>
+      <div class="row wrap" id="poses"></div>
+      <div class="row wrap">
+        <label class="check"><input id="handles" type="checkbox"> Drag joints</label>
+        <button id="btn-copy-pose">Copy pose</button>
+        <button id="btn-reset-rig">Reset</button>
+      </div>
+      <h4>Mouth frames <span class="h4-note">hold to preview</span></h4>
+      <div class="row wrap" id="visemes"></div>
+      <h4>Lip sync from audio</h4>
+      <label>Audio file <input id="audio-file" type="file" accept="audio/*"></label>
+      <div class="row"><button id="btn-mic">Use microphone</button></div>
+    </div>
+  </aside>
+
+  <!-- ======================= composer ======================= -->
+  <section class="composer" id="composer">
+    <div class="composer-head">
+      <span class="col-title">Composition</span>
+      <button id="btn-scene-add" class="small primary">+ Scene</button>
+      <button id="btn-track-add" class="small">+ Track</button>
+      <span class="spacer"></span>
+      <span class="hint" id="composer-hint">Drag scenes to reorder. Drag the ends of a track to choose the scenes it plays under.</span>
+    </div>
+    <div class="composer-scroll" id="composer-scroll">
+      <div class="scene-row" id="scene-row"></div>
+      <div class="track-lanes" id="track-lanes"></div>
+    </div>
+  </section>
+</main>
+
+<template id="puppet-template">
+    <svg class="puppet-svg" xmlns="http://www.w3.org/2000/svg" viewBox="-80 0 556.72 482.97" role="img" aria-label="Edgar the puppet">
+      <defs>
+        <style>
+          .cls-1{stroke:#ec7c23;stroke-linecap:round}
+          .cls-1,.cls-2,.cls-3,.cls-4,.cls-5,.cls-6,.cls-7,.cls-8,.cls-9{stroke-miterlimit:10}
+          .cls-1,.cls-7,.cls-8{fill:none}
+          .cls-1,.cls-8{stroke-width:17px}
+          .cls-2{fill:#ed1c24}
+          .cls-2,.cls-3,.cls-4{stroke:#754c24}
+          .cls-10{fill:#e6e6e6}
+          .cls-11{fill:#f86832}
+          .cls-3{stroke-width:3.89px}
+          .cls-3,.cls-4{fill:#fff}
+          .cls-12{fill:#754c24}
+          .cls-13{fill:#ec7c23}
+          .cls-5{fill:url(#linear-gradient-3)}
+          .cls-5,.cls-6,.cls-7,.cls-8,.cls-9{stroke:#5f000a}
+          .cls-5,.cls-6,.cls-9{stroke-width:3px}
+          .cls-6{fill:url(#linear-gradient-2)}
+          .cls-7{stroke-width:8.66px}
+          .cls-14{fill:#1a1a1a}
+          .cls-9{fill:url(#linear-gradient)}
+        </style>
+        <linearGradient id="linear-gradient" x1="91.45" y1="327.58" x2="159.45" y2="327.58" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#c69c6d"/><stop offset="1" stop-color="#754c24"/>
+        </linearGradient>
+        <linearGradient id="linear-gradient-2" x1="230.63" y1="331.65" x2="302.13" y2="331.65" href="#linear-gradient"/>
+        <linearGradient id="linear-gradient-3" x1="54.75" y1="267.58" x2="325.91" y2="267.58" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#c69c6d"/><stop offset="1" stop-color="#8c6239"/>
+        </linearGradient>
+        <!-- Mouth frame outlines: each is used once for the fill, once for the outline and once as a clip -->
+        <path id="small-shape"   d="M130,180 Q187,197 244,180 Q187,215 130,180Z"/>
+        <path id="AH-shape"      d="M120,172 Q187,194 254,172 C246,238 128,238 120,172Z"/>
+        <path id="laugh-shape"   d="M110,167 Q187,189 264,167 C254,246 120,246 110,167Z"/>
+        <path id="EE-shape"      d="M118,176 Q187,192 256,176 C244,222 130,222 118,176Z"/>
+        <path id="FV-shape"      d="M140,184 Q187,174 236,182 Q187,200 140,184Z"/>
+        <path id="pout-shape"    d="M132,193 Q187,163 242,193 Q187,183 132,193Z"/>
+        <path id="grimace-shape" d="M120,188 Q187,158 254,188 Q187,212 120,188Z"/>
+        <clipPath id="small-clip"><use href="#small-shape"/></clipPath>
+        <clipPath id="AH-clip"><use href="#AH-shape"/></clipPath>
+        <clipPath id="laugh-clip"><use href="#laugh-shape"/></clipPath>
+        <clipPath id="EE-clip"><use href="#EE-shape"/></clipPath>
+        <clipPath id="FV-clip"><use href="#FV-shape"/></clipPath>
+        <clipPath id="pout-clip"><use href="#pout-shape"/></clipPath>
+        <clipPath id="grimace-clip"><use href="#grimace-shape"/></clipPath>
+      </defs>
+
+      <g id="shadow">
+        <path class="cls-10" d="M435.12,437.97c-15.5-16-.62-22.34-101.5-38-35.020-5.43-72.54-11.5-118-11.5-75.69,0-124.82,18.62-166,24.5-28,4-54,10-49,26,6,19.21,40,44,120,44,27.550,0,52.010-1,84-1,44.5,0,81.050-8.98,116-10C389.62,469.97,447.16,450.4,435.12,437.97Z"/>
+      </g>
+
+      <g id="rig">
+      <g id="body">
+        <g id="left-leg"><path class="leg-line" d="M126,318 Q131,372 119,414"/>
+        </g>
+        <g id="right-leg"><path class="leg-line" d="M266,318 Q272,368 260,411"/>
+        </g>
+        <g id="left-foot">
+          <path class="cls-14" d="M104.39,410.22s32-9,44,3,6,18.42,0,22.71-46.78,1.71-54.390,0S95.39,407.22,104.39,410.22Z"/>
+        </g>
+        <g id="right-foot">
+          <path class="cls-14" d="M247.89,409.22s32-9,44,3,6,18.42,0,22.71-28.39,4-36,2.29C248.28,435.52,238.89,406.22,247.89,409.22Z"/>
+        </g>
+      </g>
+
+      <g id="upper-back">
+        <g id="a-center">
+          <path class="cls-13" d="M235.02,34.08c-7.83,15.13-16.16,29.87-24,45q-9.12,21.15-18.25,42.3c-1.69,3.91-7.22,4.01-9.04.15l-41.43-87.83c6.57-13.87,12.12-26.4,14.72-31.62,2-4,60-1,60-1L235.02,34.08Z"/>
+        </g>
+        <g id="a-right">
+          <path class="cls-13" d="M319.02,241.08c-17.18-32.54-7.81-25.46-25-58-20.81-44.68-38.18-104.32-59-149-1.73-3.73-17.25,4.27-19,8l-20,51c-3.06,6.53-9.21,21.54-6,28,9.28,18.62,28.72,66.38,38,85,11.040,25.16,8.97,16.84,20,42C253.65,260.92,326.84,255.870,319.02,241.08Z"/>
+        </g>
+        <g id="a-left">
+          <path class="cls-13" d="M61.02,236.08l25.74-57.57,55.26-144.43c1.77-3.98,33.16,11.06,35,15l29,38c1.13,2.39-10.88,28.61-12,31l-68,134L61.02,236.08Z"/>
+        </g>
+      </g>
+
+      <g id="pants">
+        <g id="left-pant-leg">
+          <polygon class="cls-9" points="157.95 350.08 108.77 352.58 91.95 351.08 93.95 326.08 91.45 302.58 159.45 302.58 157.95 350.08"/>
+        </g>
+        <g id="right-pant-leg">
+          <polygon class="cls-6" points="302.13 356.65 286.63 355.15 259.63 355.15 234.63 354.15 230.63 333.15 232.13 306.65 302.13 306.65 301.63 328.15 302.13 356.65"/>
+        </g>
+        <g id="pants-top">
+          <path class="cls-5" d="M319.02,307.08l-152-3s-108.35-1.69-109-7l-3-55c-1.51-5.25,3.55-11.82,9-12l48-2,146,9,64,4c.97.06,3.47.71,3.61,1.67C327.1,253.040,322.39,307.14,319.02,307.08Z"/>
+        </g>
+        <g id="left-belt"><polyline class="cls-8" points="53.84 268.24 116.21 265.49 172.34 272.04"/></g>
+        <g id="belt-buckle"><polygon class="cls-7" points="217.36 291.24 198.27 289.29 173.86 289.29 175.96 271.51 175.96 253.74 194 253.74 217.36 255.13 217.06 275.93 217.36 291.24"/></g>
+        <g id="right-belt"><polyline class="cls-8" points="324.32 276.06 280.28 273.58 218.02 273.75"/></g>
+      </g>
+
+      <g id="upper-front">
+        <!-- ===== EYES ===== -->
+        <g id="face"><g id="left-eye-rig">
+          <g id="left-eye-open">
+            <g id="left-eye"><ellipse class="cls-4" cx="142.39" cy="124.72" rx="29" ry="25"/></g>
+            <g id="left-eye-pupil"><circle cx="142.39" cy="124.72" r="6"/></g>
+          </g>
+          <path id="left-eye-closed" class="eye-closed" d="M115.39,122.72 Q142.39,138.72 169.39,122.72"/>
+        </g>
+        <g id="right-eye-rig">
+          <g id="right-eye-open">
+            <g id="right-eye"><ellipse class="cls-4" cx="240.39" cy="118.72" rx="29" ry="25"/></g>
+            <g id="right-eye-pupil"><circle cx="240.39" cy="118.72" r="6"/></g>
+          </g>
+          <path id="right-eye-closed" class="eye-closed" d="M213.39,116.72 Q240.39,132.72 267.39,116.72"/>
+        </g>
+
+        <!-- ===== BROWS ===== -->
+        <g id="left-eye-brow"><polygon class="cls-14" points="106.03 66.22 178.75 73.34 170.19 79.22 106.03 66.22"/></g>
+        <g id="right-eye-brow"><polygon class="cls-14" points="276.75 66.22 204.03 73.34 212.59 79.22 276.75 66.22"/></g>
+
+        <!-- ===== MOUTH FRAMES: exactly one is visible at a time (swapped by puppet.js) ===== -->
+        <g id="mouths">
+        <!-- the original artwork, used as the "grin" frame -->
+        <g id="mouth-grin" class="mouth-frame" display="none">
+          <g id="mouth"><path class="cls-12" d="M83.56,179.7c-1.81-6.72,7.98-13.55,12.52-12.44,53.18,13.07,122.18,10.07,189.18-3.930,29.77-6.22-29,59-92,59C134.08,222.33,91.26,208.33,83.56,179.7Z"/></g>
+          <g id="teeth"><path class="cls-4" d="M106.02,188.22c33,11,79,15,125,11,12.84-1.12,8.92-13,7.66-21.27-.39-2.57-3.06-2.76-5.66-2.73-60,9-83,4-105,1-12.3-1.68-20.27-5.99-24-2-2.18,2.32-3.09,7.39-1,11C103.89,186.73,105.12,187.67,106.02,188.22Z"/></g>
+          <g id="toung"><path class="cls-2" d="M123.42,212.63c-2.05-.7,1-9,8.63-12.2,6.61-2.770,22.23-4.61,33.79,5.28s32.92-3.15,45.68,13.87C214.52,223.58,161.42,225.63,123.42,212.63Z"/></g>
+        </g>
+
+        <g id="mouth-rest" class="mouth-frame">
+          <path class="m-line" d="M128,181 Q187,203 246,181"/>
+          <path class="m-crease" d="M123,175 Q129,181 125,188 M251,175 Q245,181 249,188"/>
+        </g>
+
+        <g id="mouth-small" class="mouth-frame" display="none">
+          <use href="#small-shape" class="m-int"/>
+          <g clip-path="url(#small-clip)"><ellipse class="m-tongue" cx="187" cy="200" rx="28" ry="7"/></g>
+          <use href="#small-shape" class="m-line"/>
+          <path class="m-crease" d="M125,174 Q131,180 127,187 M249,174 Q243,180 247,187"/>
+        </g>
+
+        <g id="mouth-AH" class="mouth-frame" display="none">
+          <use href="#AH-shape" class="m-int"/>
+          <g clip-path="url(#AH-clip)">
+            <ellipse class="m-tongue" cx="187" cy="222" rx="40" ry="15"/>
+            <path class="m-groove" d="M187,211 L187,224"/>
+          </g>
+          <use href="#AH-shape" class="m-line"/>
+          <path class="m-crease" d="M114,165 Q121,172 117,180 M260,165 Q253,172 257,180"/>
+        </g>
+
+        <g id="mouth-OH" class="mouth-frame" display="none">
+          <ellipse class="m-lip" cx="187" cy="190" rx="27" ry="29"/>
+          <ellipse class="m-int" cx="187" cy="190" rx="15" ry="17"/>
+          <ellipse class="m-line" cx="187" cy="190" rx="15" ry="17"/>
+          <path class="m-crease" d="M170,224 Q187,230 204,224"/>
+        </g>
+
+        <g id="mouth-OO" class="mouth-frame" display="none">
+          <ellipse class="m-lip" cx="187" cy="188" rx="30" ry="19"/>
+          <ellipse class="m-int" cx="187" cy="187" rx="9" ry="4.5"/>
+          <ellipse class="m-line thin" cx="187" cy="187" rx="9" ry="4.5"/>
+          <path class="m-crease thin" d="M171,176 L174,181 M203,176 L200,181 M172,199 L175,195 M202,199 L199,195"/>
+          <path class="m-crease" d="M172,213 Q187,218 202,213"/>
+        </g>
+
+        <g id="mouth-EE" class="mouth-frame" display="none">
+          <use href="#EE-shape" class="m-int"/>
+          <g clip-path="url(#EE-clip)">
+            <ellipse class="m-tongue" cx="187" cy="212" rx="34" ry="9"/>
+            <path class="m-teeth" d="M118,176 Q187,192 256,176 L256,189 Q187,205 118,189Z"/>
+            <path class="m-gap" d="M145,182 v11 M166,184.3 v11 M187,185 v11 M208,184.3 v11 M229,182 v11"/>
+          </g>
+          <use href="#EE-shape" class="m-line"/>
+          <path class="m-crease" d="M113,170 Q120,176 116,184 M261,170 Q254,176 258,184"/>
+        </g>
+
+        <g id="mouth-FV" class="mouth-frame" display="none">
+          <use href="#FV-shape" class="m-int"/>
+          <g clip-path="url(#FV-clip)">
+            <path class="m-teeth" d="M135,170 L240,170 L240,189 Q187,194 135,189Z"/>
+            <path class="m-gap" d="M160,178 v12 M174,178 v12 M188,178 v12 M202,178 v12 M216,178 v12"/>
+          </g>
+          <use href="#FV-shape" class="m-line"/>
+          <path class="m-crease" d="M152,201 Q187,211 222,199"/>
+        </g>
+
+        <g id="mouth-laugh" class="mouth-frame" display="none">
+          <use href="#laugh-shape" class="m-int"/>
+          <g clip-path="url(#laugh-clip)">
+            <ellipse class="m-tongue" cx="187" cy="229" rx="46" ry="17"/>
+            <path class="m-groove" d="M187,217 L187,231"/>
+          </g>
+          <use href="#laugh-shape" class="m-line"/>
+          <path class="m-crease" d="M104,160 Q111,167 107,176 M270,160 Q263,167 267,176"/>
+        </g>
+
+        <g id="mouth-frown" class="mouth-frame" display="none">
+          <path class="m-line" d="M133,193 Q187,169 241,193"/>
+          <path class="m-crease" d="M127,187 Q133,193 129,200 M247,187 Q241,193 245,200"/>
+        </g>
+
+        <g id="mouth-pout" class="mouth-frame" display="none">
+          <use href="#pout-shape" class="m-int"/>
+          <g clip-path="url(#pout-clip)"><ellipse class="m-tongue" cx="187" cy="180" rx="30" ry="7"/></g>
+          <use href="#pout-shape" class="m-line"/>
+          <path class="m-crease" d="M126,187 Q132,193 128,200 M248,187 Q242,193 246,200"/>
+        </g>
+
+        <g id="mouth-grimace" class="mouth-frame" display="none">
+          <use href="#grimace-shape" class="m-int"/>
+          <g clip-path="url(#grimace-clip)">
+            <ellipse class="m-tongue" cx="187" cy="176" rx="30" ry="8"/>
+            <path class="m-teeth" d="M120,188 Q187,212 254,188 L254,176 Q187,200 120,176Z"/>
+            <path class="m-gap" d="M150,185.3 v11 M168,188 v11 M187,189 v11 M206,188 v11 M224,185.3 v11"/>
+          </g>
+          <use href="#grimace-shape" class="m-line"/>
+          <path class="m-crease" d="M114,182 Q121,188 117,195 M260,182 Q253,188 257,195"/>
+        </g>
+        </g>
+
+        <!-- ===== ARMS / HANDS ===== -->
+        </g><g id="right-arm"><path class="cls-1" d="M288.52,203.58s19-7,32,9c15.19,18.69-4,50-1,72"/></g>
+        <g id="left-arm"><path class="cls-1" d="M81.05,207.85s-21.27-9.4-34.59,21.73c-8.13,19-6.78,28,20.33,57"/></g>
+        <g id="right-hand"><path class="cls-3 hand-open" d="M46.1,333.72s2.61,29.13,14.06,26.75c10.69-2.23-6.17-52.44.07-27.93,4.61,18.12,7.01,35.86,16.16,33.84,12.94-2.86.59-54.19,2.85-48.13,2.04,5.49-.15,40.13,12.35,38.96,21.27-1.99.03-47.13,2.24-43.09.19.35,10.61,25.7,22.17,20.8,16.61-7.04-16.32-59.72-48.64-51.71C42.2,289.44,42.8,324.95,46.1,333.72Z"/><g id="right-bird" class="hand-bird" style="display:none" transform="translate(66.79 286.58) rotate(-54.19) scale(-1 1)"><path class="cls-3" d="M-26.5,11.2 C-28.8,-5.1 -17.4,-19.7 0.2,-19.8 C18.6,-20.0 29.8,-6.2 27.4,13.3 C26.8,22.7 28.9,32.2 26.6,39.8 C24.6,49.1 13.8,50.9 11.2,44.2 C10.9,43.2 10.8,42.1 11.0,41.1 C9.6,46.6 8.8,51.7 8.6,57.9 C8.2,66.1 9.8,73.8 6.8,79.7 C4.6,84.6 -3.6,85.1 -6.0,80.3 C-8.4,74.9 -6.4,66.4 -7.4,57.8 C-8.0,51.7 -9.0,46.6 -10.6,42.1 C-11.6,50.7 -24.8,52.0 -27.4,44.6 C-29.3,37.1 -25.2,20.8 -26.5,11.2 Z"/></g><g id="right-point" class="hand-point" style="display:none" transform="translate(66.79 286.58) rotate(-54.19) scale(-1 1)"><path class="cls-3" d="M-26.5,11.2 C-28.8,-5.1 -17.4,-19.7 0.2,-19.8 C18.6,-20.0 29.8,-6.2 27.4,13.3 C26.8,21.1 28.6,28.6 26.4,35.4 C24.1,46.9 28.4,61.0 25.3,73.1 C23.6,82.1 18.1,85.8 12.4,84.1 C6.9,82.4 7.6,76.6 7.1,70.1 C6.6,61.6 4.1,53.0 5.2,45.1 C4.3,53.5 -8.6,55.0 -11.1,47.5 C-11.4,46.3 -11.3,45.0 -11.0,43.7 C-12.6,51.8 -24.6,53.3 -27.4,45.0 C-29.3,37.1 -25.2,19.7 -26.5,10.0 Z"/></g><g id="right-fist" class="hand-fist" style="display:none"><path class="cls-3" d="M87.8,299.2 C89.2,290.4 80.5,285.1 67.4,286.0 C52.7,287.0 40.4,292.7 41.7,305.9 C42.4,313.2 40.1,320.8 43.2,327.6 C45.3,333.9 51.7,336.1 54.9,331.6 C55.7,330.0 56.0,327.3 55.7,324.6 C56.7,329.4 57.1,336.9 63.7,338.6 C69.4,340.1 72.6,336.2 72.8,332.0 C72.9,329.8 72.5,327.1 72.0,325.0 C73.7,330.3 75.0,337.3 80.7,337.0 C85.5,336.7 86.4,333.0 85.8,329.6 C85.4,327.7 84.8,326.1 84.3,324.7 C86.5,328.7 89.0,330.9 91.1,328.1 C93.7,324.4 91.4,316.0 90.0,311.0 C89.1,307.4 87.2,303.8 87.8,299.2 Z"/></g></g>
+        <g id="left-hand"><path class="cls-3 hand-open" d="M345.5,327.76s.99,29.23-10.670,28.27c-10.88-.9-.31-52.8-3.5-27.71-2.35,18.55-2.56,36.45-11.88,35.56-13.19-1.25-7.24-53.71-8.73-47.41-1.36,5.7,5.06,39.81-7.48,40.18-21.350.63-5.81-46.77-7.51-42.5-.14.38-7.38,26.81-19.45,23.37-17.35-4.95,8.87-61.27,41.93-57.29C343.94,283.33,347.7,318.65,345.5,327.76Z"/><g id="left-bird" class="hand-bird" style="display:none" transform="translate(319.52 284.58) rotate(36.84)"><path class="cls-3" d="M-26.5,11.2 C-28.8,-5.1 -17.4,-19.7 0.2,-19.8 C18.6,-20.0 29.8,-6.2 27.4,13.3 C26.8,22.7 28.9,32.2 26.6,39.8 C24.6,49.1 13.8,50.9 11.2,44.2 C10.9,43.2 10.8,42.1 11.0,41.1 C9.6,46.6 8.8,51.7 8.6,57.9 C8.2,66.1 9.8,73.8 6.8,79.7 C4.6,84.6 -3.6,85.1 -6.0,80.3 C-8.4,74.9 -6.4,66.4 -7.4,57.8 C-8.0,51.7 -9.0,46.6 -10.6,42.1 C-11.6,50.7 -24.8,52.0 -27.4,44.6 C-29.3,37.1 -25.2,20.8 -26.5,11.2 Z"/></g><g id="left-point" class="hand-point" style="display:none" transform="translate(319.52 284.58) rotate(36.84)"><path class="cls-3" d="M-26.5,11.2 C-28.8,-5.1 -17.4,-19.7 0.2,-19.8 C18.6,-20.0 29.8,-6.2 27.4,13.3 C26.8,21.1 28.6,28.6 26.4,35.4 C24.1,46.9 28.4,61.0 25.3,73.1 C23.6,82.1 18.1,85.8 12.4,84.1 C6.9,82.4 7.6,76.6 7.1,70.1 C6.6,61.6 4.1,53.0 5.2,45.1 C4.3,53.5 -8.6,55.0 -11.1,47.5 C-11.4,46.3 -11.3,45.0 -11.0,43.7 C-12.6,51.8 -24.6,53.3 -27.4,45.0 C-29.3,37.1 -25.2,19.7 -26.5,10.0 Z"/></g><g id="left-fist" class="hand-fist" style="display:none"><path class="cls-3" d="M298.5,297.2 C297.1,288.4 305.8,283.1 318.9,284.0 C333.6,285.0 345.9,290.7 344.6,303.9 C343.9,311.2 346.2,318.8 343.1,325.6 C341.0,331.9 334.6,334.1 331.4,329.6 C330.6,328.0 330.3,325.3 330.6,322.6 C329.6,327.4 329.2,334.9 322.6,336.6 C316.9,338.1 313.7,334.2 313.5,330.0 C313.4,327.8 313.8,325.1 314.3,323.0 C312.6,328.3 311.3,335.3 305.6,335.0 C300.8,334.7 299.9,331.0 300.5,327.6 C300.9,325.7 301.5,324.1 302.0,322.7 C299.8,326.7 297.3,328.9 295.2,326.1 C292.6,322.4 294.9,314.0 296.3,309.0 C297.2,305.4 299.1,301.8 298.5,297.2 Z"/></g></g>
+      </g>
+      </g>
+    </svg>
+</template>
+
+<script src="puppet.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

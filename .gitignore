@@ -1,0 +1,13 @@
+.env
+node_modules/
+.tts-cache/
+.DS_Store
+
+# your own show and uploads (kept locally, not published)
+data/
+backgrounds/
+audio/
+art/
+
+# local-only helper
+scripts/pull-elevenlabs-config.mjs
