@@ -14,7 +14,8 @@
 .actors { position: absolute; inset: 0; z-index: 1; }
 /* one puppet: the wrapper moves, fades and scales; the SVG inside carries the colour */
 .actor { position: absolute; transform-origin: 50% 50%; will-change: transform; }
-.actor > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.actor-holder { width: 100%; height: 100%; } /* between the wrapper and the svg: the rotation and opacity properties (see app.js) */
+.actor-holder > svg { display: block; width: 100%; height: 100%; overflow: visible; }
 
 /* ---- Rig parts ---- */
 /* Mouth frames */

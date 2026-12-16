@@ -184,8 +184,10 @@ export function createScriptEditor(el, { catalog, placeholder = '' }) {
     const v = serialize(el);
     setText(v.slice(0, start) + text + v.slice(end), start + text.length);
   }
+  const locked = () => el.contentEditable !== 'true'; // read-only (a locked layer): nothing changes the text
   /** Put a tag at a text offset with a space either side as needed. */
   function insertTag(raw, at) {
+    if (locked()) return null;
     const v = serialize(el);
     if (at == null) at = (lastRange ?? { start: v.length }).start;
     at = Math.max(0, Math.min(at, v.length));
@@ -337,6 +339,7 @@ export function createScriptEditor(el, { catalog, placeholder = '' }) {
   el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) { el.classList.remove('drop-target'); marker.hidden = true; setGroupTarget(null); } });
   el.addEventListener('drop', (e) => {
     e.preventDefault();
+    if (locked()) { el.classList.remove('drop-target'); marker.hidden = true; setGroupTarget(null); return; }
     el.classList.remove('drop-target'); marker.hidden = true;
     const raw = e.dataTransfer.getData(TAG_MIME) || e.dataTransfer.getData('text/plain');
     const onto = groupTarget; setGroupTarget(null);
@@ -377,6 +380,7 @@ export function createScriptEditor(el, { catalog, placeholder = '' }) {
   function closePopover() { pop?.remove(); pop = null; el.querySelectorAll('.chip.editing').forEach((c) => c.classList.remove('editing')); }
   function openPopover(chip) {
     closePopover();
+    if (locked()) return;
     if ((groupMembers(chip.dataset.raw) || []).length > 1) return openGroupPopover(chip);
     const index = [...el.querySelectorAll('.chip')].indexOf(chip);
     const current = () => el.querySelectorAll('.chip')[index];
@@ -566,6 +570,7 @@ export function createScriptEditor(el, { catalog, placeholder = '' }) {
     set value(v) { closePopover(); render(String(v ?? '')); history = [{ v: String(v ?? ''), c: 0 }]; hi = 0; lastRange = null; },
     insertTag,
     focus() { el.focus(); },
+    set readOnly(on) { el.contentEditable = on ? 'false' : 'true'; el.classList.toggle('readonly', !!on); closePopover(); },
     autocomplete,
     destroy() { closePopover(); unfollow(); doc.removeEventListener('selectionchange', onSelection); }, // before throwing the element away
     refresh() { const r = doc.activeElement === el ? getRange() : null; render(serialize(el), r?.start); }, // labels changed

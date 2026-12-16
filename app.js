@@ -261,6 +261,85 @@ function migrateScenes(c) {
   }
 }
 
+// ---- properties and keyframes -------------------------------------------------------------------------------------------
+// A layer (a puppet's lane or a piece of art) has four properties: position (its middle, as fractions of the stage), scale, rotation (degrees)
+// and opacity (percent). Each is its static value (the fields the layer always had: art x, y, w, rot; lane x, y, spot, scale; and the new rot and
+// opacity, absent = upright / 100) until it has keyframes: item.anim[prop] = [{ t, x, y | v, ease }] sorted by t (seconds from the scene's start).
+// Before the first key it holds the first value, after the last it holds the last, between two it eases from the key the segment starts at.
+// valueAt is the one place this is worked out: playback, scrubbing, the handles and every readout ask it.
+const PROPS = ['pos', 'scale', 'rot', 'opacity'];
+const PROP_LABEL = { pos: 'Position', scale: 'Scale', rot: 'Rotation', opacity: 'Opacity' };
+const EASES = { linear: (u) => u, in: (u) => u * u, out: (u) => 1 - (1 - u) * (1 - u), inout: (u) => (u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u)), hold: (u) => (u < 1 ? 0 : 1) };
+const EASE_LABEL = { linear: 'Linear', in: 'Ease in', out: 'Ease out', inout: 'Ease in-out', hold: 'Hold' };
+const keysOf = (item, prop) => item?.anim?.[prop] || [];
+const isAnimated = (item, prop) => keysOf(item, prop).length > 0;
+const hasAnim = (item) => PROPS.some((p) => isAnimated(item, p));
+const keyVal = (prop, k) => (prop === 'pos' ? { x: k.x, y: k.y } : k.v);
+/** The keyed value at time t, or null with no keys. */
+function sampleKeys(prop, keys, t) {
+  if (!keys?.length) return null;
+  const n = keys.length;
+  if (t >= keys[n - 1].t) return keyVal(prop, keys[n - 1]);
+  if (t <= keys[0].t) return keyVal(prop, keys[0]);
+  const i = keys.findIndex((k) => k.t > t) - 1, a = keys[i], b = keys[i + 1];
+  const e = (EASES[a.ease] || EASES.inout)((t - a.t) / (b.t - a.t));
+  return prop === 'pos' ? { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e } : a.v + (b.v - a.v) * e;
+}
+/** The value a layer's property has when it has no keys: a puppet at a spot (or home) has no x, y of its own, so its middle is worked out from its figure. */
+function staticVal(L, prop) {
+  const it = L.item;
+  if (prop === 'rot') return it.rot || 0;
+  if (prop === 'opacity') return it.opacity ?? 100;
+  if (L.kind === 'art') return prop === 'pos' ? { x: it.x, y: it.y } : it.w;
+  const scale = it.scale > 0 ? +it.scale : L.cast.home?.scale ?? 1;
+  if (prop === 'scale') return scale;
+  if (Number.isFinite(it.x) && Number.isFinite(it.y)) return { x: it.x, y: it.y };
+  return actors.get(L.cast.id)?.centreOf(it.spot || L.cast.home?.spot || 'center', scale) || { x: 0.5, y: 0.5 };
+}
+const valueAt = (L, prop, t) => sampleKeys(prop, keysOf(L.item, prop), t) ?? staticVal(L, prop);
+/** What a layer's properties are at time t: { pos, scale, rot, opacity }. */
+const valuesAt = (L, t) => Object.fromEntries(PROPS.map((p) => [p, valueAt(L, p, t)]));
+/** What the puppet is told at time t: pos and scale only when keyframed (else the stage directions and the lane's place rule), rot and opacity always. */
+const puppetProps = (L, t) => ({ pos: sampleKeys('pos', keysOf(L.item, 'pos'), t), scale: sampleKeys('scale', keysOf(L.item, 'scale'), t), rot: valueAt(L, 'rot', t), opacity: valueAt(L, 'opacity', t) });
+const LIMITS = { x: [-0.25, 1.25], y: [-0.25, 1.25], rot: [-3600, 3600], opacity: [0, 100] };
+const limitsOf = (L, prop) => (prop === 'scale' ? (L.kind === 'art' ? [0.02, 3] : [0.2, 3]) : LIMITS[prop]);
+const clampR = (v, [lo, hi]) => Math.max(lo, Math.min(hi, v));
+const DP = { x: 4, y: 4, v: 4 };
+const roundTo = (v, dp) => +v.toFixed(dp);
+/** A value in range, and rounded to what is worth saving. */
+function cleanVal(L, prop, v) {
+  if (prop === 'pos') return { x: roundTo(clampR(v.x, LIMITS.x), 4), y: roundTo(clampR(v.y, LIMITS.y), 4) };
+  return roundTo(clampR(v, limitsOf(L, prop)), prop === 'rot' || prop === 'opacity' ? 2 : 4);
+}
+/** A saved anim object checked and tidied (on load and import): no junk, in range, sorted by time, one key to a moment. Returns the item. */
+function cleanAnim(item, kind) {
+  const anim = item.anim;
+  if (!anim || typeof anim !== 'object') { delete item.anim; return item; }
+  const lim = (p) => (p === 'scale' ? (kind === 'art' ? [0.02, 3] : [0.2, 3]) : LIMITS[p]);
+  for (const prop of Object.keys(anim)) {
+    if (!PROPS.includes(prop) || !Array.isArray(anim[prop])) { delete anim[prop]; continue; }
+    const byT = new Map();
+    for (const k of anim[prop]) {
+      const t = k?.t;
+      if (!Number.isFinite(t) || t < 0 || t > 36000) continue;
+      const ease = EASES[k.ease] ? k.ease : 'inout', T = roundTo(t, 3);
+      if (prop === 'pos') { if (Number.isFinite(k.x) && Number.isFinite(k.y)) byT.set(T, { t: T, x: roundTo(clampR(k.x, LIMITS.x), 4), y: roundTo(clampR(k.y, LIMITS.y), 4), ease }); }
+      else if (Number.isFinite(k.v)) byT.set(T, { t: T, v: roundTo(clampR(k.v, lim(prop)), 4), ease });
+    }
+    const list = [...byT.values()].sort((a, b) => a.t - b.t);
+    if (list.length) anim[prop] = list; else delete anim[prop];
+  }
+  if (!Object.keys(anim).length) delete item.anim;
+  return item;
+}
+/** All the saved layers of a composition, checked. */
+function cleanComposition(c) {
+  for (const s of c.scenes) {
+    for (const l of s.lanes || []) { cleanAnim(l, 'puppet'); if (!Number.isFinite(l.rot)) delete l.rot; if (!(l.opacity >= 0 && l.opacity < 100)) delete l.opacity; }
+    for (const p of s.art || []) { cleanAnim(p, 'art'); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity; }
+  }
+}
+
 let compositions = store.get('compositions');
 if (!Array.isArray(compositions) || !compositions.length) {
   // first run: the saved scripts become the scenes of a first composition (the scripts themselves stay saved too)
@@ -272,7 +351,7 @@ if (!Array.isArray(compositions) || !compositions.length) {
   store.set('compositions', compositions);
 }
 comp = compositions.find((c) => c.id === settings.composition) || compositions[0];
-for (const c of compositions) { c.cast ||= []; c.scenes ||= []; c.tracks ||= []; migrateScenes(c); }
+for (const c of compositions) { c.cast ||= []; c.scenes ||= []; c.tracks ||= []; migrateScenes(c); cleanComposition(c); }
 
 const saveStatus = $('#save-status');
 let saveT = 0;
@@ -352,12 +431,19 @@ function makeActor(cast) {
   svg.setAttribute('aria-label', cast.name);
   const wrap = document.createElement('div');
   wrap.className = 'actor';
-  wrap.appendChild(svg);
+  const holder = document.createElement('div'); // between the wrapper (moves, and the poof / fade / beam effects) and the svg (presence): the rotation and opacity properties
+  holder.className = 'actor-holder';
+  holder.appendChild(svg);
+  wrap.appendChild(holder);
   actorsEl.appendChild(wrap);
   const puppet = EdgarPuppet.create(svg, { idPrefix: prefix });
-  const a = { cast, kind, vb: VIEWBOX, wrap, svg, puppet, over: null, st: { spot: 'center', scale: 1, hidden: false, away: 0 } };
+  const a = { cast, kind, vb: VIEWBOX, wrap, holder, svg, puppet, over: null, st: { spot: 'center', scale: 1, hidden: false, away: 0 } };
   const st = a.st;
   let cur = { x: 0, y: 0, s: 1 }, token = 0, figure = null, walking = false;
+  // what the properties (see Properties and keyframes) drive: pos { x, y } (the middle of the figure, as fractions of the stage) and scale override the spot and
+  // size the stage directions work with; rot and opacity are the holder's. null: not driven, the stage directions rule.
+  const drive = { pos: null, scale: null, rot: 0, opacity: 100 };
+  const S = () => drive.scale ?? st.scale;
   const clampScale = (v) => { v = parseFloat(v); return Number.isFinite(v) ? Math.min(3, Math.max(0.2, v)) : 1; };
   const ALIASES = { top: 'topCenter', bottom: 'bottomCenter', middle: 'center', home: 'center', centre: 'center', mid: 'center',
     upperleft: 'topLeft', upperright: 'topRight', lowerleft: 'bottomLeft', lowerright: 'bottomRight',
@@ -392,6 +478,8 @@ function makeActor(cast) {
     return { x, y, s };
   }
   function place(t, ms = 0, ease = 'cubic-bezier(.45,.05,.35,1)') {
+    if (drive.scale) t = { ...t, s: drive.scale };
+    if (drive.pos) t = target(drive.pos, t.s);
     wrap.style.transition = ms ? `transform ${ms}ms ${ease}` : 'none';
     wrap.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) scale(${t.s})`;
     cur = t;
@@ -475,14 +563,17 @@ function makeActor(cast) {
     const my = ++token;
     st.spot = spot;
     if (scale != null) st.scale = clampScale(scale);
-    const t = target(spot, st.scale);
+    const t = target(spot, S());
     if (how === 'instant') { place(t); if (st.hidden) { st.hidden = false; show(true, 0); } return; }
+    if (how === 'walk' && !st.hidden && drive.pos) { place(t); return; } // keyframed position: it is where the keys say, a walk has nowhere to go
     if (how === 'walk' && !st.hidden) {
       const dist = Math.hypot(t.x - cur.x, t.y - cur.y);
       const ms = Math.round(Math.min(2600, 500 + dist * 1.6 * (800 / Math.max(300, stageEl.clientHeight))));
       if (dist > 20 && !puppet._gesture) { walking = true; puppet.gesture('march', { duration: ms }).then(() => { walking = false; }, () => {}); }
       place(t, ms);
-      await wait(ms); return;
+      await wait(ms);
+      if (my === token && (drive.pos || drive.scale)) place(target(drive.pos || st.spot, S()));
+      return;
     }
     st.away++; // until it reappears, a [scale] only changes the size it comes back at
     try { await (how === 'beam' ? beamTo(my) : swapTo(my, how)); } finally { st.away--; }
@@ -495,7 +586,7 @@ function makeActor(cast) {
       await wait(out); if (my !== token) return;
       show(false, fadeMs); await wait(fadeMs + 60); if (my !== token) return;
     }
-    place(target(st.spot, st.scale));
+    place(target(st.spot, S()));
     await wait(how === 'poof' ? 220 : 60); if (my !== token) return;
     if (how === 'poof') smoke(cur);
     await wait(how === 'poof' ? 180 : 0); if (my !== token) return;
@@ -515,7 +606,7 @@ function makeActor(cast) {
     return my === token;
   }
   async function beamIn(my) {
-    place(target(st.spot, st.scale));
+    place(target(st.spot, S()));
     wrap.style.opacity = '0';
     beam(cur, 1500, 'in');
     await wait(300); if (my !== token) return;
@@ -539,7 +630,7 @@ function makeActor(cast) {
   function setScale(v, ms = 600) {
     st.scale = clampScale(v);
     if (st.hidden || st.away) return;
-    place(target(st.spot, st.scale), ms);
+    place(target(st.spot, S()), ms);
   }
   /** Straight to its home spot and size (or hidden, if it starts off stage). a.over: this scene's own place and size for it (the lane's). */
   function goHome({ show = false } = {}) { // show: arrives on stage even if it starts off stage
@@ -551,7 +642,7 @@ function makeActor(cast) {
     st.scale = clampScale(o.scale ?? h.scale ?? 1);
     st.hidden = show ? false : !!h.hidden;
     wrap.getAnimations().forEach((an) => an.cancel());
-    place(target(st.spot, st.scale));
+    place(target(st.spot, S()));
     wrap.style.transition = 'none';
     wrap.style.opacity = st.hidden ? '0' : '';
   }
@@ -565,7 +656,26 @@ function makeActor(cast) {
     svg.style.opacity = lv === 'on' ? '' : lv === 'ghost' ? '0.28' : '0';
     wrap.style.pointerEvents = lv === 'off' ? 'none' : '';
   }
-  function relayout() { figure = null; if (!st.away) place(target(st.spot, st.scale)); }
+  function relayout() { figure = null; if (!st.away) place(target(st.spot, S())); if (drive.rot) setProps({ ...drive, rot: drive.rot }); }
+  /** Properties at this moment (from the editor's playhead, or the scene's clock while it plays): { pos, scale, rot, opacity }. pos and scale only when keyframed. */
+  function setProps(p = {}) {
+    const pos = p.pos ? { x: p.pos.x, y: p.pos.y } : null, sc = p.scale > 0 ? p.scale : null, rot = +p.rot || 0, op = p.opacity ?? 100;
+    const moved = pos?.x !== drive.pos?.x || pos?.y !== drive.pos?.y || sc !== drive.scale;
+    drive.pos = pos; drive.scale = sc;
+    if (moved && !st.away && !walking) place(target(pos || st.spot, S()));
+    if (op !== drive.opacity) { drive.opacity = op; holder.style.opacity = op < 100 ? String(Math.max(0, op) / 100) : ''; }
+    if (rot !== drive.rot || rot) { // (the pivot is the middle of the drawn figure)
+      drive.rot = rot;
+      const f = figureBox();
+      holder.style.transformOrigin = `${(f.x0 + f.x1) * 50}% ${(f.y0 + f.y1) * 50}%`;
+      holder.style.transform = rot ? `rotate(${rot}deg)` : '';
+    }
+  }
+  /** Where the middle of the figure is (fractions of the stage) at one of the spots (or a free place) and a size. */
+  function centreOf(spotArg, s) {
+    const r = figRect(target(spotName(spotArg) || 'center', s));
+    return { x: r.cx / stageEl.clientWidth, y: r.cy / stageEl.clientHeight };
+  }
   function applyLook() { svg.style.filter = cast.hue ? `hue-rotate(${cast.hue}deg)` : ''; }
 
   // [actions] this puppet reaches in its lines
@@ -587,7 +697,7 @@ function makeActor(cast) {
   puppet.on('tts', (e) => ttsNote(e));
   puppet.on('error', (e) => console.warn(`[voice] ${cast.name}:`, e?.message || e));
 
-  Object.defineProperties(a, Object.getOwnPropertyDescriptors({ moveTo, vanish, setScale, goHome, setPresence, relayout, applyLook, spotName, get here() { return level === 'on'; }, get spot() { return st.spot; }, get scale() { return st.scale; }, get hidden() { return st.hidden; }, box: () => figRect(cur) }));
+  Object.defineProperties(a, Object.getOwnPropertyDescriptors({ moveTo, vanish, setScale, goHome, setPresence, relayout, applyLook, spotName, setProps, centreOf, get drive() { return drive; }, get here() { return level === 'on'; }, get spot() { return st.spot; }, get scale() { return st.scale; }, get hidden() { return st.hidden; }, box: () => figRect(cur) }));
   applyLook();
   return a;
 }
@@ -628,11 +738,12 @@ function resetLook(a) {
  */
 const laneOver = (lane) => {
   if (!lane) return null;
-  const o = {};
-  if (lane.scale > 0) o.scale = +lane.scale;
-  if (Number.isFinite(lane.x) && Number.isFinite(lane.y)) o.pos = { x: lane.x, y: lane.y }; else if (lane.spot) o.spot = lane.spot;
+  const o = {}, kp = sampleKeys('pos', lane.anim?.pos, 0), ks = sampleKeys('scale', lane.anim?.scale, 0); // (keyframed: where the keys put it at the start)
+  if (ks > 0) o.scale = ks; else if (lane.scale > 0) o.scale = +lane.scale;
+  if (kp) o.pos = kp; else if (Number.isFinite(lane.x) && Number.isFinite(lane.y)) o.pos = { x: lane.x, y: lane.y }; else if (lane.spot) o.spot = lane.spot;
   return Object.keys(o).length ? o : null;
 };
+
 /** { spot, scale, hidden } this puppet starts the scene it is in with (spot: a name, or { x, y }). */
 function homeOf(a) {
   const h = a.cast.home || {}, o = a.over || {};
@@ -764,6 +875,22 @@ async function playScene(sc) {
   const settle = (who) => { const st = state.get(who); const w = st.waiters; st.waiters = []; w.forEach((f) => f()); };
   const after = (who) => { const st = state.get(who); return !st || st.done ? null : new Promise((r) => st.waiters.push(r)); };
   let measured = false;
+  // the properties: at the start each puppet gets its (keyframed or static) rotation and opacity, and from then on the scene's clock drives whatever is keyframed
+  const lays = sceneLayers(sc);
+  for (const a of actors.values()) { const L = lays.find((x) => x.key === 'p:' + a.cast.id); a.setProps(L ? puppetProps(L, 0) : {}); }
+  const frame = (t) => {
+    for (const L of lays) {
+      if (!hasAnim(L.item)) continue;
+      if (L.kind === 'puppet') { actors.get(L.cast.id)?.setProps(puppetProps(L, t)); continue; }
+      const el = artEls.get(L.art.id);
+      if (!el) continue;
+      placeArt(el, L.art, t);
+      el.style.transition = t > 0.65 ? 'opacity .4s ease' : ''; // (the first moments glide in from the scene before, like art that doesn't animate)
+    }
+  };
+  const animated = lays.some((L) => hasAnim(L.item));
+  const tick = () => { if (!tok.alive || tok.done) return; frame(fixed ? Math.min(tok.now(), fixed) : tok.now()); requestAnimationFrame(tick); };
+  if (animated) requestAnimationFrame(tick);
   // who is on stage when it starts: no lane, gone; in at 0, stays as it is if it is there, or comes on; in later, gone until then
   for (const a of actors.values()) {
     const lane = laneOf(sc, a.cast.id), seen = a.here && !a.hidden;
@@ -837,6 +964,7 @@ async function playScene(sc) {
   } finally {
     tok.end ??= tok.now();
     tok.done = true; [...tok.sleepers].forEach((f) => f());
+    if (animated && tok.alive) frame(fixed ? Math.min(tok.end, fixed) : tok.end); // the last moment
     if (measured) { save(); if (sc === scene) renderTimeline(); }
   }
 }
@@ -1025,7 +1153,6 @@ const sceneIndex = () => Math.max(0, comp.scenes.indexOf(scene));
 const castOf = (id) => comp.cast.find((c) => c.id === id);
 let laneEds = [];   // the script editor on screen, the selected puppet's: { lane, ed, el, dispose }
 let activeLane = null;
-let placeFields = null; // { sync() } for the selected puppet's size and place fields in the Script panel
 const unfollowAll = () => laneEds.forEach((x) => x.ed.unfollow());
 const palette = createActionPalette($('#palette'), {
   catalog: ACTION,
@@ -1034,7 +1161,7 @@ const palette = createActionPalette($('#palette'), {
   spotIcons: SPOT_ARROWS,
   initial: settings.palette || { tab: 'gesture' },
   onState: (st) => remember('palette', { tab: st.tab, spot: st.spot }),
-  onInsert: (raw) => { const x = activeLane || laneEds[0]; if (!x) return; x.ed.focus(); x.ed.insertTag(raw); },
+  onInsert: (raw) => { const x = activeLane || laneEds[0]; if (!x || x.lane.locked) return; x.ed.focus(); x.ed.insertTag(raw); },
 });
 let loadingScene = false, cardT = 0;
 function editorFlush() {
@@ -1048,8 +1175,10 @@ function setActiveLane(x) {
 }
 
 // timeline state: t = the playhead the editor shows, now = scene time while a scene plays, pps = pixels per second (0: fit)
-const tl = { t: 0, sel: null, fit: 0, pps: +settings.tlZoom || 0, cur: { end: 5, view: 8, pps: 40 }, raf: 0 };
-const TL_NAME_W = 230, TL_ROW = 28, TL_RULER = 26;
+const tl = { t: 0, sel: null, fit: 0, pps: +settings.tlZoom || 0, cur: { end: 5, view: 8, pps: 40 }, raf: 0, open: new Set(), keys: new Map() }; // open: layers unfolded to their properties; keys: the selected keyframes (key → { L, prop })
+const TL_NAME_W = 262, TL_ROW = 28, TL_PROP = 24, TL_RULER = 26;
+/** The time the stage and the readouts show: the playhead, or the clock of the scene that plays. */
+const playT = () => (running ? tl.live ?? 0 : tl.t);
 const r1 = (v) => Math.round(v * 10) / 10;
 const grab = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch { /* the pointer is gone */ } }; // pointer events follow the pointer out of the element
 const fmtT = (t) => { const d = Math.round(Math.max(0, t) * 10); return `${Math.floor(d / 600)}:${((d % 600) / 10).toFixed(1).padStart(4, '0')}`; };
@@ -1075,9 +1204,24 @@ function autoLen(sc) {
 const runLen = (sc) => (sc.duration > 0 ? +sc.duration : Math.max(5, autoLen(sc)));
 
 const layerOf = (sc, key) => sceneLayers(sc).find((x) => x.key === key) || null;
+/** Locked layers (item.locked, saved on the lane or the piece of art) can be selected, scrubbed and played, but nothing in the editor changes them. Every path that
+ *  changes a layer asks canEdit first (and the controls are disabled in a .locked fieldset, so a new one can't forget). */
+const isLocked = (L) => !!L?.item?.locked;
+const canEdit = (L) => !running && !!L && !L.item.locked;
+function toggleLock(L) {
+  if (!L || running) return;
+  if (L.item.locked) delete L.item.locked; else { L.item.locked = true; for (const [k, o] of tl.keys) if (o.L.item === L.item) tl.keys.delete(k); }
+  save(); renderTimeline(); renderDetail(); drawArtSel();
+}
+/** Lock or unlock every layer of the scene. */
+function lockAll(on) {
+  if (!scene || running) return;
+  for (const L of sceneLayers(scene)) if (on) { L.item.locked = true; } else delete L.item.locked;
+  tl.keys.clear(); save(); renderTimeline(); renderDetail(); drawArtSel();
+}
 /** The selected scene's layers in the explorer: front first. */
 const tlRows = () => sceneLayers(scene).reverse();
-const tlItem = (L) => (L.kind === 'art' ? L.art : laneOf(scene, L.cast.id));
+const tlItem = (L) => L.item;
 const layerName = (L) => (L.kind === 'art' ? artName(L.art) : L.cast.name);
 const puppetColour = (c) => `hsl(${25 + (c.hue || 0)} 78% 52%)`;
 
@@ -1109,12 +1253,14 @@ function renderTimeline() {
   const pps = tl.pps || (tl.fit ||= Math.min(120, Math.max(10, avail / view))); // fitting is done once, so the scale doesn't jump while you edit
   tl.cur = { end, view, pps };
   const rows = tlRows();
+  const lines = rows.flatMap((L) => [{ L }, ...(tl.open.has(L.key) ? PROPS.map((prop) => ({ L, prop })) : [])]); // every row of the grid: a layer, then its properties when it is unfolded
   const el = (cls, parent = grid, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
   grid.style.gridTemplateColumns = `${TL_NAME_W}px ${Math.ceil(view * pps)}px`;
-  grid.style.gridTemplateRows = `${TL_RULER}px repeat(${Math.max(rows.length, 1)}, ${TL_ROW}px)`;
+  grid.style.gridTemplateRows = `${TL_RULER}px ${lines.length ? lines.map((l) => (l.prop ? TL_PROP : TL_ROW) + 'px').join(' ') : TL_ROW + 'px'}`;
   // the ruler: ticks at a step that suits the zoom, m:ss labels, the end of the run (drag it), the playhead's handle
   const corner = el('tl-corner');
   corner.textContent = rows.length ? `${rows.length} layer${rows.length === 1 ? '' : 's'}, front to back` : '';
+  corner.title = 'Click ▸ on a layer to unfold its properties (position, scale, rotation, opacity) and animate them with keyframes';
   const ruler = el('tl-ruler');
   ruler.title = 'Click or drag to move the playhead';
   const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
@@ -1140,30 +1286,43 @@ function renderTimeline() {
     nm.textContent = 'Nothing here yet'; nm.style.gridArea = '2 / 1';
     tr.textContent = 'Drag puppets and art here from Assets'; tr.style.gridArea = '2 / 2';
   }
-  rows.forEach((L, i) => {
-    const sel = L.key === tl.sel ? ' sel' : '', art = L.kind === 'art', item = tlItem(L);
-    const nm = el('tl-name' + sel);
+  lines.forEach(({ L, prop }, i) => {
+    const sel = L.key === tl.sel ? ' sel' : '', art = L.kind === 'art', item = L.item;
+    if (prop) { // one of the layer's properties: the stopwatch, its value at the playhead and its keyframes
+      const nm = el('tl-name tl-prop' + sel + (item.locked ? ' locked' : '')), tr = el('tl-track tl-ptrack' + sel + (item.locked ? ' locked' : ''));
+      nm.style.gridArea = `${i + 2} / 1`; tr.style.gridArea = `${i + 2} / 2`;
+      nm.dataset.key = tr.dataset.key = L.key; tr.dataset.prop = prop;
+      nm.append(...propControl(L, prop));
+      tr.style.backgroundImage = tickCss.map((g) => `repeating-linear-gradient(90deg, ${g})`).join(', ');
+      tr.onclick = (e) => { if (e.target === tr) { selectLayer(L.key); tl.keys.clear(); refreshKeySel(); } };
+      drawKeys(tr, L, prop);
+      return;
+    }
+    const nm = el('tl-name' + sel + (item.locked ? ' locked' : ''));
     nm.style.gridArea = `${i + 2} / 1`;
-    nm.dataset.key = L.key; nm.draggable = true;
+    nm.dataset.key = L.key; nm.draggable = !item.locked;
     nm.title = 'Click to select. Drag to change what is in front of what.';
-    nm.innerHTML = '<span class="tl-grab">⠿</span><span class="tl-thumb"></span><span class="tl-label"></span><button class="tl-x" title="Take it out of this scene">✕</button>';
+    nm.innerHTML = `<button class="tl-twirl" title="Show or hide its properties: position, scale, rotation and opacity, and their keyframes">${tl.open.has(L.key) ? '▾' : '▸'}</button><span class="tl-grab">⠿</span><button class="tl-lock" title="Lock / unlock this layer (L)">${item.locked ? '🔒' : '🔓'}</button><span class="tl-thumb"></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${hasAnim(item) ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take it out of this scene">✕</button>`;
+    $('.tl-twirl', nm).onclick = (e) => { e.stopPropagation(); if (tl.open.has(L.key)) tl.open.delete(L.key); else tl.open.add(L.key); renderTimeline(); };
+    $('.tl-lock', nm).onclick = (e) => { e.stopPropagation(); toggleLock(L); };
     const thumb = $('.tl-thumb', nm);
     if (art) { const f = artFile(L.art.file); if (f?.kind === 'video') thumb.textContent = '▶'; else { thumb.innerHTML = '<img alt="">'; if (f) thumb.firstChild.src = f.url; } }
     else { thumb.innerHTML = '<i></i>'; thumb.firstChild.style.background = puppetColour(L.cast); }
     $('.tl-label', nm).textContent = layerName(L);
     if (art && !artFile(L.art.file)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
     else if (art && L.art.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
-    nm.onclick = (e) => { if (!e.target.closest('.tl-x')) selectLayer(L.key); };
+    nm.onclick = (e) => { if (!e.target.closest('.tl-x, .tl-twirl, .tl-lock')) selectLayer(L.key); };
     $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); removeLayer(L); };
-    const tr = el('tl-track' + sel);
+    const tr = el('tl-track' + sel + (item.locked ? ' locked' : ''));
     tr.style.gridArea = `${i + 2} / 2`;
     tr.dataset.key = L.key;
     tr.style.backgroundImage = tickCss.map((g) => `repeating-linear-gradient(90deg, ${g})`).join(', ');
     tr.onclick = (e) => { if (e.target === tr) selectLayer(L.key); };
     drawBar(tr, L, item);
   });
+  refreshKeySel();
   const over = el('tl-over'); // the part after the end of the run, and the playhead's line
-  over.style.gridRow = `2 / ${Math.max(rows.length, 1) + 2}`;
+  over.style.gridRow = `2 / ${Math.max(lines.length, 1) + 2}`;
   el('tl-shade', over).style.left = end * pps + 'px';
   el('tl-line', over).style.left = tl.t * pps + 'px';
   renderTlHead();
@@ -1208,7 +1367,7 @@ function barDrag(e, bar, L, item) {
   if (e.button !== 0) return;
   e.preventDefault(); e.stopPropagation();
   if (tl.sel !== L.key) selectLayer(L.key);
-  if (running) return;
+  if (!canEdit(L)) return;
   const { end, view, pps } = tl.cur, fixed = scene.duration > 0, lim = fixed ? end : view;
   const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move';
   const a0 = spanIn(item), b0 = Math.max(a0, spanOut(item, end)), x0 = e.clientX, outDefault = !(item.out > 0);
@@ -1269,25 +1428,167 @@ function scrub(e, ruler) {
   const up = () => { ruler.removeEventListener('pointermove', at); ruler.removeEventListener('pointerup', up); ruler.removeEventListener('pointercancel', up); };
   ruler.addEventListener('pointermove', at); ruler.addEventListener('pointerup', up); ruler.addEventListener('pointercancel', up);
 }
-function setPlayhead(t) {
+function setPlayhead(t, follow = false) {
   tl.t = t;
-  updatePlayhead(t);
+  updatePlayhead(t, follow);
   applyPresence();
+  drawArtSel(); syncProps(); // (the handles and the readouts show the properties at the playhead)
 }
 /** While a scene plays the playhead follows its clock. */
 function tlTick() {
   tl.raf = 0;
-  if (!running) { tl.live = null; updatePlayhead(tl.t); return; }
+  if (!running) { tl.live = null; updatePlayhead(tl.t); syncProps(); drawArtSel(); return; }
   const tok = sceneTok;
   tl.live = tok.sc === scene && tok.t0 ? (tok.end ?? tok.now()) : 0;
   updatePlayhead(tl.live, true);
+  syncProps();
   tl.raf = requestAnimationFrame(tlTick);
+}
+
+// ---- the property rows: stopwatch, readout, keyframes ----
+const propViews = new Set(); // every property control on screen (the timeline's rows and the Script panel's), kept in step by syncProps
+function syncProps() { for (const v of propViews) { if (!v.el.isConnected) propViews.delete(v); else v.sync(); } }
+const toUI = (prop, v) => (prop === 'pos' ? [v.x * 100, v.y * 100] : prop === 'scale' ? [v * 100] : [v]);
+const fromUI = (prop, n) => (prop === 'pos' ? { x: n[0] / 100, y: n[1] / 100 } : prop === 'scale' ? n[0] / 100 : n[0]);
+const PROP_UNIT = { pos: '%', scale: '%', rot: '°', opacity: '%' };
+const PROP_HELP = {
+  pos: 'Where the middle of it is, as a percentage of the stage: X from the left edge (0) to the right (100), Y from the top (0) to the bottom (100)',
+  scale: 'How big it is: a puppet, a percentage of its normal size; a piece of art, a percentage of the stage width',
+  rot: 'Turn in degrees, clockwise. It turns about its middle; 360 is a full turn',
+  opacity: 'How see-through: 100 is solid, 0 invisible. It works with [show] / [hide], the fades and the poof, fade and beam effects',
+};
+/**
+ * The controls of one property of a layer, as a list of elements: the stopwatch (on: it is animated), its name, its value at the playhead (type to
+ * change it), ◀ ◆ ▶ (previous key, key here, next key), and with reset: ↺. The same in the timeline and in the Script panel.
+ */
+function propControl(L, prop, { reset = false } = {}) {
+  const it = L.item, n = prop === 'pos' ? 2 : 1;
+  const mk = (tag, cls, text, title = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text, title, ...(tag === 'button' ? { type: 'button' } : {}) });
+  const watch = mk('button', 'pk-watch', '⏱', `Stopwatch: animate ${PROP_LABEL[prop].toLowerCase()}. On, changing the value at a time sets a keyframe there; off, the value is the same all through the scene`);
+  const label = mk('span', 'pk-label', PROP_LABEL[prop], PROP_HELP[prop]);
+  const vals = mk('span', 'pk-vals'), inputs = [];
+  for (let i = 0; i < n; i++) {
+    if (n > 1) vals.appendChild(mk('span', 'pk-xy', 'XY'[i]));
+    const inp = Object.assign(document.createElement('input'), { type: 'number', step: prop === 'rot' ? 1 : prop === 'pos' ? 0.5 : 1, title: PROP_HELP[prop] });
+    inputs.push(inp); vals.appendChild(inp);
+  }
+  vals.appendChild(mk('span', 'pk-unit', PROP_UNIT[prop]));
+  const nav = mk('span', 'pk-nav'), prev = mk('button', 'pk-prev', '◀', 'Previous keyframe'), add = mk('button', 'pk-add', '◆', 'Add a keyframe at the playhead (with the value it has now); on a keyframe, takes it out'), next = mk('button', 'pk-next', '▶', 'Next keyframe');
+  nav.append(prev, add, next);
+  const rst = reset ? mk('button', 'pk-reset', '↺', `Reset ${PROP_LABEL[prop].toLowerCase()}`) : null;
+  const sync = () => {
+    const t = playT(), v = toUI(prop, valueAt(L, prop, t)), anim = isAnimated(it, prop), ks = keysOf(it, prop), lock = !canEdit(L);
+    inputs.forEach((inp, i) => { if (document.activeElement !== inp) inp.value = +v[i].toFixed(1); inp.disabled = lock; });
+    watch.classList.toggle('on', anim); watch.disabled = add.disabled = lock;
+    add.classList.toggle('on', !!keyAt(it, prop, t));
+    prev.disabled = !ks.some((k) => k.t < t - 0.005); next.disabled = !ks.some((k) => k.t > t + 0.005);
+    if (rst) { rst.hidden = isDefault(L, prop); rst.disabled = lock; }
+  };
+  watch.onclick = () => toggleAnimated(L, prop);
+  add.onclick = () => toggleKeyHere(L, prop);
+  prev.onclick = () => jumpKey(L, prop, -1); next.onclick = () => jumpKey(L, prop, 1);
+  if (rst) rst.onclick = () => resetProp(L, prop);
+  for (const inp of inputs) {
+    inp.onchange = () => { const nums = inputs.map((x) => parseFloat(x.value)); if (nums.every(Number.isFinite)) setProp(L, prop, fromUI(prop, nums)); else sync(); };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') inp.blur(); else if (e.key === 'Escape') { e.stopPropagation(); sync(); inp.blur(); } };
+  }
+  propViews.add({ el: watch, sync });
+  sync();
+  return [watch, label, vals, nav, ...(rst ? [rst] : [])];
+}
+/** The Properties block of the Script panel: the four properties of a layer, and what is the same for puppets and art. */
+function propsBlock(L) {
+  const box = document.createElement('div');
+  box.className = 'props';
+  for (const prop of PROPS) { const row = document.createElement('div'); row.className = 'prop-row'; row.append(...propControl(L, prop, { reset: true })); box.appendChild(row); }
+  return box;
+}
+
+// ---- keyframes on the time grid: diamonds, and the segments between them ----
+const keyTitle = (prop, k) => `${PROP_LABEL[prop]} at ${fmtT(k.t)}: ${toUI(prop, keyVal(prop, k)).map((x) => +x.toFixed(1)).join(', ')}${PROP_UNIT[prop]}\nThe change after it is ${EASE_LABEL[k.ease || 'inout'].toLowerCase()}. Click to select, drag to move it in time, Shift-click to add to the selection, double-click or right-click for easing, Delete removes`;
+/** Draw a property row's keyframes into its track. */
+function drawKeys(tr, L, prop) {
+  tr.innerHTML = '';
+  const { end, pps } = tl.cur, ks = keysOf(L.item, prop);
+  ks.forEach((k, i) => {
+    const nx = ks[i + 1];
+    if (!nx) return;
+    const seg = document.createElement('i');
+    seg.className = 'tl-seg' + (k.ease === 'hold' ? ' hold' : '') + (k.t >= end ? ' beyond' : '');
+    seg._a = k; seg._b = nx;
+    seg.style.left = k.t * pps + 'px'; seg.style.width = Math.max(0, nx.t - k.t) * pps + 'px';
+    tr.appendChild(seg);
+  });
+  for (const k of ks) {
+    const d = document.createElement('i');
+    d.className = `tl-key e-${k.ease || 'inout'}` + (k.t > end + 1e-6 ? ' beyond' : '');
+    d._k = k; d.title = keyTitle(prop, k) + (k.t > end + 1e-6 ? '\nAfter the end of the scene: it will not play' : '');
+    d.style.left = k.t * pps + 'px';
+    d.addEventListener('pointerdown', (e) => keyDown(e, L, prop, k));
+    d.addEventListener('dblclick', (e) => { e.stopPropagation(); if (!tl.keys.has(k)) selectKey(L, prop, k, false); easeMenu(d); });
+    d.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); if (!tl.keys.has(k)) selectKey(L, prop, k, false); easeMenu(d); });
+    tr.appendChild(d);
+  }
+  refreshKeySel(tr);
+}
+/** Show which keyframes are selected (and light the segments between two selected ones). */
+function refreshKeySel(root = $('#tl-grid')) {
+  for (const d of root.querySelectorAll('.tl-key')) d.classList.toggle('sel', tl.keys.has(d._k));
+  for (const g of root.querySelectorAll('.tl-seg')) g.classList.toggle('sel', tl.keys.has(g._a) && tl.keys.has(g._b));
+}
+function selectKey(L, prop, k, add) {
+  if (tl.sel !== L.key) selectLayer(L.key);
+  if (add) { if (tl.keys.has(k)) tl.keys.delete(k); else tl.keys.set(k, { L, prop }); } else { tl.keys.clear(); tl.keys.set(k, { L, prop }); }
+  refreshKeySel();
+}
+/** Pointer down on a diamond: select it; dragging moves the selected keys in time (snaps to 0.1 s, stays between the keys that don't move and inside the run). */
+function keyDown(e, L, prop, k) {
+  if (e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  if (!tl.keys.has(k) || e.shiftKey) selectKey(L, prop, k, e.shiftKey); else if (tl.sel !== L.key) selectLayer(L.key);
+  if (running || !canEdit(L)) return;
+  const { end, pps } = tl.cur, x0 = e.clientX, moving = selectedKeys().filter((o) => canEdit(o.L)).map((o) => {
+    const arr = keysOf(o.L.item, o.prop), i = arr.indexOf(o.k), pv = arr[i - 1], nx = arr[i + 1];
+    return { ...o, t0: o.k.t, lo: pv && !tl.keys.has(pv) ? pv.t + 0.1 : 0, hi: nx && !tl.keys.has(nx) ? nx.t - 0.1 : Math.max(end, o.k.t) };
+  });
+  const anchor = moving.find((o) => o.k === k);
+  if (!anchor) return;
+  const lo = Math.max(...moving.map((o) => o.lo - o.t0)), hi = Math.min(...moving.map((o) => o.hi - o.t0));
+  let moved = false;
+  const move = (ev) => {
+    if (Math.abs(ev.clientX - x0) < 3 && !moved) return;
+    let dt = r1(anchor.t0 + (ev.clientX - x0) / pps) - anchor.t0;
+    dt = lo <= hi ? Math.max(lo, Math.min(hi, dt)) : 0;
+    moved = true;
+    for (const o of moving) o.k.t = roundTo(o.t0 + dt, 3);
+    for (const o of moving) { const tr = $(`#tl-grid .tl-ptrack[data-key="${o.L.key}"][data-prop="${o.prop}"]`); if (tr) drawKeys(tr, o.L, o.prop); }
+    for (const L2 of new Set(moving.map((o) => o.L))) showLayerNow(L2);
+    drawArtSel(); syncProps();
+  };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+    if (moved) { saveSoon(); renderTimeline(); }
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+}
+/** The easing of the selected keyframes (the change that starts at each), or take them out. */
+function easeMenu(anchor) {
+  const sel = selectedKeys().filter((o) => canEdit(o.L));
+  if (!sel.length) return;
+  const same = sel.every((o) => (o.k.ease || 'inout') === (sel[0].k.ease || 'inout')) ? sel[0].k.ease || 'inout' : null;
+  menuAt(anchor, [
+    { note: `${sel.length > 1 ? sel.length + ' keyframes' : 'Keyframe'}: how it changes after ${sel.length > 1 ? 'each' : 'it'}` },
+    ...Object.keys(EASES).map((id) => ({ label: EASE_LABEL[id], current: id === same, run: () => { for (const o of sel) o.k.ease = id; saveSoon(); renderTimeline(); } })),
+    null,
+    { label: sel.length > 1 ? 'Delete keyframes' : 'Delete keyframe', danger: true, run: () => deleteKeys(sel) },
+  ]);
 }
 
 // ---- the selected layer ----
 /** Select a layer by its key ('p:<cast id>' or 'a:<art id>'): a puppet shows its script, art its properties. */
 function selectLayer(key) {
   const L = key && layerOf(scene, key);
+  if (tl.sel !== (L ? key : null)) { tl.keys.clear(); refreshKeySel(); }
   tl.sel = L ? key : null;
   if (L) dock?.front('script'); // if the Script panel is a tab behind another, bring it forward
   artSel = L?.kind === 'art' ? L.art.id : null;
@@ -1303,7 +1604,7 @@ function syncSel() {
 function renderDetail() {
   editorFlush();
   for (const x of laneEds) x.dispose();
-  laneEds = []; activeLane = null; placeFields = null;
+  laneEds = []; activeLane = null;
   const box = $('#lanes'), L = tl.sel && scene ? layerOf(scene, tl.sel) : null;
   box.innerHTML = '';
   $('#palette').hidden = L?.kind !== 'puppet';
@@ -1313,37 +1614,55 @@ function renderDetail() {
   $('#art-props').hidden = true;
   if (L?.kind === 'puppet') mountLane(box, laneOf(scene, L.cast.id), L.cast);
 }
-/** The size and place fields of the selected puppet's lane (the same things the handles on the stage change). */
-function laneFields(el, lane, c) {
-  const q = (id) => $(id, el), spot = q('#pl-spot');
+/** A Properties box (it folds, and stays folded) with a layer's four properties in it. */
+function propsBox(L, extra) {
+  const det = document.createElement('details');
+  det.className = 'props-box'; det.open = settings.propsOpen !== false;
+  det.innerHTML = '<summary title="Position, scale, rotation and opacity. The stopwatch makes one animate: then each change at the playhead sets a keyframe">Properties</summary>';
+  det.appendChild(propsBlock(L));
+  if (extra) det.appendChild(extra);
+  det.ontoggle = () => { if (det.open !== (settings.propsOpen !== false)) remember('propsOpen', det.open); };
+  return det;
+}
+/** What only a puppet has besides the four properties: one of the nine spots as its place, and back to the cast's home. */
+function puppetExtras(L) {
+  const lane = L.item, c = L.cast, el = document.createElement('div');
+  el.className = 'prop-extra';
+  el.innerHTML = `<label class="tl-field" title="Where it stands when the scene starts: its home, one of the nine spots, or a free place (dragged on the stage, or typed as Position). Not while its position is animated">Place <select id="pl-spot"></select></label>
+    <button type="button" class="small" id="pl-reset" title="Back to the cast member's home spot and size in this scene (taking out the position and scale keyframes, if it has any)">Reset to home</button>`;
+  const spot = $('#pl-spot', el), reset = $('#pl-reset', el);
   setOptions(spot, [{ value: '', label: 'Home' }, ...STAGE_SPOTS.map((n) => ({ value: n, label: ACTION.label('', n) })), { value: 'custom', label: 'Custom' }], '');
-  const sel = () => selectedPuppet() || (actors.get(c.id) && laneOf(scene, c.id) === lane ? { a: actors.get(c.id), lane, cast: c } : null);
   const sync = () => {
-    const s = sel(), custom = Number.isFinite(lane.x) && Number.isFinite(lane.y), b = s && !s.a.hidden ? s.a.box() : null;
-    if (document.activeElement !== q('#pl-size')) q('#pl-size').value = Math.round((lane.scale ?? c.home?.scale ?? 1) * 100);
-    spot.value = custom ? 'custom' : lane.spot || '';
-    for (const [id, v] of [['#pl-x', custom ? lane.x : b ? b.cx / stageEl.clientWidth : null], ['#pl-y', custom ? lane.y : b ? b.cy / stageEl.clientHeight : null]]) {
-      if (document.activeElement !== q(id)) q(id).value = v === null ? '' : +(v * 100).toFixed(1);
-      q(id).disabled = !custom;
-    }
-    q('#pl-reset').hidden = !(lane.scale > 0 || custom || lane.spot);
+    const custom = Number.isFinite(lane.x) && Number.isFinite(lane.y), anim = isAnimated(lane, 'pos');
+    spot.value = anim || custom ? 'custom' : lane.spot || '';
+    spot.disabled = anim || !canEdit(L);
+    reset.hidden = !(lane.scale > 0 || custom || lane.spot || anim || isAnimated(lane, 'scale'));
   };
-  const apply = (change) => { const s = sel(); if (!s) return; setLanePlace(s, change); showLanePlace(s, { panel: false }); sync(); };
-  q('#pl-size').onchange = () => { const v = parseFloat(q('#pl-size').value); if (v > 0) apply({ scale: v / 100 }); else sync(); };
   spot.onchange = () => {
-    if (spot.value === 'custom') { const b = sel()?.a.box(); if (b) apply({ x: b.cx / stageEl.clientWidth, y: b.cy / stageEl.clientHeight }); }
-    else apply({ spot: spot.value });
-  };
-  const xy = () => { const x = parseFloat(q('#pl-x').value), y = parseFloat(q('#pl-y').value); if (Number.isFinite(x) && Number.isFinite(y)) apply({ x: x / 100, y: y / 100 }); else sync(); };
-  q('#pl-x').onchange = xy; q('#pl-y').onchange = xy;
-  q('#pl-reset').onclick = () => {
-    delete lane.x; delete lane.y; delete lane.spot; delete lane.scale;
+    if (!canEdit(L) || isAnimated(lane, 'pos')) return sync();
+    if (spot.value === 'custom') return setProp(L, 'pos', valueAt(L, 'pos', tl.t));
+    delete lane.x; delete lane.y;
+    if (spot.value) lane.spot = spot.value; else delete lane.spot;
     const a = actors.get(c.id);
-    if (a) { a.over = null; if (!running) a.goHome(); }
-    save(); drawArtSel(); sync();
+    if (a) { a.over = laneOver(lane); a.overOn = !!a.over; }
+    propChanged(L);
   };
+  reset.onclick = async () => {
+    if (!canEdit(L)) return;
+    const n = keysOf(lane, 'pos').length + keysOf(lane, 'scale').length;
+    if (n && !(await ui.confirm(`Back to home also takes out the ${n} position and scale keyframe${n > 1 ? 's' : ''} of ${c.name} in this scene.`, { title: 'Reset to home', ok: 'Reset', danger: true }))) return;
+    delete lane.x; delete lane.y; delete lane.spot; delete lane.scale;
+    for (const p of ['pos', 'scale']) if (lane.anim) delete lane.anim[p];
+    if (lane.anim && !Object.keys(lane.anim).length) delete lane.anim;
+    for (const [k, o] of tl.keys) if (o.L.item === lane && (o.prop === 'pos' || o.prop === 'scale')) tl.keys.delete(k);
+    const a = actors.get(c.id);
+    if (a) a.over = null;
+    if (a && !running) a.goHome();
+    propChanged(L, { keys: true });
+  };
+  propViews.add({ el: spot, sync });
   sync();
-  return { sync };
+  return el;
 }
 /** The selected puppet's lane: when it is in the scene, and its script editor. */
 function mountLane(box, lane, c) {
@@ -1355,18 +1674,13 @@ function mountLane(box, lane, c) {
       <label class="tl-field" title="When it comes on stage, in seconds from the start of the scene">In <input type="number" id="tl-in" min="0" step="0.1"> s</label>
       <label class="tl-field" title="When it leaves (cut mid-sentence if its script is still running). Empty: it stays to the end of the scene">Out <input type="number" id="tl-out" min="0" step="0.1" placeholder="end"> s</label>
       <span class="lane-note"></span>
-      <div class="lane-place">
-        <label class="tl-field" title="How big it is in this scene. Drag the corner handle on the stage, or type it. Empty (the cast's size) unless you change it">Size <input type="number" id="pl-size" min="20" max="300" step="5"> %</label>
-        <label class="tl-field" title="Where it stands when the scene starts: its home, one of the nine spots, or a place you dragged it to">Place <select id="pl-spot"></select></label>
-        <label class="tl-field" title="Across the stage: 0 is the left edge, 100 the right (the middle of the figure)">X <input type="number" id="pl-x" step="1"> %</label>
-        <label class="tl-field" title="Down the stage: 0 is the top, 100 the bottom (the middle of the figure)">Y <input type="number" id="pl-y" step="1"> %</label>
-        <button type="button" class="small" id="pl-reset" title="Back to the cast member's home spot and size in this scene">Reset to home</button>
-      </div>
     </div>
+    <div class="lock-note" hidden>🔒 Locked: its script and properties can't be changed. Unlock it in the timeline (L).</div>
     <div class="editor-wrap lane-wrap"><div class="lane-script"></div></div>`;
   $('.cast-swatch', el).style.filter = `hue-rotate(${c.hue || 0}deg)`;
   $('.lane-who', el).textContent = c.name;
   const setSpanField = () => {
+    if (!canEdit(layerOf(scene, 'p:' + c.id))) return;
     const a = Math.max(0, parseFloat($('#tl-in', el).value) || 0), o = parseFloat($('#tl-out', el).value);
     if (a > 0) lane.in = r1(a); else delete lane.in;
     if (o > a) lane.out = r1(o); else delete lane.out;
@@ -1374,13 +1688,20 @@ function mountLane(box, lane, c) {
   };
   $('#tl-in', el).value = spanIn(lane); $('#tl-out', el).value = lane.out > 0 ? +lane.out : '';
   $('#tl-in', el).onchange = setSpanField; $('#tl-out', el).onchange = setSpanField;
-  placeFields = laneFields(el, lane, c);
+  const L = layerOf(scene, 'p:' + c.id), lock = isLocked(L);
+  if (lock) $$('#tl-in, #tl-out', el).forEach((n) => { n.disabled = true; });
+  $('.lock-note', el).hidden = !isLocked(L);
+  const props = document.createElement('fieldset'); // (a locked layer's controls are all disabled with it)
+  props.className = 'lock-fs'; props.disabled = lock;
+  props.appendChild(propsBox(L, puppetExtras(L)));
+  $('.lane-head', el).after(props);
   const ed = createScriptEditor($('.lane-script', el), {
     catalog: ACTION,
     placeholder: `What ${c.name} says and does. It starts when ${c.name} comes on. Type [ for actions; [after Name] waits for another puppet.`,
   });
   loadingScene = true;
   try { ed.value = lane.text; } finally { loadingScene = false; }
+  ed.readOnly = lock; // (a locked layer's script can be read and played, not changed)
   const x = { lane, ed, el, dispose: null };
   const note = () => { $('.lane-note', el).textContent = /^\s*\[after[ :]/i.test(ed.value) ? 'waits, then starts' : 'starts when it comes on'; };
   note();
@@ -1423,7 +1744,7 @@ function addPuppetToScene(castId, { pos, t } = {}) {
   showArt(scene); renderTimeline(); selectLayer('p:' + c.id);
 }
 async function removeLayer(L) {
-  if (!scene || running) return;
+  if (!scene || !canEdit(L)) return;
   if (L.kind === 'art') return removeArt(L.art.id);
   editorFlush();
   const lane = laneOf(scene, L.cast.id);
@@ -1436,11 +1757,16 @@ async function removeLayer(L) {
 /** Drag and drop in the timeline: rows reorder; a drawing or a puppet from the library comes in at that place (and time). */
 const LAYER_MIME = 'application/x-edgar-layer', PUPPET_MIME = 'application/x-edgar-puppet', AUDIO_MIME = 'application/x-edgar-audio';
 const dropClear = () => $$('#tl-grid .drop-before, #tl-grid .drop-after, #timeline.drop').forEach((n) => n.classList.remove('drop-before', 'drop-after', 'drop'));
-function dropTarget(e) { // the row under the pointer, and whether it is the upper half
+function dropTarget(e) { // the row under the pointer, and whether it is the upper half (a property row counts as the end of its layer's block)
   const cell = e.target.closest?.('#tl-grid [data-key]');
   if (!cell) return null;
-  const r = cell.getBoundingClientRect();
-  return { key: cell.dataset.key, before: e.clientY < r.top + r.height / 2, cell };
+  const r = cell.getBoundingClientRect(), prop = cell.classList.contains('tl-prop') || cell.classList.contains('tl-ptrack');
+  return { key: cell.dataset.key, before: !prop && e.clientY < r.top + r.height / 2, cell, prop };
+}
+/** The cells that show where a drop will go: the layer's row, or the last of its property rows. */
+function dropCells(d) {
+  const all = [...d.cell.parentNode.querySelectorAll(`[data-key="${d.key}"]`)], layer = all.filter((n) => !n.classList.contains('tl-prop') && !n.classList.contains('tl-ptrack'));
+  return d.prop ? all.slice(-2) : layer;
 }
 {
   const grid = $('#tl-grid');
@@ -1454,7 +1780,7 @@ function dropTarget(e) { // the row under the pointer, and whether it is the upp
   };
   grid.addEventListener('dragstart', (e) => {
     const n = e.target.closest?.('.tl-name[data-key]');
-    if (!n || running) { e.preventDefault(); return; }
+    if (!n || !canEdit(layerOf(scene, n.dataset.key))) { e.preventDefault(); return; }
     e.dataTransfer.setData(LAYER_MIME, n.dataset.key); e.dataTransfer.effectAllowed = 'move';
     n.classList.add('dragging');
   });
@@ -1465,7 +1791,7 @@ function dropTarget(e) { // the row under the pointer, and whether it is the upp
     e.preventDefault(); e.dataTransfer.dropEffect = k.layer ? 'move' : 'copy';
     dropClear();
     const d = k.audio ? null : dropTarget(e); // a sound belongs to the show, not to a row
-    if (d) d.cell.parentNode.querySelectorAll(`[data-key="${d.key}"]`).forEach((n) => n.classList.add(d.before ? 'drop-before' : 'drop-after'));
+    if (d) dropCells(d).forEach((n) => n.classList.add(d.before ? 'drop-before' : 'drop-after'));
     else if (!k.layer) $('#timeline').classList.add('drop');
   });
   $('#timeline').addEventListener('dragleave', (e) => { if (!$('#timeline').contains(e.relatedTarget)) dropClear(); });
@@ -1489,7 +1815,7 @@ function dropTarget(e) { // the row under the pointer, and whether it is the upp
     const t = k.layer ? 0 : dropTime(e); // in the time area, it comes in at that time
     if (k.layer) {
       const key = e.dataTransfer.getData(LAYER_MIME);
-      if (!key || !pos || pos.key === key) return;
+      if (!key || !pos || pos.key === key || !canEdit(layerOf(scene, key))) return;
       placeLayer(scene, key, pos);
       save(); showArt(scene); renderTimeline();
     } else if (k.puppet) addPuppetToScene(e.dataTransfer.getData(PUPPET_MIME), { pos, t });
@@ -1513,6 +1839,7 @@ $('#tl-auto').addEventListener('change', (e) => {
 });
 $('#tl-zoom').addEventListener('input', (e) => { tl.pps = +e.target.value; remember('tlZoom', tl.pps); renderTimeline(); });
 $('#btn-tl-fit').onclick = () => { tl.pps = tl.fit = 0; remember('tlZoom', 0); renderTimeline(); };
+$('#btn-tl-lock').onclick = (e) => menuAt(e.currentTarget, [{ label: '🔒 Lock all layers', run: () => lockAll(true) }, { label: '🔓 Unlock all layers', run: () => lockAll(false) }]);
 new ResizeObserver(() => { if (!tl.pps && scene) { clearTimeout(tl.fitT); tl.fitT = setTimeout(() => { tl.fit = 0; renderTimeline(); }, 120); } }).observe($('#tl-scroll'));
 
 /** The editor's view of the scene at the playhead: who is in it (faint when they are out of their in / out) and the art. */
@@ -1523,13 +1850,17 @@ function applyPresence(sc = scene, t = tl.t) {
     const lane = laneOf(sc, a.cast.id);
     a.setPresence(!sc ? 'on' : !lane ? 'off' : t >= spanIn(lane) - 1e-6 && (!(lane.out > 0) || t < lane.out) ? 'on' : 'ghost');
   }
-  for (const [id, el] of artEls) { const p = artShown?.art?.find((q) => q.id === id); if (p) artLook(el, p); }
+  for (const [id, el] of artEls) { const p = artShown?.art?.find((q) => q.id === id); if (p) { artLook(el, p); placeArt(el, p, t); } }
+  for (const a of actors.values()) { // what the properties make of each puppet at this time
+    const lane = laneOf(sc, a.cast.id);
+    a.setProps(lane ? puppetProps({ kind: 'puppet', cast: a.cast, item: lane }, t) : {});
+  }
 }
 
 function selectScene(s) {
   editorFlush();
   scene = s || comp.scenes[0] || null;
-  tl.t = 0; tl.sel = null; tl.fit = 0; artSel = null;
+  tl.t = 0; tl.sel = null; tl.fit = 0; artSel = null; tl.keys.clear();
   $('#scene-name').value = scene ? scene.name : '';
   $('#scene-name').disabled = !scene;
   remember('scene', scene?.id || null);
@@ -1915,6 +2246,7 @@ function castCard(c, title) {
   };
   q('.cast-del').onclick = async () => {
     editorFlush();
+    if (comp.scenes.some((s) => s.lanes.some((l) => l.who === c.id && l.locked))) return ui.alert(`${c.name} has a locked layer. Unlock it first (select it in the timeline and press L).`, 'Remove puppet');
     const used = comp.scenes.filter((s) => s.lanes.some((l) => l.who === c.id && l.text.trim())).length;
     if (!(await ui.confirm(`Remove ${c.name} from the cast?${used ? ` It has lines or actions in ${used} scene${used === 1 ? '' : 's'}; those are deleted.` : ''}`, { title: 'Remove puppet', ok: 'Remove', danger: true }))) return;
     comp.cast = comp.cast.filter((x) => x !== c);
@@ -2140,21 +2472,35 @@ function artSize(f) {
   artSizes.set(f.file, got);
   return got;
 }
+/** A new piece's width: a quarter of the stage, or less for a tall drawing so it fits in half the height. */
+function defaultArtW(size) {
+  const SW = stageEl.clientWidth || 16, SH = stageEl.clientHeight || 9;
+  return +Math.min(0.25, size?.w && size?.h ? (0.5 * SH * (size.w / size.h)) / SW : 0.25).toFixed(4);
+}
 /** Width (a fraction of the stage's) that makes a picture of this proportion cover the 16:9 stage, centred and upright. */
 const coverWidth = (size) => (size ? +Math.max(1, size.w / size.h / (16 / 9)).toFixed(4) : 1);
 
-/** A scene's layers, back to front: [{ key, kind: 'art' | 'puppet', art?, cast? }] */
+/** A scene's layers, back to front: [{ key, kind: 'art' | 'puppet', art?, cast?, item }] (item: the piece of art, or the puppet's lane) */
 function sceneLayers(sc) {
   const art = sc?.art || [];
-  const known = new Map([...comp.cast.filter((c) => laneOf(sc, c.id)).map((c) => ['p:' + c.id, { kind: 'puppet', cast: c }]), ...art.map((p) => ['a:' + p.id, { kind: 'art', art: p }])]);
+  const known = new Map([...comp.cast.filter((c) => laneOf(sc, c.id)).map((c) => ['p:' + c.id, { kind: 'puppet', cast: c, item: laneOf(sc, c.id) }]), ...art.map((p) => ['a:' + p.id, { kind: 'art', art: p, item: p }])]);
   const order = (sc?.layers || []).filter((k, i, all) => known.has(k) && all.indexOf(k) === i);
   for (const k of known.keys()) if (!order.includes(k)) order.push(k);
   return order.map((key) => ({ key, ...known.get(key) }));
 }
-function placeArt(el, p) {
+/** What a piece of art is like at time t: { x, y, w, rot, opacity } (see valueAt). */
+function artAt(p, t) {
+  const L = { kind: 'art', item: p }, pos = valueAt(L, 'pos', t);
+  return { x: pos.x, y: pos.y, w: valueAt(L, 'scale', t), rot: valueAt(L, 'rot', t), opacity: valueAt(L, 'opacity', t) };
+}
+/** The time the art on the stage is drawn at: the playhead, or the clock of the scene that plays. Opacity is a filter, so it composes with the fades of [show] / [hide]. */
+const stageT = () => (running ? (sceneTok.alive && !sceneTok.done && sceneTok.sc === artShown ? sceneTok.now() : 0) : tl.t);
+function placeArt(el, p, t = stageT()) {
+  const v = artAt(p, t);
   Object.assign(el.style, {
-    left: p.x * 100 + '%', top: p.y * 100 + '%', width: p.w * 100 + '%',
-    transform: `translate(-50%, -50%) rotate(${p.rot || 0}deg)${p.flip ? ' scaleX(-1)' : ''}`,
+    left: v.x * 100 + '%', top: v.y * 100 + '%', width: v.w * 100 + '%',
+    transform: `translate(-50%, -50%) rotate(${v.rot}deg)${p.flip ? ' scaleX(-1)' : ''}`,
+    filter: v.opacity < 100 ? `opacity(${v.opacity / 100})` : '',
   });
 }
 /** Put a scene's art on the stage (and stack the puppets as it says). fade: ms for art coming and going. */
@@ -2169,6 +2515,7 @@ function showArt(sc, { fade = 0, live = false } = {}) {
     const p = L.art, f = artFile(p.file);
     keep.add(p.id);
     let el = artEls.get(p.id);
+    const fresh = !el;
     if (el && f && el.dataset.kind !== f.kind) { el.remove(); artEls.delete(p.id); el = null; } // (it was made before the list came, as a picture)
     if (!el) {
       const video = f?.kind === 'video';
@@ -2183,8 +2530,9 @@ function showArt(sc, { fade = 0, live = false } = {}) {
     if (f && el.dataset.src !== f.url) { el.src = f.url; el.dataset.src = f.url; }
     el.hidden = !f; // its file was deleted
     el.style.zIndex = z;
+    if (live && !fresh) el.style.transition = ''; // (a piece that animated in the scene before had its glide switched off)
     artLook(el, p);
-    placeArt(el, p);
+    placeArt(el, p, live ? 0 : stageT());
   });
   for (const [id, el] of artEls) {
     if (keep.has(id)) continue;
@@ -2228,14 +2576,15 @@ function selectedPuppet() {
   const a = actors.get(L.cast.id), lane = laneOf(scene, L.cast.id);
   return a && lane && !a.hidden ? { a, lane, cast: L.cast } : null;
 }
-/** Outline the selected piece of art or puppet, with its handles: resize at the bottom right, and turn (art only) above the top.
- *  The handles are kept inside the stage, so a piece that fills it (or spills over) can still be grabbed. */
+/** Outline the selected piece of art or puppet, with its handles: resize at the bottom right, and turn above the top. They follow the properties at the
+ *  playhead. The handles are kept inside the stage, so a piece that fills it (or spills over) can still be grabbed. */
 function drawArtSel() {
   const SW = stageEl.clientWidth, SH = stageEl.clientHeight, p = selectedArt(), el = p && artEls.get(p.id);
   let b = null;
-  if (p && el && !el.hidden) b = { cx: p.x * SW, cy: p.y * SH, w: p.w * SW, h: el.offsetHeight, rot: p.rot || 0, turn: true };
-  else if (!p) { const s = selectedPuppet(); if (s) b = { ...s.a.box(), rot: 0, turn: false }; }
-  artSelEl.hidden = artSizeEl.hidden = !b; artRotEl.hidden = !b?.turn;
+  if (p && el && !el.hidden) { const v = artAt(p, playT()); b = { cx: v.x * SW, cy: v.y * SH, w: v.w * SW, h: el.offsetHeight, rot: v.rot }; }
+  else if (!p) { const s = selectedPuppet(); if (s) b = { ...s.a.box(), rot: s.a.drive.rot }; }
+  const lock = isLocked(tl.sel && scene ? layerOf(scene, tl.sel) : null);
+  artSelEl.hidden = !b; artSizeEl.hidden = artRotEl.hidden = !b || lock; artSelEl.classList.toggle('locked', lock); // (locked: the outline only, greyed, no handles)
   if (!b) return;
   Object.assign(artSelEl.style, { left: b.cx + 'px', top: b.cy + 'px', width: b.w + 'px', height: b.h + 'px', transform: `translate(-50%, -50%) rotate(${b.rot}deg)` });
   const th = (b.rot * Math.PI) / 180, sin = Math.sin(th), cos = Math.cos(th), M = 12;
@@ -2249,15 +2598,6 @@ function selectArt(id) { // on the stage: the explorer follows
   if (id) selectLayer('a:' + id);
   else if (tl.sel?.startsWith('a:')) selectLayer(null);
 }
-/** Changed a piece's place or size: draw it, and save soon. */
-let artSaveT = 0;
-function artChanged(p, { panel = true } = {}) {
-  const el = artEls.get(p.id);
-  if (el) placeArt(el, p);
-  drawArtSel();
-  clearTimeout(artSaveT); artSaveT = setTimeout(save, 250);
-  if (panel) renderArtProps();
-}
 /**
  * Put a piece of art in the scene. at: { x, y } where it was dropped on the stage, { pos, t } where on the timeline (the layer, and
  * the time it comes in), or backdrop: true to make it fill the stage, at the back. A photo or a video that is about the shape of the stage
@@ -2269,13 +2609,10 @@ async function addArt(file, at = {}) {
   if (!f) return;
   const size = await artSize(f);
   if (scene !== sc) return; // (the scene was changed while it loaded)
-  const SW = stageEl.clientWidth || 16, SH = stageEl.clientHeight || 9;
-  // a quarter of the stage wide, or less for a tall drawing so it fits in half the height
-  let w = 0.25;
-  if (size) w = Math.min(w, (0.5 * SH * (size.w / size.h)) / SW);
+  const w = defaultArtW(size);
   const photo = /^\.(jpe?g)$|^\.(mp4|webm|mov)$/i.test(file.match(/\.\w+$/)?.[0] || '');
   const backdrop = at.backdrop || (photo && size && !at.pos && at.x === undefined && Math.abs(size.w / size.h / (16 / 9) - 1) < 0.06);
-  const p = { id: uid(), file, x: at.x ?? 0.5, y: at.y ?? 0.5, w: +w.toFixed(4), rot: 0, flip: false };
+  const p = { id: uid(), file, x: at.x ?? 0.5, y: at.y ?? 0.5, w, rot: 0, flip: false };
   if (backdrop) Object.assign(p, { x: 0.5, y: 0.5, w: coverWidth(size) });
   if (at.t > 0.04) p.in = r1(at.t);
   scene.art = [...(scene.art || []), p];
@@ -2287,7 +2624,7 @@ async function addArt(file, at = {}) {
   selectArt(p.id);
 }
 function removeArt(id, sc = artShown) {
-  if (!sc?.art) return;
+  if (!sc?.art || sc.art.find((p) => p.id === id)?.locked) return;
   sc.art = sc.art.filter((p) => p.id !== id);
   sc.layers = (sc.layers || []).filter((k) => k !== 'a:' + id);
   if (artSel === id) { artSel = null; if (tl.sel === 'a:' + id) tl.sel = null; }
@@ -2296,7 +2633,7 @@ function removeArt(id, sc = artShown) {
 }
 /** dir +1: one layer nearer the front; -1: one further back; 'front' / 'back': all the way. */
 function moveLayer(key, dir) {
-  if (!scene) return;
+  if (!scene || !canEdit(layerOf(scene, key))) return;
   const order = sceneLayers(scene).map((L) => L.key);
   const i = order.indexOf(key);
   if (i < 0) return;
@@ -2309,33 +2646,157 @@ function moveLayer(key, dir) {
   renderTimeline();
 }
 
-// on the stage: drag to move, the corner handle resizes (about the centre), the round handle turns it
+// ---- editing a property: a static value, or (once it has keyframes) a keyframe at the playhead ----
+const KEY_EPS = 0.04; // a key this close to the playhead is the one there
+const keyAt = (item, prop, t) => keysOf(item, prop).find((k) => Math.abs(k.t - t) < KEY_EPS);
+let artSaveT = 0;
+const saveSoon = () => { clearTimeout(artSaveT); artSaveT = setTimeout(save, 250); };
+/** Set (or add) the key at t. Returns it. */
+function putKey(L, prop, t, val) {
+  const arr = ((L.item.anim ||= {})[prop] ||= []);
+  t = roundTo(Math.max(0, t), 3);
+  let k = arr.find((q) => Math.abs(q.t - t) < KEY_EPS);
+  const v = prop === 'pos' ? { x: val.x, y: val.y } : { v: val };
+  if (k) Object.assign(k, v); else { k = { t, ...v, ease: 'inout' }; arr.push(k); arr.sort((a, b) => a.t - b.t); }
+  return k;
+}
+/** The layer's own field for a property, when it has no keys. */
+function setStatic(L, prop, v) {
+  const it = L.item;
+  if (L.kind === 'art') {
+    if (prop === 'pos') { it.x = v.x; it.y = v.y; } else if (prop === 'scale') it.w = v; else if (prop === 'rot') it.rot = v;
+    else if (v >= 100) delete it.opacity; else it.opacity = v;
+    return;
+  }
+  if (prop === 'pos') { it.x = v.x; it.y = v.y; delete it.spot; }
+  else if (prop === 'scale') { if (Math.abs(v - (L.cast.home?.scale ?? 1)) < 0.005) delete it.scale; else it.scale = v; }
+  else if (prop === 'rot') { if (v) it.rot = v; else delete it.rot; }
+  else if (v >= 100) delete it.opacity; else it.opacity = v;
+  const a = actors.get(L.cast.id);
+  if (a) { a.over = laneOver(it); a.overOn = !!a.over; }
+}
+/** Put the layer on the stage as its properties say at the playhead. */
+function showLayerNow(L) {
+  if (L.kind === 'art') { const el = artEls.get(L.art.id); if (el) placeArt(el, L.art, tl.t); return; }
+  const a = actors.get(L.cast.id);
+  if (!a) return;
+  const h = homeOf(a);
+  if (a.hidden) a.goHome(); else a.moveTo(h.spot, 'instant', { scale: h.scale }); // (its place in this scene, then what the keys make of it)
+  a.setProps(puppetProps(L, tl.t));
+}
+/** The properties changed (a value, or keys): draw it, keep every readout in step, save soon. keys: the keyframes changed too, so the timeline is drawn again. */
+function propChanged(L, { keys = false } = {}) {
+  showLayerNow(L);
+  drawArtSel();
+  syncProps();
+  if (keys) renderTimeline();
+  saveSoon();
+}
+/** Change a property of a layer: animated, it sets (or adds) the keyframe at the playhead; not animated, it is the layer's own value. */
+function setProp(L, prop, val) {
+  if (!canEdit(L) || !scene) return;
+  val = cleanVal(L, prop, val);
+  let made = false;
+  if (isAnimated(L.item, prop)) { made = !keyAt(L.item, prop, tl.t); putKey(L, prop, tl.t, val); } else setStatic(L, prop, val);
+  propChanged(L, { keys: made });
+}
+/** The stopwatch is on: the key at the playhead, or a new one with the value there. */
+function addKeyHere(L, prop) {
+  if (!canEdit(L)) return;
+  const had = keyAt(L.item, prop, tl.t);
+  if (!had) putKey(L, prop, tl.t, cleanVal(L, prop, valueAt(L, prop, tl.t)));
+  tl.open.add(L.key);
+  propChanged(L, { keys: true });
+}
+/** Take keys out (a list of { L, prop, k }). Taking the last key of a property out makes its value at the playhead its static value. */
+function deleteKeys(entries) {
+  entries = entries.filter((e) => canEdit(e.L));
+  if (!entries.length) return;
+  const baked = new Map(); // item → { prop: the value at the playhead before anything went }
+  for (const e of entries) { const m = baked.get(e.L.item) || baked.set(e.L.item, {}).get(e.L.item); m[e.prop] ??= valueAt(e.L, e.prop, tl.t); }
+  const layers = new Set();
+  for (const e of entries) {
+    const arr = keysOf(e.L.item, e.prop), i = arr.indexOf(e.k);
+    tl.keys.delete(e.k);
+    if (i < 0) continue;
+    arr.splice(i, 1);
+    layers.add(e.L);
+    if (!arr.length) { delete e.L.item.anim[e.prop]; if (!Object.keys(e.L.item.anim).length) delete e.L.item.anim; setStatic(e.L, e.prop, cleanVal(e.L, e.prop, baked.get(e.L.item)[e.prop])); }
+  }
+  for (const L of layers) showLayerNow(L);
+  drawArtSel(); syncProps(); renderTimeline(); saveSoon();
+}
+const selectedKeys = () => [...tl.keys].map(([k, o]) => ({ k, ...o }));
+/** The stopwatch: on, a key at the playhead; off, ask, then the keys go and the value at the playhead stays. */
+async function toggleAnimated(L, prop) {
+  if (!canEdit(L)) return;
+  if (!isAnimated(L.item, prop)) return addKeyHere(L, prop);
+  const ks = keysOf(L.item, prop);
+  if (!(await ui.confirm(`Stop animating ${PROP_LABEL[prop].toLowerCase()}? Its ${ks.length} keyframe${ks.length > 1 ? 's' : ''} will be removed, and the value at the playhead stays.`, { title: `${PROP_LABEL[prop]} keyframes`, ok: 'Remove keyframes', danger: true }))) return;
+  deleteKeys(ks.map((k) => ({ L, prop, k })));
+}
+/** The diamond in a property row: a key at the playhead is taken out, otherwise one is added. */
+function toggleKeyHere(L, prop) {
+  if (!canEdit(L)) return;
+  const k = keyAt(L.item, prop, tl.t);
+  if (k && keysOf(L.item, prop).length > 1) deleteKeys([{ L, prop, k }]); else if (!k) addKeyHere(L, prop);
+}
+/** Move the playhead to the previous (dir -1) or next (1) keyframe of a property. */
+function jumpKey(L, prop, dir) {
+  const ks = keysOf(L.item, prop), k = dir < 0 ? [...ks].reverse().find((q) => q.t < tl.t - 0.005) : ks.find((q) => q.t > tl.t + 0.005);
+  if (k) setPlayhead(Math.min(tl.cur.view, k.t), true);
+}
+/** What reset goes back to: upright, opaque, the piece's middle; a puppet's home place and size. */
+function defaultVal(L, prop) {
+  if (prop === 'rot') return 0;
+  if (prop === 'opacity') return 100;
+  if (L.kind === 'art') return prop === 'pos' ? { x: 0.5, y: 0.5 } : defaultArtW(artFile(L.art.file));
+  const h = L.cast.home || {};
+  return prop === 'scale' ? h.scale ?? 1 : actors.get(L.cast.id)?.centreOf(h.spot || 'center', h.scale ?? 1) || { x: 0.5, y: 0.5 };
+}
+const isDefault = (L, prop) => {
+  const it = L.item;
+  if (isAnimated(it, prop)) return false;
+  if (prop === 'rot') return !it.rot;
+  if (prop === 'opacity') return it.opacity === undefined;
+  if (L.kind === 'art') return prop === 'pos' ? it.x === 0.5 && it.y === 0.5 : false;
+  return prop === 'pos' ? !(Number.isFinite(it.x) || it.spot) : !(it.scale > 0);
+};
+function resetProp(L, prop) {
+  if (!canEdit(L)) return;
+  if (isAnimated(L.item, prop) || L.kind === 'art' || prop === 'rot' || prop === 'opacity') return setProp(L, prop, defaultVal(L, prop));
+  const it = L.item; // a puppet's place and size are the cast's home again
+  if (prop === 'pos') { delete it.x; delete it.y; delete it.spot; } else delete it.scale;
+  const a = actors.get(L.cast.id);
+  if (a) { a.over = laneOver(it); a.overOn = !!a.over; }
+  propChanged(L);
+}
+
+// on the stage: drag to move, the corner handle resizes (about the centre), the round handle turns it. They write the layer's properties at the playhead.
 function artDrag(e, mode) {
-  const p = selectedArt();
-  if (!p) return selectedPuppet() && puppetDrag(e, mode);
+  const p = selectedArt(), s = p ? null : selectedPuppet(), L = p ? layerOf(scene, 'a:' + p.id) : s && layerOf(scene, tl.sel);
+  if (!canEdit(L)) return; // (a locked layer can be selected, not dragged)
   e.preventDefault(); e.stopPropagation();
-  const r = stageEl.getBoundingClientRect(), SW = r.width, SH = r.height;
-  const cx = r.left + p.x * SW, cy = r.top + p.y * SH;
-  const start = { x: e.clientX, y: e.clientY, p: { ...p } };
+  const r = stageEl.getBoundingClientRect(), SW = r.width, SH = r.height, v0 = valuesAt(L, tl.t), animPos = isAnimated(L.item, 'pos');
+  const cx = r.left + v0.pos.x * SW, cy = r.top + v0.pos.y * SH, start = { x: e.clientX, y: e.clientY };
   const d0 = Math.hypot(e.clientX - cx, e.clientY - cy) || 1, a0 = Math.atan2(e.clientY - cy, e.clientX - cx);
   const target = e.target;
   try { target.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
+  let moved = false;
   const move = (ev) => {
-    if (mode === 'move') {
-      p.x = +Math.max(-0.25, Math.min(1.25, start.p.x + (ev.clientX - start.x) / SW)).toFixed(4);
-      p.y = +Math.max(-0.25, Math.min(1.25, start.p.y + (ev.clientY - start.y) / SH)).toFixed(4);
-    } else if (mode === 'size') {
-      p.w = +Math.max(0.02, Math.min(3, start.p.w * Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0)).toFixed(4);
-    } else {
-      let rot = start.p.rot + ((Math.atan2(ev.clientY - cy, ev.clientX - cx) - a0) * 180) / Math.PI;
-      rot = ((rot % 360) + 540) % 360 - 180;
+    if (!moved && mode === 'size' && L.kind === 'puppet' && !animPos) setProp(L, 'pos', v0.pos); // a puppet resizes about its middle, which stays where it is (its place becomes a free one)
+    moved = true;
+    if (mode === 'move') setProp(L, 'pos', { x: v0.pos.x + (ev.clientX - start.x) / SW, y: v0.pos.y + (ev.clientY - start.y) / SH });
+    else if (mode === 'size') setProp(L, 'scale', v0.scale * Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0);
+    else {
+      let rot = v0.rot + ((((Math.atan2(ev.clientY - cy, ev.clientX - cx) - a0) * 180) / Math.PI + 540) % 360 - 180);
+      if (!isAnimated(L.item, 'rot')) rot = ((rot % 360) + 540) % 360 - 180;
       const snap = Math.round(rot / 45) * 45; // snaps to upright, sideways and diagonals when close
       if (!ev.shiftKey && Math.abs(rot - snap) < 4) rot = snap;
-      p.rot = Math.round(rot * 10) / 10;
+      setProp(L, 'rot', Math.round(rot * 10) / 10);
     }
-    artChanged(p, { panel: false });
   };
-  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); renderArtProps(); };
+  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); syncProps(); };
   target.addEventListener('pointermove', move);
   target.addEventListener('pointerup', up);
   target.addEventListener('pointercancel', up);
@@ -2360,55 +2821,18 @@ actorsEl.addEventListener('pointerdown', (e) => {
 });
 artSizeEl.addEventListener('pointerdown', (e) => artDrag(e, 'size'));
 artRotEl.addEventListener('pointerdown', (e) => artDrag(e, 'rot'));
-
-/** A puppet's place and size in this scene are its lane's (lane.x, lane.y: its middle; lane.scale). Dragging moves it, and the
- *  corner handle resizes it about its middle (which stays where it is, so the place becomes a free one). Absent = the cast's home. */
-const r3 = (v) => +v.toFixed(3);
-function setLanePlace(s, { x, y, scale, spot } = {}) {
-  const { a, lane, cast } = s;
-  if (x !== undefined) { lane.x = +Math.max(-0.25, Math.min(1.25, x)).toFixed(4); lane.y = +Math.max(-0.25, Math.min(1.25, y)).toFixed(4); delete lane.spot; }
-  if (spot !== undefined) { delete lane.x; delete lane.y; if (spot) lane.spot = spot; else delete lane.spot; }
-  if (scale !== undefined) { const v = Math.min(3, Math.max(0.2, scale)); if (Math.abs(v - (cast.home?.scale ?? 1)) < 0.005) delete lane.scale; else lane.scale = r3(v); }
-  a.over = laneOver(lane); a.overOn = !!a.over;
-}
-/** Put the puppet on the stage where its lane says (instantly), and redraw what follows it. */
-function showLanePlace(s, { panel = true } = {}) {
-  const h = homeOf(s.a);
-  s.a.moveTo(h.spot, 'instant', { scale: h.scale });
-  drawArtSel();
-  clearTimeout(artSaveT); artSaveT = setTimeout(save, 250);
-  if (panel) placeFields?.sync();
-}
-function puppetDrag(e, mode) {
-  const s = selectedPuppet();
-  if (!s || mode === 'rot') return;
-  e.preventDefault(); e.stopPropagation();
-  const r = stageEl.getBoundingClientRect(), SW = r.width, SH = r.height, b0 = s.a.box();
-  const start = { x: e.clientX, y: e.clientY, cx: b0.cx, cy: b0.cy, scale: s.a.scale };
-  const d0 = Math.hypot(e.clientX - r.left - b0.cx, e.clientY - r.top - b0.cy) || 1;
-  const target = e.target;
-  try { target.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
-  let moved = false;
-  const move = (ev) => {
-    moved = true;
-    if (mode === 'move') setLanePlace(s, { x: (start.cx + ev.clientX - start.x) / SW, y: (start.cy + ev.clientY - start.y) / SH });
-    else setLanePlace(s, { x: start.cx / SW, y: start.cy / SH, scale: start.scale * Math.hypot(ev.clientX - r.left - b0.cx, ev.clientY - r.top - b0.cy) / d0 });
-    showLanePlace(s, { panel: false });
-  };
-  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); if (moved) placeFields?.sync(); };
-  target.addEventListener('pointermove', move);
-  target.addEventListener('pointerup', up);
-  target.addEventListener('pointercancel', up);
-}
 new ResizeObserver(() => drawArtSel()).observe(stageEl);
 document.addEventListener('keydown', (e) => {
   if (running || typing(e) || e.metaKey || e.ctrlKey) return;
+  if (tl.keys.size && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); deleteKeys(selectedKeys()); return; } // selected keyframes first
+  if (tl.keys.size && e.key === 'Escape') { tl.keys.clear(); refreshKeySel(); return; }
+  if ((e.key === 'l' || e.key === 'L') && !e.altKey && tl.sel && scene) { e.preventDefault(); toggleLock(layerOf(scene, tl.sel)); return; }
   const p = selectedArt(), pup = p ? null : selectedPuppet();
   if (!p && !pup) return;
-  const step = e.shiftKey ? 0.02 : 0.004;
+  const step = e.shiftKey ? 0.02 : 0.004, L = layerOf(scene, tl.sel);
   const nudge = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-  if (nudge && p) { e.preventDefault(); p.x = +(p.x + nudge[0]).toFixed(4); p.y = +(p.y + nudge[1]).toFixed(4); artChanged(p); }
-  else if (nudge) { e.preventDefault(); const b = pup.a.box(); setLanePlace(pup, { x: b.cx / stageEl.clientWidth + nudge[0], y: b.cy / stageEl.clientHeight + nudge[1] }); showLanePlace(pup); }
+  if (!canEdit(L) && e.key !== 'Escape') return; // locked: only Esc (deselect) does anything
+  if (nudge && L) { e.preventDefault(); const v = valueAt(L, 'pos', tl.t); setProp(L, 'pos', { x: v.x + nudge[0], y: v.y + nudge[1] }); }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (p) removeArt(p.id); else removeLayer(layerOf(scene, tl.sel)); }
   else if (e.key === 'Escape') { if (p) selectArt(null); else selectLayer(null); }
 });
@@ -2436,56 +2860,57 @@ stageFrame.addEventListener('drop', (e) => {
 // the Assets list: the puppets and the art library (a scene's layers are in the timeline); a selected piece's properties are in the timeline's details
 function renderArtPanel() { renderPuppetRows(); renderArtGrid(); }
 /** Make a piece cover the whole stage: centred, upright, as large as the stage needs for its proportions. */
-async function fillStage(p) {
-  const size = await artSize(artFile(p.file));
-  Object.assign(p, { x: 0.5, y: 0.5, rot: 0, w: coverWidth(size) });
-  artChanged(p);
+async function fillStage(L) {
+  if (!canEdit(L)) return;
+  const size = await artSize(artFile(L.art.file));
+  setProp(L, 'pos', { x: 0.5, y: 0.5 }); setProp(L, 'rot', 0); setProp(L, 'scale', coverWidth(size));
 }
-/** The selected piece of art, in the timeline's details: when it is in the scene, size, turn, flip, front and back. */
+/** The selected piece of art, in the Script panel: when it is in the scene, its properties, flip, front and back. */
 function renderArtProps() {
   const box = $('#art-props');
   const p = scene && artShown === scene && tl.sel === 'a:' + artSel ? selectedArt() : null;
   box.hidden = !p;
   if (!p) { box.innerHTML = ''; return; }
-  const pct = (v) => Math.round(v * 100);
+  const L = layerOf(scene, 'a:' + p.id), lock = isLocked(L);
+  box.disabled = lock; // (a locked piece's controls are all disabled with it)
   box.innerHTML = `
     <div class="span3 art-name"><b></b></div>
+    <div class="span3 lock-note" hidden>🔒 Locked: it can't be changed. Unlock it in the timeline (L).</div>
     <label for="tl-in">In</label><input id="tl-in" type="number" min="0" step="0.1"><span>s</span>
     <label for="tl-out">Out</label><input id="tl-out" type="number" min="0" step="0.1" placeholder="end"><span>s</span>
-    <label for="art-w">Size</label><input id="art-w" type="range" min="2" max="300" step="1"><span id="art-w-out"></span>
-    <label for="art-r">Turn</label><input id="art-r" type="range" min="-180" max="180" step="1"><span id="art-r-out"></span>
+    <div class="span3 art-props-slot"></div>
     <div class="span3"><label class="check"><input type="checkbox" id="art-flip"> Flip</label>
       <label class="check" title="Off stage when the scene starts, until a [show …] action brings it in"><input type="checkbox" id="art-hidden"> Starts hidden</label></div>
     <div class="span3">
-      <button type="button" id="art-front">To front</button><button type="button" id="art-back">To back</button><button type="button" id="art-centre">Centre</button>
+      <button type="button" id="art-front">To front</button><button type="button" id="art-back">To back</button>
       <button type="button" id="art-fill" title="Cover the whole stage, centred and upright, like a backdrop (To back puts it behind everything)">Fill stage</button>
       <button type="button" id="art-copy" title="Put this piece, where it is, into every scene that doesn't have it">Copy to all scenes</button></div>`;
   $('.art-name b', box).textContent = artName(p);
-  const w = $('#art-w'), r = $('#art-r');
-  const out = () => { $('#art-w-out').textContent = pct(p.w) + '%'; $('#art-r-out').textContent = Math.round(p.rot || 0) + '°'; };
-  w.value = pct(p.w); r.value = Math.round(p.rot || 0); $('#art-flip').checked = !!p.flip; out();
+  $('.lock-note', box).hidden = !lock;
+  $('.art-props-slot', box).appendChild(propsBox(L));
+  $('#art-flip').checked = !!p.flip;
   $('#tl-in').value = spanIn(p); $('#tl-out').value = p.out > 0 ? +p.out : '';
   const span = () => {
+    if (!canEdit(L)) return;
     const a = Math.max(0, parseFloat($('#tl-in').value) || 0), o = parseFloat($('#tl-out').value);
     if (a > 0) p.in = r1(a); else delete p.in;
     if (o > a) p.out = r1(o); else delete p.out;
     save(); renderTimeline(); applyPresence();
   };
   $('#tl-in').onchange = span; $('#tl-out').onchange = span;
-  w.oninput = () => { p.w = +w.value / 100; artChanged(p, { panel: false }); out(); };
-  r.oninput = () => { p.rot = +r.value; artChanged(p, { panel: false }); out(); };
-  $('#art-flip').onchange = (e) => { p.flip = e.target.checked; artChanged(p, { panel: false }); };
+  $('#art-flip').onchange = (e) => { if (!canEdit(L)) return; p.flip = e.target.checked; showLayerNow(L); drawArtSel(); saveSoon(); };
   $('#art-hidden').checked = !!p.hidden;
-  $('#art-hidden').onchange = (e) => { if (e.target.checked) p.hidden = true; else delete p.hidden; artChanged(p, { panel: false }); const el = artEls.get(p.id); if (el) artLook(el, p); renderTimeline(); };
+  $('#art-hidden').onchange = (e) => { if (!canEdit(L)) return; if (e.target.checked) p.hidden = true; else delete p.hidden; const el = artEls.get(p.id); if (el) artLook(el, p); saveSoon(); renderTimeline(); };
   $('#art-front').onclick = () => moveLayer('a:' + p.id, 'front');
   $('#art-back').onclick = () => moveLayer('a:' + p.id, 'back');
-  $('#art-centre').onclick = () => { p.x = 0.5; p.y = 0.5; artChanged(p); };
-  $('#art-fill').onclick = () => fillStage(p);
+  $('#art-fill').onclick = () => fillStage(L);
   $('#art-copy').onclick = () => {
+    if (!canEdit(L)) return;
     let n = 0;
     for (const sc of comp.scenes) {
       if (sc === scene || (sc.art || []).some((q) => q.id === p.id)) continue;
-      const { in: _in, out: _out, ...copy } = p; // where it is in the scene's time belongs to this scene
+      const { in: _in, out: _out, ...rest } = p; // where it is in the scene's time belongs to this scene
+      const copy = structuredClone(rest); // (its keyframes are its own in each scene)
       sc.art = [...(sc.art || []), copy]; // the same id: it stays put (or glides) from scene to scene
       const key = 'a:' + p.id, here = sceneLayers(scene).map((L) => L.key);
       sc.layers = sceneLayers(sc).map((L) => L.key).filter((k) => k !== key);
@@ -2512,6 +2937,7 @@ function renderArtGrid() {
       drag: [ART_MIME, f.file], run: () => addArt(f.file),
       acts: [{ text: '▣', title: 'Add to this scene as a backdrop: it fills the stage, at the back', run: () => addArt(f.file, { backdrop: true }) }, { text: '✕', title: 'Delete from the library', cls: 'del', run: async () => {
         const uses = compositions.flatMap((c) => c.scenes).filter((s) => (s.art || []).some((p) => p.file === f.file)).length;
+        if (compositions.some((c) => c.scenes.some((s) => (s.art || []).some((p) => p.file === f.file && p.locked)))) return ui.alert(`"${f.name}" is in a locked layer. Unlock it first (select it in the timeline and press L).`, 'Delete art');
         const msg = `Delete "${f.name}" from the art library?` + (uses ? ` It's used in ${uses} scene${uses > 1 ? 's' : ''}; it will be taken out of ${uses > 1 ? 'them' : 'it'}.` : '');
         if (!(await ui.confirm(msg, { title: 'Delete art', ok: 'Delete', danger: true }))) return;
         const r = await fetch('/api/art/' + encodeURIComponent(f.file), { method: 'DELETE' });
@@ -2900,7 +3326,7 @@ importIn.onchange = async () => {
     if (!c || !Array.isArray(c.scenes)) throw new Error('no composition in it');
     c = { cast: [], tracks: [], ...structuredClone(c), id: uid(), created: Date.now() };
     if (!c.cast.length) c.cast.push(newPuppet('Edgar'));
-    migrateScenes(c);
+    migrateScenes(c); cleanComposition(c);
     if (!c.bgMigrated) { const moved = await movedBackgrounds(); if (moved) await convertBackgrounds(c, moved); } // an old show: its backgrounds become art
     compositions.push(c); save(); openComposition(c);
   } catch (e) { ui.alert('That file is not an Edgar composition: ' + e.message, 'Import'); }
@@ -3061,4 +3487,4 @@ refreshCache();
 loadArt().then(convertAllBackgrounds);
 loadSounds();
 loadElevenVoices();
-window.theatre = { lanesFromText, playScene, tl, get scene() { return scene; }, selectScene, get comp() { return comp; }, actors, run, present, stopAll, resetStage, audio };
+window.theatre = { lanesFromText, playScene, tl, valueAt, valuesAt, layerOf, setProp, sampleKeys, cleanAnim, get scene() { return scene; }, selectScene, get comp() { return comp; }, actors, run, present, stopAll, resetStage, audio };
