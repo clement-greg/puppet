@@ -81,6 +81,8 @@ The page is a builder for a show, and **▶ Present** plays it full screen, like
 
 ## Puppet packages
 
+**The puppet editor** (`puppet-editor.html`: **+ Add puppet → Make a puppet from a drawing**, or **✎ → Edit drawing…** on a cutout puppet) turns any SVG drawing into a puppet without redrawing it: it guesses the parts from the layer names (Character Animator-style names too) and you fix them by selecting shapes and clicking a part; you drag the joints into place; **Try it** runs the real puppet; **Save to the theatre** installs it, and open shows pick it up at once. See *Making a puppet from a drawing* in docs/PUPPET_PACKAGE.md.
+
 A puppet travels as one `.puppet` file: a zip with `puppet.json` (its id, name, rig, and default size, colour and voice) and `puppet.svg` (its rigged drawing), plus an optional `README.md` and `preview.png`. **docs/PUPPET_PACKAGE.md** is the whole format and rig contract, and a step-by-step guide (with a prompt) for making a new puppet with an AI; **docs/puppet-starter/** is Pip, a small robot with the complete cutout rig to copy.
 
 - **Import:** **+ Add puppet → Import a puppet…**, or drop a `.puppet` file on the Assets panel. A `.zip`, the loose `puppet.json` + `puppet.svg` picked together, or a rigged `.svg` alone work too. The server checks it: anything that would break it or the page (a missing part, a pivot that isn't two numbers, a mouth frame that isn't hidden, scripts or links to the internet…) is a **problem** and it is not installed, with every problem listed; anything it just can't do (no eyebrows) is a **warning**. A puppet with the same id asks to **Replace** it (the puppets that use it get the new drawing). An imported puppet joins the cast.

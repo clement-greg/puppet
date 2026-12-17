@@ -9,9 +9,23 @@ A **puppet package** is one file, `name.puppet`, that carries a puppet from one 
 | `README.md` | optional | Notes for people: who drew it, how it was made. |
 | `preview.png` | optional | A picture of it, up to 2 MB. |
 
-**In the app:** **+ Add puppet** in the Assets panel lists the installed puppets, and has **Import a puppet…**, this guide, **Download the starter puppet** and **Uninstall a puppet…**. You can also drop a `.puppet` file on the Assets panel. Import accepts a `.puppet` or `.zip`, or the loose files picked together (`puppet.json` + `puppet.svg`), or a rigged `.svg` alone (its manifest is made from the file name). **✎** on a puppet → **Export…** saves it as a `.puppet`, with that cast member's name, colour, size and voice as the package's defaults. Installed puppets live on the server in `puppets/<id>/`.
+**In the app:** **+ Add puppet** in the Assets panel lists the installed puppets, and has **Import a puppet…**, the puppet editor (below), this guide, **Download the starter puppet** and **Uninstall a puppet…**. You can also drop a `.puppet` file on the Assets panel. Import accepts a `.puppet` or `.zip`, or the loose files picked together (`puppet.json` + `puppet.svg`), or a rigged `.svg` alone (its manifest is made from the file name). **✎** on a puppet → **Export…** saves it as a `.puppet`, with that cast member's name, colour, size and voice as the package's defaults. Installed puppets live on the server in `puppets/<id>/`.
 
 Every import is checked. Anything that would break the puppet or the page is a **problem**, and the puppet is not installed; the app lists them all. Something the puppet just can't do (no eyebrows, say) is a **warning**: it is installed, and the warnings are shown.
+
+---
+
+## Making a puppet from a drawing: the puppet editor
+
+If you already have the drawing (from Illustrator, Inkscape, Figma, Affinity, an AI image tool's SVG…), you don't need to rig it by hand. Open **+ Add puppet → Make a puppet from a drawing**, or `/puppet-editor.html`:
+
+1. **Open SVG…** (or drop it on the page). Draw the character front-on, arms hanging at its sides, with each moving part in its own shape or layer. Layers named like *Head*, *Left Arm*, *Forearm*, *Hand*, *Fist*, *Leg*, *Shoe*, *Left Eye*, *Blink*, *Eyebrow*, and mouth shapes inside a *Mouth* layer named for their sounds (*Neutral*, *Ah*, *Oh*, *Ee*, *W-Oo*, *F*, *D*, *Smile*… as in Character Animator) are recognised. Left and right come from where they are in the picture. Hidden layers with other names start as **Not used**.
+2. **Parts:** select shapes on the drawing (click again to go inside a layer) or in **Layers**, then click a part on the right. **Colour by part** shows what everything is. Anything without a part is the body; **Delete** marks a selection Not used.
+3. **Joints:** drag the dots onto the floor, neck, shoulders, elbows, wrists, hips and ankles (and the middle of the eyes and brows). They are guessed from the parts until you move them; double-click one to guess it again.
+4. **Try it:** the real puppet, built from what you said, talking and doing every gesture, face and mouth.
+5. **Save:** name it, then **Save to the theatre** (it appears in + Add puppet; open shows update at once) or **Download .puppet**. The **Checks** list is the same check as importing.
+
+The editor never redraws anything: it regroups the drawing into the rig's groups, moving each shape's transforms onto the shape itself so it stays exactly where it was. **✎ → Edit drawing…** on a cutout puppet opens it in the editor again, its parts and joints read from its ids. The work in progress is kept in the browser until you open another drawing.
 
 ---
 

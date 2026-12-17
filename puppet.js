@@ -1180,7 +1180,16 @@
       this._look.ty = clamp((e.clientY - cy) / (482.97 * k * 0.6), -1, 1);
     }
 
+    /** Stop for good: no more frames (a puppet that is thrown away, like the puppet editor's test copy). */
+    destroy() {
+      this._dead = true;
+      this.stop();
+      clearTimeout(this._thaw);
+      this.followPointer(false);
+    }
+
     _tick(now) {
+      if (this._dead) return;
       // skip drawing while asked to (e.g. while the pop-out controls window is being resized: it shares this thread)
       // …and don't even ask for frames: the page goes fully idle and checks back when the freeze ends
       if (now < (this.freezeUntil || 0)) {

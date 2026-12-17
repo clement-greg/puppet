@@ -2542,6 +2542,7 @@ function castCard(c, title) {
       <span class="cast-swatch" title="Colour"></span>
       <input type="text" class="cast-name" spellcheck="false" title="Name (used in [as Name])">
       <button class="small cast-test" title="Hear this puppet's voice">▶ Voice</button>
+      <button class="small cast-rig" title="Open this puppet's drawing in the puppet editor: its parts and joints">Edit drawing…</button>
       <button class="small cast-export" title="Save this puppet as a .puppet file (its drawing, colour, size and voice) to use in another show or on another computer">Export…</button>
       <button class="small cast-del" title="Remove from the cast">✕</button>
     </div>
@@ -2584,6 +2585,8 @@ function castCard(c, title) {
     if (a) speakAs(a, `[wave] Hi, I'm ${c.name}.`);
   };
   q('.cast-export').onclick = () => exportPuppet(c);
+  q('.cast-rig').hidden = PUPPET_KINDS[kindId(c)]?.manifest?.rig !== 'cutout';
+  q('.cast-rig').onclick = () => openEditor(kindId(c));
   q('.cast-del').onclick = async () => {
     editorFlush();
     if (comp.scenes.some((s) => s.lanes.some((l) => l.who === c.id && l.locked))) return ui.alert(`${c.name} has a locked layer. Unlock it first (select it in the timeline and press L).`, 'Remove puppet');
@@ -2617,6 +2620,7 @@ $('#btn-cast-add').onclick = (e) => {
     ...kinds.map(([id, k]) => ({ label: `${k.label} (${k.about})`, run: () => addPuppet(id) })),
     null,
     { label: 'Import a puppet… (.puppet file)', run: () => puppetIn.click() },
+    { label: 'Make a puppet from a drawing (puppet editor)…', run: () => openEditor() },
     { label: 'Make a new puppet: guide for you and AI', run: () => open('/docs/PUPPET_PACKAGE.md', '_blank', 'noopener') },
     { label: 'Download the starter puppet (to copy)', run: () => { location.href = '/api/puppets/starter'; } },
     ...(kinds.some(([, k]) => !k.builtIn) ? [null, { label: 'Uninstall a puppet…', run: () => uninstallMenu(e.target) }] : []),
@@ -2655,15 +2659,30 @@ async function importPuppet(files, replace = false) {
     const list = (out.problems || []).map((p) => '• ' + p).join('\n');
     return ui.alert(`${out.error || 'That puppet could not be imported.'}${list ? '\n\n' + list : ''}${out.warnings?.length ? '\n\nAlso:\n' + out.warnings.map((w) => '• ' + w).join('\n') : ''}`, 'Import puppet');
   }
-  const p = out.puppet, k = (PUPPET_KINDS[p.id] = kindFrom(p));
-  await loadPuppetKind(k);
-  if (!k.svg) return ui.alert(`${p.name} was installed, but its drawing would not load in this browser (see the console).`, 'Import puppet');
-  for (const [id, a] of actors) if (a.kind === p.id) { a.puppet.stop(); a.wrap.remove(); actors.delete(id); } // (replaced: the new drawing)
-  syncActors(); layoutActors();
+  const p = out.puppet;
+  if (!(await puppetInstalled(p))) return;
   if (replace && comp.cast.some((c) => c.kind === p.id)) toast(`${p.name} was replaced: the puppets that use it have the new drawing.`);
   else { addPuppet(p.id); toast(`${p.name} is installed and in the cast.`); }
   if (out.warnings?.length) ui.alert(`${p.name} works, but:\n\n${out.warnings.map((w) => '• ' + w).join('\n')}`, 'Imported, with notes');
 }
+/** A puppet was installed (imported here, or saved from the puppet editor): load its drawing; the puppets that use it get the new one. */
+async function puppetInstalled(p) {
+  const k = (PUPPET_KINDS[p.id] = kindFrom(p));
+  await loadPuppetKind(k);
+  if (!k.svg) { ui.alert(`${p.name} was installed, but its drawing would not load in this browser (see the console).`, 'Puppets'); return false; }
+  for (const [id, a] of actors) if (a.kind === p.id) { a.puppet.destroy?.(); a.wrap.remove(); actors.delete(id); } // (replaced: the new drawing)
+  syncActors(); layoutActors();
+  return true;
+}
+// saved from the puppet editor (another tab)
+try {
+  new BroadcastChannel('edgar-puppets').onmessage = async ({ data }) => {
+    if (data?.type !== 'installed' || !data.puppet?.id) return;
+    const p = data.puppet, inCast = comp.cast.some((c) => c.kind === p.id);
+    if (await puppetInstalled(p)) toast(inCast ? `${p.name} was saved in the puppet editor: its puppets have the new drawing.` : `${p.name} was saved in the puppet editor: add it with + Add puppet.`);
+  };
+} catch { /* no BroadcastChannel: it shows after a reload */ }
+const openEditor = (id) => open('/puppet-editor.html' + (id ? '?puppet=' + encodeURIComponent(id) : ''), 'edgar-puppet-editor');
 /** Save a cast member as a .puppet file: its drawing, and its name, colour, size and voice as the package's defaults. */
 async function exportPuppet(c) {
   const kind = kindId(c), k = PUPPET_KINDS[kind];
