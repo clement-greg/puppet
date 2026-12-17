@@ -711,3 +711,41 @@ fieldset.art-props { padding: 8px 10px; }
 .clip-at { flex: none; width: 46px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
 .clip-ic { flex: none; }
 .clip-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* the voice picker: a button, and a searchable list of your voices and ElevenLabs' library */
+.voice-pick { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.voice-pick.own { border-color: var(--accent); background: #fff4ea; }
+.v-pick-host { display: block; }
+.v-pick-host .voice-pick { width: 100%; max-width: none; padding: 6px 10px; font-size: 14px; }
+.voice-list { position: fixed; z-index: 120; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 14px 40px rgba(60, 30, 10, .22); overflow: hidden; }
+.voice-list .vl-search, .voice-list .vl-foot { display: flex; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
+.voice-list .vl-foot { border-bottom: 0; border-top: 1px solid var(--line); }
+.voice-list .vl-search input, .voice-list .vl-foot input { flex: 1; width: auto; min-width: 0; margin: 0; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; }
+.voice-list .vl-search select { flex: none; width: auto; margin: 0; padding: 4px 6px; }
+.voice-list .vl-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0 8px; }
+.voice-list ul { list-style: none; margin: 0; padding: 0; }
+.voice-list li { display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer; }
+.voice-list li:hover { background: #fdf0e3; }
+.voice-list li.cur { background: #fde7d4; }
+.voice-list li.empty { color: var(--muted); font-size: 12px; cursor: default; background: none; }
+.voice-list .play { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; font-size: 11px; }
+.voice-list .info { flex: 1; min-width: 0; }
+.voice-list .name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.voice-list .meta { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.voice-list .vl-sec { margin: 8px 10px 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.voice-list .vl-sec .hint { display: block; margin: 2px 0 0; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.voice-list .vl-more { margin: 6px 10px 0; }
+.clip-voice { display: inline-flex; align-items: center; gap: 4px; }
+.voice-list .vl-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.voice-list .vl-chip { padding: 2px 9px; font-size: 12px; border-radius: 12px; }
+.voice-list .vl-chip.on, .voice-list .vl-seg button.on { background: #fde7d4; border-color: var(--accent); color: var(--ink); }
+.voice-list .vl-search .vl-ftoggle.active { border-color: var(--accent); background: #fff4ea; }
+.voice-list .vl-filters { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: #fdfaf6; font-size: 13px; }
+.voice-list .vl-filters label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; color: var(--ink); }
+.voice-list .vl-filters label select { width: auto; flex: none; margin: 0; padding: 3px 6px; }
+.voice-list .vl-seg-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.voice-list .vl-seg { display: inline-flex; gap: 0; }
+.voice-list .vl-seg button { padding: 2px 9px; font-size: 12px; border-radius: 0; margin-left: -1px; }
+.voice-list .vl-seg button:first-child { border-radius: 7px 0 0 7px; margin-left: 0; }
+.voice-list .vl-seg button:last-child { border-radius: 0 7px 7px 0; }
+.voice-list .vl-clear { align-self: center; }

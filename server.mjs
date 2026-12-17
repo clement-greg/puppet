@@ -8,7 +8,8 @@
 //
 // POST /api/tts        { text, voice?, model? } → { audio_base64, alignment, normalized_alignment }
 // GET  /api/tts/status → { configured, voiceId, modelId }
-// GET  /api/voices     → voices available to the key (for the picker)
+// GET  /api/voices     → voices available to the key (for the picker): [{ id, name, category, preview, gender, age, accent, useCase, description }]
+// GET  /api/voice-library?search=&gender=&page= → { voices, hasMore }: ElevenLabs' shared library    POST /api/voices/add { ownerId, voiceId, name } adds one to the account
 // GET  /api/store      → { settings, scripts, customVoices }   PUT / PATCH (merge keys) / DELETE /api/store/<key>  (files in data/)
 // GET  /api/audio       → [{ name, file, url }]         POST (raw sound file body, ?name=) adds    DELETE /api/audio/<file>
 // GET  /api/art         → [{ name, file, kind, url, w, h }]   POST (raw SVG, image or video body, ?name=) adds   DELETE /api/art/<file>
@@ -418,14 +419,18 @@ http.createServer(async (req, res) => {
       const r = await eleven('/voices');
       if (!r.ok) return json(res, r.status, { error: await elevenError(r) });
       const { voices = [] } = await r.json();
-      return json(res, 200, voices.map((v) => ({ id: v.voice_id, name: v.name, category: v.category, preview: v.preview_url || null })));
+      return json(res, 200, voices.map((v) => ({
+        id: v.voice_id, name: v.name, category: v.category, preview: v.preview_url || null,
+        gender: v.labels?.gender || '', age: v.labels?.age || '', accent: v.labels?.accent || '', useCase: v.labels?.use_case || '', language: v.labels?.language || v.verified_languages?.[0]?.language || '',
+        description: v.labels?.descriptive || v.labels?.description || v.description || '',
+      })));
     }
     // Search ElevenLabs' shared voice library (read-only, free).
     if (pathname === '/api/voice-library' && req.method === 'GET') {
       if (!API_KEY) return json(res, 503, { error: 'ELEVENLABS_API_KEY is not set' });
       const q = new URL(req.url, 'http://x').searchParams;
       const params = new URLSearchParams({ page_size: '20', page: q.get('page') || '0' });
-      for (const k of ['search', 'gender', 'age', 'accent', 'language', 'use_cases']) if (q.get(k)) params.set(k, q.get(k));
+      for (const k of ['search', 'gender', 'age', 'accent', 'language', 'use_cases', 'category', 'sort']) if (q.get(k)) params.set(k, q.get(k));
       const r = await eleven(`/shared-voices?${params}`);
       if (!r.ok) return json(res, r.status, { error: await elevenError(r) });
       const data = await r.json();

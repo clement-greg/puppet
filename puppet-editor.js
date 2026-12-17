@@ -126,10 +126,14 @@ function sanitize(root) {
 
 async function loadSvg(text, opts = {}) {
   if (model && Object.keys(model.assign).length && !opts.restore && !(await ask(`Open ${opts.name || 'this drawing'}? The puppet you are working on is put away (it is saved only once you save it to the theatre or download it).`, { title: 'Open a drawing', ok: 'Open' }))) return false;
+  // event handler attributes out before parsing (Chrome reports every one it parses against this page's CSP, although a parsed
+  // document can't run them); sanitize() below is what makes the drawing safe
+  let handlers = 0;
+  if (!opts.restore) text = text.replace(/\s(on[a-z]+)\s*=\s*("[^"]*"|'[^']*')/gi, () => { handlers++; return ''; });
   const parsed = new DOMParser().parseFromString(text, 'image/svg+xml');
   const root = parsed.documentElement;
   if (root.localName !== 'svg' || parsed.querySelector('parsererror')) { await tell('That file is not an SVG drawing this editor can read.', 'Open a drawing'); return false; }
-  const removed = opts.restore ? 0 : sanitize(root);
+  const removed = opts.restore ? 0 : sanitize(root) + handlers;
   let i = 0;
   for (const el of [root, ...root.querySelectorAll('*')]) el.setAttribute('data-pe', i++);
   // its frame: the viewBox (or width and height)

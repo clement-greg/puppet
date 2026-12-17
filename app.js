@@ -258,7 +258,8 @@ function migrateScenes(c) {
 }
 
 // ---- clips: what a puppet says and does, placed on the timeline ---------------------------------------------------------
-// lane.clips = [{ id, kind: 'say' | 'act', t, text, len?, lenH? }], t in seconds from the scene's start. A dialog clip ('say') is a line: words, with
+// lane.clips = [{ id, kind: 'say' | 'act', t, text, voice?, len?, lenH? }], t in seconds from the scene's start. voice: an ElevenLabs voice id for
+// this line only (else the puppet's own voice). A dialog clip ('say') is a line: words, with
 // [actions] in it if you like; an action clip ('act') is actions only, like [wave + kick] [shrug]. While its puppet is in the scene (from its in to
 // its out) each clip starts at its time: a line cuts off the line before it if that is still talking, and actions play alongside the lines.
 // len / lenH: how long it took the last time it played all the way through, and a hash of the text it had then (so an edit makes it an estimate again).
@@ -286,7 +287,9 @@ function clipEstimate(c) {
   return Math.max(0.4, n);
 }
 /** [seconds the clip runs, is that an estimate?]: measured the last time it played, or guessed. */
-function clipSecs(c) { return c.len > 0 && c.lenH === textHash(c.text) ? [c.len, false] : [clipEstimate(c), true]; }
+/** What a clip's measured length depends on: its text, and its own voice if it has one (another voice speaks at another pace). */
+function clipHash(c) { return textHash(c.voice ? c.text + '\u0001' + c.voice : c.text); }
+function clipSecs(c) { return c.len > 0 && c.lenH === clipHash(c) ? [c.len, false] : [clipEstimate(c), true]; }
 /** A script cut into sentences; actions between two sentences go with the one after (or, at the end, make a piece of their own). */
 function sentencesOf(text) {
   const out = [];
@@ -1003,7 +1006,7 @@ async function playScene(sc) {
     const from = spanIn(lane), to = lane.out > 0 ? +lane.out : Infinity;
     const clips = (lane.clips || []).filter((c) => c.text.trim() && c.t >= from - 1e-6 && c.t < to && (!fixed || c.t < fixed));
     let line = null; // the line being spoken
-    const measure = (c, began) => { c.len = +(tok.now() - began).toFixed(1); c.lenH = textHash(c.text); measured = true; };
+    const measure = (c, began) => { c.len = +(tok.now() - began).toFixed(1); c.lenH = clipHash(c); measured = true; };
     await Promise.all(clips.map(async (c) => {
       if (!(await upto(c.t)) || dead()) return;
       const text = c.text.replace(/\[after[ :]+[\w.-]+\s*\]\s*/gi, ''), began = tok.now(); // ([after …] means nothing on a timeline)
@@ -1011,7 +1014,7 @@ async function playScene(sc) {
       const me = (line = {});
       // highlight the word or action being performed, when the Script panel shows this clip
       const off = a.puppet.on('cue', (cue) => { const x = laneEds.find((e) => e.clip === c); if (line === me && tok.alive && x && x.ed.value === c.text) x.ed.follow(cue); });
-      try { await speakAs(a, text, { keepActions: true }); } finally { off(); }
+      try { await speakAs(a, text, { keepActions: true, ...(c.voice ? { voice: c.voice } : {}) }); } finally { off(); }
       if (line === me && !dead()) { line = null; measure(c, began); }
     }));
     if (!dead()) await a.puppet.actionsDone();
@@ -1618,8 +1621,8 @@ function drawClips(tr, L, kind) {
     d._c = c;
     d.style.left = c.t * pps + 'px'; d.style.width = Math.max(10, secs * pps) + 'px';
     d.style.setProperty('--bar', puppetColour(L.cast));
-    d.appendChild(Object.assign(document.createElement('span'), { className: 'tl-clip-label', textContent: clipLabel(c) }));
-    let tip = `${kind === 'say' ? 'Line' : 'Actions'} at ${fmtT(c.t)}: ${clipLabel(c)}\nRuns ${secs.toFixed(1)} s${est ? ' (an estimate: play the scene to measure it)' : ' (measured the last time it played)'}`;
+    d.appendChild(Object.assign(document.createElement('span'), { className: 'tl-clip-label', textContent: (c.voice ? '🎙 ' : '') + clipLabel(c) }));
+    let tip = `${kind === 'say' ? 'Line' : 'Actions'} at ${fmtT(c.t)}: ${clipLabel(c)}${c.voice ? `\nVoice: ${voiceName(c.voice, true)} (its own; ${L.cast.name}'s is ${voiceName(L.cast.voice?.elevenVoice) || 'the default'})` : ''}\nRuns ${secs.toFixed(1)} s${est ? ' (an estimate: play the scene to measure it)' : ' (measured the last time it played)'}`;
     if (!plays && c.text.trim()) tip += `\n${L.cast.name} isn't in the scene then, so it won't play`;
     else if (plays && c.t + secs > stop + 0.05) {
       const over = document.createElement('i');
@@ -1706,7 +1709,7 @@ function clipMenu(anchor, L, c) {
     { label: 'Edit in the Script panel', run: focusClipEditor },
     ...(can ? [
       { label: 'Move to the playhead', run: () => { c.t = r1(tl.t); L.item.clips.sort((a, b) => a.t - b.t); save(); renderTimeline(); renderDetail(); } },
-      { label: 'Duplicate after it', run: () => { const copy = { id: uid(), kind: c.kind, t: r1(c.t + clipSecs(c)[0] + 0.2), text: c.text }; L.item.clips = [...L.item.clips, copy].sort((a, b) => a.t - b.t); save(); renderTimeline(); selectClip(L, copy); renderComposer(); } },
+      { label: 'Duplicate after it', run: () => { const copy = { id: uid(), kind: c.kind, t: r1(c.t + clipSecs(c)[0] + 0.2), text: c.text, ...(c.voice ? { voice: c.voice } : {}) }; L.item.clips = [...L.item.clips, copy].sort((a, b) => a.t - b.t); save(); renderTimeline(); selectClip(L, copy); renderComposer(); } },
       null,
       { label: 'Delete', danger: true, run: () => deleteClip(c) },
     ] : []),
@@ -1952,6 +1955,7 @@ function mountLane(box, pbox, lane, c) {
       <span class="cast-swatch"></span><b class="lane-who"></b>
       <span class="lane-note"></span>
       ${clip ? `<label class="tl-field" title="When it starts, in seconds from the start of the scene">At <input type="number" id="clip-t" min="0" step="0.1"> s</label>
+      <span class="tl-field clip-voice" ${clip.kind === 'say' ? '' : 'hidden'}>Voice </span>
       <button type="button" class="small clip-del" title="Delete this clip (Delete)">✕</button>` : ''}
     </div>
     ${clip ? '<div class="editor-wrap lane-wrap"><div class="lane-script"></div></div>' : '<div class="clip-list"></div>'}`;
@@ -1995,7 +1999,7 @@ function mountLane(box, pbox, lane, c) {
       const row = document.createElement('button');
       row.type = 'button'; row.className = 'clip-row ' + k.kind + (clipPlays(lane, k) ? '' : ' off');
       row.innerHTML = `<span class="clip-at"></span><span class="clip-ic">${k.kind === 'say' ? '💬' : '✋'}</span><span class="clip-txt"></span>`;
-      $('.clip-at', row).textContent = fmtT(k.t); $('.clip-txt', row).textContent = clipLabel(k);
+      $('.clip-at', row).textContent = fmtT(k.t); $('.clip-txt', row).textContent = (k.voice ? '🎙 ' : '') + clipLabel(k);
       row.onclick = () => { setPlayhead(k.t); selectClip(L, k); };
       list.appendChild(row);
     }
@@ -2008,6 +2012,11 @@ function mountLane(box, pbox, lane, c) {
   at.onchange = () => { if (!canEdit(L)) return; clip.t = Math.max(0, r1(parseFloat(at.value) || 0)); at.value = clip.t; lane.clips.sort((x, y) => x.t - y.t); save(); renderTimeline(); renderComposer(); };
   $('.clip-del', el).disabled = lock;
   $('.clip-del', el).onclick = () => deleteClip(clip);
+  $('.clip-voice', el).appendChild(voicePicker({
+    value: clip.voice || '', disabled: lock, title: 'The voice of this line: the puppet\'s own, or another one for just this line',
+    inherit: () => ({ label: `${c.name}'s voice`, id: c.voice?.elevenVoice || elevenDefault }),
+    onPick: (id) => { if (!canEdit(L)) return; if (id) clip.voice = id; else delete clip.voice; save(); renderTimeline(); renderComposer(); },
+  }));
   const ed = createScriptEditor($('.lane-script', el), {
     catalog: ACTION,
     placeholder: clip.kind === 'say' ? `What ${c.name} says, starting at ${fmtT(clip.t)}. Type [ for actions in the line.` : `What ${c.name} does at ${fmtT(clip.t)}: drag or click actions in from the Actions panel, or type [. Words make it a line.`,
@@ -2020,7 +2029,7 @@ function mountLane(box, pbox, lane, c) {
   ed.el.addEventListener('input', () => {
     if (loadingScene) return;
     clip.text = ed.value;
-    if (clip.kind === 'act' && wordCount(clip.text)) { clip.kind = 'say'; $('.lane-note', el).textContent = '💬 Line'; } // words: it is a line now
+    if (clip.kind === 'act' && wordCount(clip.text)) { clip.kind = 'say'; $('.lane-note', el).textContent = '💬 Line'; $('.clip-voice', el).hidden = false; } // words: it is a line now
     save();
     clearTimeout(cardT); cardT = setTimeout(renderComposer, 250);
     clearTimeout(barsT); barsT = setTimeout(() => { if (laneEds.includes(x)) renderTimeline(); }, 400); // its bar follows the words
@@ -2446,7 +2455,7 @@ function toast(text) {
 }
 
 // ---- cast ----
-let elevenVoices = null, elevenNote = '';
+let elevenVoices = null, elevenNote = '', elevenDefault = ''; // [{ id, name, meta, find, preview }] | the .env voice
 const previews = {};
 const customVoices = () => store.get('customVoices', []) || [];
 async function loadElevenVoices(force = false) {
@@ -2454,20 +2463,186 @@ async function loadElevenVoices(force = false) {
   try {
     const st = await fetch('/api/tts/status').then((r) => r.json());
     if (!st.configured) { elevenNote = 'ElevenLabs is not set up: add ELEVENLABS_API_KEY to .env and restart the server. Until then the puppets act their lines out silently.'; elevenVoices = []; return; }
-    elevenNote = `Default ElevenLabs voice ${st.voiceId} · ${st.modelId}`;
+    elevenDefault = st.voiceId || '';
+    elevenNote = '';
     const vr = await fetch('/api/voices');
     const list = vr.ok ? await vr.json() : [];
     if (!vr.ok) {
       const err = (await vr.json().catch(() => ({}))).error || '';
       elevenNote = /voices_read|permission/i.test(err)
-        ? 'This API key can only speak: it lacks the "Voices" permission, so it can\'t list or add voices. Paste voice IDs under "Find more ElevenLabs voices…".'
+        ? 'This API key can only speak: it lacks the "Voices" permission, so it can\'t list or add voices. Paste a voice ID in the voice list instead.'
         : `Couldn't list ElevenLabs voices: ${err}`;
     }
     const mine = new Set();
-    elevenVoices = list.map((v) => { mine.add(v.id); if (v.preview) previews[v.id] = v.preview; return { id: v.id, name: `${v.name}${v.category ? ` (${v.category})` : ''}` }; });
-    for (const c of customVoices()) if (!mine.has(c.id)) elevenVoices.push({ id: c.id, name: `${c.name} (pasted ID)` });
+    elevenVoices = list.map((v) => {
+      mine.add(v.id);
+      if (v.preview) previews[v.id] = v.preview;
+      const meta = voiceMeta(v);
+      return { id: v.id, name: v.name, meta: [v.category && v.category !== 'premade' ? v.category : '', meta].filter(Boolean).join(' · '), find: `${v.name} ${meta} ${v.category || ''}`.toLowerCase(), preview: v.preview, gender: v.gender, age: v.age, useCase: v.useCase, language: v.language };
+    });
+    for (const c of customVoices()) if (!mine.has(c.id)) elevenVoices.push({ id: c.id, name: c.name, meta: 'pasted ID', find: `${c.name} ${c.id}`.toLowerCase() });
   } catch { elevenNote = 'Start the page with "node server.mjs" to use ElevenLabs.'; elevenVoices = []; }
-  finally { $('#eleven-status').textContent = elevenNote; fillCastVoices(); }
+  finally { $('#eleven-status').textContent = elevenNote; refreshVoicePickers(); }
+}
+const voiceMeta = (v) => [v.gender, (v.age || '').replace(/_/g, ' '), v.accent, v.language && v.language !== 'en' ? LANGS.find(([c]) => c === v.language)?.[1] || v.language : '', USE_CASES.find(([, k]) => k === v.useCase)?.[0] || (v.useCase || '').replace(/_/g, ' '), v.description].filter(Boolean).join(' · ');
+// the voice list's filters (as on elevenlabs.io): they stay as you left them
+const USE_CASES = [['Conversational', 'conversational'], ['Narration', 'narrative_story'], ['Characters', 'characters_animation'], ['Social media', 'social_media'], ['Educational', 'informative_educational'], ['Advertisement', 'advertisement'], ['Entertainment', 'entertainment_tv']];
+const LANGS = [['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'], ['pl', 'Polish'], ['sv', 'Swedish'], ['da', 'Danish'], ['no', 'Norwegian'], ['fi', 'Finnish'], ['cs', 'Czech'], ['ro', 'Romanian'], ['hu', 'Hungarian'], ['el', 'Greek'], ['ru', 'Russian'], ['uk', 'Ukrainian'], ['tr', 'Turkish'], ['ar', 'Arabic'], ['hi', 'Hindi'], ['ta', 'Tamil'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese'], ['id', 'Indonesian'], ['ms', 'Malay'], ['vi', 'Vietnamese'], ['fil', 'Filipino']];
+const vlFilters = { use: '', lang: '', gender: '', age: '', quality: '', sort: 'trending' };
+/** A voice's name, for a label: "Roger", from "Roger - Laid-Back, Casual, Resonant". */
+function voiceName(id, long = false) {
+  if (!id) return '';
+  const v = elevenVoices?.find((x) => x.id === id);
+  return v ? (long ? v.name : v.name.split(/ [-–] /)[0]) : id.slice(0, 8) + '…';
+}
+
+// ---- the voice picker: your voices and ElevenLabs' library, searched together ----
+const pickers = new Set(); // open buttons, relabelled when the voice list arrives
+/**
+ * A button that shows a voice and opens a searchable list to change it.
+ * value: the voice id ('' = inherit). inherit: () => ({ label, id }), what '' means (the puppet's voice, or the .env default).
+ * onPick(id): '' for inherit.
+ */
+function voicePicker({ value = '', inherit, onPick, title = 'Choose a voice', disabled = false }) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'small voice-pick';
+  btn.disabled = disabled;
+  btn._value = value;
+  btn._label = () => {
+    const inh = inherit();
+    btn.textContent = (btn._value ? voiceName(btn._value) : `${inh.label}${inh.id ? ': ' + voiceName(inh.id) : ''}`) + ' ▾';
+    btn.title = `${title}\n${btn._value ? voiceName(btn._value, true) : inh.label + (inh.id ? ': ' + voiceName(inh.id, true) : '')}`;
+    btn.classList.toggle('own', !!btn._value);
+  };
+  btn._label();
+  pickers.add(btn);
+  btn.onclick = () => openVoiceList(btn, { inherit, onPick: (id) => { btn._value = id; btn._label(); onPick(id); } });
+  loadElevenVoices();
+  return btn;
+}
+function refreshVoicePickers() { for (const b of pickers) { if (!b.isConnected) pickers.delete(b); else b._label(); } }
+function openVoiceList(anchor, { inherit, onPick }) {
+  $('.voice-list')?.remove();
+  const box = document.createElement('div');
+  box.className = 'voice-list';
+  box.innerHTML = `
+    <div class="vl-search"><input type="search" placeholder="Search voices: name, accent, style (e.g. british narrator)" spellcheck="false">
+      <button type="button" class="small vl-ftoggle" title="Language, gender, age, quality">Filters</button>
+      <select class="vl-sort" title="Order of the library's voices"><option value="trending">Trending</option><option value="usage_character_count_1y">Most used</option><option value="created_date">Newest</option></select></div>
+    <div class="vl-chips">${USE_CASES.map(([l, k]) => `<button type="button" class="vl-chip" data-use="${k}">${l}</button>`).join('')}</div>
+    <div class="vl-filters" hidden>
+      <label>Language <select class="vl-lang"><option value="">Any</option>${LANGS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select></label>
+      ${[['gender', 'Gender', [['male', 'Male'], ['female', 'Female'], ['neutral', 'Neutral']]], ['age', 'Age', [['young', 'Young'], ['middle_aged', 'Middle aged'], ['old', 'Old']]], ['quality', 'Quality', [['high_quality', 'Studio']]]]
+        .map(([k, l, opts]) => `<div class="vl-seg-row"><span>${l}</span><span class="vl-seg" data-f="${k}">${opts.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join('')}<button type="button" data-v="">Any</button></span></div>`).join('')}
+      <button type="button" class="small vl-clear">✕ Clear all filters</button>
+    </div>
+    <div class="vl-body"><div class="vl-sec vl-sec-mine">Your voices</div><ul class="vl-mine"></ul><div class="vl-sec">ElevenLabs voice library <span class="hint"></span></div><ul class="vl-lib"></ul><button type="button" class="small vl-more" hidden>More from the library</button></div>
+    <div class="vl-foot"><input class="vl-id" placeholder="…or paste a voice ID" spellcheck="false"><button type="button" class="small vl-use">Use</button></div>`;
+  (anchor.closest('dialog') || document.body).appendChild(box); // (inside an open light box, or it would be behind it)
+  const q = $('input[type=search]', box), mineUl = $('.vl-mine', box), libUl = $('.vl-lib', box), more = $('.vl-more', box);
+  const close = () => { box.remove(); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', esc, true); };
+  const outside = (e) => { if (!box.contains(e.target) && e.target !== anchor) close(); };
+  const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); anchor.focus(); } };
+  setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', esc, true); });
+  const pick = (id) => { close(); onPick(id); };
+  const row = (v, { lib = false, current = false } = {}) => {
+    const li = document.createElement('li');
+    li.className = current ? 'cur' : '';
+    li.innerHTML = `<button type="button" class="play" title="Play a sample">▶</button><div class="info"><div class="name"></div><div class="meta"></div></div>${lib ? '<button type="button" class="small add">Add &amp; use</button>' : ''}`;
+    $('.name', li).textContent = v.name + (current ? '  ✓' : '');
+    $('.meta', li).textContent = v.meta || '';
+    const play = $('.play', li);
+    play.disabled = !v.preview;
+    play.onclick = (e) => { e.stopPropagation(); playSample(v.preview, play); };
+    if (!lib) li.onclick = () => pick(v.id);
+    else $('.add', li).onclick = async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true; b.textContent = 'Adding…';
+      const res = await fetch('/api/voices/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerId: v.ownerId, voiceId: v.id, name: v.name }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) { b.disabled = false; b.textContent = 'Add & use'; $('.vl-sec .hint', box).textContent = out.error || 'Could not add it'; return; }
+      if (v.preview) previews[out.id] = v.preview;
+      await loadElevenVoices(true);
+      toast(`"${v.name.split(/ [-–] /)[0]}" is added to your ElevenLabs voices.`);
+      pick(out.id);
+    };
+    return li;
+  };
+  const drawMine = () => {
+    const words = q.value.toLowerCase().split(/\s+/).filter(Boolean), f = vlFilters;
+    const filtered = !!(f.use || f.lang || f.gender || f.age);
+    mineUl.replaceChildren();
+    const inh = inherit();
+    if (!words.length && !filtered) mineUl.appendChild(row({ name: inh.label + (inh.id ? ': ' + voiceName(inh.id) : ''), meta: elevenVoices?.find((x) => x.id === inh.id)?.meta || '', preview: previews[inh.id] }, { current: !anchor._value })).onclick = () => pick('');
+    // (a voice without a label for something isn't ruled out by it: most premade voices are multilingual, for one)
+    const fits = (v) => (!f.use || v.useCase === f.use) && (!f.gender || v.gender === f.gender) && (!f.age || v.age === f.age) && (!f.lang || !v.language || v.language === f.lang);
+    const list = (elevenVoices || []).filter((v) => words.every((w) => v.find.includes(w)) && fits(v));
+    for (const v of list) mineUl.appendChild(row(v, { current: anchor._value === v.id }));
+    $('.vl-sec-mine', box).textContent = `Your voices (${list.length}${list.length !== (elevenVoices || []).length ? ' of ' + (elevenVoices || []).length : ''})`;
+    if (!list.length && (words.length || filtered)) mineUl.appendChild(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'None of your voices match: see the library below.' }));
+    if (elevenNote && !elevenVoices?.length) mineUl.appendChild(Object.assign(document.createElement('li'), { className: 'empty', textContent: elevenNote }));
+  };
+  let page = 0, libT = 0, seq = 0;
+  const searchLib = async (next = false) => {
+    page = next ? page + 1 : 0;
+    const my = ++seq;
+    const params = new URLSearchParams({ page });
+    if (q.value.trim()) params.set('search', q.value.trim());
+    const f = vlFilters;
+    for (const [k, v] of [['use_cases', f.use], ['language', f.lang], ['gender', f.gender], ['age', f.age], ['category', f.quality], ['sort', f.sort]]) if (v) params.set(k, v);
+    if (!next) { libUl.replaceChildren(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'Searching…' })); more.hidden = true; }
+    let data, ok;
+    try { const r = await fetch('/api/voice-library?' + params); ok = r.ok; data = await r.json(); } catch { ok = false; data = {}; }
+    if (my !== seq || !box.isConnected) return;
+    if (!next) libUl.replaceChildren();
+    if (!ok) { libUl.appendChild(Object.assign(document.createElement('li'), { className: 'empty', textContent: /voices_read|permission/i.test(data.error || '') ? 'This API key can\'t browse the library (it needs the ElevenLabs "Voices" permission).' : data.error || 'The library search failed.' })); return; }
+    const mine = new Set((elevenVoices || []).map((v) => v.id));
+    for (const v of data.voices) {
+      if (mine.has(v.id)) continue;
+      libUl.appendChild(row({ ...v, meta: voiceMeta(v) }, { lib: true }));
+    }
+    if (!libUl.children.length) libUl.appendChild(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No more voices found in the library.' }));
+    more.hidden = !data.hasMore;
+  };
+  $('.vl-sec .hint', box).textContent = '"Add & use" saves it to your ElevenLabs account (one voice slot).';
+  q.oninput = () => { drawMine(); clearTimeout(libT); libT = setTimeout(() => searchLib(), 450); };
+  // the filters
+  const sync = () => {
+    for (const c of $$('.vl-chip', box)) c.classList.toggle('on', c.dataset.use === vlFilters.use);
+    for (const seg of $$('.vl-seg', box)) for (const b of $$('button', seg)) b.classList.toggle('on', b.dataset.v === vlFilters[seg.dataset.f]);
+    $('.vl-lang', box).value = vlFilters.lang;
+    $('.vl-sort', box).value = vlFilters.sort;
+    const n = ['lang', 'gender', 'age', 'quality'].filter((k) => vlFilters[k]).length;
+    $('.vl-ftoggle', box).textContent = n ? `Filters · ${n}` : 'Filters';
+    $('.vl-ftoggle', box).classList.toggle('active', !!n);
+  };
+  const refilter = () => { sync(); drawMine(); searchLib(); };
+  for (const c of $$('.vl-chip', box)) c.onclick = () => { vlFilters.use = vlFilters.use === c.dataset.use ? '' : c.dataset.use; refilter(); };
+  for (const seg of $$('.vl-seg', box)) for (const b of $$('button', seg)) b.onclick = () => { vlFilters[seg.dataset.f] = b.dataset.v; refilter(); };
+  $('.vl-lang', box).onchange = (e) => { vlFilters.lang = e.target.value; refilter(); };
+  $('.vl-sort', box).onchange = (e) => { vlFilters.sort = e.target.value; searchLib(); };
+  $('.vl-ftoggle', box).onclick = () => { $('.vl-filters', box).hidden = !$('.vl-filters', box).hidden; };
+  $('.vl-clear', box).onclick = () => { Object.assign(vlFilters, { use: '', lang: '', gender: '', age: '', quality: '' }); refilter(); };
+  sync();
+  more.onclick = () => searchLib(true);
+  $('.vl-use', box).onclick = async () => {
+    const id = $('.vl-id', box).value.trim();
+    if (!/^[A-Za-z0-9]{10,}$/.test(id)) { $('.vl-id', box).setCustomValidity('That doesn\'t look like an ElevenLabs voice ID'); $('.vl-id', box).reportValidity(); return; }
+    store.set('customVoices', [...customVoices().filter((c) => c.id !== id), { id, name: id.slice(0, 8) + '…' }]);
+    await loadElevenVoices(true);
+    pick(id);
+  };
+  $('.vl-id', box).oninput = (e) => e.target.setCustomValidity('');
+  drawMine(); searchLib();
+  // place it under the button, inside the window
+  const r = anchor.getBoundingClientRect(), w = Math.min(440, innerWidth - 16);
+  box.style.width = w + 'px';
+  box.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+  const below = innerHeight - r.bottom - 12, above = r.top - 12;
+  if (below >= 320 || below >= above) { box.style.top = r.bottom + 4 + 'px'; box.style.maxHeight = Math.max(240, below) + 'px'; }
+  else { box.style.bottom = innerHeight - r.top + 4 + 'px'; box.style.maxHeight = above + 'px'; }
+  q.focus();
 }
 
 let sample = null;
@@ -2508,29 +2683,20 @@ function editPuppet(c) {
   const row = Object.assign(document.createElement('div'), { className: 'row lb-buttons' });
   const done = Object.assign(document.createElement('button'), { type: 'button', className: 'primary', textContent: 'Done' });
   row.appendChild(done);
-  dlg.append(head, card, $('#voice-library'), $('#eleven-status'), row);
+  dlg.append(head, card, $('#eleven-status'), row);
   document.body.appendChild(dlg);
   castBox = { c, card, dlg };
   const close = () => { if (dlg.open) dlg.close(); };
   done.onclick = close;
   dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) close(); });
   dlg.addEventListener('close', () => { // the voice library goes back to its shelf
-    $('#voice-host').append($('#voice-library'), $('#eleven-status'));
+    $('#voice-host').append($('#eleven-status'));
     castBox = null; dlg.remove();
   });
   dlg.showModal();
   $('.cast-name', card).focus();
   $('.cast-name', card).select();
-  fillCastVoices();
   loadElevenVoices();
-}
-/** The voices arrived (or the list changed): fill the open light box's voice list. */
-function fillCastVoices() {
-  if (!castBox) return;
-  const { c, card } = castBox, v = c.voice ||= voiceFrom();
-  const ev = [{ value: '', label: 'Default (from .env)' }, ...(elevenVoices || []).map((x) => ({ value: x.id, label: x.name }))];
-  if (v.elevenVoice && !ev.some((o) => o.value === v.elevenVoice)) ev.push({ value: v.elevenVoice, label: v.elevenVoice.slice(0, 8) + '… (saved ID)' });
-  setOptions($('.v-eleven-sel', card), ev, v.elevenVoice || '');
 }
 function castCard(c, title) {
   const v = c.voice ||= voiceFrom();
@@ -2549,7 +2715,7 @@ function castCard(c, title) {
     <label>Colour <input type="range" class="cast-hue" min="0" max="359" step="1"></label>
     <div class="cast-grid">
       <label class="span2">Puppet <select class="c-kind"></select></label>
-      <label class="v-eleven">ElevenLabs voice <select class="v-eleven-sel"></select></label>
+      <label class="v-eleven">Voice <span class="v-pick-host"></span></label>
       <label class="v-eleven">Model <select class="v-model">
         <option value="">Default (from .env)</option>
         <option value="eleven_turbo_v2_5">Turbo v2.5 · 0.5 credit/char</option>
@@ -2575,7 +2741,11 @@ function castCard(c, title) {
   q('.cast-hue').onchange = () => { renderTimeline(); renderPuppetRows(); };
   q('.cast-name').onchange = () => { renamePuppet(c, q('.cast-name')); title.textContent = c.name; };
   q('.cast-name').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); q('.cast-name').blur(); } };
-  q('.v-eleven-sel').onchange = () => { v.elevenVoice = q('.v-eleven-sel').value; save(); };
+  q('.v-pick-host').appendChild(voicePicker({
+    value: v.elevenVoice || '', title: `${c.name}'s voice: lines use it unless they choose their own`,
+    inherit: () => ({ label: 'Default', id: elevenDefault }),
+    onPick: (id) => { v.elevenVoice = id; save(); renderTimeline(); },
+  }));
   q('.v-model').onchange = () => { v.model = q('.v-model').value; save(); };
   const home = () => { c.home = { spot: q('.h-spot').value, scale: Math.min(3, Math.max(0.2, parseFloat(q('.h-scale').value) || 1)), hidden: q('.h-hidden').checked }; save(); if (!running) actors.get(c.id)?.goHome(); };
   q('.h-spot').onchange = home; q('.h-scale').onchange = home; q('.h-hidden').onchange = home;
@@ -2734,59 +2904,6 @@ function addPuppet(kind) {
   save(); syncActors(); palette.render(); liveUI.refresh(); renderPuppetRows();
   if (scene) addPuppetToScene(c.id); // so it shows up: a puppet is only in the scenes it has been put in
 }
-
-// voice library (ElevenLabs): search, preview, add; or paste an ID
-const libResults = $('#lib-results');
-let libPage = 0;
-async function searchLibrary(more = false) {
-  libPage = more ? libPage + 1 : 0;
-  if (!more) libResults.innerHTML = '<li class="empty">Searching…</li>';
-  const params = new URLSearchParams({ page: libPage });
-  if ($('#lib-search').value.trim()) params.set('search', $('#lib-search').value.trim());
-  if ($('#lib-gender').value) params.set('gender', $('#lib-gender').value);
-  const r = await fetch('/api/voice-library?' + params);
-  const data = await r.json().catch(() => ({}));
-  if (!more) libResults.innerHTML = '';
-  if (!r.ok) {
-    const li = document.createElement('li'); li.className = 'empty';
-    li.textContent = /voices_read|permission/i.test(data.error || '') ? 'This API key lacks the ElevenLabs "Voices" permission (read + write needed to browse and add voices). Paste a voice ID below instead.' : data.error || 'Search failed';
-    libResults.appendChild(li); $('#btn-lib-more').hidden = true; return;
-  }
-  if (!data.voices.length && !more) libResults.innerHTML = '<li class="empty">No voices found</li>';
-  const mine = new Set((elevenVoices || []).map((v) => v.id));
-  for (const v of data.voices) {
-    const li = document.createElement('li');
-    li.innerHTML = `<button class="play" title="Play sample">▶</button><div class="info"><div class="name"></div><div class="meta"></div></div><button class="add"></button>`;
-    $('.name', li).textContent = v.name;
-    $('.meta', li).textContent = [v.gender, v.age, v.accent, v.useCase].filter(Boolean).join(' · ') + (v.description ? ' — ' + v.description : '');
-    const play = $('.play', li); play.disabled = !v.preview; play.onclick = () => playSample(v.preview, play);
-    const add = $('.add', li); add.textContent = mine.has(v.id) ? 'Added' : 'Add'; add.disabled = mine.has(v.id);
-    add.onclick = async () => {
-      add.disabled = true; add.textContent = 'Adding…';
-      const res = await fetch('/api/voices/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerId: v.ownerId, voiceId: v.id, name: v.name }) });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok) { add.textContent = 'Add'; add.disabled = false; $('#eleven-status').textContent = out.error || 'Could not add voice'; return; }
-      add.textContent = 'Added';
-      if (v.preview) previews[out.id] = v.preview;
-      await loadElevenVoices(true);
-      $('#eleven-status').textContent = `Added "${v.name}". Pick it in a puppet's ElevenLabs voice list.`;
-    };
-    libResults.appendChild(li);
-  }
-  $('#btn-lib-more').hidden = !data.hasMore;
-}
-$('#btn-lib-search').onclick = () => searchLibrary();
-$('#lib-search').onkeydown = (e) => { if (e.key === 'Enter') searchLibrary(); };
-$('#btn-lib-more').onclick = () => searchLibrary(true);
-$('#voice-library').ontoggle = (e) => { if (e.target.open && !libResults.children.length) searchLibrary(); };
-$('#btn-custom-voice').onclick = async () => {
-  const id = $('#custom-voice-id').value.trim();
-  if (!/^[A-Za-z0-9]{10,}$/.test(id)) { $('#eleven-status').textContent = 'That does not look like an ElevenLabs voice ID.'; return; }
-  store.set('customVoices', [...customVoices().filter((c) => c.id !== id), { id, name: id.slice(0, 8) + '…' }]);
-  $('#custom-voice-id').value = '';
-  await loadElevenVoices(true);
-  $('#eleven-status').textContent = 'Voice ID added. Pick it in a puppet\'s ElevenLabs voice list.';
-};
 
 // ---- audio: the sound library and the selected track ----
 async function loadSounds() {
