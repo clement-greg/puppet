@@ -1352,6 +1352,8 @@
    * The SVG needs: #rig, #shadow, #head (data-pivot), #eye-l/#eye-r (data-center) with #eye-l-closed/#eye-r-closed,
    * #brow-l/#brow-r (data-center), #mouth-rest and other #mouth-NAME frames, #arm-l/#arm-r/#leg-l/#leg-r (data-pivot,
    * data-tip). l/r are the viewer's left and right. data-unit on the <svg>: its units per Edgar unit.
+   * Optional on an arm: data-rest="a b" (its resting pose, when it isn't the one drawn), data-behind-below="a" (its
+   * #arm-?-front part goes behind #torso while the arm hangs) and data-trim-below="a" (its .rest-trim parts only then).
    */
   // ---------------------------------------------------------------------------
   // Cut-out puppets (Bill): their own way of doing the gestures that need elbows.
@@ -1461,9 +1463,22 @@
           Object.assign(L, {
             front: $('arm-' + k + '-front'), fore: $('forearm-' + k), hand: $('hand-' + k), elbow, wrist,
             upRest: out(piv, elbow), b0: out(elbow, wrist) - out(piv, elbow),
-            outRest: [CutoutPuppet._out(L.edgarRest, right), out(piv, wrist)],
           });
-          L.ang = { a: L.upRest, b: L.b0, h: 0 };
+          // the resting pose: as drawn, or data-rest="a b" on the arm (upper arm and elbow bend, as in CUT_POSES)
+          const [ra, rb] = (g.getAttribute('data-rest') || '').trim().split(/[\s,]+/).map(Number);
+          L.restA = Number.isFinite(ra) ? ra : L.upRest;
+          L.restB = Number.isFinite(rb) ? rb : L.b0;
+          const l1 = dist(piv, elbow), l2 = dist(elbow, wrist), rad = Math.PI / 180;
+          const hand = [l1 * Math.cos(L.restA * rad) + l2 * Math.cos((L.restA + L.restB) * rad), l1 * Math.sin(L.restA * rad) + l2 * Math.sin((L.restA + L.restB) * rad)];
+          L.outRest = [CutoutPuppet._out(L.edgarRest, right), CutoutPuppet._out(Math.atan2(hand[1], hand[0]) / rad, false)]; // Edgar's rest, and where this hand rests
+          L.ang = { a: L.restA, b: L.restB, h: 0 };
+          // data-behind-below="a" (with a #arm-?-front part): while the upper arm hangs lower than that, the forearm and hand
+          // go behind the torso (a body turned a little away); raised, they come back in front of it for the gestures
+          const behind = parseFloat(g.getAttribute('data-behind-below'));
+          // data-trim-below="a": the .rest-trim parts of the arm (a clip and the outline along it, for the way it hangs) only while the upper arm is lower than that
+          const trim = parseFloat(g.getAttribute('data-trim-below'));
+          if (Number.isFinite(trim)) L.trim = { below: trim, on: null, els: [...g.querySelectorAll('.rest-trim')].map((el) => ({ el, clip: el.getAttribute('clip-path') })) };
+          if (L.front && $('torso') && Number.isFinite(behind)) Object.assign(L, { behindBelow: behind, torso: $('torso'), frontParent: L.front.parentNode, frontNext: L.front.nextSibling, isBack: false });
           // extra hand shapes, if the art has them (hand-l-fist, hand-l-point)
           const shapes = { open: $(`hand-${k}-open`), fist: $(`hand-${k}-fist`), point: $(`hand-${k}-point`) };
           if (shapes.fist || shapes.point) L.shapes = shapes; // no 'bird' drawn: it shows 'point'
@@ -1541,9 +1556,9 @@
     /** Joint angles this limb should head for: given directly by a cut-out pose, else worked out from Edgar's numbers. */
     _limbAim(L, tgt, top) {
       if (L.arm) {
-        if (top && top.a != null) return { a: top.a, b: top.b ?? L.b0, h: top.h ?? 0 };
+        if (top && top.a != null) return { a: top.a, b: top.b ?? L.restB, h: top.h ?? 0 };
         // Edgar's shoulder→wrist direction, as an outward angle, mapped onto this arm: his rest → its rest;
-        // straight down, across, up and just past up stay put. The arm keeps its own resting bend.
+        // straight down, across, up and just past up stay put. The arm keeps its resting bend.
         const w = tgt.w || L.rest.w;
         const o = CutoutPuppet._out(Math.atan2(w[1] - L.s[1], w[0] - L.s[0]) * 180 / Math.PI, L.right);
         const [eR, oR] = L.outRest;
@@ -1553,7 +1568,7 @@
           const [x0, y0] = map[i], [x1, y1] = map[i + 1];
           if (o >= x0 && o <= x1) { out = y0 + (y1 - y0) * (o - x0) / (x1 - x0 || 1); break; }
         }
-        return { a: L.upRest + out - oR, b: L.b0, h: 0 };
+        return { a: L.restA + out - oR, b: L.restB, h: 0 };
       }
       if (top && (top.turn != null || top.lift != null || top.foot != null)) return { turn: top.turn ?? 0, lift: top.lift ?? 0, foot: top.foot ?? 0 };
       // leg: swing by the change in Edgar's hip→ankle direction; a shorter leg (knee up) lifts the foot
@@ -1582,6 +1597,23 @@
         L.front?.setAttribute('transform', up);
         L.fore?.setAttribute('transform', r((A.b - L.b0) * sg, L.elbow));
         L.hand?.setAttribute('transform', r(A.h * sg, L.wrist));
+        if (L.trim) {
+          const T = L.trim, on = A.a < T.below + (T.on ? 2 : -2);
+          if (on !== T.on) {
+            T.on = on;
+            for (const { el, clip } of T.els) {
+              if (clip) { if (on) el.setAttribute('clip-path', clip); else el.removeAttribute('clip-path'); }
+              else el.style.display = on ? '' : 'none';
+            }
+          }
+        }
+        if (L.behindBelow != null) {
+          const back = A.a < L.behindBelow + (L.isBack ? 2 : -2); // (a little give, so it doesn't flicker at the line)
+          if (back !== L.isBack) {
+            L.isBack = back;
+            if (back) L.torso.before(L.front); else L.frontParent.insertBefore(L.front, L.frontNext);
+          }
+        }
       } else {
         L.g.setAttribute('transform', `translate(0 ${(-A.lift).toFixed(2)}) ${r(A.turn, L.piv)}`);
         L.foot?.setAttribute('transform', r(A.foot, L.heel));
