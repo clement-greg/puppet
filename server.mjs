@@ -15,6 +15,12 @@
 //   Art is SVG, PNG, JPEG, WebP, GIF or a video (MP4, WebM, MOV): a stage background is just art at the back.
 // POST /api/art/migrate-backgrounds → { "<old background name>": { name, file } }   moves backgrounds/ into art/ (also done at startup)
 // GET  /api/tts/cache  → { entries, bytes, hits, misses, charsSaved }   DELETE clears it
+// Puppet packages (see puppet-package.mjs and docs/PUPPET_PACKAGE.md): installed puppets are puppets/<id>/{puppet.json, puppet.svg, README.md?, preview.png?}
+// GET  /api/puppets            → [{ id, name, about, rig, defaults, url, … }]
+// POST /api/puppets[?replace=1] (a .puppet zip, or JSON { manifest, svg, readme? }) installs one → { puppet, warnings }; 422 { error, problems, warnings }; 409 { exists }
+// POST /api/puppets/check      (the same body) → { ok, manifest, problems, warnings }: checks a package without installing it
+// POST /api/puppets/export     JSON { manifest, svg? } → a .puppet file: an installed puppet (by manifest.id) with the manifest's fields changed, or a drawing sent along (Edgar)
+// GET  /api/puppets/<id>/export → its .puppet file    GET /api/puppets/starter → the starter puppet (docs/puppet-starter)    DELETE /api/puppets/<id>
 //   Every synthesized line is kept in .tts-cache/, so replays cost no credits.
 //
 // Uses ElevenLabs' /with-timestamps endpoint: along with the mp3 it returns the
@@ -27,6 +33,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { unzip, checkPackage, createLibrary, packFiles } from './puppet-package.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -166,7 +173,7 @@ async function synthesize(text, voiceStr, modelStr) {
 }
 
 // ---- static files ----
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.md': 'text/markdown', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac' };
 function serveStatic(req, res) {
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   const file = path.normalize(path.join(ROOT, url === '/' ? 'index.html' : url));
@@ -188,7 +195,7 @@ function serveStatic(req, res) {
       return;
     }
     // uploaded SVG art: never run anything in it, even when opened directly
-    const inArt = rel.split(path.sep)[0] === 'art';
+    const inArt = ['art', 'puppets'].includes(rel.split(path.sep)[0]); // (puppets can be imported from anywhere too)
     const lock = inArt ? { 'X-Content-Type-Options': 'nosniff', ...(path.extname(file).toLowerCase() === '.svg' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:" } : {}) } : {};
     res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', ...lock });
     fs.createReadStream(file).pipe(res);
@@ -348,6 +355,7 @@ function storeWrite(key, value) {
 }
 
 // ---- hot reload: watch the page's files and tell open pages ----
+let puppetsQuiet = 0; // until then, changes in puppets/ are the server's own (an import), not edits to reload for
 const BOOT_ID = crypto.randomBytes(6).toString('hex'); // pages reload when this changes, i.e. the server restarted
 const liveClients = new Set();
 if (process.env.LIVE_RELOAD !== '0') {
@@ -365,12 +373,38 @@ if (process.env.LIVE_RELOAD !== '0') {
       }, 120));
     };
     fs.watch(ROOT, onChange(''));
-    if (fs.existsSync(path.join(ROOT, 'puppets'))) fs.watch(path.join(ROOT, 'puppets'), onChange('puppets')); // puppet drawings
+    if (fs.existsSync(path.join(ROOT, 'puppets'))) fs.watch(path.join(ROOT, 'puppets'), { recursive: true }, (evt, base) => { if (Date.now() > puppetsQuiet) onChange('puppets')(evt, base); }); // puppet drawings (not while one is being installed: the page loads it itself)
   } catch (e) { console.warn('[live] file watching unavailable:', e.message); }
   setInterval(() => { for (const c of liveClients) c.write(': ping\n\n'); }, 25000).unref();
 }
 
 const json = (res, status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+
+// ---- puppet packages ----
+const PUPPETS_DIR = path.join(ROOT, 'puppets');
+const puppetLib = createLibrary(PUPPETS_DIR);
+async function readRaw(req, max) {
+  const parts = [];
+  let n = 0;
+  for await (const c of req) { n += c.length; if (n > max) throw Object.assign(new Error('That is too large (max 15 MB).'), { status: 413 }); parts.push(c); }
+  return Buffer.concat(parts);
+}
+/** A package from a request body: a zip (.puppet), or JSON { manifest, svg, readme? } (the files of a folder, picked one by one). */
+function packageFrom(buf) {
+  if (buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50) return unzip(buf);
+  let body;
+  try { body = JSON.parse(buf.toString('utf8')); } catch { throw Object.assign(new Error('That is not a puppet package: send a .puppet (zip) file, or puppet.json and puppet.svg.'), { status: 415 }); }
+  const files = new Map();
+  if (body.manifest != null) files.set('puppet.json', Buffer.from(typeof body.manifest === 'string' ? body.manifest : JSON.stringify(body.manifest)));
+  if (typeof body.svg === 'string') files.set('puppet.svg', Buffer.from(body.svg));
+  if (typeof body.readme === 'string') files.set('README.md', Buffer.from(body.readme));
+  return files;
+}
+function sendPackage(res, files, id) {
+  const zipped = packFiles(files);
+  res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${id}.puppet"`, 'Content-Length': zipped.length });
+  res.end(zipped);
+}
 
 http.createServer(async (req, res) => {
   try {
@@ -492,6 +526,37 @@ http.createServer(async (req, res) => {
       console.log(`[audio] deleted ${file}`);
       return json(res, 200, { deleted: file });
     }
+    if (pathname === '/api/puppets' && req.method === 'GET') return json(res, 200, puppetLib.list());
+    if ((pathname === '/api/puppets' || pathname === '/api/puppets/check') && req.method === 'POST') {
+      const pkg = checkPackage(packageFrom(await readRaw(req, 15 * 1024 * 1024)));
+      if (pathname.endsWith('/check')) return json(res, 200, { ok: !pkg.problems.length, manifest: pkg.manifest, problems: pkg.problems, warnings: pkg.warnings });
+      if (pkg.problems.length) return json(res, 422, { error: `That puppet can't be installed: ${pkg.problems.length} problem${pkg.problems.length > 1 ? 's' : ''}.`, problems: pkg.problems, warnings: pkg.warnings });
+      try {
+        puppetsQuiet = Date.now() + 2000;
+        const puppet = puppetLib.install(pkg, { replace: new URL(req.url, 'http://x').searchParams.get('replace') === '1' });
+        console.log(`[puppets] installed ${puppet.id} (${puppet.name})`);
+        return json(res, 200, { puppet, warnings: pkg.warnings });
+      } catch (e) { if (e.exists) return json(res, 409, { error: e.message, exists: e.exists }); throw e; }
+    }
+    if (pathname === '/api/puppets/export' && req.method === 'POST') {
+      const body = JSON.parse((await readRaw(req, 15 * 1024 * 1024)).toString('utf8') || '{}');
+      const id = String(body.from || body.manifest?.id || ''); // from: the installed puppet it is made from (it may get a new id)
+      const files = typeof body.svg === 'string' ? new Map([['puppet.svg', Buffer.from(body.svg)]]) : puppetLib.files(id);
+      const installed = files.has('puppet.json') ? JSON.parse(files.get('puppet.json').toString('utf8')) : {};
+      files.set('puppet.json', Buffer.from(JSON.stringify({ ...installed, ...body.manifest, defaults: { ...installed.defaults, ...body.manifest?.defaults } })));
+      const pkg = checkPackage(files);
+      if (pkg.problems.length) return json(res, 422, { error: 'That puppet can\'t be packed.', problems: pkg.problems });
+      pkg.files.set('puppet.json', Buffer.from(JSON.stringify(pkg.manifest, null, 2) + '\n'));
+      return sendPackage(res, pkg.files, pkg.manifest.id);
+    }
+    if (pathname === '/api/puppets/starter' && req.method === 'GET') {
+      const dir = path.join(ROOT, 'docs', 'puppet-starter'), files = new Map();
+      for (const k of ['puppet.json', 'puppet.svg', 'README.md']) if (fs.existsSync(path.join(dir, k))) files.set(k, fs.readFileSync(path.join(dir, k)));
+      return sendPackage(res, files, 'starter');
+    }
+    const pm = /^\/api\/puppets\/([a-z][a-z0-9-]{1,31})(\/export)?$/.exec(pathname);
+    if (pm && pm[2] && req.method === 'GET') return sendPackage(res, puppetLib.files(pm[1]), pm[1]);
+    if (pm && !pm[2] && req.method === 'DELETE') { puppetsQuiet = Date.now() + 2000; puppetLib.remove(pm[1]); console.log(`[puppets] removed ${pm[1]}`); return json(res, 200, { ok: true }); }
     if (pathname === '/api/art' && req.method === 'GET') return json(res, 200, listArt());
     if (pathname === '/api/art' && req.method === 'POST') {
       // stream to a hidden temp file (videos can be large), then check what it really is

@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "pip",
+  "name": "Pip",
+  "rig": "cutout",
+  "about": "little robot",
+  "description": "The starter puppet: a small, friendly robot with the whole cutout rig (arms that bend at the elbow, hands that point and make fists, feet, eyes, brows and all twelve mouths). Copy it to make a new puppet.",
+  "author": "Edgar",
+  "license": "CC0-1.0",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 0.8,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Bright, quick and cheerful; a little high."
+    }
+  }
+}

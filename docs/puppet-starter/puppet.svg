@@ -1,0 +1,156 @@
+<!-- Pip: the starter puppet. A complete cutout rig, drawn as simply as possible, to copy for a new puppet (see docs/PUPPET_PACKAGE.md).
+     Units: the viewBox is 600 x 760 and the floor is at y = 742. data-unit = 760 / 483 (Edgar's height) ≈ 1.57.
+     Every data-pivot / data-elbow / data-wrist / data-center is "x y" in these same units. l / r are the VIEWER's left and right. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 760" data-rig="cutout" data-unit="1.57" role="img" aria-label="Pip">
+  <defs>
+    <style>
+      .pip-body { fill: #5aa9e6; }
+      .pip-dark { fill: #1d3557; }
+      .pip-line { stroke: #1d3557; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+      .pip-limb { fill: none; stroke: #1d3557; stroke-width: 30; stroke-linecap: round; }
+      .pip-limb-in { fill: none; stroke: #5aa9e6; stroke-width: 18; stroke-linecap: round; }
+      .pip-mouth { fill: #3b1f2b; }
+      .pip-tongue { fill: #e76f8a; }
+      .pip-teeth { fill: #fff; }
+    </style>
+  </defs>
+
+  <!-- #rig: the whole figure. It hops, sways and leans about data-pivot (the middle of the feet, on the floor). -->
+  <g id="rig" data-pivot="300 742">
+    <!-- #shadow: first inside #rig; the rig keeps it on the floor -->
+    <ellipse id="shadow" cx="300" cy="742" rx="150" ry="14" fill="#000" opacity=".15" />
+
+    <!-- legs turn about the hip (data-pivot); the foot inside turns about the ankle -->
+    <g id="leg-l" data-pivot="262 575">
+      <path class="pip-limb" d="M262 575 L258 702" />
+      <path class="pip-limb-in" d="M262 575 L258 702" />
+      <g id="foot-l" data-pivot="258 712">
+        <path class="pip-dark" d="M276 698 H226 A22 22 0 0 0 226 742 H276 A8 8 0 0 0 284 734 V706 A8 8 0 0 0 276 698 Z" />
+      </g>
+    </g>
+    <g id="leg-r" data-pivot="338 575">
+      <path class="pip-limb" d="M338 575 L342 702" />
+      <path class="pip-limb-in" d="M338 575 L342 702" />
+      <g id="foot-r" data-pivot="342 712">
+        <path class="pip-dark" d="M324 698 H374 A22 22 0 0 1 374 742 H324 A8 8 0 0 1 316 734 V706 A8 8 0 0 1 324 698 Z" />
+      </g>
+    </g>
+
+    <!-- the body -->
+    <g id="torso">
+      <rect class="pip-body pip-line" x="205" y="350" width="190" height="240" rx="64" />
+      <rect x="250" y="420" width="100" height="70" rx="14" fill="#e8f3fc" class="pip-line" />
+      <circle cx="278" cy="455" r="9" fill="#f4a261" />
+      <circle cx="322" cy="455" r="9" fill="#2a9d8f" />
+    </g>
+
+    <!-- arms: the whole arm turns about the shoulder (data-pivot), the forearm about the elbow (data-elbow), the hand about the wrist (data-wrist).
+         They are drawn hanging at the sides: that is the resting pose. -->
+    <g id="arm-l" data-pivot="208 380" data-elbow="182 478" data-wrist="176 568">
+      <path class="pip-limb" d="M208 380 L182 478" />
+      <path class="pip-limb-in" d="M208 380 L182 478" />
+      <g id="forearm-l">
+        <path class="pip-limb" d="M182 478 L176 568" />
+        <path class="pip-limb-in" d="M182 478 L176 568" />
+        <g id="hand-l">
+          <g id="hand-l-open">
+            <circle class="pip-body pip-line" cx="176" cy="582" r="20" />
+            <path class="pip-line" fill="none" d="M194 576 L204 566" />
+          </g>
+          <g id="hand-l-fist" style="display:none">
+            <circle class="pip-dark" cx="176" cy="580" r="18" />
+          </g>
+          <g id="hand-l-point" style="display:none">
+            <path class="pip-limb" d="M176 584 L174 620" style="stroke-width:12" />
+            <circle class="pip-body pip-line" cx="176" cy="580" r="16" />
+          </g>
+        </g>
+      </g>
+    </g>
+    <g id="arm-r" data-pivot="392 380" data-elbow="418 478" data-wrist="424 568">
+      <path class="pip-limb" d="M392 380 L418 478" />
+      <path class="pip-limb-in" d="M392 380 L418 478" />
+      <g id="forearm-r">
+        <path class="pip-limb" d="M418 478 L424 568" />
+        <path class="pip-limb-in" d="M418 478 L424 568" />
+        <g id="hand-r">
+          <g id="hand-r-open">
+            <circle class="pip-body pip-line" cx="424" cy="582" r="20" />
+            <path class="pip-line" fill="none" d="M406 576 L396 566" />
+          </g>
+          <g id="hand-r-fist" style="display:none">
+            <circle class="pip-dark" cx="424" cy="580" r="18" />
+          </g>
+          <g id="hand-r-point" style="display:none">
+            <path class="pip-limb" d="M424 584 L426 620" style="stroke-width:12" />
+            <circle class="pip-body pip-line" cx="424" cy="580" r="16" />
+          </g>
+        </g>
+      </g>
+    </g>
+
+    <!-- the head nods and tilts about the neck (data-pivot); the eyes, brows and mouth are inside it -->
+    <g id="head" data-pivot="300 352">
+      <rect class="pip-dark" x="282" y="326" width="36" height="32" rx="6" />
+      <path class="pip-line" d="M300 120 V92" fill="none" />
+      <circle cx="300" cy="82" r="13" fill="#e63946" class="pip-line" />
+      <rect class="pip-body pip-line" x="175" y="118" width="250" height="230" rx="92" />
+      <circle cx="222" cy="272" r="16" fill="#f4a3b4" opacity=".7" />
+      <circle cx="378" cy="272" r="16" fill="#f4a3b4" opacity=".7" />
+
+      <!-- eyes: the group moves (gaze) and squashes (blinks) about data-center; the -closed part shows instead while it is shut -->
+      <g id="eye-l" data-center="255 220">
+        <ellipse cx="255" cy="220" rx="26" ry="30" fill="#fff" class="pip-line" />
+        <circle cx="255" cy="226" r="12" class="pip-dark" />
+        <circle cx="260" cy="220" r="4" fill="#fff" />
+      </g>
+      <path id="eye-l-closed" class="pip-line" fill="none" d="M231 224 Q255 240 279 224" style="display:none" />
+      <g id="eye-r" data-center="345 220">
+        <ellipse cx="345" cy="220" rx="26" ry="30" fill="#fff" class="pip-line" />
+        <circle cx="345" cy="226" r="12" class="pip-dark" />
+        <circle cx="350" cy="220" r="4" fill="#fff" />
+      </g>
+      <path id="eye-r-closed" class="pip-line" fill="none" d="M321 224 Q345 240 369 224" style="display:none" />
+
+      <!-- brows: they rise, fall and turn about data-center with the expression -->
+      <g id="brow-l" data-center="255 174"><path class="pip-line" fill="none" d="M232 178 Q255 166 278 176" style="stroke-width:8" /></g>
+      <g id="brow-r" data-center="345 174"><path class="pip-line" fill="none" d="M322 176 Q345 166 368 178" style="stroke-width:8" /></g>
+
+      <!-- the mouth: one frame shows at a time. #mouth-rest shows at first; every other frame starts hidden. -->
+      <g id="mouth">
+        <g id="mouth-rest"><path class="pip-line" fill="none" d="M272 290 Q300 304 328 290" /></g>
+        <g id="mouth-small" display="none"><ellipse class="pip-mouth" cx="300" cy="294" rx="12" ry="7" /></g>
+        <g id="mouth-AH" display="none">
+          <path class="pip-mouth" d="M268 282 Q300 278 332 282 Q330 324 300 326 Q270 324 268 282 Z" />
+          <ellipse class="pip-tongue" cx="300" cy="314" rx="14" ry="7" />
+        </g>
+        <g id="mouth-OH" display="none">
+          <ellipse class="pip-mouth" cx="300" cy="298" rx="18" ry="22" />
+          <ellipse class="pip-tongue" cx="300" cy="312" rx="10" ry="5" />
+        </g>
+        <g id="mouth-OO" display="none"><ellipse class="pip-mouth" cx="300" cy="296" rx="10" ry="12" /></g>
+        <g id="mouth-EE" display="none">
+          <rect class="pip-mouth" x="268" y="284" width="64" height="18" rx="9" />
+          <rect class="pip-teeth" x="274" y="285" width="52" height="7" rx="3" />
+        </g>
+        <g id="mouth-FV" display="none">
+          <path class="pip-line" fill="none" d="M272 294 Q300 290 328 294" />
+          <rect class="pip-teeth" x="287" y="284" width="26" height="9" rx="2" />
+        </g>
+        <g id="mouth-laugh" display="none">
+          <path class="pip-mouth" d="M262 282 H338 Q336 330 300 332 Q264 330 262 282 Z" />
+          <rect class="pip-teeth" x="270" y="283" width="60" height="9" rx="3" />
+          <ellipse class="pip-tongue" cx="300" cy="318" rx="16" ry="8" />
+        </g>
+        <g id="mouth-frown" display="none"><path class="pip-line" fill="none" d="M274 302 Q300 284 326 302" /></g>
+        <g id="mouth-pout" display="none"><ellipse cx="300" cy="294" rx="10" ry="9" fill="#c75b7a" class="pip-line" /></g>
+        <g id="mouth-grimace" display="none">
+          <rect class="pip-mouth" x="264" y="282" width="72" height="24" rx="6" />
+          <rect class="pip-teeth" x="268" y="285" width="64" height="18" rx="3" />
+          <path class="pip-line" fill="none" d="M268 294 H332 M284 285 V303 M300 285 V303 M316 285 V303" style="stroke-width:3" />
+        </g>
+        <g id="mouth-grin" display="none"><path class="pip-teeth pip-line" d="M264 284 Q300 320 336 284 Z" /></g>
+      </g>
+    </g>
+  </g>
+</svg>

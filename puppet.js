@@ -561,7 +561,7 @@
      * opts: { voice, model, endpoint='/api/tts', fallback=true (act it out silently on failure), rate (for the silent fallback) }
      */
     async speakElevenLabs(text, opts = {}) {
-      this.stop();
+      this.stop({ keepActions: opts.keepActions });
       const token = (this._speechToken = {});
       const endpoint = opts.endpoint || this.opts.ttsEndpoint || '/api/tts';
       const fetchChunk = async (raw, base) => {
@@ -675,7 +675,7 @@
 
     /** Animate speech for text without audio (or with your own separately-timed audio). */
     mime(text, opts = {}) {
-      this.stop();
+      this.stop({ keepActions: opts.keepActions });
       const rate = opts.rate ?? 1;
       const dur = (tl) => tl.reduce((a, it) => a + it.duration, 0);
       const items = [], timers = [];
@@ -874,12 +874,13 @@
       return this._holds ? new Promise((r) => (this._holdWaiters = [...(this._holdWaiters || []), r])) : Promise.resolve();
     }
 
-    stop() {
+    /** Stop speaking and the actions its [tags] started. opts.keepActions: only the speech (actions started by act() carry on). */
+    stop(opts = {}) {
       this._speechToken = null;
       const v = this._visemeStop; this._visemeStop = null; v?.();
       this.holdMouth(null); // a [mouthXX] hold ends with the speech
       this._queue = null;
-      this._tagQueue = []; this._tagGesture = null; this._wordSince = false;
+      if (!opts.keepActions) { this._tagQueue = []; this._tagGesture = null; this._wordSince = false; this._actToken = null; }
       if (this._track?.audio) this._track.audio.pause();
       this._track?.onStop?.();
       this._track = null;
@@ -1045,6 +1046,22 @@
         const q = this._tagQueue || [];
         while (q.length) { const [p, n, a] = q.shift(); this._startTag(p, n, a); if (this._tagGesture) break; }
       });
+    }
+    /**
+     * Do the [actions] in text (it has no words) without stopping what the puppet is saying: it starts now (cutting off
+     * an action still running), actions back to back play one after another as in speech, [pause n] waits.
+     * Resolves true when they are done, false when stop() or another act() came first.
+     */
+    async act(text) {
+      const tok = (this._actToken = {});
+      this._tagQueue = []; this._tagGesture = null; this._wordSince = true; // (the first one starts now)
+      for (const seg of splitPauses(String(text))) {
+        if (this._actToken !== tok) return false;
+        if (seg.pause) { await this.actionsDone(); await new Promise((r) => setTimeout(r, seg.pause * 1000)); this._wordSince = true; continue; }
+        for (const tg of parseTags(seg.text).tags) this._fireTag(null, tg.name, tg.arg);
+      }
+      await this.actionsDone();
+      return this._actToken === tok;
     }
     /** Resolves when the gestures started by tags (and any waiting their turn) have finished, or on stop(). */
     actionsDone() {
@@ -1346,12 +1363,12 @@
   }
 
   /**
-   * A cut-out puppet (puppets/bill.svg): rigid parts that turn about pivots, instead of Edgar's bendable limbs.
+   * A cut-out puppet (puppets/bill/puppet.svg, docs/puppet-starter/puppet.svg): rigid parts that turn about pivots, instead of Edgar's bendable limbs.
    * It reuses everything else: speech, lip sync, tags, gestures, poses. Gestures are written for Edgar, so each
    * limb's pose (Edgar's elbow and wrist) becomes the angle of the whole arm or leg here.
    * The SVG needs: #rig, #shadow, #head (data-pivot), #eye-l/#eye-r (data-center) with #eye-l-closed/#eye-r-closed,
-   * #brow-l/#brow-r (data-center), #mouth-rest and other #mouth-NAME frames, #arm-l/#arm-r/#leg-l/#leg-r (data-pivot,
-   * data-tip). l/r are the viewer's left and right. data-unit on the <svg>: its units per Edgar unit.
+   * #brow-l/#brow-r (data-center), #mouth-rest and other #mouth-NAME frames, #arm-l/#arm-r (data-pivot, data-elbow,
+   * data-wrist), #leg-l/#leg-r (data-pivot). The whole contract, checked on import, is docs/PUPPET_PACKAGE.md. l/r are the viewer's left and right. data-unit on the <svg>: its units per Edgar unit.
    * Optional on an arm: data-rest="a b" (its resting pose, when it isn't the one drawn), data-behind-below="a" (its
    * #arm-?-front part goes behind #torso while the arm hangs) and data-trim-below="a" (its .rest-trim parts only then).
    */
@@ -1360,7 +1377,7 @@
   // Arms are joint angles measured outward from the body, the same for both sides:
   //   a = upper arm (90 hangs down, 180 straight out sideways, 270 straight up),
   //   b = elbow bend added to that for the forearm (negative folds it in across the body),
-  //   h = hand turn at the wrist.   Legs: turn° about the hip, lift (knee up, art units), foot° (+ lifts the toe).
+  //   h = hand turn at the wrist.   Legs: turn° about the hip, lift (knee up, in Edgar units: times data-unit in the drawing), foot° (+ lifts the toe).
   // Each takes Edgar's pose for the same moment (p) and keeps its face, body and timing.
   // ---------------------------------------------------------------------------
   const arm = (a, b = 0, h = 0) => ({ a, b, h });
@@ -1412,7 +1429,7 @@
       const s = wave(t, 1.1), a = pos(s), b = pos(-s);
       return {
         ...p,
-        legL: { lift: 120 * a, foot: 6 * a }, legR: { lift: 120 * b, foot: 6 * b },
+        legL: { lift: 26 * a, foot: 6 * a }, legR: { lift: 26 * b, foot: 6 * b },
         armL: arm(122 - 14 * s, 18 + 22 * b), armR: arm(122 + 14 * s, 4 + 22 * a),
       };
     },
@@ -1422,8 +1439,8 @@
       return { ...p, armL: arm(132 + 96 * a, 14 + 56 * a, 20 * a), armR: arm(128 + 96 * b, 4 + 56 * b, 20 * b) };
     },
     // a kick swings the leg out with the knee up a little (all the way to level shows the top of the trouser leg)
-    kick: (t, d, p) => { const a = Math.sin(Math.PI * t / d); return { ...p, legR: { turn: -62 * a, lift: 55 * a, foot: 15 * a }, armR: arm(150 * a + 128 * (1 - a), 4), armL: arm(150 * a + 132 * (1 - a), 14) }; },
-    kickLeft: (t, d, p) => { const a = Math.sin(Math.PI * t / d); return { ...p, legL: { turn: 62 * a, lift: 55 * a, foot: -10 * a }, armR: arm(150 * a + 128 * (1 - a), 4), armL: arm(150 * a + 132 * (1 - a), 14) }; },
+    kick: (t, d, p) => { const a = Math.sin(Math.PI * t / d); return { ...p, legR: { turn: -62 * a, lift: 12 * a, foot: 15 * a }, armR: arm(150 * a + 128 * (1 - a), 4), armL: arm(150 * a + 132 * (1 - a), 14) }; },
+    kickLeft: (t, d, p) => { const a = Math.sin(Math.PI * t / d); return { ...p, legL: { turn: 62 * a, lift: 12 * a, foot: -10 * a }, armR: arm(150 * a + 128 * (1 - a), 4), armL: arm(150 * a + 132 * (1 - a), 14) }; },
   };
 
   class CutoutPuppet extends EdgarPuppet {
@@ -1570,7 +1587,7 @@
         }
         return { a: L.restA + out - oR, b: L.restB, h: 0 };
       }
-      if (top && (top.turn != null || top.lift != null || top.foot != null)) return { turn: top.turn ?? 0, lift: top.lift ?? 0, foot: top.foot ?? 0 };
+      if (top && (top.turn != null || top.lift != null || top.foot != null)) return { turn: top.turn ?? 0, lift: (top.lift ?? 0) * this.unit, foot: top.foot ?? 0 };
       // leg: swing by the change in Edgar's hip→ankle direction; a shorter leg (knee up) lifts the foot
       const w = tgt.w || L.rest.w;
       let turn = Math.atan2(w[1] - L.s[1], w[0] - L.s[0]) * 180 / Math.PI - L.edgarRest;

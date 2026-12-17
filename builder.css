@@ -621,6 +621,8 @@ body.presenting .stage-frame:hover { cursor: default; }
 .tl-key.sel { background: #fff; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .tl-key.beyond { opacity: .35; }
 .tl-key:active { cursor: grabbing; }
+.tl-marquee { position: absolute; z-index: 5; pointer-events: none; border: 1px solid var(--accent); background: rgba(236, 124, 35, .12); border-radius: 2px; }
+.tl-ptrack { cursor: crosshair; touch-action: none; }
 .tl-seg { position: absolute; top: 50%; height: 4px; margin-top: -2px; background: rgba(236, 124, 35, .25); border-radius: 2px; pointer-events: none; }
 .tl-seg.hold { background: repeating-linear-gradient(90deg, rgba(236, 124, 35, .45) 0 4px, transparent 4px 7px); height: 2px; margin-top: -1px; }
 .tl-seg.sel { background: rgba(236, 124, 35, .6); }
@@ -677,3 +679,35 @@ fieldset.art-props { padding: 8px 10px; }
 .composer:not(.vert) .composer-main { flex-direction: row; }
 .composer:not(.vert) .scene-config { width: min(420px, 46%); max-height: none; border-top: 0; border-left: 1px solid var(--line); }
 .composer:not(.vert) .scene-config.folded { width: auto; min-width: 150px; }
+
+/* a puppet's lines and actions on the timeline: one row each, a clip per line or set of actions */
+.tl-clipname { justify-content: space-between; padding-right: 8px; }
+.tl-cliplabel { color: var(--muted); }
+.tl-addclip { flex: none; border: 0; background: none; color: var(--muted); padding: 0 6px; font-size: 14px; line-height: 1; opacity: 0; }
+.tl-clipname:hover .tl-addclip { opacity: 1; }
+.tl-addclip:hover { color: var(--accent); }
+.tl-clipname.locked .tl-addclip { display: none; }
+.tl-ctrack { padding-left: 0; }
+.tl-ctrack.tag-drop { box-shadow: inset 0 0 0 2px var(--accent); }
+.tl-clip { position: absolute; top: 3px; bottom: 3px; box-sizing: border-box; border-radius: 4px; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 11px; line-height: 18px; cursor: grab; touch-action: none; z-index: 1;
+  background: color-mix(in srgb, var(--bar, #e8833a) 22%, #fff); border: 1px solid color-mix(in srgb, var(--bar, #e8833a) 70%, #000); color: #3a2410; }
+.tl-clip.act { border-radius: 9px; background: color-mix(in srgb, var(--bar, #e8833a) 10%, #fff); border-style: solid; }
+.tl-clip.est { border-style: dashed; }
+.tl-clip.sel { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); z-index: 3; }
+.tl-clip.off { opacity: .4; }
+.tl-clip.dragging, .tl-clip:active { cursor: grabbing; }
+.tl-clip-label { pointer-events: none; }
+.tl-clip-over { position: absolute; top: 50%; height: 4px; margin-top: -2px; background: #d33a2c; border-radius: 0 3px 3px 0; z-index: 2; }
+.tl-track.locked .tl-clip { cursor: default; }
+
+/* the Script panel with no clip selected: the puppet's clips in time order */
+.clip-list { display: flex; flex-direction: column; gap: 2px; padding: 8px; overflow: auto; }
+.clip-add { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.clip-list .hint { margin: 2px 0 6px; }
+.clip-row { display: flex; align-items: baseline; gap: 8px; text-align: left; border: 0; background: none; padding: 4px 6px; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; }
+.clip-row:hover { background: #fff3e6; }
+.clip-row.off { opacity: .5; }
+.clip-at { flex: none; width: 46px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+.clip-ic { flex: none; }
+.clip-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
