@@ -122,6 +122,7 @@
           <span class="h-note">click or drag into the scene or onto the timeline</span>
           <span class="spacer"></span>
           <button id="btn-add-text" class="small" title="Put words on the stage: a title, a caption, a sign. Move, size, turn and fade it like art, and keyframe it on the timeline.">+ Text</button>
+          <button id="btn-add-chart" class="small" title="Put a chart on the stage: bar, stacked bar, line, pie or doughnut, flat or 3D. It grows in when the scene plays">+ Chart ▾</button>
           <button id="btn-add-shape" class="small" title="Put a shape on the stage: a rectangle, ellipse, star, heart, arrow or speech bubble">+ Shape ▾</button>
           <button id="btn-art-upload" class="small">Upload art…</button>
           <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov" multiple hidden />
@@ -136,28 +137,6 @@
     <div class="insp-body" data-tab="live">
       <p class="hint" style="margin-top:0">Try things on the preview straight away; nothing here is saved into a scene.</p>
       <label>Puppet <select id="live-puppet"></select></label>
-      <h4>Stage</h4>
-      <div class="stage-ctl">
-        <div id="stage-grid" class="stage-grid" aria-label="Move the puppet"></div>
-        <div class="stage-side">
-          <label>Transition
-            <select id="stage-how">
-              <option value="walk">Walk</option>
-              <option value="poof">Puff of smoke</option>
-              <option value="fade">Fade</option>
-              <option value="beam">Transporter beam</option>
-              <option value="instant">Instant</option>
-            </select>
-          </label>
-          <label>Size <span id="stage-scale-out"></span><input id="stage-scale" type="range" min="0.3" max="2" step="0.05" value="1" /></label>
-          <div class="row wrap">
-            <button id="btn-stage-vanish">Vanish</button>
-            <button id="btn-stage-appear">Appear</button>
-          </div>
-        </div>
-      </div>
-      <label class="check"><input type="checkbox" id="stage-beam-sound" checked /> Transporter sound</label>
-      <label class="check" title="Teleport, poof, fade, vanish and appear pause the speech until the puppet is back"><input type="checkbox" id="stage-wait" /> Wait for effects before talking</label>
       <h4>Expression</h4>
       <div class="row wrap" id="expressions"></div>
       <h4>Eyes</h4>
@@ -212,6 +191,14 @@
       </div>
       <div class="sc-cfg-body" id="sc-cfg-body">
         <div id="scene-cfg">
+          <h4>Transition into this scene</h4>
+          <div class="sc-trans-pick" id="sc-trans-pick" role="radiogroup" aria-label="Transition into this scene"></div>
+          <div class="row wrap sc-trans-opts" id="sc-trans-opts">
+            <select id="sc-trans-dir" title="Where the new scene comes from"></select>
+            <label title="How long the transition takes, in seconds">Duration <input type="number" id="sc-trans-dur" min="0.1" max="10" step="0.1"> s</label>
+            <button type="button" class="small" id="sc-trans-play" title="See it on the stage, coming in from the scene before (from black for the first scene)">▶ Preview</button>
+            <button type="button" class="small" id="sc-trans-all" title="Give every scene this transition">Apply to all</button>
+          </div>
           <h4>Advance to the next scene</h4>
           <div class="trigger-pick" id="trigger-pick">
             <label class="radio"><input type="radio" name="trigger" value="auto"> <b>Automatically</b><span>when this scene finishes</span></label>
