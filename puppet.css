@@ -14,7 +14,8 @@
 .actors { position: absolute; inset: 0; z-index: 1; }
 /* one puppet: the wrapper moves, fades and scales; the SVG inside carries the colour */
 .actor { position: absolute; transform-origin: 50% 50%; will-change: transform; }
-.actor > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.actor-holder { width: 100%; height: 100%; } /* between the wrapper and the svg: the rotation and opacity properties (see app.js) */
+.actor-holder > svg { display: block; width: 100%; height: 100%; overflow: visible; }
 
 /* ---- Rig parts ---- */
 /* Mouth frames */
@@ -44,10 +45,6 @@
   stroke-linecap: round;
   display: none;
 }
-
-/* stage backgrounds: two layers that crossfade */
-.bg-layer { position: absolute; inset: 0; background: center / cover no-repeat; opacity: 0; transition: opacity .6s ease; pointer-events: none; z-index: 0; }
-.bg-layer.on { opacity: 1; }
 
 .smoke { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
 .smoke span { position: absolute; border-radius: 50%; opacity: 0;

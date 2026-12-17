@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- an opened drawing is someone else's file: nothing in it may run or load from elsewhere -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src 'none'">
+<title>Puppet editor – Edgar</title>
+<link rel="stylesheet" href="puppet.css">
+<link rel="stylesheet" href="builder.css">
+<link rel="stylesheet" href="puppet-editor.css">
+</head>
+<body class="pe">
+
+<header class="topbar">
+  <span class="brand">Edgar</span>
+  <span class="pe-title">Puppet editor</span>
+  <button id="pe-open" title="Open an SVG drawing (from Illustrator, Inkscape, Figma, Affinity…) to make a puppet of it. You can also drop one on this page.">Open SVG…</button>
+  <button id="pe-open-installed" title="Change a puppet that is already installed">Open a puppet ▾</button>
+  <button id="pe-undo" class="small" title="Undo (⌘Z)">↶</button>
+  <button id="pe-redo" class="small" title="Redo (⇧⌘Z)">↷</button>
+  <span id="pe-file" class="pe-file"></span>
+  <span class="spacer"></span>
+  <span id="pe-status" class="pe-status"></span>
+  <a class="pe-back" href="/" title="Back to the theatre">Theatre ↗</a>
+</header>
+
+<main class="pe-main">
+  <section class="panel pe-layers">
+    <div class="panel-head"><h2>Layers</h2></div>
+    <div id="pe-tree" class="pe-tree" tabindex="0"></div>
+  </section>
+
+  <section class="panel pe-center">
+    <div id="pe-selbar" class="pe-selbar"></div>
+    <div id="pe-canvas" class="pe-canvas">
+      <div id="pe-empty" class="pe-empty">
+        <p><b>Make a puppet from a drawing.</b></p>
+        <ol>
+          <li><b>Open</b> an SVG of a character standing front-on, arms at its sides, with its parts in separate shapes or layers.</li>
+          <li><b>Tell the editor what each part is:</b> select shapes (here or in Layers), then click a part on the right. Layers with names like “Head”, “Left Arm”, “Blink” or “Ah” are guessed for you.</li>
+          <li><b>Drag the joints</b> (the dots) onto the shoulders, elbows, wrists, hips, ankles and neck.</li>
+          <li><b>Try it</b>, then <b>Save</b> it to the theatre.</li>
+        </ol>
+        <p><button id="pe-open-2" class="primary">Open SVG…</button> <button id="pe-starter">Try it with Pip</button></p>
+      </div>
+      <svg id="pe-overlay" class="pe-overlay" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+    <div class="pe-canvasbar">
+      <button class="small" id="pe-zoom-out" title="Zoom out (⌘-scroll or pinch)">−</button>
+      <button class="small" id="pe-zoom-fit" title="Show the whole drawing">Fit</button>
+      <button class="small" id="pe-zoom-in" title="Zoom in">+</button>
+      <label class="check" title="Show the joints and bones"><input type="checkbox" id="pe-show-joints" checked> Joints</label>
+      <label class="check" title="Colour each shape by the part it belongs to"><input type="checkbox" id="pe-show-parts"> Colour by part</label>
+    </div>
+  </section>
+
+  <section class="panel pe-side">
+    <div class="pe-tabs" role="tablist">
+      <button class="pe-tab active" data-tab="parts">Parts</button>
+      <button class="pe-tab" data-tab="try">Try it</button>
+      <button class="pe-tab" data-tab="save">Save <span id="pe-badge" class="pe-badge"></span></button>
+    </div>
+    <div class="pe-pane" data-pane="parts">
+      <p class="hint pe-howto">Select shapes, then click a part to give them to it. With nothing selected, click a part to see its shapes.</p>
+      <div id="pe-parts"></div>
+    </div>
+    <div class="pe-pane" data-pane="try" hidden>
+      <div class="pe-stage"><div id="pe-test" class="pe-test"></div></div>
+      <div class="row"><input id="pe-say" type="search" value="Hello! I'm a brand new puppet. How do I look?" spellcheck="false"><button id="pe-say-go">▶ Talk</button></div>
+      <h3>Gestures</h3><div id="pe-gestures" class="pe-chips"></div>
+      <h3>Faces</h3><div id="pe-faces" class="pe-chips"></div>
+      <h3>Mouths</h3><div id="pe-mouths" class="pe-chips"></div>
+    </div>
+    <div class="pe-pane" data-pane="save" hidden>
+      <label>Name <input id="m-name" maxlength="40" placeholder="Mittens"></label>
+      <label>Id <input id="m-id" maxlength="32" placeholder="mittens" title="Lower-case letters, digits and dashes. A puppet with the same id is replaced."></label>
+      <label>About <input id="m-about" maxlength="60" placeholder="cat in a space suit" title="A few words, shown in + Add puppet"></label>
+      <label>Description <textarea id="m-description" rows="2" placeholder="Who it is: looks and personality"></textarea></label>
+      <div class="row">
+        <label>Author <input id="m-author" maxlength="80"></label>
+        <label>Size on stage <input id="m-scale" type="number" min="0.2" max="3" step="0.05" value="1"></label>
+      </div>
+      <label>Voice (what it should sound like) <input id="m-voice" maxlength="200" placeholder="Bright and quick"></label>
+      <div class="row wrap pe-savebtns">
+        <button id="pe-install" class="primary" title="Install it in the theatre: it appears in + Add puppet">Save to the theatre</button>
+        <button id="pe-download" title="Download it as a .puppet file">Download .puppet</button>
+        <button id="pe-download-svg" title="Download the rigged drawing (puppet.svg) alone">puppet.svg</button>
+      </div>
+      <h3>Checks</h3>
+      <ul id="pe-checks" class="pe-checks"></ul>
+    </div>
+  </section>
+</main>
+
+<input type="file" id="pe-file-in" accept=".svg,image/svg+xml" hidden>
+<div id="pe-measure" class="pe-measure" aria-hidden="true"></div>
+<dialog id="pe-dialog" class="pe-dialog"><form method="dialog"><h3></h3><p class="pe-dialog-msg"></p><div class="row pe-dialog-btns"></div></form></dialog>
+
+<script src="puppet.js"></script>
+<script type="module" src="puppet-editor.js"></script>
+</body>
+</html>

@@ -18,18 +18,20 @@
   </div>
   <span id="save-status" class="save-status"></span>
   <span class="spacer"></span>
+  <button id="btn-layout" title="Show or hide panels, reset the layout. Drag a panel's title bar to dock it somewhere else.">Layout ▾</button>
   <button id="btn-present-here" title="Present from the selected scene (Shift+F5)">▶ From this scene</button>
   <button id="btn-present" class="primary" title="Present from the beginning (F5)">▶ Present</button>
 </header>
 
-<main class="builder">
-  <!-- ======================= preview + scene editor ======================= -->
-  <section class="work">
+<main class="builder dock" id="dock">
+ <div class="dock-tree" id="dock-tree"></div>
+ <div class="dock-layer" id="dock-layer">
+  <!-- ======================= preview ======================= -->
+  <section class="panel" data-panel="preview">
     <div class="stage-frame" id="stage-frame">
       <div class="stage" id="stage">
-        <div class="bg-layer" id="bg-a"></div><div class="bg-layer" id="bg-b"></div>
         <div class="actors" id="actors"></div>
-        <div class="art-sel" id="art-sel" hidden><span class="art-h art-rot" title="Drag to turn it"></span><span class="art-h art-size" title="Drag to resize"></span></div>
+        <div class="art-sel" id="art-sel" hidden></div><span class="art-h art-rot" id="art-rot" title="Drag to turn it" hidden></span><span class="art-h art-size" id="art-size" title="Drag to resize" hidden></span><span class="art-h art-wrap" id="art-wrap" title="Drag to make the text box wider or narrower: the lines wrap again, the letters keep their size" hidden></span>
         <div class="show-hud" id="show-hud"><span id="hud-pos"></span><span id="hud-wait" class="hud-wait" hidden>click or → for the next scene</span></div>
         <div class="show-end" id="show-end" hidden><div>End of the show</div><small>Click or press Esc to go back</small></div>
       </div>
@@ -38,131 +40,103 @@
       <button id="btn-play-scene" class="primary" title="Play the selected scene in the preview">▶ Play scene</button>
       <button id="btn-play-from" title="Play from the selected scene to the end, with the scene triggers and the audio tracks">⏵ Play from here</button>
       <button id="btn-stop" title="Stop">■ Stop</button>
-      <button id="btn-reset-stage" title="Put every puppet home, clear the background">⟲ Reset stage</button>
+      <button id="btn-reset-stage" title="Put every puppet home, neutral and still">⟲ Reset stage</button>
       <label class="check" title="Act it out without voices: free, and quick to check the timing of actions"><input type="checkbox" id="mime-mode"> Silent rehearsal</label>
       <span class="spacer"></span>
       <span id="tts-cache" class="tts-cache"><span id="tts-last"></span> <span id="tts-cache-info"></span> <a href="#" id="btn-tts-clear">Clear audio cache</a></span>
     </div>
+  </section>
 
-    <div class="scene-editor">
-      <div class="editor-head">
+  <!-- ======================= scene editor ======================= -->
+  <section class="panel" data-panel="timeline">
+    <div class="scene-editor timeline" id="timeline">
+      <div class="editor-head tl-head">
         <span class="scene-num" id="scene-num"></span>
         <input id="scene-name" class="scene-title" type="text" placeholder="Name this scene…" spellcheck="false" autocomplete="off" />
         <span id="scene-trigger-badge" class="trigger-badge"></span>
-        <button id="btn-lane-add" class="small" title="Give another puppet a lane in this scene">+ Puppet</button>
+        <span class="tl-run" title="How long the scene runs. Auto: until its scripts finish (and never before the last in / out time). Or drag the end marker on the ruler.">
+          <label for="tl-duration">Run time</label>
+          <input id="tl-duration" type="number" min="0.5" max="3600" step="0.5"><span>s</span>
+          <label class="check"><input type="checkbox" id="tl-auto"> Auto</label>
+        </span>
+        <span id="tl-timecode" class="tl-timecode" title="Playhead / run time">0:00.0</span>
+        <label class="tl-zoom" title="Zoom the timeline">Zoom <input id="tl-zoom" type="range" min="10" max="240" step="5"></label>
+        <button id="btn-tl-fit" class="small" title="Fit the whole scene in the panel">Fit</button>
+        <button id="btn-tl-lock" class="small" title="Lock or unlock every layer of this scene. A locked layer can be played and selected, but not changed (L locks the selected layer)">🔒 ▾</button>
       </div>
+      <div class="tl-body">
+        <div class="tl-scroll" id="tl-scroll"><div class="tl-grid" id="tl-grid"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= script: the selected layer's script, in and out (or an art piece's properties) ======================= -->
+  <section class="panel script-panel" data-panel="script">
+    <div class="tl-detail" id="tl-detail">
       <div id="lanes" class="lanes"></div>
-      <div id="palette" title="Drag an action into a puppet's lane, or click one to add it at the cursor. Type [ for the full list. A Cast chip [after Name] waits until that puppet finishes what it is doing. Click an action in a lane to change or remove it."></div>
+      <p id="tl-hint" class="hint" hidden></p>
+    </div>
+  </section>
+
+  <!-- ======================= properties: the selected layer's time in the scene, position, scale, rotation and opacity (art: also flip, order) ======================= -->
+  <section class="panel properties-panel" data-panel="properties">
+    <div class="tl-detail">
+      <div id="layer-props"></div>
+      <fieldset id="art-props" class="art-props lock-fs" hidden></fieldset>
+      <p id="props-hint" class="hint" hidden>Select a puppet or a piece of art in the timeline to set when it is on stage, and where, how big, how turned and how solid it is.</p>
+    </div>
+  </section>
+
+  <!-- ======================= actions: the palette of actions to drag or click into the selected puppet's script ======================= -->
+  <section class="panel actions-panel" data-panel="actions">
+    <div id="palette" title="Drag an action into the script, or click one to add it at the cursor. Type [ for the full list. A Cast chip [after Name] waits until that puppet finishes what it is doing. Click an action in the script to change or remove it."></div>
+  </section>
+
+  <!-- ======================= assets: puppets, sounds and art, one list ======================= -->
+  <section class="panel assets" data-panel="assets">
+    <div class="asset-filter"><input type="search" id="asset-filter" placeholder="Filter by name…" spellcheck="false" autocomplete="off"></div>
+    <div class="asset-upload" id="asset-upload" hidden></div>
+    <div class="asset-list" id="asset-list">
+      <section class="asset-group" data-group="puppets">
+        <div class="asset-head">
+          <button class="asset-fold" title="Fold this list"><span>▾</span> Puppets</button>
+          <span class="h-note">click or drag into the scene or onto the timeline</span>
+          <span class="spacer"></span>
+          <button id="btn-cast-add" class="small" title="Add a puppet to the cast">+ Add puppet</button>
+        </div>
+        <ul id="puppet-list" class="asset-rows"></ul>
+      </section>
+      <section class="asset-group" data-group="audio">
+        <div class="asset-head" title="A sound plays as a track under whole scenes, not at a time inside one scene. + Track, or dropping a sound on the timeline, adds one starting at the selected scene; drag the ends of its bar in the Scenes panel to choose which scenes it plays under. Its volume and fades are in the Track tab of the Inspector.">
+          <button class="asset-fold" title="Fold this list"><span>▾</span> Audio</button>
+          <span class="h-note">drag onto the timeline to add a track</span>
+          <span class="spacer"></span>
+          <button id="btn-audio-upload" class="small">Upload sound…</button>
+          <input id="audio-file-in" type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/aac,.mp3,.wav,.ogg,.m4a,.aac" multiple hidden />
+        </div>
+        <ul id="audio-lib" class="asset-rows"></ul>
+      </section>
+      <section class="asset-group" data-group="art">
+        <div class="asset-head" title="Drawings, photos and videos: SVG, PNG, JPEG, WebP, GIF, or an MP4 / WebM / MOV video (it plays muted and looped). A background is just art at the back of the scene: Send to back, and Fill stage in its properties. Click one, or drag it onto the stage or the timeline (where you drop it on the time line is when it comes in), to add it to this scene. On the stage, drag art to move it; the corner handle resizes it and the round handle turns it. Arrow keys nudge it, Delete removes it.">
+          <button class="asset-fold" title="Fold this list"><span>▾</span> Art</button>
+          <span class="h-note">click or drag into the scene or onto the timeline</span>
+          <span class="spacer"></span>
+          <button id="btn-add-text" class="small" title="Put words on the stage: a title, a caption, a sign. Move, size, turn and fade it like art, and keyframe it on the timeline.">+ Text</button>
+          <button id="btn-add-chart" class="small" title="Put a chart on the stage: bar, stacked bar, line, pie or doughnut, flat or 3D. It grows in when the scene plays">+ Chart ▾</button>
+          <button id="btn-add-shape" class="small" title="Put a shape on the stage: a rectangle, ellipse, star, heart, arrow or speech bubble">+ Shape ▾</button>
+          <button id="btn-art-upload" class="small">Upload art…</button>
+          <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov" multiple hidden />
+        </div>
+        <ul id="art-list" class="asset-rows"></ul>
+      </section>
     </div>
   </section>
 
   <!-- ======================= inspector ======================= -->
-  <aside class="inspector">
-    <nav class="insp-tabs" id="insp-tabs">
-      <button data-tab="scene" class="active">Scene</button>
-      <button data-tab="cast">Cast</button>
-      <button data-tab="audio">Audio</button>
-      <button data-tab="bg">Backgrounds</button>
-      <button data-tab="art">Art</button>
-      <button data-tab="live">Live</button>
-    </nav>
-
-    <div class="insp-body" data-tab="scene">
-      <h4>Advance to the next scene</h4>
-      <div class="trigger-pick" id="trigger-pick">
-        <label class="radio"><input type="radio" name="trigger" value="auto"> <b>Automatically</b><span>when this scene finishes</span></label>
-        <label class="radio"><input type="radio" name="trigger" value="delay"> <b>After a delay</b><span><input type="number" id="trigger-delay" min="0" max="600" step="0.5" value="2"> seconds after it finishes</span></label>
-        <label class="radio"><input type="radio" name="trigger" value="click"> <b>On click</b><span>a mouse click, Space or the → key</span></label>
-      </div>
-      <p class="hint">A click or → always moves on, even before the scene finishes; ← goes back a scene. Esc ends the show.</p>
-      <h4>Scene</h4>
-      <div class="row wrap">
-        <button id="btn-scene-dup">Duplicate</button>
-        <button id="btn-scene-del" class="danger-text">Delete scene…</button>
-      </div>
-    </div>
-
-    <div class="insp-body" data-tab="cast" hidden>
-      <div id="cast-list" class="cast-list"></div>
-      <button id="btn-cast-add">+ Add a puppet</button>
-      <details id="voice-library" class="lib">
-        <summary>Find more ElevenLabs voices…</summary>
-        <div class="row">
-          <input id="lib-search" type="search" placeholder="Search the voice library (e.g. deep narrator)">
-          <select id="lib-gender" title="Gender">
-            <option value="">Any</option><option value="male">Male</option><option value="female">Female</option><option value="neutral">Neutral</option>
-          </select>
-          <button id="btn-lib-search">Search</button>
-        </div>
-        <ul id="lib-results" class="lib-results"></ul>
-        <button id="btn-lib-more" hidden>More results</button>
-        <p class="hint">"Add" saves the voice to the ElevenLabs account behind your key (it uses one of its voice slots).</p>
-        <div class="row">
-          <input id="custom-voice-id" placeholder="…or paste a voice ID you already have">
-          <button id="btn-custom-voice">Use</button>
-        </div>
-      </details>
-      <p class="hint" id="eleven-status"></p>
-    </div>
-
-    <div class="insp-body" data-tab="audio" hidden>
-      <div id="track-edit"></div>
-      <h4>Sound library</h4>
-      <ul id="audio-lib" class="lib-results"></ul>
-      <div class="row">
-        <button id="btn-audio-upload">Upload sound files…</button>
-        <input id="audio-file-in" type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/aac,.mp3,.wav,.ogg,.m4a,.aac" multiple hidden />
-      </div>
-      <p class="hint">Add a sound to the composition with "+ Track", then drag the ends of its bar in the composer to choose which scenes it plays under.</p>
-    </div>
-
-    <div class="insp-body" data-tab="bg" hidden>
-      <div id="bg-grid" class="bg-grid"></div>
-      <div class="row">
-        <button id="btn-bg-upload">Upload images or videos…</button>
-        <input id="bg-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov" multiple hidden />
-      </div>
-      <p class="hint">Click one to show it in the preview now. To change the background during a scene, use the Scene tab of the action palette (<code>[bg name]</code>).</p>
-    </div>
-
-    <div class="insp-body" data-tab="art" hidden>
-      <h4>In this scene <span class="h-note">front to back</span></h4>
-      <ul id="art-layers" class="art-layers"></ul>
-      <div id="art-props" class="art-props"></div>
-      <h4>Art library</h4>
-      <div id="art-grid" class="art-grid"></div>
-      <div class="row">
-        <button id="btn-art-upload">Upload art…</button>
-        <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/webp,image/gif" multiple hidden />
-      </div>
-      <p class="hint">SVG drawings (or PNG / WebP / GIF with a transparent background). Click one, or drag it onto the stage, to add it to this scene. On the stage, drag art to move it; the corner handle resizes it and the round handle turns it. Arrow keys nudge it, Delete removes it. ▲ ▼ move a layer in front of or behind the others, puppets included.</p>
-    </div>
-
-    <div class="insp-body" data-tab="live" hidden>
+  <section class="panel inspector" data-panel="inspector">
+    <div class="insp-body" data-tab="live">
       <p class="hint" style="margin-top:0">Try things on the preview straight away; nothing here is saved into a scene.</p>
       <label>Puppet <select id="live-puppet"></select></label>
-      <h4>Stage</h4>
-      <div class="stage-ctl">
-        <div id="stage-grid" class="stage-grid" aria-label="Move the puppet"></div>
-        <div class="stage-side">
-          <label>Transition
-            <select id="stage-how">
-              <option value="walk">Walk</option>
-              <option value="poof">Puff of smoke</option>
-              <option value="fade">Fade</option>
-              <option value="beam">Transporter beam</option>
-              <option value="instant">Instant</option>
-            </select>
-          </label>
-          <label>Size <span id="stage-scale-out"></span><input id="stage-scale" type="range" min="0.3" max="2" step="0.05" value="1" /></label>
-          <div class="row wrap">
-            <button id="btn-stage-vanish">Vanish</button>
-            <button id="btn-stage-appear">Appear</button>
-          </div>
-        </div>
-      </div>
-      <label class="check"><input type="checkbox" id="stage-beam-sound" checked /> Transporter sound</label>
-      <label class="check" title="Teleport, poof, fade, vanish and appear pause the speech until the puppet is back"><input type="checkbox" id="stage-wait" /> Wait for effects before talking</label>
       <h4>Expression</h4>
       <div class="row wrap" id="expressions"></div>
       <h4>Eyes</h4>
@@ -193,23 +167,61 @@
       <label>Audio file <input id="audio-file" type="file" accept="audio/*"></label>
       <div class="row"><button id="btn-mic">Use microphone</button></div>
     </div>
-  </aside>
+  </section>
 
-  <!-- ======================= composer ======================= -->
-  <section class="composer" id="composer">
+  <!-- ======================= scenes + audio tracks ======================= -->
+  <section class="panel composer" data-panel="scenes" id="composer">
     <div class="composer-head">
-      <span class="col-title">Composition</span>
       <button id="btn-scene-add" class="small primary">+ Scene</button>
       <button id="btn-track-add" class="small">+ Track</button>
       <span class="spacer"></span>
       <span class="hint" id="composer-hint">Drag scenes to reorder. Drag the ends of a track to choose the scenes it plays under.</span>
     </div>
+    <div class="composer-main">
     <div class="composer-scroll" id="composer-scroll">
       <div class="scene-row" id="scene-row"></div>
       <div class="track-lanes" id="track-lanes"></div>
     </div>
+    <!-- the selected scene's settings (how the show moves on after it), or the selected audio track's -->
+    <div class="scene-config" id="scene-config">
+      <div class="sc-cfg-head">
+        <button type="button" class="sc-cfg-fold" id="sc-cfg-fold" title="Fold or unfold the settings of the selected scene or track"><span>▾</span> <b id="sc-cfg-title">Selected scene</b></button>
+        <span class="spacer"></span>
+        <button type="button" class="small" id="sc-cfg-back" title="Back to the scene's settings" hidden>✕ Track</button>
+      </div>
+      <div class="sc-cfg-body" id="sc-cfg-body">
+        <div id="scene-cfg">
+          <h4>Transition into this scene</h4>
+          <div class="sc-trans-pick" id="sc-trans-pick" role="radiogroup" aria-label="Transition into this scene"></div>
+          <div class="row wrap sc-trans-opts" id="sc-trans-opts">
+            <select id="sc-trans-dir" title="Where the new scene comes from"></select>
+            <label title="How long the transition takes, in seconds">Duration <input type="number" id="sc-trans-dur" min="0.1" max="10" step="0.1"> s</label>
+            <button type="button" class="small" id="sc-trans-play" title="See it on the stage, coming in from the scene before (from black for the first scene)">▶ Preview</button>
+            <button type="button" class="small" id="sc-trans-all" title="Give every scene this transition">Apply to all</button>
+          </div>
+          <h4>Advance to the next scene</h4>
+          <div class="trigger-pick" id="trigger-pick">
+            <label class="radio"><input type="radio" name="trigger" value="auto"> <b>Automatically</b><span>when this scene finishes</span></label>
+            <label class="radio"><input type="radio" name="trigger" value="delay"> <b>After a delay</b><span><input type="number" id="trigger-delay" min="0" max="600" step="0.5" value="2"> seconds after it finishes</span></label>
+            <label class="radio"><input type="radio" name="trigger" value="click"> <b>On click</b><span>a mouse click, Space or the → key</span></label>
+          </div>
+          <p class="hint">A click or → always moves on, even before the scene finishes; ← goes back a scene. Esc ends the show.</p>
+          <div class="row wrap">
+            <button id="btn-scene-dup">Duplicate scene</button>
+            <button id="btn-scene-del" class="danger-text">Delete scene…</button>
+          </div>
+        </div>
+        <div id="track-edit" hidden></div>
+      </div>
+    </div>
+    </div>
   </section>
+ </div>
 </main>
+
+<div id="voice-host" hidden>
+      <p class="hint" id="eleven-status"></p>
+</div>
 
 <template id="puppet-template">
     <svg class="puppet-svg" xmlns="http://www.w3.org/2000/svg" viewBox="-80 0 556.72 482.97" role="img" aria-label="Edgar the puppet">

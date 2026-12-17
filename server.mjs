@@ -8,12 +8,20 @@
 //
 // POST /api/tts        { text, voice?, model? } → { audio_base64, alignment, normalized_alignment }
 // GET  /api/tts/status → { configured, voiceId, modelId }
-// GET  /api/voices     → voices available to the key (for the picker)
+// GET  /api/voices     → voices available to the key (for the picker): [{ id, name, category, preview, gender, age, accent, useCase, description }]
+// GET  /api/voice-library?search=&gender=&page= → { voices, hasMore }: ElevenLabs' shared library    POST /api/voices/add { ownerId, voiceId, name } adds one to the account
 // GET  /api/store      → { settings, scripts, customVoices }   PUT / PATCH (merge keys) / DELETE /api/store/<key>  (files in data/)
-// GET  /api/backgrounds → [{ name, file, kind, url }]   POST (raw image/video body, ?name=) adds   DELETE /api/backgrounds/<file>
 // GET  /api/audio       → [{ name, file, url }]         POST (raw sound file body, ?name=) adds    DELETE /api/audio/<file>
-// GET  /api/art         → [{ name, file, url, w, h }]   POST (raw SVG or PNG/WebP/GIF body, ?name=) adds   DELETE /api/art/<file>
+// GET  /api/art         → [{ name, file, kind, url, w, h }]   POST (raw SVG, image or video body, ?name=) adds   DELETE /api/art/<file>
+//   Art is SVG, PNG, JPEG, WebP, GIF or a video (MP4, WebM, MOV): a stage background is just art at the back.
+// POST /api/art/migrate-backgrounds → { "<old background name>": { name, file } }   moves backgrounds/ into art/ (also done at startup)
 // GET  /api/tts/cache  → { entries, bytes, hits, misses, charsSaved }   DELETE clears it
+// Puppet packages (see puppet-package.mjs and docs/PUPPET_PACKAGE.md): installed puppets are puppets/<id>/{puppet.json, puppet.svg, README.md?, preview.png?}
+// GET  /api/puppets            → [{ id, name, about, rig, defaults, url, … }]
+// POST /api/puppets[?replace=1] (a .puppet zip, or JSON { manifest, svg, readme? }) installs one → { puppet, warnings }; 422 { error, problems, warnings }; 409 { exists }
+// POST /api/puppets/check      (the same body) → { ok, manifest, problems, warnings }: checks a package without installing it
+// POST /api/puppets/export     JSON { manifest, svg? } → a .puppet file: an installed puppet (by manifest.id) with the manifest's fields changed, or a drawing sent along (Edgar)
+// GET  /api/puppets/<id>/export → its .puppet file    GET /api/puppets/starter → the starter puppet (docs/puppet-starter)    DELETE /api/puppets/<id>
 //   Every synthesized line is kept in .tts-cache/, so replays cost no credits.
 //
 // Uses ElevenLabs' /with-timestamps endpoint: along with the mp3 it returns the
@@ -26,6 +34,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { unzip, checkPackage, createLibrary, packFiles } from './puppet-package.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -165,7 +174,7 @@ async function synthesize(text, voiceStr, modelStr) {
 }
 
 // ---- static files ----
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.md': 'text/markdown', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' };
 function serveStatic(req, res) {
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   const file = path.normalize(path.join(ROOT, url === '/' ? 'index.html' : url));
@@ -187,7 +196,8 @@ function serveStatic(req, res) {
       return;
     }
     // uploaded SVG art: never run anything in it, even when opened directly
-    const lock = path.extname(file).toLowerCase() === '.svg' && rel.split(path.sep)[0] === 'art' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:", 'X-Content-Type-Options': 'nosniff' } : {};
+    const inArt = ['art', 'puppets', 'fonts'].includes(rel.split(path.sep)[0]); // (puppets can be imported from anywhere too)
+    const lock = inArt ? { 'X-Content-Type-Options': 'nosniff', ...(path.extname(file).toLowerCase() === '.svg' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:" } : {}) } : {};
     res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', ...lock });
     fs.createReadStream(file).pipe(res);
   });
@@ -205,10 +215,98 @@ async function readBody(req) {
   for await (const chunk of req) { raw += chunk; if (raw.length > 20000) break; }
   return raw;
 }
-// ---- scene art: vector drawings (and transparent images) placed on the stage, kept in art/ ----
+// ---- fonts for text on the stage, kept in fonts/ (fonts/fonts.json lists them) ----
+// A font from Google Fonts is downloaded here once (its latin and latin-ext files, regular / bold / italic where it has them), so
+// shows work offline and the page never asks Google for anything. Uploaded font files (TTF, OTF, WOFF, WOFF2) go in the same list.
+// fonts.json = [{ family, source: 'google' | 'upload', category?, faces: [{ file, weight, style, range? }] }]
+const FONT_DIR = path.join(ROOT, 'fonts'), FONT_LIST = path.join(FONT_DIR, 'fonts.json');
+const FONT_MAX = 15 * 1024 * 1024;
+const GOOGLE_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'; // (Google sends woff2 to a modern browser)
+const fontFamilyOk = (f) => typeof f === 'string' && /^[A-Za-z0-9][A-Za-z0-9 \-]{0,60}$/.test(f);
+const listFonts = () => { try { const l = JSON.parse(fs.readFileSync(FONT_LIST, 'utf8')); return Array.isArray(l) ? l : []; } catch { return []; } };
+const saveFonts = (l) => { fs.mkdirSync(FONT_DIR, { recursive: true }); fs.writeFileSync(FONT_LIST, JSON.stringify(l, null, 2)); };
+/** What kind of font file this is, by its first bytes (null: not a font). */
+function sniffFont(b) {
+  const tag = b.subarray(0, 4).toString('latin1');
+  if (tag === 'wOF2') return '.woff2';
+  if (tag === 'wOFF') return '.woff';
+  if (tag === 'OTTO') return '.otf';
+  if (tag === '\x00\x01\x00\x00' || tag === 'true') return '.ttf';
+  return null;
+}
+let googleCatalog = null; // [{ family, category, popularity, styles: ['400', '700i', …] }], fetched once
+async function googleFonts() {
+  if (googleCatalog) return googleCatalog;
+  const r = await fetch('https://fonts.google.com/metadata/fonts', { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw Object.assign(new Error(`Google Fonts answered ${r.status}`), { status: 502 });
+  const t = await r.text(), d = JSON.parse(t.slice(t.indexOf('{')));
+  googleCatalog = (d.familyMetadataList || []).filter((f) => fontFamilyOk(f.family) && (f.subsets || []).includes('latin'))
+    .map((f) => ({ family: f.family, category: f.category, popularity: f.popularity, styles: Object.keys(f.fonts || {}) }))
+    .sort((a, b) => a.popularity - b.popularity);
+  return googleCatalog;
+}
+const googleCss = async (query) => {
+  const r = await fetch('https://fonts.googleapis.com/css2?' + query, { headers: { 'User-Agent': GOOGLE_UA }, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw Object.assign(new Error(`Google Fonts answered ${r.status}`), { status: 502 });
+  return r.text();
+};
+const fromGstatic = async (url) => {
+  if (!/^https:\/\/fonts\.gstatic\.com\//.test(url)) throw Object.assign(new Error('Unexpected font address'), { status: 502 });
+  const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw Object.assign(new Error(`Google Fonts answered ${r.status}`), { status: 502 });
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length > FONT_MAX || !sniffFont(buf)) throw Object.assign(new Error('Google Fonts sent something that is not a font'), { status: 502 });
+  return buf;
+};
+/** Download a Google font family into fonts/. */
+async function addGoogleFont(family) {
+  const f = (await googleFonts()).find((x) => x.family === family);
+  if (!f) throw Object.assign(new Error(`There is no Google font called "${family}"`), { status: 404 });
+  const want = ['400', '700', '400i', '700i'].filter((s) => f.styles.includes(s));
+  if (!want.length) want.push(f.styles.includes('400') ? '400' : f.styles[0]);
+  const spec = want.map((s) => `${s.endsWith('i') ? 1 : 0},${parseInt(s, 10)}`).sort().join(';');
+  const css = await googleCss(`family=${encodeURIComponent(family).replace(/%20/g, '+')}:ital,wght@${spec}&display=swap`);
+  const faces = [], slug = fileSlug(family);
+  for (const m of css.matchAll(/\/\*\s*([\w-]+)\s*\*\/\s*@font-face\s*{([^}]*)}/g)) {
+    if (!['latin', 'latin-ext'].includes(m[1])) continue;
+    const body = m[2], url = /url\((https:[^)]+)\)/.exec(body)?.[1];
+    if (!url) continue;
+    const weight = +(/font-weight:\s*(\d+)/.exec(body)?.[1] || 400), style = /font-style:\s*italic/.test(body) ? 'italic' : 'normal';
+    const file = `${slug}-${weight}${style === 'italic' ? 'i' : ''}-${m[1]}.woff2`;
+    fs.mkdirSync(FONT_DIR, { recursive: true });
+    fs.writeFileSync(path.join(FONT_DIR, file), await fromGstatic(url));
+    faces.push({ file, weight, style, range: /unicode-range:\s*([^;]+);/.exec(body)?.[1].trim() });
+  }
+  if (!faces.length) throw Object.assign(new Error(`Google Fonts has no files for "${family}"`), { status: 502 });
+  const list = listFonts().filter((x) => x.family !== family);
+  list.push({ family, source: 'google', category: f.category, faces });
+  saveFonts(list);
+  console.log(`[fonts] added ${family} from Google Fonts (${faces.length} files)`);
+  return list.at(-1);
+}
+const previews = new Map(); // family → woff2 bytes of just its own name, for the font browser
+async function fontPreview(family) {
+  if (previews.has(family)) return previews.get(family);
+  if (!(await googleFonts()).some((x) => x.family === family)) throw Object.assign(new Error('No such font'), { status: 404 });
+  const css = await googleCss(`family=${encodeURIComponent(family).replace(/%20/g, '+')}&text=${encodeURIComponent(family + ' AaBbCc123')}`);
+  const url = /url\((https:[^)]+)\)/.exec(css)?.[1];
+  if (!url) throw Object.assign(new Error('No preview'), { status: 502 });
+  const buf = await fromGstatic(url);
+  if (previews.size > 400) previews.delete(previews.keys().next().value);
+  previews.set(family, buf);
+  return buf;
+}
+
+// ---- scene art: drawings, photos and videos placed on the stage, kept in art/ ----
 const ART_DIR = path.join(ROOT, 'art');
-const ART_EXT = new Set(['.svg', '.png', '.webp', '.gif']);
-const ART_MAX = 10 * 1024 * 1024;
+const ART_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' };
+const ART_VIDEO_EXT = new Set(['.mp4', '.webm', '.mov']);
+const ART_EXT = new Set(['.svg', '.jpeg', ...Object.values(ART_TYPES)]);
+const ART_MAX_SVG = 10 * 1024 * 1024;
+const ART_MAX_IMAGE = 20 * 1024 * 1024;
+const ART_MAX_VIDEO = 300 * 1024 * 1024;
+/** "My Beach (2).JPG" → "my-beach-2": the name of a file in the libraries (and what [show …] / [hide …] call art) */
+const fileSlug = (name) => path.basename(String(name || ''), path.extname(String(name || ''))).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'file';
 /** Width and height an SVG declares (viewBox, else width/height), so the page can keep its proportions. */
 function svgSize(text) {
   const tag = /<svg\b[^>]*>/i.exec(text)?.[0] || '';
@@ -233,41 +331,55 @@ function listArt() {
   return files
     .filter((f) => ART_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'))
     .map((f) => {
-      const st = fs.statSync(path.join(ART_DIR, f));
+      const ext = path.extname(f).toLowerCase(), st = fs.statSync(path.join(ART_DIR, f));
       let size = null;
-      if (path.extname(f).toLowerCase() === '.svg') try { size = svgSize(fs.readFileSync(path.join(ART_DIR, f), 'utf8').slice(0, 4000)); } catch { /* unreadable */ }
-      return { name: bgSlug(f), file: f, url: `/art/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, w: size?.w || null, h: size?.h || null, added: st.mtimeMs };
+      if (ext === '.svg') try { size = svgSize(fs.readFileSync(path.join(ART_DIR, f), 'utf8').slice(0, 4000)); } catch { /* unreadable */ }
+      return { name: fileSlug(f), file: f, kind: ART_VIDEO_EXT.has(ext) ? 'video' : 'image', url: `/art/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, w: size?.w || null, h: size?.h || null, bytes: st.size, added: st.mtimeMs };
     })
     .sort((a, b) => a.added - b.added);
+}
+/** A name for a new file in art/: the slug, or slug-2, slug-3… when it is taken. */
+function freeArtName(base) {
+  const taken = new Set(listArt().map((a) => a.name));
+  let name = base;
+  for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
+  return name;
 }
 
-// ---- stage backgrounds: uploaded images live in backgrounds/ (served as static files) ----
+// ---- backgrounds used to have a library of their own (backgrounds/): they are art now, and move into art/ ----
+// Copied first and checked, and only then is the original removed. art/.bg-moved.json remembers { old name: { name, file } },
+// which is how the page turns the [bg old-name] actions in a show into art.
 const BG_DIR = path.join(ROOT, 'backgrounds');
-const BG_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' };
-const BG_MAX_IMAGE = 20 * 1024 * 1024;
-const BG_MAX_VIDEO = 300 * 1024 * 1024;
-const BG_EXT = new Set(Object.values(BG_TYPES).concat('.jpeg'));
-const BG_VIDEO_EXT = new Set(['.mp4', '.webm', '.mov']);
-/** "My Beach (2).JPG" → "my-beach-2" — also the name used in [bg …] tags */
-const bgSlug = (name) => path.basename(String(name || ''), path.extname(String(name || ''))).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'background';
-function listBackgrounds() {
+const BG_MOVED = path.join(ART_DIR, '.bg-moved.json');
+function migrateBackgrounds() {
+  let moved = {};
+  try { moved = JSON.parse(fs.readFileSync(BG_MOVED, 'utf8')) || {}; } catch { /* none yet */ }
   let files = [];
-  try { files = fs.readdirSync(BG_DIR); } catch { return []; }
-  return files
-    .filter((f) => BG_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'))
-    .map((f) => {
-      const st = fs.statSync(path.join(BG_DIR, f));
-      const kind = BG_VIDEO_EXT.has(path.extname(f).toLowerCase()) ? 'video' : 'image';
-      return { name: bgSlug(f), file: f, kind, url: `/backgrounds/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, bytes: st.size, added: st.mtimeMs };
-    })
-    .sort((a, b) => a.added - b.added);
+  try { files = fs.readdirSync(BG_DIR); } catch { return moved; }
+  files = files.filter((f) => ART_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'));
+  if (!files.length) return moved;
+  fs.mkdirSync(ART_DIR, { recursive: true });
+  for (const f of files) {
+    try {
+      const src = path.join(BG_DIR, f), ext = path.extname(f).toLowerCase();
+      const old = fileSlug(f), name = freeArtName(old), dest = path.join(ART_DIR, name + ext);
+      fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
+      if (fs.statSync(dest).size !== fs.statSync(src).size) { fs.unlinkSync(dest); throw new Error('the copy is not the same size'); }
+      moved[old] = { name, file: name + ext };
+      fs.writeFileSync(BG_MOVED, JSON.stringify(moved, null, 1)); // before the original goes, so a crash can't lose the name
+      fs.unlinkSync(src);
+      console.log(`[art] moved background ${f} into art/${name + ext}`);
+    } catch (e) { console.warn(`[art] could not move background ${f}: ${e.message}`); }
+  }
+  return moved;
 }
+migrateBackgrounds();
 async function readBinary(req, max) {
   const chunks = [];
   let n = 0;
   for await (const c of req) {
     n += c.length;
-    if (n > max) { const e = new Error(`Image is too large (max ${Math.round(max / 1048576)} MB)`); e.status = 413; throw e; }
+    if (n > max) { const e = new Error(`That is too large (max ${Math.round(max / 1048576)} MB)`); e.status = 413; throw e; }
     chunks.push(c);
   }
   return Buffer.concat(chunks);
@@ -278,7 +390,10 @@ function sniffImage(buf) {
   if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
   if (buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   if (buf.length > 6 && buf.toString('ascii', 0, 3) === 'GIF') return 'image/gif';
-  if (buf.length > 12 && buf.toString('ascii', 4, 8) === 'ftyp') return buf.toString('ascii', 8, 12) === 'qt  ' ? 'video/quicktime' : 'video/mp4';
+  if (buf.length > 12 && buf.toString('ascii', 4, 8) === 'ftyp') { // a QuickTime or MP4 video (not a HEIC / AVIF still, which share the box)
+    const brand = buf.toString('ascii', 8, 12);
+    return /^(heic|heix|hevc|hevx|mif1|msf1|avif|avis)$/.test(brand) ? null : brand === 'qt  ' ? 'video/quicktime' : 'video/mp4';
+  }
   if (buf.length > 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm';
   return null;
 }
@@ -294,7 +409,7 @@ function listAudio() {
     .filter((f) => AUDIO_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'))
     .map((f) => {
       const st = fs.statSync(path.join(AUDIO_DIR, f));
-      return { name: bgSlug(f), file: f, url: `/audio/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, bytes: st.size, added: st.mtimeMs };
+      return { name: fileSlug(f), file: f, url: `/audio/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, bytes: st.size, added: st.mtimeMs };
     })
     .sort((a, b) => a.added - b.added);
 }
@@ -323,6 +438,7 @@ function storeWrite(key, value) {
 }
 
 // ---- hot reload: watch the page's files and tell open pages ----
+let puppetsQuiet = 0; // until then, changes in puppets/ are the server's own (an import), not edits to reload for
 const BOOT_ID = crypto.randomBytes(6).toString('hex'); // pages reload when this changes, i.e. the server restarted
 const liveClients = new Set();
 if (process.env.LIVE_RELOAD !== '0') {
@@ -340,12 +456,38 @@ if (process.env.LIVE_RELOAD !== '0') {
       }, 120));
     };
     fs.watch(ROOT, onChange(''));
-    if (fs.existsSync(path.join(ROOT, 'puppets'))) fs.watch(path.join(ROOT, 'puppets'), onChange('puppets')); // puppet drawings
+    if (fs.existsSync(path.join(ROOT, 'puppets'))) fs.watch(path.join(ROOT, 'puppets'), { recursive: true }, (evt, base) => { if (Date.now() > puppetsQuiet) onChange('puppets')(evt, base); }); // puppet drawings (not while one is being installed: the page loads it itself)
   } catch (e) { console.warn('[live] file watching unavailable:', e.message); }
   setInterval(() => { for (const c of liveClients) c.write(': ping\n\n'); }, 25000).unref();
 }
 
 const json = (res, status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+
+// ---- puppet packages ----
+const PUPPETS_DIR = path.join(ROOT, 'puppets');
+const puppetLib = createLibrary(PUPPETS_DIR);
+async function readRaw(req, max) {
+  const parts = [];
+  let n = 0;
+  for await (const c of req) { n += c.length; if (n > max) throw Object.assign(new Error('That is too large (max 15 MB).'), { status: 413 }); parts.push(c); }
+  return Buffer.concat(parts);
+}
+/** A package from a request body: a zip (.puppet), or JSON { manifest, svg, readme? } (the files of a folder, picked one by one). */
+function packageFrom(buf) {
+  if (buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50) return unzip(buf);
+  let body;
+  try { body = JSON.parse(buf.toString('utf8')); } catch { throw Object.assign(new Error('That is not a puppet package: send a .puppet (zip) file, or puppet.json and puppet.svg.'), { status: 415 }); }
+  const files = new Map();
+  if (body.manifest != null) files.set('puppet.json', Buffer.from(typeof body.manifest === 'string' ? body.manifest : JSON.stringify(body.manifest)));
+  if (typeof body.svg === 'string') files.set('puppet.svg', Buffer.from(body.svg));
+  if (typeof body.readme === 'string') files.set('README.md', Buffer.from(body.readme));
+  return files;
+}
+function sendPackage(res, files, id) {
+  const zipped = packFiles(files);
+  res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${id}.puppet"`, 'Content-Length': zipped.length });
+  res.end(zipped);
+}
 
 http.createServer(async (req, res) => {
   try {
@@ -359,14 +501,18 @@ http.createServer(async (req, res) => {
       const r = await eleven('/voices');
       if (!r.ok) return json(res, r.status, { error: await elevenError(r) });
       const { voices = [] } = await r.json();
-      return json(res, 200, voices.map((v) => ({ id: v.voice_id, name: v.name, category: v.category, preview: v.preview_url || null })));
+      return json(res, 200, voices.map((v) => ({
+        id: v.voice_id, name: v.name, category: v.category, preview: v.preview_url || null,
+        gender: v.labels?.gender || '', age: v.labels?.age || '', accent: v.labels?.accent || '', useCase: v.labels?.use_case || '', language: v.labels?.language || v.verified_languages?.[0]?.language || '',
+        description: v.labels?.descriptive || v.labels?.description || v.description || '',
+      })));
     }
     // Search ElevenLabs' shared voice library (read-only, free).
     if (pathname === '/api/voice-library' && req.method === 'GET') {
       if (!API_KEY) return json(res, 503, { error: 'ELEVENLABS_API_KEY is not set' });
       const q = new URL(req.url, 'http://x').searchParams;
       const params = new URLSearchParams({ page_size: '20', page: q.get('page') || '0' });
-      for (const k of ['search', 'gender', 'age', 'accent', 'language', 'use_cases']) if (q.get(k)) params.set(k, q.get(k));
+      for (const k of ['search', 'gender', 'age', 'accent', 'language', 'use_cases', 'category', 'sort']) if (q.get(k)) params.set(k, q.get(k));
       const r = await eleven(`/shared-voices?${params}`);
       if (!r.ok) return json(res, r.status, { error: await elevenError(r) });
       const data = await r.json();
@@ -426,49 +572,6 @@ http.createServer(async (req, res) => {
         return json(res, 200, { deleted: key });
       }
     }
-    if (pathname === '/api/backgrounds' && req.method === 'GET') return json(res, 200, listBackgrounds());
-    if (pathname === '/api/backgrounds' && req.method === 'POST') {
-      // stream to a hidden temp file (videos can be large), then check what it really is
-      fs.mkdirSync(BG_DIR, { recursive: true });
-      const tmp = path.join(BG_DIR, `.upload-${process.pid}-${Date.now()}`);
-      let bytes = 0;
-      try {
-        await new Promise((resolve, reject) => {
-          const out = fs.createWriteStream(tmp);
-          req.on('data', (c) => {
-            bytes += c.length;
-            if (bytes > BG_MAX_VIDEO) { req.destroy(); out.destroy(); reject(Object.assign(new Error('File is too large (max 300 MB for video)'), { status: 413 })); }
-          });
-          req.on('error', reject);
-          out.on('error', reject);
-          out.on('finish', resolve);
-          req.pipe(out);
-        });
-        const head = Buffer.alloc(16);
-        const fd = fs.openSync(tmp, 'r'); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
-        const type = sniffImage(head);
-        if (!type) throw Object.assign(new Error('Use a PNG, JPEG, WebP or GIF image, or an MP4, WebM or MOV video.'), { status: 415 });
-        if (type.startsWith('image/') && bytes > BG_MAX_IMAGE) throw Object.assign(new Error('Image is too large (max 20 MB)'), { status: 413 });
-        const base = bgSlug(new URL(req.url, 'http://x').searchParams.get('name'));
-        const taken = new Set(listBackgrounds().map((b) => b.name));
-        let name = base;
-        for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
-        const file = name + BG_TYPES[type];
-        fs.renameSync(tmp, path.join(BG_DIR, file));
-        console.log(`[bg] added ${file} (${Math.round(bytes / 1024)} KB)`);
-        return json(res, 200, listBackgrounds().find((b) => b.file === file));
-      } catch (e) {
-        try { fs.unlinkSync(tmp); } catch { /* not written */ }
-        throw e;
-      }
-    }
-    if (pathname.startsWith('/api/backgrounds/') && req.method === 'DELETE') {
-      const file = path.basename(decodeURIComponent(pathname.slice('/api/backgrounds/'.length)));
-      if (!BG_EXT.has(path.extname(file).toLowerCase()) || file.startsWith('.')) return json(res, 400, { error: 'Not a background file' });
-      try { fs.unlinkSync(path.join(BG_DIR, file)); } catch { return json(res, 404, { error: 'No such background' }); }
-      console.log(`[bg] deleted ${file}`);
-      return json(res, 200, { deleted: file });
-    }
     if (pathname === '/api/audio' && req.method === 'GET') return json(res, 200, listAudio());
     if (pathname === '/api/audio' && req.method === 'POST') {
       fs.mkdirSync(AUDIO_DIR, { recursive: true });
@@ -490,7 +593,7 @@ http.createServer(async (req, res) => {
         const fd = fs.openSync(tmp, 'r'); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
         const ext = sniffAudio(head);
         if (!ext) throw Object.assign(new Error('Use an MP3, WAV, OGG, M4A or AAC sound file.'), { status: 415 });
-        const base = bgSlug(new URL(req.url, 'http://x').searchParams.get('name'));
+        const base = fileSlug(new URL(req.url, 'http://x').searchParams.get('name'));
         const taken = new Set(listAudio().map((a) => a.name));
         let name = base;
         for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
@@ -510,28 +613,127 @@ http.createServer(async (req, res) => {
       console.log(`[audio] deleted ${file}`);
       return json(res, 200, { deleted: file });
     }
+    if (pathname === '/api/puppets' && req.method === 'GET') return json(res, 200, puppetLib.list());
+    if ((pathname === '/api/puppets' || pathname === '/api/puppets/check') && req.method === 'POST') {
+      const pkg = checkPackage(packageFrom(await readRaw(req, 15 * 1024 * 1024)));
+      if (pathname.endsWith('/check')) return json(res, 200, { ok: !pkg.problems.length, manifest: pkg.manifest, problems: pkg.problems, warnings: pkg.warnings });
+      if (pkg.problems.length) return json(res, 422, { error: `That puppet can't be installed: ${pkg.problems.length} problem${pkg.problems.length > 1 ? 's' : ''}.`, problems: pkg.problems, warnings: pkg.warnings });
+      try {
+        puppetsQuiet = Date.now() + 2000;
+        const puppet = puppetLib.install(pkg, { replace: new URL(req.url, 'http://x').searchParams.get('replace') === '1' });
+        console.log(`[puppets] installed ${puppet.id} (${puppet.name})`);
+        return json(res, 200, { puppet, warnings: pkg.warnings });
+      } catch (e) { if (e.exists) return json(res, 409, { error: e.message, exists: e.exists }); throw e; }
+    }
+    if (pathname === '/api/puppets/export' && req.method === 'POST') {
+      const body = JSON.parse((await readRaw(req, 15 * 1024 * 1024)).toString('utf8') || '{}');
+      const id = String(body.from || body.manifest?.id || ''); // from: the installed puppet it is made from (it may get a new id)
+      const files = typeof body.svg === 'string' ? new Map([['puppet.svg', Buffer.from(body.svg)]]) : puppetLib.files(id);
+      const installed = files.has('puppet.json') ? JSON.parse(files.get('puppet.json').toString('utf8')) : {};
+      files.set('puppet.json', Buffer.from(JSON.stringify({ ...installed, ...body.manifest, defaults: { ...installed.defaults, ...body.manifest?.defaults } })));
+      const pkg = checkPackage(files);
+      if (pkg.problems.length) return json(res, 422, { error: 'That puppet can\'t be packed.', problems: pkg.problems });
+      pkg.files.set('puppet.json', Buffer.from(JSON.stringify(pkg.manifest, null, 2) + '\n'));
+      return sendPackage(res, pkg.files, pkg.manifest.id);
+    }
+    if (pathname === '/api/puppets/starter' && req.method === 'GET') {
+      const dir = path.join(ROOT, 'docs', 'puppet-starter'), files = new Map();
+      for (const k of ['puppet.json', 'puppet.svg', 'README.md']) if (fs.existsSync(path.join(dir, k))) files.set(k, fs.readFileSync(path.join(dir, k)));
+      return sendPackage(res, files, 'starter');
+    }
+    const pm = /^\/api\/puppets\/([a-z][a-z0-9-]{1,31})(\/export)?$/.exec(pathname);
+    if (pm && pm[2] && req.method === 'GET') return sendPackage(res, puppetLib.files(pm[1]), pm[1]);
+    if (pm && !pm[2] && req.method === 'DELETE') { puppetsQuiet = Date.now() + 2000; puppetLib.remove(pm[1]); console.log(`[puppets] removed ${pm[1]}`); return json(res, 200, { ok: true }); }
+    if (pathname === '/api/fonts' && req.method === 'GET') return json(res, 200, listFonts());
+    if (pathname === '/api/fonts/google' && req.method === 'GET') {
+      const q = new URL(req.url, 'http://x').searchParams, words = (q.get('search') || '').toLowerCase().split(/\s+/).filter(Boolean), cat = q.get('category') || '';
+      const all = (await googleFonts()).filter((f) => (!cat || f.category === cat) && words.every((w) => f.family.toLowerCase().includes(w)));
+      const page = Math.max(0, +q.get('page') || 0);
+      return json(res, 200, { total: all.length, fonts: all.slice(page * 40, page * 40 + 40).map(({ family, category, styles }) => ({ family, category, styles })) });
+    }
+    if (pathname === '/api/fonts/google' && req.method === 'POST') {
+      const { family } = JSON.parse((await readBody(req)) || '{}');
+      if (!fontFamilyOk(family)) return json(res, 400, { error: 'Which font?' });
+      return json(res, 200, await addGoogleFont(family));
+    }
+    if (pathname === '/api/fonts/preview' && req.method === 'GET') {
+      const family = new URL(req.url, 'http://x').searchParams.get('family');
+      if (!fontFamilyOk(family)) return json(res, 400, { error: 'Which font?' });
+      const buf = await fontPreview(family);
+      res.writeHead(200, { 'Content-Type': 'font/woff2', 'Content-Length': buf.length, 'Cache-Control': 'max-age=86400' });
+      return res.end(buf);
+    }
+    if (pathname === '/api/fonts' && req.method === 'POST') { // an uploaded font file: ?name=<the family to call it>
+      const chunks = []; let bytes = 0;
+      for await (const c of req) { bytes += c.length; if (bytes > FONT_MAX) return json(res, 413, { error: 'That font file is too large (max 15 MB)' }); chunks.push(c); }
+      const buf = Buffer.concat(chunks), ext = sniffFont(buf);
+      if (!ext) return json(res, 415, { error: 'That is not a font file (TTF, OTF, WOFF or WOFF2).' });
+      const q = new URL(req.url, 'http://x').searchParams;
+      const family = String(q.get('name') || '').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/[^A-Za-z0-9 \-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'My font';
+      if (!fontFamilyOk(family)) return json(res, 400, { error: 'Give the font a name with letters and numbers.' });
+      const weight = /bold|black|heavy/i.test(q.get('name') || '') ? 700 : 400, style = /italic|oblique/i.test(q.get('name') || '') ? 'italic' : 'normal';
+      const file = `${fileSlug(family)}-${weight}${style === 'italic' ? 'i' : ''}-${Date.now().toString(36)}${ext}`;
+      fs.mkdirSync(FONT_DIR, { recursive: true });
+      fs.writeFileSync(path.join(FONT_DIR, file), buf);
+      const list = listFonts(), base = family.replace(/\s*\b(regular|bold|italic|oblique|black|heavy)\b/gi, '').trim() || family;
+      let entry = list.find((x) => x.family === base && x.source === 'upload');
+      if (!entry) list.push((entry = { family: base, source: 'upload', faces: [] }));
+      entry.faces = entry.faces.filter((f) => !(f.weight === weight && f.style === style)).concat({ file, weight, style });
+      saveFonts(list);
+      console.log(`[fonts] uploaded ${file} as ${base}`);
+      return json(res, 200, entry);
+    }
+    if (pathname.startsWith('/api/fonts/') && req.method === 'DELETE') {
+      const family = decodeURIComponent(pathname.slice('/api/fonts/'.length));
+      const list = listFonts(), gone = list.find((x) => x.family === family);
+      if (!gone) return json(res, 404, { error: 'No such font' });
+      for (const f of gone.faces) try { fs.unlinkSync(path.join(FONT_DIR, path.basename(f.file))); } catch { /* already gone */ }
+      saveFonts(list.filter((x) => x !== gone));
+      console.log(`[fonts] removed ${family}`);
+      return json(res, 200, { ok: true });
+    }
     if (pathname === '/api/art' && req.method === 'GET') return json(res, 200, listArt());
     if (pathname === '/api/art' && req.method === 'POST') {
-      const buf = await readBinary(req, ART_MAX);
-      const raster = sniffImage(buf.subarray(0, 16));
-      let ext;
-      if (raster && raster !== 'image/jpeg' && raster.startsWith('image/')) ext = { 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' }[raster];
-      else if (!raster) {
-        const text = buf.toString('utf8');
-        const why = svgProblem(text);
-        if (why) return json(res, 415, { error: why });
-        ext = '.svg';
-      }
-      if (!ext) return json(res, 415, { error: 'Use an SVG drawing, or a PNG, WebP or GIF image with a transparent background.' });
+      // stream to a hidden temp file (videos can be large), then check what it really is
       fs.mkdirSync(ART_DIR, { recursive: true });
-      const base = bgSlug(new URL(req.url, 'http://x').searchParams.get('name'));
-      const taken = new Set(listArt().map((a) => a.name));
-      let name = base;
-      for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
-      fs.writeFileSync(path.join(ART_DIR, name + ext), buf);
-      console.log(`[art] added ${name + ext} (${Math.round(buf.length / 1024)} KB)`);
-      return json(res, 200, listArt().find((a) => a.file === name + ext));
+      const tmp = path.join(ART_DIR, `.upload-${process.pid}-${Date.now()}`);
+      let bytes = 0;
+      try {
+        await new Promise((resolve, reject) => {
+          const out = fs.createWriteStream(tmp);
+          req.on('data', (c) => {
+            bytes += c.length;
+            if (bytes > ART_MAX_VIDEO) { req.destroy(); out.destroy(); reject(Object.assign(new Error('That file is too large (max 300 MB for a video)'), { status: 413 })); }
+          });
+          req.on('error', reject);
+          out.on('error', reject);
+          out.on('finish', resolve);
+          req.pipe(out);
+        });
+        const head = Buffer.alloc(16);
+        const fd = fs.openSync(tmp, 'r'); const got = fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
+        const type = sniffImage(head.subarray(0, got));
+        let ext;
+        if (type) {
+          if (type.startsWith('image/') && bytes > ART_MAX_IMAGE) throw Object.assign(new Error('That image is too large (max 20 MB)'), { status: 413 });
+          ext = ART_TYPES[type];
+        } else { // not a picture or a video by its bytes: it has to be an SVG drawing
+          if (bytes > ART_MAX_SVG) throw Object.assign(new Error('That drawing is too large (max 10 MB)'), { status: 413 });
+          const why = svgProblem(fs.readFileSync(tmp, 'utf8'));
+          if (why) throw Object.assign(new Error(why), { status: 415 });
+          ext = '.svg';
+        }
+        const name = freeArtName(fileSlug(new URL(req.url, 'http://x').searchParams.get('name')));
+        fs.renameSync(tmp, path.join(ART_DIR, name + ext));
+        console.log(`[art] added ${name + ext} (${Math.round(bytes / 1024)} KB)`);
+        return json(res, 200, listArt().find((a) => a.file === name + ext));
+      } catch (e) {
+        try { fs.unlinkSync(tmp); } catch { /* not written */ }
+        if (!e.status) e.status = 415;
+        throw e;
+      }
     }
+    if (pathname === '/api/art/migrate-backgrounds' && req.method === 'POST') return json(res, 200, migrateBackgrounds());
     if (pathname.startsWith('/api/art/') && req.method === 'DELETE') {
       const file = path.basename(decodeURIComponent(pathname.slice('/api/art/'.length)));
       if (!ART_EXT.has(path.extname(file).toLowerCase()) || file.startsWith('.')) return json(res, 400, { error: 'Not an art file' });

@@ -1,0 +1,15 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "bill",
+  "name": "Bill",
+  "rig": "cutout",
+  "about": "cut-out man",
+  "description": "A cut-out man in an orange jumpsuit: rigid parts on pivots, with elbows, hands that point and make fists, feet that tap and a full set of mouths.",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 1,
+    "hue": 0,
+    "voice": { "elevenVoice": "", "model": "", "description": "" }
+  }
+}

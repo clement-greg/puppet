@@ -34,7 +34,7 @@ const ICONS = {
   face: '<circle cx="6.5" cy="6.5" r="5"/><path d="M4.4 7.8c1.1 1.2 3.1 1.2 4.2 0"/><path d="M4.7 4.9v.4M8.3 4.9v.4" stroke-width="1.8"/>',
   stage: '<path d="M1.5 6.5h8.5M7 3.2l3.3 3.3L7 9.8"/>',
   pause: '<path d="M4.5 3v7M8.5 3v7" stroke-width="2.2"/>',
-  bg: '<rect x="1.5" y="2.5" width="10" height="8" rx="1.2"/><path d="M2 9.5l3-3.2 2.2 2.2 1.6-1.4L11 9.5"/>',
+  art: '<rect x="1.5" y="2.5" width="10" height="8" rx="1.2"/><path d="M2 9.5l3-3.2 2.2 2.2 1.6-1.4L11 9.5"/>',
   other: '<path d="M2 2h4.6l4.9 4.9-4.6 4.6L2 6.6z"/><circle cx="4.6" cy="4.6" r=".6"/>',
   cast: '<circle cx="6.5" cy="4" r="2.4"/><path d="M2 12c.4-2.8 2.2-4.3 4.5-4.3S10.6 9.2 11 12"/>',
 };
@@ -184,8 +184,10 @@ export function createScriptEditor(el, { catalog, placeholder = '' }) {
     const v = serialize(el);
     setText(v.slice(0, start) + text + v.slice(end), start + text.length);
   }
+  const locked = () => el.contentEditable !== 'true'; // read-only (a locked layer): nothing changes the text
   /** Put a tag at a text offset with a space either side as needed. */
   function insertTag(raw, at) {
+    if (locked()) return null;
     const v = serialize(el);
     if (at == null) at = (lastRange ?? { start: v.length }).start;
     at = Math.max(0, Math.min(at, v.length));
@@ -337,6 +339,7 @@ export function createScriptEditor(el, { catalog, placeholder = '' }) {
   el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) { el.classList.remove('drop-target'); marker.hidden = true; setGroupTarget(null); } });
   el.addEventListener('drop', (e) => {
     e.preventDefault();
+    if (locked()) { el.classList.remove('drop-target'); marker.hidden = true; setGroupTarget(null); return; }
     el.classList.remove('drop-target'); marker.hidden = true;
     const raw = e.dataTransfer.getData(TAG_MIME) || e.dataTransfer.getData('text/plain');
     const onto = groupTarget; setGroupTarget(null);
@@ -377,6 +380,7 @@ export function createScriptEditor(el, { catalog, placeholder = '' }) {
   function closePopover() { pop?.remove(); pop = null; el.querySelectorAll('.chip.editing').forEach((c) => c.classList.remove('editing')); }
   function openPopover(chip) {
     closePopover();
+    if (locked()) return;
     if ((groupMembers(chip.dataset.raw) || []).length > 1) return openGroupPopover(chip);
     const index = [...el.querySelectorAll('.chip')].indexOf(chip);
     const current = () => el.querySelectorAll('.chip')[index];
@@ -566,6 +570,7 @@ export function createScriptEditor(el, { catalog, placeholder = '' }) {
     set value(v) { closePopover(); render(String(v ?? '')); history = [{ v: String(v ?? ''), c: 0 }]; hi = 0; lastRange = null; },
     insertTag,
     focus() { el.focus(); },
+    set readOnly(on) { el.contentEditable = on ? 'false' : 'true'; el.classList.toggle('readonly', !!on); closePopover(); },
     autocomplete,
     destroy() { closePopover(); unfollow(); doc.removeEventListener('selectionchange', onSelection); }, // before throwing the element away
     refresh() { const r = doc.activeElement === el ? getRange() : null; render(serialize(el), r?.start); }, // labels changed

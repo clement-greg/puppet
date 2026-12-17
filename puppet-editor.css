@@ -1,0 +1,99 @@
+/* The puppet editor (puppet-editor.html): layers | drawing | parts, try it, save. */
+html, body.pe { height: 100%; }
+body.pe { display: flex; flex-direction: column; overflow: hidden; }
+.pe-title { font-weight: 600; margin-right: 6px; }
+.pe-file { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 30vw; }
+.pe-status { font-size: 13px; color: var(--muted); }
+.pe-status.bad { color: #b3261e; }
+.pe-back { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 13px; }
+
+.pe-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(180px, 250px) 1fr minmax(270px, 330px); gap: 1px; background: var(--line); }
+.pe .panel { position: relative; visibility: visible; border-radius: 0; background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+.pe .panel-head { padding: 8px 12px; border-bottom: 1px solid var(--line); background: #fff; }
+.pe .panel-head h2 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.pe h3 { margin: 14px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.pe input:not([type=checkbox]):not([type=range]) { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; width: 100%; background: #fff; color: var(--ink); }
+.pe .panel label { margin-top: 8px; font-size: 13px; }
+
+/* ---- layers ---- */
+.pe-tree { flex: 1; overflow: auto; padding: 4px 0 30px; font-size: 13px; outline: none; }
+.pe-row { display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 0; cursor: default; white-space: nowrap; user-select: none; }
+.pe-row:hover { background: #fbeee1; }
+.pe-row.sel { background: #fde1c7; }
+.pe-row .tw { width: 16px; flex: none; text-align: center; color: var(--muted); cursor: pointer; font-size: 10px; }
+.pe-row .eye { width: 18px; flex: none; text-align: center; cursor: pointer; opacity: .5; font-size: 12px; }
+.pe-row .eye:hover { opacity: 1; }
+.pe-row .eye.off { opacity: .9; }
+.pe-row .nm { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.pe-row .nm i { color: var(--muted); font-style: normal; font-size: 12px; }
+.pe-row.hid .nm { color: var(--muted); }
+.chip { flex: none; font-size: 11px; padding: 0 6px; border-radius: 9px; color: #fff; background: var(--c, #999); max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.chip.inh { background: transparent; color: var(--c, #999); border: 1px solid currentColor; opacity: .75; }
+
+/* ---- the drawing ---- */
+.pe-center { background: #f3ebe1; }
+.pe-selbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-height: 40px; padding: 6px 12px; background: #fff; border-bottom: 1px solid var(--line); font-size: 13px; }
+.pe-selbar .what { flex: 1; min-width: 160px; }
+.pe-selbar select { width: auto; padding: 3px 6px; }
+.pe-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; background: repeating-conic-gradient(#efe5d9 0 25%, #f7f0e7 0 50%) 0 0 / 22px 22px; }
+.pe-canvas > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pe-canvas > svg.pe-art { cursor: pointer; }
+.pe-overlay { pointer-events: none; overflow: visible; }
+.pe-overlay .h { pointer-events: all; cursor: grab; }
+.pe-overlay .h:active { cursor: grabbing; }
+.pe-overlay text { font: 600 11px system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.pe-canvasbar { display: flex; gap: 6px; align-items: center; padding: 5px 10px; background: #fff; border-top: 1px solid var(--line); }
+.pe-canvasbar label.check { white-space: nowrap; margin: 0 0 0 6px; }
+.pe-empty { position: absolute; inset: 0; z-index: 2; display: grid; align-content: center; justify-items: start; padding: 30px max(30px, 12%); background: var(--bg); overflow: auto; }
+.pe-empty ol { padding-left: 20px; line-height: 1.6; max-width: 560px; }
+/* the editor's own view of the drawing: hide a layer, show a hidden one (the saved drawing is not changed) */
+.pe-art .pe-off { display: none !important; }
+.pe-art .pe-on { display: inline !important; }
+.pe-art.tinted [data-pe] { fill: var(--tint) !important; stroke: color-mix(in srgb, var(--tint) 60%, #000) !important; }
+.pe-measure { position: absolute; left: -10000px; top: 0; width: 400px; height: 400px; visibility: hidden; }
+.pe-measure * { display: inline !important; }
+.pe-measure defs, .pe-measure defs *, .pe-measure clipPath, .pe-measure clipPath *, .pe-measure mask, .pe-measure mask *, .pe-measure symbol, .pe-measure symbol *,
+.pe-measure linearGradient, .pe-measure radialGradient, .pe-measure pattern, .pe-measure filter, .pe-measure marker, .pe-measure style { display: revert !important; }
+
+/* ---- side: parts, try it, save ---- */
+.pe-tabs { display: flex; background: #fff; border-bottom: 1px solid var(--line); }
+.pe-tab { flex: 1; border: 0; border-radius: 0; border-bottom: 2px solid transparent; background: none; padding: 9px 4px; font-weight: 600; color: var(--muted); }
+.pe-tab.active { color: var(--ink); border-bottom-color: var(--accent); }
+.pe-badge:empty { display: none; }
+.pe-badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: #b3261e; color: #fff; font-size: 11px; }
+.pe-badge.warn { background: #c98a12; }
+.pe-pane { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 24px; }
+.pe-howto { margin-top: 0; }
+.pe-sec { margin: 10px 0 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.pe-sec::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.pe-part { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; margin: 2px 0; padding: 5px 8px; border-radius: 7px; font-size: 13px; }
+.pe-part .lbl { flex: 1; }
+.pe-part .n { font-size: 11px; color: var(--muted); }
+.pe-part .st { font-size: 11px; font-weight: 600; }
+.pe-part .st.need { color: #b3261e; }
+.pe-part.lit { background: #fde7d4; border-color: var(--accent); }
+.pe-part.has { border-left: 4px solid var(--c); }
+.pe-part.can { border-style: dashed; }
+.pe-joints { font-size: 12px; color: var(--muted); margin: 2px 0 6px 4px; }
+.pe-joints button { font-size: 11px; padding: 1px 6px; }
+.pe-more summary { font-size: 12px; font-weight: 500; }
+.pe-more .row label { font-size: 12px; }
+
+.pe-stage { position: relative; aspect-ratio: 4 / 3; background: radial-gradient(ellipse at 50% 30%, #fff, #f1e2cf); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.pe-test { position: absolute; inset: 6% 0 4%; }
+.pe-test > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pe-test .pe-none { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; text-align: center; color: var(--muted); font-size: 13px; }
+.pe-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.pe-chips button { padding: 2px 8px; font-size: 12px; border-radius: 12px; }
+.pe-savebtns { margin-top: 14px; }
+.pe-checks { margin: 0; padding-left: 18px; font-size: 13px; }
+.pe-checks li { margin: 4px 0; }
+.pe-checks li.bad { color: #b3261e; }
+.pe-checks li.warn { color: #8a5a00; }
+.pe-checks li.ok { color: #2f7d32; list-style: '✓ '; }
+
+.pe-dialog { border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; max-width: 520px; box-shadow: 0 16px 50px rgba(60, 30, 10, .25); }
+.pe-dialog h3 { margin: 0 0 8px; font-size: 15px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.pe-dialog-msg { white-space: pre-line; line-height: 1.45; }
+.pe-dialog-btns { justify-content: flex-end; }
+.pe-drop { outline: 3px dashed var(--accent); outline-offset: -8px; }
