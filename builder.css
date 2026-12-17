@@ -284,6 +284,7 @@ kbd { font: 11px ui-monospace, Menlo, monospace; padding: 0 4px; border: 1px sol
 .dock-tab.active { color: var(--ink); border-bottom-color: var(--accent); }
 .dock-tab:not(.active):hover { color: var(--ink); }
 .dock-btn { align-self: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); font-size: 14px; line-height: 1; }
+.dock-close { font-size: 17px; }
 .dock-btn:hover { background: #f0e3d3; color: var(--ink); }
 .dock-head.rail { height: auto; flex: 1; flex-direction: column; padding: 4px 0; border: 0; cursor: pointer; }
 .dock-head.rail .dock-tabs { flex-direction: column; order: 2; align-items: center; }
@@ -308,7 +309,8 @@ kbd { font: 11px ui-monospace, Menlo, monospace; padding: 0 4px; border: 1px sol
 .panel.off { display: none; }
 .dock.ready .panel.bg { visibility: hidden; pointer-events: none; }
 .panel[data-panel=preview] { padding: 8px 10px; gap: 8px; }
-.panel[data-panel=timeline] { overflow: auto; padding: 8px 10px; }
+.panel[data-panel=timeline] { overflow: hidden; padding: 8px 10px; }
+.panel[data-panel=timeline] .scene-editor { min-height: 0; }
 .panel.inspector, .panel.composer, .panel.assets { background: #fff; }
 .dock-drop { position: absolute; z-index: 40; pointer-events: none; border: 2px solid var(--accent); border-radius: 9px; background: rgba(236, 124, 35, .16); transition: left .08s, top .08s, width .08s, height .08s; }
 .dock-drop.tab { border-style: dashed; background: rgba(236, 124, 35, .1); }
@@ -357,7 +359,7 @@ body.dock-dragging .panel { pointer-events: none; }
 .tl-zoom input { width: 80px; }
 /* the grid (explorer + ruler + bars) takes the full width and the height its rows need; the selected layer's details go under it and take the rest */
 .tl-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
-.tl-scroll { flex: 1 1 0; min-height: 118px; min-width: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; position: relative; }
+.tl-scroll { flex: 1 1 0; min-height: 0; min-width: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; position: relative; }
 .tl-grid { display: grid; width: max-content; min-width: 100%; position: relative; }
 .tl-grid > .hint { grid-column: 1 / -1; }
 .tl-corner, .tl-ruler { position: sticky; top: 0; z-index: 4; background: #faf4ec; border-bottom: 1px solid var(--line); }
@@ -401,7 +403,14 @@ body.dock-dragging .panel { pointer-events: none; }
 .tl-name.drop-after, .tl-track.drop-after { box-shadow: inset 0 -3px 0 var(--accent); }
 .timeline.drop .tl-scroll { outline: 3px dashed var(--accent); outline-offset: -3px; }
 /* the Script panel: the selected layer's details. A puppet's editor grows to fill the panel, the palette sits beneath it */
-.panel[data-panel=script] { padding: 8px 10px; container-type: inline-size; }
+.panel[data-panel=script], .panel[data-panel=properties], .panel[data-panel=actions] { padding: 8px 10px; container-type: inline-size; }
+.panel[data-panel=actions] { overflow-y: auto; }
+.lane-props { border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.lane-props .lane-head { border-radius: 10px 10px 0 0; }
+.lane-props > fieldset.lock-fs { padding: 6px 8px 0; background: #fffdfa; border-radius: 0 0 10px 10px; }
+#layer-props:empty { display: none; }
+.actions-panel .palette { margin-top: 0; }
+.actions-panel .palette-body { max-height: none; }
 .tl-detail { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding-right: 2px; }
 .tl-detail .lanes { flex: 1 0 auto; max-height: none; overflow: visible; display: flex; } /* never squeezed below its content: a short panel scrolls instead */
 .tl-detail .lanes:empty { display: none; }

@@ -8,18 +8,18 @@
 // (headers, splitters, slots) that this file renders. So video backgrounds, script editors, scroll positions and the
 // full-screen stage are untouched by docking. The tree functions at the top are pure (dock.js has no side effects on import).
 
-export const TITLES = { preview: 'Preview', timeline: 'Timeline', script: 'Script', assets: 'Assets', inspector: 'Inspector', scenes: 'Scenes' };
+export const TITLES = { preview: 'Preview', timeline: 'Timeline', script: 'Script', properties: 'Properties', actions: 'Actions', assets: 'Assets', inspector: 'Inspector', scenes: 'Scenes' };
 const IDS = Object.keys(TITLES);
-const SPOT = { preview: ['top', 'timeline'], timeline: ['bottom', 'preview'], inspector: ['top', 'scenes'], scenes: ['bottom', 'inspector'] }; // where a hidden panel comes back: beside this one (else at the workspace's edge)
+const SPOT = { properties: ['top', 'script'], actions: ['bottom', 'script'], preview: ['top', 'timeline'], timeline: ['bottom', 'preview'], inspector: ['top', 'scenes'], scenes: ['bottom', 'inspector'] }; // where a hidden panel comes back: beside this one (else at the workspace's edge)
 const TAB_WITH = { assets: 'inspector' }; // ... or as a tab in this one's group
-const ROOT_SPOT = { preview: 'top', timeline: 'bottom', script: 'left', assets: 'right', inspector: 'right', scenes: 'right' };
+const ROOT_SPOT = { preview: 'top', timeline: 'bottom', script: 'left', properties: 'left', actions: 'left', assets: 'right', inspector: 'right', scenes: 'right' };
 const WIDE = { script: 400 }; // px a panel gets along the workspace edge when it comes back, and when its splitter is double-clicked
-const ADDED = ['script', 'assets']; // panels newer than saved layouts: a saved layout without them gets them at their default spot
+const ADDED = ['script', 'properties', 'actions', 'assets']; // panels newer than saved layouts: a saved layout without them gets them at their default spot
 
 // ---- the tree ----
 const grp = (panels, w) => ({ t: 'g', panels, active: panels[0], w });
 export const defaultLayout = () => ({ v: 1, hidden: [], tree: { t: 's', dir: 'row', w: 1, kids: [
-  { ...grp(['script'], .27), pref: WIDE.script },
+  { t: 's', dir: 'col', w: .27, pref: WIDE.script, kids: [grp(['properties'], .3), grp(['script'], .4), grp(['actions'], .3)] },
   { t: 's', dir: 'col', w: .48, kids: [grp(['preview'], .5), grp(['timeline'], .5)] },
   { t: 's', dir: 'col', w: .25, pref: 360, kids: [grp(['assets', 'inspector'], .5), grp(['scenes'], .5)] },
 ] } });
@@ -226,6 +226,9 @@ export function initDock({ root, saved, save, menuAt, locked = () => false, chan
     const more = el('button', 'dock-btn', '⋯'); more.title = 'Dock, hide…';
     more.onclick = () => { if (!locked()) menuAt(more, panelMenu(g.active)); };
     head.appendChild(more);
+    const close = el('button', 'dock-btn dock-close', '×'); close.title = `Close ${TITLES[g.active]} (bring it back from the Layout menu)`;
+    close.onclick = () => { if (!locked()) { hidePanel(L, g.active); commit(); } };
+    head.appendChild(close);
     const sibs = parent ? parent.kids : [], last = parent && parent.kids[parent.kids.length - 1] === g;
     const canFold = parent && (g.collapsed || sibs.some((s) => s !== g && !(s.t === 'g' && s.collapsed)));
     if (canFold) {
@@ -250,6 +253,7 @@ export function initDock({ root, saved, save, menuAt, locked = () => false, chan
     null, { label: `Hide ${TITLES[id]}`, run: () => { hidePanel(L, id); commit(); } },
   ];
   const layoutMenu = () => [
+    { note: 'Panels: click to show or close' },
     ...IDS.map((id) => ({ label: (L.hidden.includes(id) ? '  ' : '✓ ') + TITLES[id], run: () => api.toggle(id) })),
     null, { label: 'Reset layout', run: () => api.reset() },
     null, { note: "Drag a panel's title onto the top or bottom half of another panel to stack them, onto its sides to put them side by side, or onto its middle (or its title) to make tabs." },

@@ -74,10 +74,22 @@
   <section class="panel script-panel" data-panel="script">
     <div class="tl-detail" id="tl-detail">
       <div id="lanes" class="lanes"></div>
-      <fieldset id="art-props" class="art-props lock-fs" hidden></fieldset>
       <p id="tl-hint" class="hint" hidden></p>
-      <div id="palette" title="Drag an action into the script, or click one to add it at the cursor. Type [ for the full list. A Cast chip [after Name] waits until that puppet finishes what it is doing. Click an action in the script to change or remove it."></div>
     </div>
+  </section>
+
+  <!-- ======================= properties: the selected layer's time in the scene, position, scale, rotation and opacity (art: also flip, order) ======================= -->
+  <section class="panel properties-panel" data-panel="properties">
+    <div class="tl-detail">
+      <div id="layer-props"></div>
+      <fieldset id="art-props" class="art-props lock-fs" hidden></fieldset>
+      <p id="props-hint" class="hint" hidden>Select a puppet or a piece of art in the timeline to set when it is on stage, and where, how big, how turned and how solid it is.</p>
+    </div>
+  </section>
+
+  <!-- ======================= actions: the palette of actions to drag or click into the selected puppet's script ======================= -->
+  <section class="panel actions-panel" data-panel="actions">
+    <div id="palette" title="Drag an action into the script, or click one to add it at the cursor. Type [ for the full list. A Cast chip [after Name] waits until that puppet finishes what it is doing. Click an action in the script to change or remove it."></div>
   </section>
 
   <!-- ======================= assets: puppets, sounds and art, one list ======================= -->

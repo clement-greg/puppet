@@ -75,7 +75,6 @@ const ACTION = (() => {
   ];
   const T = (list) => list.map((x) => `[${x}]`);
   const paletteGroups = [
-    { id: 'cast', kind: 'cast', label: 'Cast', items: () => [{ title: 'Wait until this puppet finishes what it is doing', items: castNames().map((n) => `[after ${n}]`) }] },
     { id: 'gesture', kind: 'gesture', label: 'Gestures', items: () => [{ title: 'Gestures', items: T(gestures) }, { title: 'Poses (held until released)', items: T([...poses, 'release']) }] },
     { id: 'face', kind: 'face', label: 'Face', items: () => [{ title: 'Expression', items: T(expressions) }, { title: 'Eyes', items: T([...eyes, ...gaze]) }, { title: 'Mouth (held)', items: T(mouths) }] },
     { id: 'stage', kind: 'stage', label: 'Stage', spotPicker: true, items: ({ spot }) => [
@@ -83,9 +82,6 @@ const ACTION = (() => {
       { title: 'Disappear and appear', items: ['[vanish]', `[appear ${spot}]`, '[beamOut]', `[beamIn ${spot}]`] },
       { title: 'Size', items: T(['scale 0.5', 'scale 0.75', 'scale 1', 'scale 1.5', 'grow', 'shrink']) },
       { title: 'Everyone', items: ['[resetScene]'] },
-    ] },
-    { id: 'art', kind: 'art', label: 'Art', items: () => [
-      { title: 'Show or hide a piece of art during the scene (it fades). A background is art too.', items: T(artNames().flatMap((n) => ['show ' + n, 'hide ' + n])) },
     ] },
     { id: 'pause', kind: 'pause', label: 'Timing', items: () => [{ title: 'Silence', items: T(['pause', 'pause 1', 'pause 2', 'pause 3', 'pause 5']) }] },
   ];
@@ -1592,7 +1588,7 @@ function selectLayer(key) {
   const L = key && layerOf(scene, key);
   if (tl.sel !== (L ? key : null)) { tl.keys.clear(); refreshKeySel(); }
   tl.sel = L ? key : null;
-  if (L) dock?.front('script'); // if the Script panel is a tab behind another, bring it forward
+  if (L) { dock?.front('script'); dock?.front('properties'); } // if these panels are tabs behind another, bring them forward
   artSel = L?.kind === 'art' ? L.art.id : null;
   drawArtSel();
   syncSel();
@@ -1602,19 +1598,21 @@ function syncSel() {
   $$('#tl-grid [data-key]').forEach((n) => n.classList.toggle('sel', n.dataset.key === tl.sel));
   $$('#tl-grid .tl-bar').forEach((n) => n.classList.toggle('sel', n.dataset.key === tl.sel));
 }
-/** Draw the details of the selected layer in the Script panel: a puppet's script, or a piece of art's properties. */
+/** Draw the details of the selected layer: a puppet's script in the Script panel, its properties (or a piece of art's) in the Properties panel. */
 function renderDetail() {
   editorFlush();
   for (const x of laneEds) x.dispose();
   laneEds = []; activeLane = null;
   const box = $('#lanes'), L = tl.sel && scene ? layerOf(scene, tl.sel) : null;
   box.innerHTML = '';
+  $('#layer-props').innerHTML = '';
+  $('#props-hint').hidden = !!L;
   $('#palette').hidden = L?.kind !== 'puppet';
-  $('#tl-hint').hidden = !!L;
-  $('#tl-hint').textContent = !scene ? '' : tlRows().length ? 'Select a puppet in the scene explorer to script what it says and does, or a piece of art to place and size it.' : 'Drag puppets and art into the scene from Assets, then select one to work on it.';
+  $('#tl-hint').hidden = L?.kind === 'puppet';
+  $('#tl-hint').textContent = !scene ? '' : L?.kind === 'art' ? 'A piece of art has no script: place and size it in the Properties panel.' : tlRows().length ? 'Select a puppet in the scene explorer to script what it says and does, or a piece of art to place and size it.' : 'Drag puppets and art into the scene from Assets, then select one to work on it.';
   if (L?.kind === 'art') { renderArtProps(); return; }
   $('#art-props').hidden = true;
-  if (L?.kind === 'puppet') mountLane(box, laneOf(scene, L.cast.id), L.cast);
+  if (L?.kind === 'puppet') mountLane(box, $('#layer-props'), laneOf(scene, L.cast.id), L.cast);
 }
 /** A Properties box (it folds, and stays folded) with a layer's four properties in it. */
 function propsBox(L, extra) {
@@ -1667,36 +1665,45 @@ function puppetExtras(L) {
   return el;
 }
 /** The selected puppet's lane: when it is in the scene, and its script editor. */
-function mountLane(box, lane, c) {
+function mountLane(box, pbox, lane, c) {
   const el = document.createElement('div');
   el.className = 'lane';
   el.innerHTML = `
     <div class="lane-head">
       <span class="cast-swatch"></span><b class="lane-who"></b>
-      <label class="tl-field" title="When it comes on stage, in seconds from the start of the scene">In <input type="number" id="tl-in" min="0" step="0.1"> s</label>
-      <label class="tl-field" title="When it leaves (cut mid-sentence if its script is still running). Empty: it stays to the end of the scene">Out <input type="number" id="tl-out" min="0" step="0.1" placeholder="end"> s</label>
       <span class="lane-note"></span>
     </div>
-    <div class="lock-note" hidden>🔒 Locked: its script and properties can't be changed. Unlock it in the timeline (L).</div>
     <div class="editor-wrap lane-wrap"><div class="lane-script"></div></div>`;
-  $('.cast-swatch', el).style.filter = `hue-rotate(${c.hue || 0}deg)`;
-  $('.lane-who', el).textContent = c.name;
+  const pel = document.createElement('div'); // its time in the scene and its properties, in the Properties panel
+  pel.className = 'lane-props';
+  pel.innerHTML = `
+    <div class="lane-head">
+      <span class="cast-swatch"></span><b class="lane-who"></b>
+      <label class="tl-field" title="When it comes on stage, in seconds from the start of the scene">In <input type="number" id="tl-in" min="0" step="0.1"> s</label>
+      <label class="tl-field" title="When it leaves (cut mid-sentence if its script is still running). Empty: it stays to the end of the scene">Out <input type="number" id="tl-out" min="0" step="0.1" placeholder="end"> s</label>
+    </div>
+    <div class="lock-note" hidden>🔒 Locked: its script and properties can't be changed. Unlock it in the timeline (L).</div>`;
+  for (const q of [el, pel]) {
+    $('.cast-swatch', q).style.filter = `hue-rotate(${c.hue || 0}deg)`;
+    $('.lane-who', q).textContent = c.name;
+  }
   const setSpanField = () => {
     if (!canEdit(layerOf(scene, 'p:' + c.id))) return;
-    const a = Math.max(0, parseFloat($('#tl-in', el).value) || 0), o = parseFloat($('#tl-out', el).value);
+    const a = Math.max(0, parseFloat($('#tl-in', pel).value) || 0), o = parseFloat($('#tl-out', pel).value);
     if (a > 0) lane.in = r1(a); else delete lane.in;
     if (o > a) lane.out = r1(o); else delete lane.out;
     save(); renderTimeline(); renderComposer(); applyPresence();
   };
-  $('#tl-in', el).value = spanIn(lane); $('#tl-out', el).value = lane.out > 0 ? +lane.out : '';
-  $('#tl-in', el).onchange = setSpanField; $('#tl-out', el).onchange = setSpanField;
+  $('#tl-in', pel).value = spanIn(lane); $('#tl-out', pel).value = lane.out > 0 ? +lane.out : '';
+  $('#tl-in', pel).onchange = setSpanField; $('#tl-out', pel).onchange = setSpanField;
   const L = layerOf(scene, 'p:' + c.id), lock = isLocked(L);
-  if (lock) $$('#tl-in, #tl-out', el).forEach((n) => { n.disabled = true; });
-  $('.lock-note', el).hidden = !isLocked(L);
+  if (lock) $$('#tl-in, #tl-out', pel).forEach((n) => { n.disabled = true; });
+  $('.lock-note', pel).hidden = !lock;
   const props = document.createElement('fieldset'); // (a locked layer's controls are all disabled with it)
   props.className = 'lock-fs'; props.disabled = lock;
   props.appendChild(propsBox(L, puppetExtras(L)));
-  $('.lane-head', el).after(props);
+  pel.appendChild(props);
+  pbox.appendChild(pel);
   const ed = createScriptEditor($('.lane-script', el), {
     catalog: ACTION,
     placeholder: `What ${c.name} says and does. It starts when ${c.name} comes on. Type [ for actions; [after Name] waits for another puppet.`,
@@ -1718,7 +1725,7 @@ function mountLane(box, lane, c) {
   });
   for (const ev of ['focusin', 'pointerdown', 'keydown']) el.addEventListener(ev, () => { if (activeLane !== x) setActiveLane(x); });
   const offAc = attachAutocomplete(ed.el, ed.autocomplete);
-  x.dispose = () => { clearTimeout(barsT); offAc(); ed.destroy(); };
+  x.dispose = () => { clearTimeout(barsT); offAc(); ed.destroy(); pel.remove(); };
   laneEds.push(x);
   box.appendChild(el);
   setActiveLane(x);
@@ -2888,7 +2895,7 @@ async function fillStage(L) {
   const size = await artSize(artFile(L.art.file));
   setProp(L, 'pos', { x: 0.5, y: 0.5 }); setProp(L, 'rot', 0); setProp(L, 'scale', coverWidth(size));
 }
-/** The selected piece of art, in the Script panel: when it is in the scene, its properties, flip, front and back. */
+/** The selected piece of art, in the Properties panel: when it is in the scene, its properties, flip, front and back. */
 function renderArtProps() {
   const box = $('#art-props');
   const p = scene && artShown === scene && tl.sel === 'a:' + artSel ? selectedArt() : null;
