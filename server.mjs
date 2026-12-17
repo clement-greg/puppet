@@ -174,7 +174,7 @@ async function synthesize(text, voiceStr, modelStr) {
 }
 
 // ---- static files ----
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' };
 function serveStatic(req, res) {
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   const file = path.normalize(path.join(ROOT, url === '/' ? 'index.html' : url));
@@ -196,7 +196,7 @@ function serveStatic(req, res) {
       return;
     }
     // uploaded SVG art: never run anything in it, even when opened directly
-    const inArt = ['art', 'puppets'].includes(rel.split(path.sep)[0]); // (puppets can be imported from anywhere too)
+    const inArt = ['art', 'puppets', 'fonts'].includes(rel.split(path.sep)[0]); // (puppets can be imported from anywhere too)
     const lock = inArt ? { 'X-Content-Type-Options': 'nosniff', ...(path.extname(file).toLowerCase() === '.svg' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:" } : {}) } : {};
     res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', ...lock });
     fs.createReadStream(file).pipe(res);
@@ -215,6 +215,88 @@ async function readBody(req) {
   for await (const chunk of req) { raw += chunk; if (raw.length > 20000) break; }
   return raw;
 }
+// ---- fonts for text on the stage, kept in fonts/ (fonts/fonts.json lists them) ----
+// A font from Google Fonts is downloaded here once (its latin and latin-ext files, regular / bold / italic where it has them), so
+// shows work offline and the page never asks Google for anything. Uploaded font files (TTF, OTF, WOFF, WOFF2) go in the same list.
+// fonts.json = [{ family, source: 'google' | 'upload', category?, faces: [{ file, weight, style, range? }] }]
+const FONT_DIR = path.join(ROOT, 'fonts'), FONT_LIST = path.join(FONT_DIR, 'fonts.json');
+const FONT_MAX = 15 * 1024 * 1024;
+const GOOGLE_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'; // (Google sends woff2 to a modern browser)
+const fontFamilyOk = (f) => typeof f === 'string' && /^[A-Za-z0-9][A-Za-z0-9 \-]{0,60}$/.test(f);
+const listFonts = () => { try { const l = JSON.parse(fs.readFileSync(FONT_LIST, 'utf8')); return Array.isArray(l) ? l : []; } catch { return []; } };
+const saveFonts = (l) => { fs.mkdirSync(FONT_DIR, { recursive: true }); fs.writeFileSync(FONT_LIST, JSON.stringify(l, null, 2)); };
+/** What kind of font file this is, by its first bytes (null: not a font). */
+function sniffFont(b) {
+  const tag = b.subarray(0, 4).toString('latin1');
+  if (tag === 'wOF2') return '.woff2';
+  if (tag === 'wOFF') return '.woff';
+  if (tag === 'OTTO') return '.otf';
+  if (tag === '\x00\x01\x00\x00' || tag === 'true') return '.ttf';
+  return null;
+}
+let googleCatalog = null; // [{ family, category, popularity, styles: ['400', '700i', …] }], fetched once
+async function googleFonts() {
+  if (googleCatalog) return googleCatalog;
+  const r = await fetch('https://fonts.google.com/metadata/fonts', { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw Object.assign(new Error(`Google Fonts answered ${r.status}`), { status: 502 });
+  const t = await r.text(), d = JSON.parse(t.slice(t.indexOf('{')));
+  googleCatalog = (d.familyMetadataList || []).filter((f) => fontFamilyOk(f.family) && (f.subsets || []).includes('latin'))
+    .map((f) => ({ family: f.family, category: f.category, popularity: f.popularity, styles: Object.keys(f.fonts || {}) }))
+    .sort((a, b) => a.popularity - b.popularity);
+  return googleCatalog;
+}
+const googleCss = async (query) => {
+  const r = await fetch('https://fonts.googleapis.com/css2?' + query, { headers: { 'User-Agent': GOOGLE_UA }, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw Object.assign(new Error(`Google Fonts answered ${r.status}`), { status: 502 });
+  return r.text();
+};
+const fromGstatic = async (url) => {
+  if (!/^https:\/\/fonts\.gstatic\.com\//.test(url)) throw Object.assign(new Error('Unexpected font address'), { status: 502 });
+  const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw Object.assign(new Error(`Google Fonts answered ${r.status}`), { status: 502 });
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length > FONT_MAX || !sniffFont(buf)) throw Object.assign(new Error('Google Fonts sent something that is not a font'), { status: 502 });
+  return buf;
+};
+/** Download a Google font family into fonts/. */
+async function addGoogleFont(family) {
+  const f = (await googleFonts()).find((x) => x.family === family);
+  if (!f) throw Object.assign(new Error(`There is no Google font called "${family}"`), { status: 404 });
+  const want = ['400', '700', '400i', '700i'].filter((s) => f.styles.includes(s));
+  if (!want.length) want.push(f.styles.includes('400') ? '400' : f.styles[0]);
+  const spec = want.map((s) => `${s.endsWith('i') ? 1 : 0},${parseInt(s, 10)}`).sort().join(';');
+  const css = await googleCss(`family=${encodeURIComponent(family).replace(/%20/g, '+')}:ital,wght@${spec}&display=swap`);
+  const faces = [], slug = fileSlug(family);
+  for (const m of css.matchAll(/\/\*\s*([\w-]+)\s*\*\/\s*@font-face\s*{([^}]*)}/g)) {
+    if (!['latin', 'latin-ext'].includes(m[1])) continue;
+    const body = m[2], url = /url\((https:[^)]+)\)/.exec(body)?.[1];
+    if (!url) continue;
+    const weight = +(/font-weight:\s*(\d+)/.exec(body)?.[1] || 400), style = /font-style:\s*italic/.test(body) ? 'italic' : 'normal';
+    const file = `${slug}-${weight}${style === 'italic' ? 'i' : ''}-${m[1]}.woff2`;
+    fs.mkdirSync(FONT_DIR, { recursive: true });
+    fs.writeFileSync(path.join(FONT_DIR, file), await fromGstatic(url));
+    faces.push({ file, weight, style, range: /unicode-range:\s*([^;]+);/.exec(body)?.[1].trim() });
+  }
+  if (!faces.length) throw Object.assign(new Error(`Google Fonts has no files for "${family}"`), { status: 502 });
+  const list = listFonts().filter((x) => x.family !== family);
+  list.push({ family, source: 'google', category: f.category, faces });
+  saveFonts(list);
+  console.log(`[fonts] added ${family} from Google Fonts (${faces.length} files)`);
+  return list.at(-1);
+}
+const previews = new Map(); // family → woff2 bytes of just its own name, for the font browser
+async function fontPreview(family) {
+  if (previews.has(family)) return previews.get(family);
+  if (!(await googleFonts()).some((x) => x.family === family)) throw Object.assign(new Error('No such font'), { status: 404 });
+  const css = await googleCss(`family=${encodeURIComponent(family).replace(/%20/g, '+')}&text=${encodeURIComponent(family + ' AaBbCc123')}`);
+  const url = /url\((https:[^)]+)\)/.exec(css)?.[1];
+  if (!url) throw Object.assign(new Error('No preview'), { status: 502 });
+  const buf = await fromGstatic(url);
+  if (previews.size > 400) previews.delete(previews.keys().next().value);
+  previews.set(family, buf);
+  return buf;
+}
+
 // ---- scene art: drawings, photos and videos placed on the stage, kept in art/ ----
 const ART_DIR = path.join(ROOT, 'art');
 const ART_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' };
@@ -562,6 +644,54 @@ http.createServer(async (req, res) => {
     const pm = /^\/api\/puppets\/([a-z][a-z0-9-]{1,31})(\/export)?$/.exec(pathname);
     if (pm && pm[2] && req.method === 'GET') return sendPackage(res, puppetLib.files(pm[1]), pm[1]);
     if (pm && !pm[2] && req.method === 'DELETE') { puppetsQuiet = Date.now() + 2000; puppetLib.remove(pm[1]); console.log(`[puppets] removed ${pm[1]}`); return json(res, 200, { ok: true }); }
+    if (pathname === '/api/fonts' && req.method === 'GET') return json(res, 200, listFonts());
+    if (pathname === '/api/fonts/google' && req.method === 'GET') {
+      const q = new URL(req.url, 'http://x').searchParams, words = (q.get('search') || '').toLowerCase().split(/\s+/).filter(Boolean), cat = q.get('category') || '';
+      const all = (await googleFonts()).filter((f) => (!cat || f.category === cat) && words.every((w) => f.family.toLowerCase().includes(w)));
+      const page = Math.max(0, +q.get('page') || 0);
+      return json(res, 200, { total: all.length, fonts: all.slice(page * 40, page * 40 + 40).map(({ family, category, styles }) => ({ family, category, styles })) });
+    }
+    if (pathname === '/api/fonts/google' && req.method === 'POST') {
+      const { family } = JSON.parse((await readBody(req)) || '{}');
+      if (!fontFamilyOk(family)) return json(res, 400, { error: 'Which font?' });
+      return json(res, 200, await addGoogleFont(family));
+    }
+    if (pathname === '/api/fonts/preview' && req.method === 'GET') {
+      const family = new URL(req.url, 'http://x').searchParams.get('family');
+      if (!fontFamilyOk(family)) return json(res, 400, { error: 'Which font?' });
+      const buf = await fontPreview(family);
+      res.writeHead(200, { 'Content-Type': 'font/woff2', 'Content-Length': buf.length, 'Cache-Control': 'max-age=86400' });
+      return res.end(buf);
+    }
+    if (pathname === '/api/fonts' && req.method === 'POST') { // an uploaded font file: ?name=<the family to call it>
+      const chunks = []; let bytes = 0;
+      for await (const c of req) { bytes += c.length; if (bytes > FONT_MAX) return json(res, 413, { error: 'That font file is too large (max 15 MB)' }); chunks.push(c); }
+      const buf = Buffer.concat(chunks), ext = sniffFont(buf);
+      if (!ext) return json(res, 415, { error: 'That is not a font file (TTF, OTF, WOFF or WOFF2).' });
+      const q = new URL(req.url, 'http://x').searchParams;
+      const family = String(q.get('name') || '').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/[^A-Za-z0-9 \-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'My font';
+      if (!fontFamilyOk(family)) return json(res, 400, { error: 'Give the font a name with letters and numbers.' });
+      const weight = /bold|black|heavy/i.test(q.get('name') || '') ? 700 : 400, style = /italic|oblique/i.test(q.get('name') || '') ? 'italic' : 'normal';
+      const file = `${fileSlug(family)}-${weight}${style === 'italic' ? 'i' : ''}-${Date.now().toString(36)}${ext}`;
+      fs.mkdirSync(FONT_DIR, { recursive: true });
+      fs.writeFileSync(path.join(FONT_DIR, file), buf);
+      const list = listFonts(), base = family.replace(/\s*\b(regular|bold|italic|oblique|black|heavy)\b/gi, '').trim() || family;
+      let entry = list.find((x) => x.family === base && x.source === 'upload');
+      if (!entry) list.push((entry = { family: base, source: 'upload', faces: [] }));
+      entry.faces = entry.faces.filter((f) => !(f.weight === weight && f.style === style)).concat({ file, weight, style });
+      saveFonts(list);
+      console.log(`[fonts] uploaded ${file} as ${base}`);
+      return json(res, 200, entry);
+    }
+    if (pathname.startsWith('/api/fonts/') && req.method === 'DELETE') {
+      const family = decodeURIComponent(pathname.slice('/api/fonts/'.length));
+      const list = listFonts(), gone = list.find((x) => x.family === family);
+      if (!gone) return json(res, 404, { error: 'No such font' });
+      for (const f of gone.faces) try { fs.unlinkSync(path.join(FONT_DIR, path.basename(f.file))); } catch { /* already gone */ }
+      saveFonts(list.filter((x) => x !== gone));
+      console.log(`[fonts] removed ${family}`);
+      return json(res, 200, { ok: true });
+    }
     if (pathname === '/api/art' && req.method === 'GET') return json(res, 200, listArt());
     if (pathname === '/api/art' && req.method === 'POST') {
       // stream to a hidden temp file (videos can be large), then check what it really is

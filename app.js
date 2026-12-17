@@ -364,9 +364,51 @@ const GLIDE = 0.6; // seconds: art that is in the scene before glides to where t
 const PROP_LABEL = { pos: 'Position', scale: 'Scale', rot: 'Rotation', opacity: 'Opacity' };
 const EASES = { linear: (u) => u, in: (u) => u * u, out: (u) => 1 - (1 - u) * (1 - u), inout: (u) => (u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u)), hold: (u) => (u < 1 ? 0 : 1) };
 const EASE_LABEL = { linear: 'Linear', in: 'Ease in', out: 'Ease out', inout: 'Ease in-out', hold: 'Hold' };
+// Art has more properties, keyframed the same way: how a text or a shape looks (its own fields), and effects (item.fx, any piece of art;
+// an effect is on while it has a value there or keys). A colour's key has v: '#rrggbb', and colours fade through RGB.
+// Lengths in px are on a 1000 px wide stage, so an effect looks the same at any size of the stage.
+const colour = (v, dflt = '') => (/^#[0-9a-f]{3,8}$/i.test(v || '') ? v : dflt);
+const PXH = ' (px on a 1000 px wide stage)';
+const XPROPS = {
+  fill: { label: 'Fill', type: 'color', field: 'fill', dflt: '#e8742f', on: 'shape', optional: true, help: 'The colour inside the shape' },
+  stroke: { label: 'Line', type: 'color', field: 'stroke', dflt: '#1d1a17', on: 'shape', optional: true, help: 'The colour of the line round the shape' },
+  strokeW: { label: 'Line width', type: 'num', field: 'strokeW', dflt: 2, lim: [0, 20], step: 0.5, unit: '', on: 'shape', help: 'How thick the line is, in hundredths of the shape\'s width' },
+  color: { label: 'Colour', type: 'color', field: 'color', dflt: '#ffffff', on: 'text', help: 'The colour of the letters' },
+  size: { label: 'Size', type: 'num', field: 'size', dflt: 12, lim: [1, 80], step: 0.5, unit: '', on: 'text', help: 'How tall the letters are, as a percent of the box\'s width (Scale makes the whole box bigger or smaller)' },
+  outline: { label: 'Outline', type: 'color', field: 'outline', dflt: '#1d1a17', on: 'text', optional: true, help: 'A border round the letters, so they read on any picture' },
+  bg: { label: 'Box', type: 'color', field: 'bg', dflt: '#ffffff', on: 'text', optional: true, help: 'A coloured box behind the words' },
+  spacing: { label: 'Spacing', type: 'num', field: 'spacing', dflt: 0, lim: [-20, 150], step: 1, unit: '%', on: 'text', help: 'Room between the letters, as a percent of their size. Animate it to spread a title out' },
+  reveal: { label: 'Reveal', type: 'num', field: 'reveal', dflt: 100, lim: [0, 100], step: 1, unit: '%', on: 'text', help: 'How much of the text shows, letter by letter. Keyframe it from 0 to 100 to type it out' },
+  shadowColor: { label: 'Colour', type: 'color', fx: 'shadow', dflt: '#000000', help: 'The shadow\'s colour' },
+  shadowAlpha: { label: 'Strength', type: 'num', fx: 'shadow', dflt: 55, lim: [0, 100], step: 1, unit: '%', help: 'How dark the shadow is' },
+  shadowBlur: { label: 'Softness', type: 'num', fx: 'shadow', dflt: 12, lim: [0, 200], step: 1, unit: 'px', help: 'How blurred the shadow\'s edge is' + PXH },
+  shadowX: { label: 'Offset X', type: 'num', fx: 'shadow', dflt: 8, lim: [-400, 400], step: 1, unit: 'px', help: 'How far right the shadow falls (left if negative)' + PXH },
+  shadowY: { label: 'Offset Y', type: 'num', fx: 'shadow', dflt: 10, lim: [-400, 400], step: 1, unit: 'px', help: 'How far down the shadow falls (up if negative)' + PXH },
+  glowColor: { label: 'Colour', type: 'color', fx: 'glow', dflt: '#ffd76a', help: 'The glow\'s colour' },
+  glow: { label: 'Size', type: 'num', fx: 'glow', dflt: 18, lim: [0, 300], step: 1, unit: 'px', help: 'How far the glow spreads' + PXH },
+  blur: { label: 'Blur', type: 'num', fx: 'blur', dflt: 6, lim: [0, 200], step: 0.5, unit: 'px', help: 'Out of focus: animate it to bring something into focus, or to fade it into the distance' + PXH },
+  brightness: { label: 'Brightness', type: 'num', fx: 'brightness', dflt: 130, lim: [0, 400], step: 1, unit: '%', help: '100 is as it is; less is darker (0 is black), more is brighter' },
+  contrast: { label: 'Contrast', type: 'num', fx: 'contrast', dflt: 130, lim: [0, 400], step: 1, unit: '%', help: '100 is as it is; less is flatter, more is punchier' },
+  saturate: { label: 'Saturation', type: 'num', fx: 'saturate', dflt: 160, lim: [0, 500], step: 1, unit: '%', help: '100 is as it is; 0 is grey, more is more vivid' },
+  hue: { label: 'Hue shift', type: 'num', fx: 'hue', dflt: 90, lim: [-3600, 3600], step: 1, unit: '°', help: 'Turns every colour round the colour wheel. Animate it past 360 for a rainbow cycle' },
+  grayscale: { label: 'Greyscale', type: 'num', fx: 'grayscale', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'Drains the colour: 100 is black and white' },
+  sepia: { label: 'Sepia', type: 'num', fx: 'sepia', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'An old-photo brown tint' },
+  invert: { label: 'Invert', type: 'num', fx: 'invert', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'A photo negative: 100 is fully inverted, 50 is grey' },
+};
+const FX_GROUPS = [['shadow', 'Drop shadow'], ['glow', 'Glow'], ['blur', 'Blur'], ['brightness', 'Brightness'], ['contrast', 'Contrast'], ['saturate', 'Saturation'], ['hue', 'Hue shift'], ['grayscale', 'Greyscale'], ['sepia', 'Sepia'], ['invert', 'Invert']];
+const fxProps = (g) => Object.keys(XPROPS).filter((k) => XPROPS[k].fx === g);
+const BLENDS = [['', 'Normal'], ['multiply', 'Multiply'], ['screen', 'Screen'], ['overlay', 'Overlay'], ['darken', 'Darken'], ['lighten', 'Lighten'], ['color-dodge', 'Colour dodge'], ['color-burn', 'Colour burn'], ['soft-light', 'Soft light'], ['difference', 'Difference'], ['luminosity', 'Luminosity']];
 const keysOf = (item, prop) => item?.anim?.[prop] || [];
 const isAnimated = (item, prop) => keysOf(item, prop).length > 0;
-const hasAnim = (item) => PROPS.some((p) => isAnimated(item, p));
+const hasAnim = (item) => Object.keys(item?.anim || {}).some((p) => isAnimated(item, p));
+/** Is this effect on (it has a value, or keys)? */
+const fxOn = (item, g) => fxProps(g).some((k) => item?.fx?.[k] !== undefined || isAnimated(item, k));
+/** The properties a layer has: the four, then (art) how a text or a shape looks, then the effects that are on. */
+const propsFor = (L) => (L.kind !== 'art' ? PROPS : [...PROPS, ...Object.keys(XPROPS).filter((k) => { const d = XPROPS[k]; return d.on ? d.on === L.art.type : fxOn(L.item, d.fx); })]);
+/** Its rows in the timeline, unfolded: the four, and any other property that has keys. */
+const rowProps = (L) => propsFor(L).filter((k) => PROPS.includes(k) || isAnimated(L.item, k));
+const hex2 = (c) => { c = c.slice(1); if (c.length <= 4) c = [...c].map((x) => x + x).join(''); return [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16) || 0); };
+const mixColour = (a, b, e) => { const A = hex2(a), B = hex2(b); return '#' + A.map((x, i) => Math.round(x + (B[i] - x) * e).toString(16).padStart(2, '0')).join(''); };
 const keyVal = (prop, k) => (prop === 'pos' ? { x: k.x, y: k.y } : k.v);
 /** The keyed value at time t, or null with no keys. */
 function sampleKeys(prop, keys, t) {
@@ -376,11 +418,13 @@ function sampleKeys(prop, keys, t) {
   if (t <= keys[0].t) return keyVal(prop, keys[0]);
   const i = keys.findIndex((k) => k.t > t) - 1, a = keys[i], b = keys[i + 1];
   const e = (EASES[a.ease] || EASES.inout)((t - a.t) / (b.t - a.t));
+  if (typeof a.v === 'string') return mixColour(a.v, typeof b.v === 'string' ? b.v : a.v, e);
   return prop === 'pos' ? { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e } : a.v + (b.v - a.v) * e;
 }
 /** The value a layer's property has when it has no keys: a puppet at a spot (or home) has no x, y of its own, so its middle is worked out from its figure. */
 function staticVal(L, prop) {
-  const it = L.item;
+  const it = L.item, d = XPROPS[prop];
+  if (d) return (d.fx ? it.fx?.[prop] : it[d.field]) ?? d.dflt;
   if (prop === 'rot') return it.rot || 0;
   if (prop === 'opacity') return it.opacity ?? 100;
   if (L.kind === 'art') return prop === 'pos' ? { x: it.x, y: it.y } : it.w;
@@ -401,6 +445,8 @@ const DP = { x: 4, y: 4, v: 4 };
 const roundTo = (v, dp) => +v.toFixed(dp);
 /** A value in range, and rounded to what is worth saving. */
 function cleanVal(L, prop, v) {
+  const d = XPROPS[prop];
+  if (d) return d.type === 'color' ? colour(v, d.dflt) : roundTo(clampR(Number.isFinite(+v) ? +v : d.dflt, d.lim), 2);
   if (prop === 'pos') return { x: roundTo(clampR(v.x, LIMITS.x), 4), y: roundTo(clampR(v.y, LIMITS.y), 4) };
   return roundTo(clampR(v, limitsOf(L, prop)), prop === 'rot' || prop === 'opacity' ? 2 : 4);
 }
@@ -410,13 +456,16 @@ function cleanAnim(item, kind) {
   if (!anim || typeof anim !== 'object') { delete item.anim; return item; }
   const lim = (p) => (p === 'scale' ? (kind === 'art' ? [0.02, 3] : [0.2, 3]) : LIMITS[p]);
   for (const prop of Object.keys(anim)) {
-    if (!PROPS.includes(prop) || !Array.isArray(anim[prop])) { delete anim[prop]; continue; }
+    if (!(PROPS.includes(prop) || (kind === 'art' && XPROPS[prop])) || !Array.isArray(anim[prop])) { delete anim[prop]; continue; }
+    const d = XPROPS[prop];
     const byT = new Map();
     for (const k of anim[prop]) {
       const t = k?.t;
       if (!Number.isFinite(t) || t < 0 || t > 36000) continue;
       const ease = EASES[k.ease] ? k.ease : 'inout', T = roundTo(t, 3);
-      if (prop === 'pos') { if (Number.isFinite(k.x) && Number.isFinite(k.y)) byT.set(T, { t: T, x: roundTo(clampR(k.x, LIMITS.x), 4), y: roundTo(clampR(k.y, LIMITS.y), 4), ease }); }
+      if (d?.type === 'color') { if (colour(k.v)) byT.set(T, { t: T, v: k.v, ease }); }
+      else if (d) { if (Number.isFinite(k.v)) byT.set(T, { t: T, v: roundTo(clampR(k.v, d.lim), 2), ease }); }
+      else if (prop === 'pos') { if (Number.isFinite(k.x) && Number.isFinite(k.y)) byT.set(T, { t: T, x: roundTo(clampR(k.x, LIMITS.x), 4), y: roundTo(clampR(k.y, LIMITS.y), 4), ease }); }
       else if (Number.isFinite(k.v)) byT.set(T, { t: T, v: roundTo(clampR(k.v, lim(prop)), 4), ease });
     }
     const list = [...byT.values()].sort((a, b) => a.t - b.t);
@@ -429,7 +478,11 @@ function cleanAnim(item, kind) {
 function cleanComposition(c) {
   for (const s of c.scenes) {
     for (const l of s.lanes || []) { cleanAnim(l, 'puppet'); if (!Number.isFinite(l.rot)) delete l.rot; if (!(l.opacity >= 0 && l.opacity < 100)) delete l.opacity; }
-    for (const p of s.art || []) { cleanAnim(p, 'art'); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity; }
+    for (const p of s.art || []) {
+      cleanAnim(p, 'art'); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity;
+      if (p.fx && typeof p.fx === 'object') { for (const k of Object.keys(p.fx)) if (!XPROPS[k]?.fx) delete p.fx[k]; else p.fx[k] = cleanVal({ kind: 'art', item: p }, k, p.fx[k]); if (!Object.keys(p.fx).length) delete p.fx; } else delete p.fx;
+      if (p.blend && !BLENDS.some(([b]) => b === p.blend)) delete p.blend;
+    }
   }
 }
 
@@ -1351,7 +1404,7 @@ function renderTimeline() {
   const pps = tl.pps || (tl.fit ||= Math.min(120, Math.max(10, avail / view))); // fitting is done once, so the scale doesn't jump while you edit
   tl.cur = { end, view, pps };
   const rows = tlRows();
-  const lines = rows.flatMap((L) => [{ L }, ...(L.kind === 'puppet' ? CLIP_ROWS.map((clip) => ({ L, clip })) : []), ...(tl.open.has(L.key) ? PROPS.map((prop) => ({ L, prop })) : [])]); // every row of the grid: a layer, a puppet's dialog and actions, then its properties when it is unfolded
+  const lines = rows.flatMap((L) => [{ L }, ...(L.kind === 'puppet' && tl.open.has(L.key) ? CLIP_ROWS.map((clip) => ({ L, clip })) : []), ...(tl.open.has(L.key) ? rowProps(L).map((prop) => ({ L, prop })) : [])]); // every row of the grid: a layer, then when it is unfolded a puppet's dialog and actions, and its properties
   const el = (cls, parent = grid, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
   grid.style.gridTemplateColumns = `${TL_NAME_W}px ${Math.ceil(view * pps)}px`;
   grid.style.gridTemplateRows = `${TL_RULER}px ${lines.length ? lines.map((l) => (l.prop ? TL_PROP : l.clip ? TL_CLIP : TL_ROW) + 'px').join(' ') : TL_ROW + 'px'}`;
@@ -1415,14 +1468,16 @@ function renderTimeline() {
     nm.style.gridArea = `${i + 2} / 1`;
     nm.dataset.key = L.key; nm.draggable = !item.locked;
     nm.title = 'Click to select. Drag to change what is in front of what.';
-    nm.innerHTML = `<button class="tl-twirl" title="Show or hide its properties: position, scale, rotation and opacity, and their keyframes">${tl.open.has(L.key) ? '▾' : '▸'}</button><span class="tl-grab">⠿</span><button class="tl-lock" title="Lock / unlock this layer (L)">${item.locked ? '🔒' : '🔓'}</button><span class="tl-thumb"></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${hasAnim(item) ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take it out of this scene">✕</button>`;
+    nm.innerHTML = `<button class="tl-twirl" title="${L.kind === 'puppet' ? 'Show or hide its Dialog and Actions rows and its properties (position, scale, rotation, opacity) and their keyframes' : 'Show or hide its properties and their keyframes'}">${tl.open.has(L.key) ? '▾' : '▸'}</button><span class="tl-grab">⠿</span><button class="tl-lock" title="Lock / unlock this layer (L)">${item.locked ? '🔒' : '🔓'}</button><span class="tl-thumb"></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${hasAnim(item) ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take it out of this scene">✕</button>`;
     $('.tl-twirl', nm).onclick = (e) => { e.stopPropagation(); if (tl.open.has(L.key)) tl.open.delete(L.key); else tl.open.add(L.key); renderTimeline(); };
     $('.tl-lock', nm).onclick = (e) => { e.stopPropagation(); toggleLock(L); };
     const thumb = $('.tl-thumb', nm);
-    if (art) { const f = artFile(L.art.file); if (f?.kind === 'video') thumb.textContent = '▶'; else { thumb.innerHTML = '<img alt="">'; if (f) thumb.firstChild.src = f.url; } }
+    if (art && L.art.type === 'text') { thumb.innerHTML = '<b class="tl-T">T</b>'; thumb.firstChild.style.color = colour(L.art.color, '#333'); }
+    else if (art && L.art.type === 'shape') thumb.innerHTML = shapeSvg({ ...L.art, strokeW: Math.max(4, L.art.strokeW || 0) });
+    else if (art) { const f = artFile(L.art.file); if (f?.kind === 'video') thumb.textContent = '▶'; else { thumb.innerHTML = '<img alt="">'; if (f) thumb.firstChild.src = f.url; } }
     else { thumb.innerHTML = '<i></i>'; thumb.firstChild.style.background = puppetColour(L.cast); }
     $('.tl-label', nm).textContent = layerName(L);
-    if (art && !artFile(L.art.file)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
+    if (art && !madeKind(L.art) && !artFile(L.art.file)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
     else if (art && L.art.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
     nm.onclick = (e) => { if (!e.target.closest('.tl-x, .tl-twirl, .tl-lock')) selectLayer(L.key); };
     $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); removeLayer(L); };
@@ -1455,6 +1510,12 @@ function drawBar(tr, L, item) {
   let tip = `${layerName(L)}: in at ${fmtT(a)}, ${item.out > 0 ? `out at ${fmtT(b)}` : 'until the end'}`;
   bar.title = tip;
   bar.addEventListener('pointerdown', (e) => barDrag(e, bar, L, item));
+  if (L.kind === 'puppet' && !tl.open.has(L.key)) for (const c of item.clips || []) { // folded: a tick on the bar for each line and each action, so you can still see where they are
+    const m = document.createElement('i');
+    m.className = 'tl-bar-clip ' + c.kind;
+    m.style.left = (c.t - a) * pps + 'px';
+    bar.appendChild(m);
+  }
   tr.appendChild(bar);
 }
 /** Drag a bar: the body moves it, its edges change the in or the out. Snaps to 0.1 s and stays inside the run. */
@@ -1543,8 +1604,8 @@ function tlTick() {
 // ---- the property rows: stopwatch, readout, keyframes ----
 const propViews = new Set(); // every property control on screen (the timeline's rows and the Script panel's), kept in step by syncProps
 function syncProps() { for (const v of propViews) { if (!v.el.isConnected) propViews.delete(v); else v.sync(); } }
-const toUI = (prop, v) => (prop === 'pos' ? [v.x * 100, v.y * 100] : prop === 'scale' ? [v * 100] : [v]);
-const fromUI = (prop, n) => (prop === 'pos' ? { x: n[0] / 100, y: n[1] / 100 } : prop === 'scale' ? n[0] / 100 : n[0]);
+const toUI = (prop, v) => (typeof v === 'string' ? [v] : prop === 'pos' ? [v.x * 100, v.y * 100] : prop === 'scale' ? [v * 100] : [v]);
+const fromUI = (prop, n) => (typeof n[0] === 'string' ? n[0] : prop === 'pos' ? { x: n[0] / 100, y: n[1] / 100 } : prop === 'scale' ? n[0] / 100 : n[0]);
 const PROP_UNIT = { pos: '%', scale: '%', rot: '°', opacity: '%' };
 const PROP_HELP = {
   pos: 'Where the middle of it is, as a percentage of the stage: X from the left edge (0) to the right (100), Y from the top (0) to the bottom (100)',
@@ -1552,19 +1613,20 @@ const PROP_HELP = {
   rot: 'Turn in degrees, clockwise. It turns about its middle; 360 is a full turn',
   opacity: 'How see-through: 100 is solid, 0 invisible. It works with [show] / [hide], the fades and the poof, fade and beam effects',
 };
+for (const [k, d] of Object.entries(XPROPS)) { PROP_LABEL[k] = (d.fx && fxProps(d.fx).length > 1 ? FX_GROUPS.find(([g]) => g === d.fx)[1] + ' ' + d.label.toLowerCase() : d.label); PROP_UNIT[k] = d.unit || ''; PROP_HELP[k] = d.help; }
 /**
  * The controls of one property of a layer, as a list of elements: the stopwatch (on: it is animated), its name, its value at the playhead (type to
  * change it), ◀ ◆ ▶ (previous key, key here, next key), and with reset: ↺. The same in the timeline and in the Script panel.
  */
-function propControl(L, prop, { reset = false } = {}) {
-  const it = L.item, n = prop === 'pos' ? 2 : 1;
+function propControl(L, prop, { reset = false, label: shown } = {}) {
+  const it = L.item, n = prop === 'pos' ? 2 : 1, def = XPROPS[prop], isCol = def?.type === 'color';
   const mk = (tag, cls, text, title = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text, title, ...(tag === 'button' ? { type: 'button' } : {}) });
   const watch = mk('button', 'pk-watch', '⏱', `Stopwatch: animate ${PROP_LABEL[prop].toLowerCase()}. On, changing the value at a time sets a keyframe there; off, the value is the same all through the scene`);
-  const label = mk('span', 'pk-label', PROP_LABEL[prop], PROP_HELP[prop]);
+  const label = mk('span', 'pk-label', shown || PROP_LABEL[prop], PROP_HELP[prop]);
   const vals = mk('span', 'pk-vals'), inputs = [];
   for (let i = 0; i < n; i++) {
     if (n > 1) vals.appendChild(mk('span', 'pk-xy', 'XY'[i]));
-    const inp = Object.assign(document.createElement('input'), { type: 'number', step: prop === 'rot' ? 1 : prop === 'pos' ? 0.5 : 1, title: PROP_HELP[prop] });
+    const inp = Object.assign(document.createElement('input'), isCol ? { type: 'color', className: 'pk-colour', title: PROP_HELP[prop] } : { type: 'number', step: def?.step ?? (prop === 'rot' ? 1 : prop === 'pos' ? 0.5 : 1), title: PROP_HELP[prop] });
     inputs.push(inp); vals.appendChild(inp);
   }
   vals.appendChild(mk('span', 'pk-unit', PROP_UNIT[prop]));
@@ -1573,7 +1635,7 @@ function propControl(L, prop, { reset = false } = {}) {
   const rst = reset ? mk('button', 'pk-reset', '↺', `Reset ${PROP_LABEL[prop].toLowerCase()}`) : null;
   const sync = () => {
     const t = playT(), v = toUI(prop, valueAt(L, prop, t)), anim = isAnimated(it, prop), ks = keysOf(it, prop), lock = !canEdit(L);
-    inputs.forEach((inp, i) => { if (document.activeElement !== inp) inp.value = +v[i].toFixed(1); inp.disabled = lock; });
+    inputs.forEach((inp, i) => { if (document.activeElement !== inp || isCol) inp.value = isCol ? v[i] : +v[i].toFixed(def?.step < 1 ? 1 : 1); inp.disabled = lock; });
     watch.classList.toggle('on', anim); watch.disabled = add.disabled = lock;
     add.classList.toggle('on', !!keyAt(it, prop, t));
     prev.disabled = !ks.some((k) => k.t < t - 0.005); next.disabled = !ks.some((k) => k.t > t + 0.005);
@@ -1584,6 +1646,7 @@ function propControl(L, prop, { reset = false } = {}) {
   prev.onclick = () => jumpKey(L, prop, -1); next.onclick = () => jumpKey(L, prop, 1);
   if (rst) rst.onclick = () => resetProp(L, prop);
   for (const inp of inputs) {
+    if (isCol) { inp.oninput = inp.onchange = () => setProp(L, prop, inp.value); continue; }
     inp.onchange = () => { const nums = inputs.map((x) => parseFloat(x.value)); if (nums.every(Number.isFinite)) setProp(L, prop, fromUI(prop, nums)); else sync(); };
     inp.onkeydown = (e) => { if (e.key === 'Enter') inp.blur(); else if (e.key === 'Escape') { e.stopPropagation(); sync(); inp.blur(); } };
   }
@@ -1647,6 +1710,7 @@ function selectClip(L, c) {
   editorFlush();
   const prev = tl.clip;
   tl.clip = c || null;
+  if (c && L && !tl.open.has(L.key)) { tl.open.add(L.key); renderTimeline(); } // (its rows are folded away: unfold them to show it)
   if (prev && !prev.text.trim()) dropClip(prev);
   refreshClipSel();
   renderDetail();
@@ -1664,6 +1728,7 @@ function addClip(L, kind, t, text = '') {
   if (!canEdit(L)) return;
   editorFlush();
   const c = { id: uid(), kind, t: Math.max(0, r1(t)), text: text ? text + ' ' : '' };
+  tl.open.add(L.key);
   L.item.clips = [...(L.item.clips || []), c].sort((a, b) => a.t - b.t);
   if (text) save();
   renderTimeline();
@@ -1736,7 +1801,7 @@ function clipDropZone(tr, L) {
 }
 
 // ---- keyframes on the time grid: diamonds, and the segments between them ----
-const keyTitle = (prop, k) => `${PROP_LABEL[prop]} at ${fmtT(k.t)}: ${toUI(prop, keyVal(prop, k)).map((x) => +x.toFixed(1)).join(', ')}${PROP_UNIT[prop]}\nThe change after it is ${EASE_LABEL[k.ease || 'inout'].toLowerCase()}. Click to select, drag to move it in time, Shift-click to add to the selection (or drag a box around keyframes from an empty spot), double-click or right-click for easing, Delete removes`;
+const keyTitle = (prop, k) => `${PROP_LABEL[prop]} at ${fmtT(k.t)}: ${toUI(prop, keyVal(prop, k)).map((x) => (typeof x === 'number' ? +x.toFixed(1) : x)).join(', ')}${PROP_UNIT[prop]}\nThe change after it is ${EASE_LABEL[k.ease || 'inout'].toLowerCase()}. Click to select, drag to move it in time, Shift-click to add to the selection (or drag a box around keyframes from an empty spot), double-click or right-click for easing, Delete removes`;
 /** Draw a property row's keyframes into its track. */
 function drawKeys(tr, L, prop) {
   tr.innerHTML = '';
@@ -3006,9 +3071,195 @@ let artListed = false;        // did the list come from the server? (an empty on
 let artShown = null;          // the scene whose art is on the stage
 let artSel = null;            // the selected piece (an id in artShown.art)
 const artEls = new Map();     // art id → <img> (or <video>) on the stage
-const artSelEl = $('#art-sel'), artSizeEl = $('#art-size'), artRotEl = $('#art-rot'); // the outline, and its two handles (laid over the stage, kept inside it)
+const artSelEl = $('#art-sel'), artSizeEl = $('#art-size'), artRotEl = $('#art-rot'), artWrapEl = $('#art-wrap'); // the outline, and its two handles (laid over the stage, kept inside it)
 const artFile = (file) => artFiles.find((f) => f.file === file);
-const artName = (p) => artFile(p.file)?.name || p.file.replace(/\.[^.]+$/, '');
+const artName = (p) => (madeKind(p) ? p.name || madeLabel(p) : artFile(p.file)?.name || String(p.file || 'art').replace(/\.[^.]+$/, ''));
+
+// ---- text and shapes: art the editor draws itself (no file), placed, layered and animated like any other piece ----
+// scene.art may also hold
+//   { id, type: 'text', text, font, size, color, bold?, italic?, align, outline?, bg?, name?, …the usual x, y, w, rot, in, out, anim… }
+//       size: the letters' height as a percent of the box's width, so the text grows and shrinks with the box (scale)
+//   { id, type: 'shape', shape, aspect, fill?, stroke?, strokeW, name?, … }
+//       aspect: height / width; strokeW: the line's width in hundredths of the shape's; no fill / stroke = none
+// name: what [show …] / [hide …] call it (without one: the first line of the text, or the shape's name).
+/** A text's box width, as a multiple of its scale: where its lines wrap, without changing how big the letters are (p.box, absent = 1). */
+const boxOf = (p) => (p?.type === 'text' && p.box > 0 ? Math.min(20, Math.max(0.05, +p.box)) : 1);
+const madeKind = (p) => (p?.type === 'text' || p?.type === 'shape' ? p.type : null);
+const FONTS = [['sans', 'Sans', 'system-ui, -apple-system, "Segoe UI", sans-serif'], ['rounded', 'Rounded', '"Arial Rounded MT Bold", "Nunito", system-ui, sans-serif'],
+  ['serif', 'Serif', 'Georgia, "Times New Roman", serif'], ['hand', 'Handwritten', '"Chalkboard SE", "Comic Sans MS", "Marker Felt", cursive'],
+  ['typewriter', 'Typewriter', '"American Typewriter", "Courier New", monospace'], ['poster', 'Poster', 'Impact, "Arial Black", sans-serif']];
+const SHAPES = [['rect', 'Rectangle', 0.6], ['round', 'Rounded rectangle', 0.6], ['ellipse', 'Ellipse', 0.65], ['triangle', 'Triangle', 0.87], ['star', 'Star', 0.95],
+  ['heart', 'Heart', 0.9], ['arrow', 'Arrow', 0.5], ['bubble', 'Speech bubble', 0.7]];
+const madeLabel = (p) => (p.type === 'text' ? String(p.text || '').split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 32) || 'Text' : SHAPES.find(([k]) => k === p.shape)?.[1] || 'Shape');
+/** A shape's drawing: an SVG as wide as its box (100 units), as tall as its aspect says. */
+function shapeSvg(p) {
+  const W = 100, H = Math.max(2, 100 * (p.aspect > 0 ? p.aspect : 0.6)), stroke = colour(p.stroke), fill = colour(p.fill);
+  const sw = stroke ? Math.min(20, Math.max(0, +p.strokeW || 0)) : 0, s = sw / 2;
+  const X = (u) => +(s + u * (W - 2 * s)).toFixed(2), Y = (v) => +(s + v * (H - 2 * s)).toFixed(2), P = (u, v) => `${X(u)} ${Y(v)}`;
+  const poly = (a) => `<polygon points="${a.map(([u, v]) => X(u) + ',' + Y(v)).join(' ')}"/>`;
+  let body;
+  switch (p.shape) {
+    case 'ellipse': body = `<ellipse cx="${W / 2}" cy="${H / 2}" rx="${W / 2 - s}" ry="${H / 2 - s}"/>`; break;
+    case 'triangle': body = poly([[0.5, 0], [1, 1], [0, 1]]); break;
+    case 'arrow': body = poly([[0, 0.3], [0.6, 0.3], [0.6, 0], [1, 0.5], [0.6, 1], [0.6, 0.7], [0, 0.7]]); break;
+    case 'star': body = poly(Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.2 : 0.5; return [0.5 + r * Math.cos(a), 0.53 + r * 1.06 * Math.sin(a)]; })); break;
+    case 'heart': body = `<path d="M${P(0.5, 0.27)} C${P(0.5, 0)} ${P(0, 0)} ${P(0, 0.32)} C${P(0, 0.62)} ${P(0.4, 0.78)} ${P(0.5, 1)} C${P(0.6, 0.78)} ${P(1, 0.62)} ${P(1, 0.32)} C${P(1, 0)} ${P(0.5, 0)} ${P(0.5, 0.27)} Z"/>`; break;
+    case 'bubble': {
+      const b = 0.76, r = Math.min(W, H * b) * 0.22, ru = r / (W - 2 * s), rv = r / (H - 2 * s);
+      body = `<path d="M${P(ru, 0)} L${P(1 - ru, 0)} Q${P(1, 0)} ${P(1, rv)} L${P(1, b - rv)} Q${P(1, b)} ${P(1 - ru, b)} L${P(0.42, b)} L${P(0.2, 1)} L${P(0.27, b)} L${P(ru, b)} Q${P(0, b)} ${P(0, b - rv)} L${P(0, rv)} Q${P(0, 0)} ${P(ru, 0)} Z"/>`;
+      break;
+    }
+    default: { const rx = p.shape === 'round' ? Math.min(W, H) * 0.18 : 0; body = `<rect x="${s}" y="${s}" width="${W - sw}" height="${H - sw}" rx="${rx}"/>`; }
+  }
+  return `<svg viewBox="0 0 ${W} ${+H.toFixed(2)}" xmlns="http://www.w3.org/2000/svg" fill="${fill || 'none'}" stroke="${stroke || 'none'}" stroke-width="${sw}" stroke-linejoin="round">${body}</svg>`;
+}
+/** Draw a text or a shape into its element on the stage (again, after a change). */
+function drawMade(el, p) {
+  const sig = JSON.stringify([p.type, p.text, p.font, p.align, p.bold, p.italic, p.shape, p.aspect, p.box, ...Object.values(XPROPS).filter((d) => d.on === p.type).map((d) => p[d.field])]);
+  if (el._sig === sig) return; // (unchanged: nothing to redraw, as most frames)
+  el._sig = sig;
+  if (p.type === 'shape') { el.innerHTML = shapeSvg(p); return; }
+  let t = el.firstChild;
+  if (!t || t.className !== 'st-text') { el.replaceChildren(); t = el.appendChild(Object.assign(document.createElement('div'), { className: 'st-text' })); }
+  const words = p.text || ' ', chars = [...words], rev = p.reveal ?? 100;
+  if (rev >= 100) t.textContent = words;
+  else { const n = Math.round((chars.length * Math.max(0, rev)) / 100); t.replaceChildren(chars.slice(0, n).join(''), Object.assign(document.createElement('span'), { className: 'st-rest', textContent: chars.slice(n).join('') })); } // (the rest is there, unseen, so the box keeps its size)
+  t.style.letterSpacing = p.spacing ? p.spacing / 100 + 'em' : '';
+  const o = colour(p.outline), bg = colour(p.bg);
+  Object.assign(t.style, {
+    fontFamily: fontStack(p.font), fontSize: (p.size > 0 ? p.size : 12) / boxOf(p) + 'cqw', color: colour(p.color, '#ffffff'),
+    fontWeight: p.bold ? '700' : '400', fontStyle: p.italic ? 'italic' : 'normal', textAlign: ['left', 'right'].includes(p.align) ? p.align : 'center',
+    textShadow: o ? [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]].map(([x, y]) => `${x * 0.05}em ${y * 0.05}em 0 ${o}`).join(', ') : '',
+    background: bg, padding: bg ? '0.25em 0.45em' : '0', borderRadius: bg ? '0.35em' : '0',
+  });
+}
+/** Put a new text or shape in the scene, in front, and select it. */
+function addMade(type, shape = 'round') {
+  if (!scene) return;
+  const p = type === 'text'
+    ? { id: uid(), type, text: 'Your text here', font: 'rounded', size: 12, color: '#ffffff', bold: true, align: 'center', outline: '#1d1a17', x: 0.5, y: 0.2, w: 0.5, rot: 0, flip: false }
+    : { id: uid(), type, shape, aspect: SHAPES.find(([k]) => k === shape)?.[2] ?? 0.6, fill: shape === 'bubble' ? '#ffffff' : '#e8742f', stroke: '#1d1a17', strokeW: 2, x: 0.5, y: 0.5, w: 0.22, rot: 0, flip: false };
+  scene.art = [...(scene.art || []), p];
+  placeLayer(scene, 'a:' + p.id);
+  save();
+  showArt(scene, { fade: 200 });
+  renderTimeline();
+  selectArt(p.id);
+  if (type === 'text') setTimeout(() => $('#mk-text')?.select(), 50);
+}
+// ---- fonts: the six built in, and the ones in fonts/ (added from Google Fonts, or uploaded). A text's font is a built-in key or 'f:<family>'.
+let fontList = []; // [{ family, source, category?, faces: [{ file, weight, style, range? }] }] from /api/fonts
+const FONT_FALLBACK = { Serif: 'Georgia, serif', Handwriting: 'cursive', Monospace: 'monospace' };
+function fontStack(key) {
+  if (!key?.startsWith('f:')) return (FONTS.find(([k]) => k === key) || FONTS[0])[2];
+  const fam = key.slice(2).replace(/["\\]/g, ''), f = fontList.find((x) => x.family === fam);
+  return `"${fam}", ${FONT_FALLBACK[f?.category] || 'system-ui, sans-serif'}`;
+}
+const fontOptions = () => [...FONTS.map(([k, l]) => [k, l]), ...fontList.map((f) => ['f:' + f.family, f.family])];
+/** Load a font now (it loads by itself when text uses it; this redraws the outline once it has). */
+const useFont = (key) => { if (key?.startsWith('f:')) document.fonts.load(`16px "${key.slice(2)}"`).then(() => drawArtSel(), () => {}); };
+document.fonts.addEventListener('loadingdone', () => drawArtSel());
+async function loadFonts() {
+  try { const r = await fetch('/api/fonts'); fontList = r.ok ? await r.json() : []; } catch { fontList = []; }
+  const fmt = { woff2: 'woff2', woff: 'woff', ttf: 'truetype', otf: 'opentype' };
+  let style = $('#font-faces');
+  if (!style) style = document.head.appendChild(Object.assign(document.createElement('style'), { id: 'font-faces' }));
+  style.textContent = fontList.flatMap((f) => f.faces.map((x) => `@font-face { font-family: "${f.family.replace(/["\\]/g, '')}"; src: url("/fonts/${encodeURIComponent(x.file)}") format("${fmt[x.file.split('.').pop()] || 'woff2'}"); font-weight: ${+x.weight || 400}; font-style: ${x.style === 'italic' ? 'italic' : 'normal'}; font-display: swap;${x.range && /^[U+0-9A-Fa-f\-, ?]+$/.test(x.range) ? ` unicode-range: ${x.range};` : ''} }`)).join('\n');
+}
+loadFonts();
+/** The font browser: your fonts, Google Fonts to add (they are downloaded to fonts/, then work offline), and uploading font files. onPick(key) uses one. */
+function openFonts(onPick) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'lightbox font-box';
+  dlg.innerHTML = `<h2>Fonts</h2>
+    <div class="fb-sec">Your fonts</div><ul class="fb-list fb-mine"></ul>
+    <div class="fb-sec">Google Fonts <span class="hint">free fonts, downloaded to this computer when you add one</span></div>
+    <div class="fb-search"><input type="search" placeholder="Search Google Fonts…" spellcheck="false">
+      <select title="Kind of font"><option value="">All kinds</option><option>Sans Serif</option><option>Serif</option><option>Display</option><option>Handwriting</option><option>Monospace</option></select></div>
+    <ul class="fb-list fb-google"></ul><button type="button" class="small fb-more" hidden>More</button>
+    <div class="row lb-buttons"><button type="button" class="fb-upload" title="TTF, OTF, WOFF or WOFF2. The file's name names the font; Bold or Italic in it makes it the bold or italic of that family">Upload font files…</button>
+      <input type="file" accept=".ttf,.otf,.woff,.woff2,font/*" multiple hidden><span class="spacer"></span><button type="button" class="primary fb-done">Done</button></div>`;
+  document.body.appendChild(dlg);
+  const mine = $('.fb-mine', dlg), list = $('.fb-google', dlg), q = $('input[type=search]', dlg), cat = $('select', dlg), more = $('.fb-more', dlg), file = $('input[type=file]', dlg);
+  const close = () => { if (dlg.open) dlg.close(); };
+  const pick = (key) => { close(); onPick?.(key); };
+  const row = (family, sample, meta, buttons) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="fb-sample"></span><span class="fb-meta"></span><span class="fb-acts"></span>';
+    $('.fb-sample', li).textContent = family; $('.fb-sample', li).style.fontFamily = sample;
+    $('.fb-meta', li).textContent = meta;
+    for (const [text, title, run, cls] of buttons) $('.fb-acts', li).appendChild(Object.assign(document.createElement('button'), { type: 'button', className: 'small ' + (cls || ''), textContent: text, title, onclick: run }));
+    return li;
+  };
+  const drawMine = () => {
+    mine.replaceChildren();
+    if (!fontList.length) mine.appendChild(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'None yet: add one from Google Fonts below, or upload a font file.' }));
+    for (const f of fontList) mine.appendChild(row(f.family, fontStack('f:' + f.family), f.source === 'google' ? `Google Fonts · ${f.category || ''}` : 'Uploaded', [
+      ...(onPick ? [['Use', 'Use this font for the text', () => pick('f:' + f.family), 'primary']] : []),
+      ['✕', 'Remove this font from this computer', async () => {
+        const uses = compositions.flatMap((c) => c.scenes).flatMap((sc) => sc.art || []).filter((p) => p.font === 'f:' + f.family).length;
+        if (!(await ui.confirm(`Remove the font "${f.family}"?${uses ? ` ${uses} text${uses > 1 ? 's use' : ' uses'} it; ${uses > 1 ? 'they' : 'it'} will show in a standard font instead.` : ''}`, { title: 'Remove font', ok: 'Remove', danger: true }))) return;
+        await fetch('/api/fonts/' + encodeURIComponent(f.family), { method: 'DELETE' });
+        await loadFonts(); drawMine(); search(); renderArtProps();
+      }, 'del'],
+    ]));
+  };
+  const previewed = new Set();
+  const preview = (family) => {
+    const name = 'pv ' + family;
+    if (!previewed.has(family)) { previewed.add(family); const ff = new FontFace(name, `url("/api/fonts/preview?family=${encodeURIComponent(family)}")`); document.fonts.add(ff); ff.load().catch(() => {}); }
+    return `"${name}", system-ui`;
+  };
+  let page = 0, seq = 0, timer = 0;
+  const search = async (next = false) => {
+    page = next ? page + 1 : 0;
+    const my = ++seq, params = new URLSearchParams({ page });
+    if (q.value.trim()) params.set('search', q.value.trim());
+    if (cat.value) params.set('category', cat.value);
+    if (!next) { list.replaceChildren(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'Loading…' })); more.hidden = true; }
+    let d;
+    try { const r = await fetch('/api/fonts/google?' + params); d = await r.json(); if (!r.ok) throw new Error(d.error); } catch (e) { if (my === seq) list.replaceChildren(Object.assign(document.createElement('li'), { className: 'empty', textContent: `Couldn't reach Google Fonts${e.message ? ` (${e.message})` : ''}. You can still upload font files.` })); return; }
+    if (my !== seq) return;
+    if (!next) list.replaceChildren();
+    if (!d.fonts.length && !next) list.appendChild(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No Google font matches.' }));
+    for (const f of d.fonts) {
+      const have = fontList.some((x) => x.family === f.family);
+      const li = row(f.family, preview(f.family), `${f.category} · ${f.styles.length} style${f.styles.length > 1 ? 's' : ''}`, [[have ? (onPick ? 'Use' : 'Added ✓') : 'Add', have ? 'It is on this computer' : 'Download it to this computer (then it works offline)', async (e) => {
+        if (have) { if (onPick) pick('f:' + f.family); return; }
+        const b = e.currentTarget; b.disabled = true; b.textContent = 'Adding…';
+        const r = await fetch('/api/fonts/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ family: f.family }) });
+        if (!r.ok) { b.disabled = false; b.textContent = 'Add'; return ui.alert((await r.json().catch(() => ({}))).error || 'Could not add it.', 'Add font'); }
+        await loadFonts(); toast(`Added ${f.family}.`);
+        if (onPick) pick('f:' + f.family); else { drawMine(); search(); }
+      }, have ? '' : 'primary']]);
+      list.appendChild(li);
+    }
+    more.hidden = (page + 1) * 40 >= d.total;
+  };
+  q.oninput = () => { clearTimeout(timer); timer = setTimeout(() => search(), 300); };
+  cat.onchange = () => search();
+  more.onclick = () => search(true);
+  $('.fb-upload', dlg).onclick = () => file.click();
+  file.onchange = async () => {
+    const files = [...file.files]; file.value = '';
+    const bad = []; let last = null;
+    for (const f of files) {
+      const r = await fetch('/api/fonts?name=' + encodeURIComponent(f.name), { method: 'POST', body: f });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) last = d; else bad.push(`${f.name}: ${d.error || 'not added'}`);
+    }
+    await loadFonts(); drawMine();
+    if (bad.length) ui.alert(bad.join('\n'), 'Some fonts were not added');
+    else if (last) { toast(`Added ${last.family}.`); if (onPick && files.length) pick('f:' + last.family); }
+  };
+  $('.fb-done', dlg).onclick = close;
+  dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) close(); });
+  dlg.addEventListener('close', () => dlg.remove());
+  drawMine(); search();
+  dlg.showModal();
+  q.focus();
+}
+function shapeMenu(anchor) { menuAt(anchor, SHAPES.map(([k, label]) => ({ label, run: () => addMade('shape', k) }))); }
 const artSizes = new Map();   // file → { w, h }: the natural size of pictures and videos the server couldn't read (found by loading them)
 /** The natural size of a piece of art (null if it won't load), so it can keep its proportions. */
 function artSize(f) {
@@ -3050,18 +3301,38 @@ function sceneLayers(sc) {
 }
 /** What a piece of art is like at time t: { x, y, w, rot, opacity } (see valueAt). */
 function artAt(p, t) {
-  const L = { kind: 'art', item: p }, pos = valueAt(L, 'pos', t);
-  return { x: pos.x, y: pos.y, w: valueAt(L, 'scale', t), rot: valueAt(L, 'rot', t), opacity: valueAt(L, 'opacity', t) };
+  const L = { kind: 'art', art: p, item: p }, pos = valueAt(L, 'pos', t), fx = {}, look = {};
+  for (const [k, d] of Object.entries(XPROPS)) {
+    if (d.fx) { if (p.fx?.[k] !== undefined || isAnimated(p, k)) fx[k] = valueAt(L, k, t); }
+    else if (d.on === p.type) look[d.field] = isAnimated(p, k) ? valueAt(L, k, t) : p[d.field]; // (an optional colour that is off stays off)
+  }
+  return { x: pos.x, y: pos.y, w: valueAt(L, 'scale', t), rot: valueAt(L, 'rot', t), opacity: valueAt(L, 'opacity', t), fx, look };
+}
+/** The CSS filter for a piece's effects and opacity (drop-shadow and glow follow its outline: a picture's, a shape's, the letters'). */
+function fxFilter(fx = {}, opacity = 100) {
+  const k = (stageEl.clientWidth || 1000) / 1000, f = [], px = (v) => +(v * k).toFixed(2) + 'px';
+  const rgba = (c, a) => { const [r, g, b] = hex2(colour(c, '#000000')); return `rgba(${r}, ${g}, ${b}, ${+(a / 100).toFixed(3)})`; };
+  if (fx.blur > 0) f.push(`blur(${px(fx.blur)})`);
+  for (const n of ['brightness', 'contrast']) if (fx[n] !== undefined) f.push(`${n}(${fx[n]}%)`);
+  if (fx.saturate !== undefined) f.push(`saturate(${fx.saturate}%)`);
+  if (fx.hue !== undefined) f.push(`hue-rotate(${fx.hue}deg)`);
+  for (const n of ['grayscale', 'sepia', 'invert']) if (fx[n] !== undefined) f.push(`${n}(${fx[n]}%)`);
+  if (fx.shadowColor !== undefined || fx.shadowBlur !== undefined) f.push(`drop-shadow(${px(fx.shadowX ?? 8)} ${px(fx.shadowY ?? 10)} ${px(fx.shadowBlur ?? 12)} ${rgba(fx.shadowColor, fx.shadowAlpha ?? 55)})`);
+  if ((fx.glow ?? 0) > 0 || fx.glowColor !== undefined) { const g = fx.glow ?? 18; f.push(`drop-shadow(0 0 ${px(g / 2)} ${rgba(fx.glowColor || '#ffd76a', 100)})`, `drop-shadow(0 0 ${px(g)} ${rgba(fx.glowColor || '#ffd76a', 80)})`); }
+  if (opacity < 100) f.push(`opacity(${opacity / 100})`);
+  return f.join(' ');
 }
 /** The time the art on the stage is drawn at: the playhead, or the clock of the scene that plays. Opacity is a filter, so it composes with the fades of [show] / [hide]. */
 const stageT = () => (running ? (sceneTok.alive && !sceneTok.done && sceneTok.sc === artShown ? sceneTok.now() : 0) : tl.t);
 function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
   el._v = v; // (where it is drawn: the next scene glides from here)
   Object.assign(el.style, {
-    left: v.x * 100 + '%', top: v.y * 100 + '%', width: v.w * 100 + '%',
+    left: v.x * 100 + '%', top: v.y * 100 + '%', width: v.w * boxOf(p) * 100 + '%',
     transform: `translate(-50%, -50%) rotate(${v.rot}deg)${p.flip ? ' scaleX(-1)' : ''}`,
-    filter: v.opacity < 100 ? `opacity(${v.opacity / 100})` : '',
+    filter: fxFilter(v.fx, v.opacity),
+    mixBlendMode: p.blend || '',
   });
+  if (madeKind(p)) drawMade(el, { ...p, ...(v.look || {}) });
 }
 /** Put a scene's art on the stage (and stack the puppets as it says). fade: ms for art coming and going. */
 function showArt(sc, { fade = 0, live = false } = {}) {
@@ -3072,11 +3343,18 @@ function showArt(sc, { fade = 0, live = false } = {}) {
   sceneLayers(sc).forEach((L, i) => {
     const z = String(i + 1);
     if (L.kind === 'puppet') { const a = actors.get(L.cast.id); if (a) a.wrap.style.zIndex = z; return; }
-    const p = L.art, f = artFile(p.file);
+    const p = L.art, made = madeKind(p), f = made ? null : artFile(p.file);
     keep.add(p.id);
     let el = artEls.get(p.id);
     const fresh = !el;
-    if (el && f && el.dataset.kind !== f.kind) { el.remove(); artEls.delete(p.id); el = null; } // (it was made before the list came, as a picture)
+    if (el && (made || f) && el.dataset.kind !== (made || f.kind)) { el.remove(); artEls.delete(p.id); el = null; } // (it was made before the list came, as a picture)
+    if (!el && made) {
+      el = Object.assign(document.createElement('div'), { className: 'stage-art stage-made' });
+      el.dataset.id = p.id; el.dataset.kind = made;
+      actorsEl.appendChild(el);
+      artEls.set(p.id, el);
+      if (fade) { el.style.opacity = '0'; requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = `opacity ${fade}ms ease`; el.style.opacity = ''; })); }
+    }
     if (!el) {
       const video = f?.kind === 'video';
       el = Object.assign(document.createElement(video ? 'video' : 'img'), { className: 'stage-art', draggable: false });
@@ -3088,7 +3366,7 @@ function showArt(sc, { fade = 0, live = false } = {}) {
       if (fade) { el.style.opacity = '0'; requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = `opacity ${fade}ms ease`; el.style.opacity = ''; })); }
     }
     if (f && el.dataset.src !== f.url) { el.src = f.url; el.dataset.src = f.url; }
-    el.hidden = !f; // its file was deleted
+    el.hidden = !f && !made; // its file was deleted
     el.style.zIndex = z;
     if (live && !fresh) { el.style.transition = ''; el._prev = el._v; } // (a piece that animated in the scene before had its glide switched off; it glides on from where it was)
     artLook(el, p);
@@ -3141,16 +3419,17 @@ function selectedPuppet() {
 function drawArtSel() {
   const SW = stageEl.clientWidth, SH = stageEl.clientHeight, p = selectedArt(), el = p && artEls.get(p.id);
   let b = null;
-  if (p && el && !el.hidden) { const v = artAt(p, playT()); b = { cx: v.x * SW, cy: v.y * SH, w: v.w * SW, h: el.offsetHeight, rot: v.rot }; }
+  if (p && el && !el.hidden) { const v = artAt(p, playT()); b = { cx: v.x * SW, cy: v.y * SH, w: v.w * boxOf(p) * SW, h: el.offsetHeight, rot: v.rot }; }
   else if (!p) { const s = selectedPuppet(); if (s) b = { ...s.a.box(), rot: s.a.drive.rot }; }
   const lock = isLocked(tl.sel && scene ? layerOf(scene, tl.sel) : null);
-  artSelEl.hidden = !b; artSizeEl.hidden = artRotEl.hidden = !b || lock; artSelEl.classList.toggle('locked', lock); // (locked: the outline only, greyed, no handles)
+  artSelEl.hidden = !b; artSizeEl.hidden = artRotEl.hidden = !b || lock; artWrapEl.hidden = !b || lock || p?.type !== 'text'; artSelEl.classList.toggle('locked', lock); // (locked: the outline only, greyed, no handles)
   if (!b) return;
   Object.assign(artSelEl.style, { left: b.cx + 'px', top: b.cy + 'px', width: b.w + 'px', height: b.h + 'px', transform: `translate(-50%, -50%) rotate(${b.rot}deg)` });
   const th = (b.rot * Math.PI) / 180, sin = Math.sin(th), cos = Math.cos(th), M = 12;
   const at = (el, dx, dy) => { el.style.left = Math.min(SW - M, Math.max(M, b.cx + dx * cos - dy * sin)) + 'px'; el.style.top = Math.min(SH - M, Math.max(M, b.cy + dx * sin + dy * cos)) + 'px'; };
   at(artSizeEl, b.w / 2, b.h / 2);
   at(artRotEl, 0, -b.h / 2 - 30);
+  at(artWrapEl, b.w / 2, 0);
 }
 function selectArt(id) { // on the stage: the explorer follows
   artSel = id;
@@ -3222,7 +3501,8 @@ function putKey(L, prop, t, val) {
 }
 /** The layer's own field for a property, when it has no keys. */
 function setStatic(L, prop, v) {
-  const it = L.item;
+  const it = L.item, d = XPROPS[prop];
+  if (d) { if (d.fx) (it.fx ||= {})[prop] = v; else it[d.field] = v; return; }
   if (L.kind === 'art') {
     if (prop === 'pos') { it.x = v.x; it.y = v.y; } else if (prop === 'scale') it.w = v; else if (prop === 'rot') it.rot = v;
     else if (v >= 100) delete it.opacity; else it.opacity = v;
@@ -3308,15 +3588,17 @@ function jumpKey(L, prop, dir) {
 }
 /** What reset goes back to: upright, opaque, the piece's middle; a puppet's home place and size. */
 function defaultVal(L, prop) {
+  if (XPROPS[prop]) return XPROPS[prop].dflt;
   if (prop === 'rot') return 0;
   if (prop === 'opacity') return 100;
-  if (L.kind === 'art') return prop === 'pos' ? { x: 0.5, y: 0.5 } : defaultArtW(artFile(L.art.file));
+  if (L.kind === 'art') return prop === 'pos' ? { x: 0.5, y: 0.5 } : madeKind(L.art) ? (L.art.type === 'text' ? 0.5 : 0.22) : defaultArtW(artFile(L.art.file));
   const h = L.cast.home || {};
   return prop === 'scale' ? h.scale ?? 1 : actors.get(L.cast.id)?.centreOf(h.spot || 'center', h.scale ?? 1) || { x: 0.5, y: 0.5 };
 }
 const isDefault = (L, prop) => {
   const it = L.item;
   if (isAnimated(it, prop)) return false;
+  if (XPROPS[prop]) return staticVal(L, prop) === XPROPS[prop].dflt;
   if (prop === 'rot') return !it.rot;
   if (prop === 'opacity') return it.opacity === undefined;
   if (L.kind === 'art') return prop === 'pos' ? it.x === 0.5 && it.y === 0.5 : false;
@@ -3324,7 +3606,7 @@ const isDefault = (L, prop) => {
 };
 function resetProp(L, prop) {
   if (!canEdit(L)) return;
-  if (isAnimated(L.item, prop) || L.kind === 'art' || prop === 'rot' || prop === 'opacity') return setProp(L, prop, defaultVal(L, prop));
+  if (isAnimated(L.item, prop) || L.kind === 'art' || XPROPS[prop] || prop === 'rot' || prop === 'opacity') return setProp(L, prop, defaultVal(L, prop));
   const it = L.item; // a puppet's place and size are the cast's home again
   if (prop === 'pos') { delete it.x; delete it.y; delete it.spot; } else delete it.scale;
   const a = actors.get(L.cast.id);
@@ -3379,7 +3661,45 @@ actorsEl.addEventListener('pointerdown', (e) => {
   if (tl.sel !== key) selectLayer(key); // (the explorer, the Script panel and the outline follow)
   artDrag(e, 'move');
 });
+actorsEl.addEventListener('dblclick', (e) => { // a text: straight to its words
+  if (running) return;
+  const id = stageHit(e)?.art, p = id && artShown?.art?.find((q) => q.id === id);
+  if (p?.type === 'text') { if (tl.sel !== 'a:' + id) selectLayer('a:' + id); setTimeout(() => $('#mk-text')?.focus(), 30); }
+});
 artSizeEl.addEventListener('pointerdown', (e) => artDrag(e, 'size'));
+/** A text's right-edge handle: the box gets wider or narrower (the lines wrap again), the letters stay the size they are, and the left edge stays put
+ *  (unless its position is keyframed: then it widens about its middle). */
+artWrapEl.addEventListener('pointerdown', (e) => {
+  const p = selectedArt(), L = p && layerOf(scene, 'a:' + p.id);
+  if (p?.type !== 'text' || !canEdit(L)) return;
+  e.preventDefault(); e.stopPropagation();
+  const r = stageEl.getBoundingClientRect(), SW = r.width, SH = r.height, v = artAt(p, tl.t), th = (v.rot * Math.PI) / 180, ax = { x: Math.cos(th), y: Math.sin(th) };
+  const w0 = v.w * boxOf(p) * SW, cx = r.left + v.x * SW, cy = r.top + v.y * SH, keepLeft = !isAnimated(p, 'pos');
+  const left = { x: cx - (ax.x * w0) / 2, y: cy - (ax.y * w0) / 2 };
+  const target = e.target;
+  try { target.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
+  const move = (ev) => {
+    const w = keepLeft ? (ev.clientX - left.x) * ax.x + (ev.clientY - left.y) * ax.y : 2 * ((ev.clientX - cx) * ax.x + (ev.clientY - cy) * ax.y);
+    const box = Math.min(20, Math.max(0.05, Math.max(12, w) / (v.w * SW)));
+    p.box = +box.toFixed(4);
+    if (keepLeft) { const nw = v.w * box * SW; setProp(L, 'pos', { x: (left.x + (ax.x * nw) / 2 - r.left) / SW, y: (left.y + (ax.y * nw) / 2 - r.top) / SH }); }
+    else propChanged(L);
+    const f = $('#mk-box'); if (f) f.value = Math.round(box * 100);
+  };
+  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); if (Math.abs(p.box - 1) < 0.005) delete p.box; saveSoon(); };
+  target.addEventListener('pointermove', move); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up);
+});
+/** Make a text's box just wide enough for its longest line, so nothing wraps (the letters keep their size; it widens about its middle). */
+function fitTextBox(p, L) {
+  const el = artEls.get(p.id), t = el?.querySelector('.st-text');
+  if (!t || !canEdit(L)) return;
+  t.style.width = 'max-content';
+  const need = t.getBoundingClientRect().width / (el.getBoundingClientRect().width || 1); // (both turned the same way: the ratio holds)
+  t.style.width = '';
+  const box = Math.min(20, Math.max(0.05, boxOf(p) * (Math.abs(Math.cos((artAt(p, tl.t).rot * Math.PI) / 180)) > 0.2 ? need : 1) * 1.01));
+  if (Math.abs(box - 1) < 0.005) delete p.box; else p.box = +box.toFixed(4);
+  propChanged(L);
+}
 artRotEl.addEventListener('pointerdown', (e) => artDrag(e, 'rot'));
 new ResizeObserver(() => drawArtSel()).observe(stageEl);
 document.addEventListener('keydown', (e) => {
@@ -3425,8 +3745,106 @@ function renderArtPanel() { renderPuppetRows(); renderArtGrid(); }
 /** Make a piece cover the whole stage: centred, upright, as large as the stage needs for its proportions. */
 async function fillStage(L) {
   if (!canEdit(L)) return;
-  const size = await artSize(artFile(L.art.file));
+  const size = L.art.type === 'shape' ? { w: 1, h: L.art.aspect || 0.6 } : await artSize(artFile(L.art.file));
   setProp(L, 'pos', { x: 0.5, y: 0.5 }); setProp(L, 'rot', 0); setProp(L, 'scale', coverWidth(size));
+}
+/** A text's or a shape's own settings, at the top of its Properties. They aren't keyframed: the four properties below are. */
+function madeProps(slot, p, L) {
+  const opt = (list, cur) => list.map(([k, label]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(label)}</option>`).join('');
+  slot.innerHTML = p.type === 'text' ? `
+    <textarea id="mk-text" rows="2" spellcheck="true" title="The words. Enter starts a new line."></textarea>
+    <div class="mk-row"><select id="mk-font" title="Font (More fonts… adds Google Fonts or your own font files)">${opt([...fontOptions(), ['+more', 'More fonts…']], p.font || 'sans')}</select>
+      <select id="mk-align" title="Line up the lines">${opt([['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], p.align || 'center')}</select>
+      <label class="check"><input type="checkbox" id="mk-bold"${p.bold ? ' checked' : ''}> Bold</label><label class="check"><input type="checkbox" id="mk-italic"${p.italic ? ' checked' : ''}> Italic</label></div>
+    <div class="mk-row"><label title="How wide the box is (where the lines wrap), as a percent of its normal width; the letters stay the same size. On the stage, drag the handle on its right edge">Box width <input type="number" id="mk-box" min="5" max="2000" step="1"> %</label>
+      <button type="button" class="small" id="mk-fit" title="Make the box just wide enough for the longest line, so nothing wraps">Fit to text</button></div>`
+  : `
+    <div class="mk-row"><select id="mk-shape" title="Shape">${opt(SHAPES, p.shape || 'rect')}</select>
+      <label title="Its height, as a percent of its width">Height <input type="number" id="mk-aspect" min="5" max="500" step="1"> %</label></div>`;
+  slot.insertAdjacentHTML('beforeend', `<label class="mk-name" title="What [show …] and [hide …] call it in a puppet's actions">Name <input id="mk-name" spellcheck="false"></label>`);
+  const q = (id) => $('#' + id, slot);
+  $('#mk-name', slot).placeholder = madeLabel(p); $('#mk-name', slot).value = p.name || '';
+  if (p.type === 'text') {
+    q('mk-text').value = p.text || '';
+    q('mk-box').value = Math.round(boxOf(p) * 100);
+    q('mk-box').onchange = (e) => { if (!canEdit(L)) return; const b = Math.min(20, Math.max(0.05, (+e.target.value || 100) / 100)); if (Math.abs(b - 1) < 0.005) delete p.box; else p.box = b; e.target.value = Math.round(b * 100); redraw(); };
+    q('mk-fit').onclick = () => { fitTextBox(p, L); q('mk-box').value = Math.round(boxOf(p) * 100); };
+  } else q('mk-aspect').value = Math.round((p.aspect || 0.6) * 100);
+  const redraw = () => { showLayerNow(L); drawArtSel(); saveSoon(); };
+  const relabel = () => { $('.art-name b', slot.closest('.art-props')).textContent = artName(p); $('#mk-name', slot).placeholder = madeLabel(p); renderTimeline(); };
+  const set = (k, v) => { if (!canEdit(L)) return; if (v === '' || v === undefined) delete p[k]; else p[k] = v; redraw(); };
+  for (const [id, key, read] of [['mk-text', 'text', (e) => e.value], ['mk-align', 'align', (e) => e.value], ['mk-bold', 'bold', (e) => e.checked || ''], ['mk-italic', 'italic', (e) => e.checked || ''],
+    ['mk-shape', 'shape', (e) => e.value], ['mk-aspect', 'aspect', (e) => Math.min(5, Math.max(0.05, (+e.value || 60) / 100))]]) {
+    const inp = q(id);
+    if (!inp) continue;
+    inp.addEventListener('input', () => set(key, read(inp)));
+    inp.addEventListener('change', relabel);
+  }
+  if (q('mk-font')) q('mk-font').onchange = (e) => {
+    if (e.target.value === '+more') { e.target.value = p.font || 'sans'; openFonts((fam) => { set('font', fam); renderArtProps(); }); return; }
+    set('font', e.target.value); useFont(e.target.value);
+  };
+  $('#mk-name', slot).onchange = (e) => { if (!canEdit(L)) return; const v = e.target.value.trim(); if (v) p.name = v; else delete p.name; saveSoon(); relabel(); };
+  // how it looks: keyframed like the four properties (an optional colour has a tick box: off is none)
+  const look = document.createElement('div');
+  look.className = 'props look';
+  for (const [k, d] of Object.entries(XPROPS)) {
+    if (d.on !== p.type) continue;
+    const row = document.createElement('div');
+    row.className = 'prop-row';
+    const els = propControl(L, k, { reset: true });
+    row.append(...els);
+    if (d.optional) {
+      const on = colour(p[d.field]) || isAnimated(p, k), box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!on, title: `${d.label}: on or off` });
+      els[1].prepend(box);
+      row.classList.toggle('off', !on);
+      box.onchange = () => {
+        if (!canEdit(L)) { box.checked = !box.checked; return; }
+        if (box.checked) p[d.field] = d.dflt; else { delete p[d.field]; if (p.anim) { delete p.anim[k]; if (!Object.keys(p.anim).length) delete p.anim; } }
+        redraw(); renderArtProps(); renderTimeline();
+      };
+    }
+    look.appendChild(row);
+  }
+  slot.appendChild(look);
+}
+/** Effects (any piece of art): + Add effect, each one's keyframed settings and ✕, and the blend mode. */
+function effectsBox(L) {
+  const p = L.item, det = document.createElement('details');
+  det.className = 'props-box fx-box'; det.open = settings.fxOpen !== false;
+  det.innerHTML = `<summary title="Drop shadow, glow, blur and colour changes. Each setting has a stopwatch, like the properties">Effects</summary><div class="props fx-rows"></div>
+    <div class="fx-foot"><button type="button" class="small fx-add">+ Add effect ▾</button>
+      <label title="How it mixes with what is behind it">Blend <select class="fx-blend">${BLENDS.map(([k, l]) => `<option value="${k}"${(p.blend || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
+  const rows = $('.fx-rows', det);
+  const on = FX_GROUPS.filter(([g]) => fxOn(p, g));
+  if (!on.length) rows.innerHTML = '<p class="hint fx-none">No effects yet.</p>';
+  for (const [g, label] of on) {
+    const head = document.createElement('div');
+    head.className = 'fx-head';
+    head.innerHTML = `<b></b><button type="button" class="pk-reset fx-x" title="Take this effect off (and its keyframes)">✕</button>`;
+    $('b', head).textContent = label;
+    $('.fx-x', head).onclick = () => {
+      if (!canEdit(L)) return;
+      for (const k of fxProps(g)) { if (p.fx) delete p.fx[k]; if (p.anim) delete p.anim[k]; }
+      if (p.fx && !Object.keys(p.fx).length) delete p.fx;
+      if (p.anim && !Object.keys(p.anim).length) delete p.anim;
+      fxChanged();
+    };
+    rows.appendChild(head);
+    for (const k of fxProps(g)) {
+      const row = document.createElement('div');
+      row.className = 'prop-row';
+      row.append(...propControl(L, k, { reset: true, label: XPROPS[k].label }));
+      rows.appendChild(row);
+    }
+  }
+  const fxChanged = () => { showLayerNow(L); drawArtSel(); saveSoon(); renderArtProps(); renderTimeline(); };
+  $('.fx-add', det).onclick = (e) => menuAt(e.currentTarget, FX_GROUPS.filter(([g]) => !fxOn(p, g)).map(([g, label]) => ({
+    label, run: () => { if (!canEdit(L)) return; p.fx ||= {}; for (const k of fxProps(g)) p.fx[k] = XPROPS[k].dflt; fxChanged(); },
+  })));
+  $('.fx-blend', det).onchange = (e) => { if (!canEdit(L)) return; if (e.target.value) p.blend = e.target.value; else delete p.blend; showLayerNow(L); saveSoon(); };
+  det.ontoggle = () => { if (det.open !== (settings.fxOpen !== false)) remember('fxOpen', det.open); };
+  return det;
 }
 /** The selected piece of art, in the Properties panel: when it is in the scene, its properties, flip, front and back. */
 function renderArtProps() {
@@ -3439,6 +3857,7 @@ function renderArtProps() {
   box.innerHTML = `
     <div class="span3 art-name"><b></b></div>
     <div class="span3 lock-note" hidden>🔒 Locked: it can't be changed. Unlock it in the timeline (L).</div>
+    <div class="span3 made-slot"></div>
     <label for="tl-in">In</label><input id="tl-in" type="number" min="0" step="0.1"><span>s</span>
     <label for="tl-out">Out</label><input id="tl-out" type="number" min="0" step="0.1" placeholder="end"><span>s</span>
     <div class="span3 art-props-slot"></div>
@@ -3451,6 +3870,9 @@ function renderArtProps() {
   $('.art-name b', box).textContent = artName(p);
   $('.lock-note', box).hidden = !lock;
   $('.art-props-slot', box).appendChild(propsBox(L));
+  $('.art-props-slot', box).appendChild(effectsBox(L));
+  if (madeKind(p)) madeProps($('.made-slot', box), p, L); else $('.made-slot', box).remove();
+  if (p.type === 'text') { $('#art-flip').closest('label').hidden = true; $('#art-fill').hidden = true; }
   $('#art-flip').checked = !!p.flip;
   $('#tl-in').value = spanIn(p); $('#tl-out').value = p.out > 0 ? +p.out : '';
   const span = () => {
@@ -4044,6 +4466,8 @@ dock = initDock({
 });
 $('#dock').classList.add('ready');
 $('#btn-layout').onclick = (e) => dock.menu(e.currentTarget);
+$('#btn-add-text').onclick = () => (scene ? addMade('text') : toast('Select a scene first.'));
+$('#btn-add-shape').onclick = (e) => (scene ? shapeMenu(e.currentTarget) : toast('Select a scene first.'));
 compName.value = comp.name;
 document.title = `${comp.name} – Edgar`;
 syncActors();

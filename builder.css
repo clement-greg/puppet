@@ -112,6 +112,7 @@ body.running .art-sel { display: none; }
 .art-h[hidden], body.running .art-h { display: none; }
 .art-size { border-radius: 3px; cursor: nwse-resize; }
 .art-rot { border-radius: 50%; cursor: grab; }
+.art-wrap { width: 8px; height: 22px; margin: -11px 0 0 -4px; border-radius: 4px; cursor: ew-resize; }
 .stage-frame.art-drop { outline: 3px dashed var(--accent, #e07a2e); outline-offset: -3px; }
 .h-note { font-weight: 400; color: var(--muted); font-size: 11px; text-transform: none; letter-spacing: 0; }
 .art-props { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 8px; align-items: center; margin: 0 0 12px; font-size: 13px; }
@@ -749,3 +750,47 @@ fieldset.art-props { padding: 8px 10px; }
 .voice-list .vl-seg button:first-child { border-radius: 7px 0 0 7px; margin-left: 0; }
 .voice-list .vl-seg button:last-child { border-radius: 0 7px 7px 0; }
 .voice-list .vl-clear { align-self: center; }
+/* text and shapes on the stage */
+.stage-made { container-type: inline-size; }
+.stage-made .st-text { white-space: pre-wrap; overflow-wrap: break-word; line-height: 1.15; box-sizing: border-box; }
+.stage-made svg { display: block; width: 100%; height: auto; overflow: visible; }
+.tl-thumb svg { width: 100%; height: 100%; }
+.tl-thumb .tl-T { font: 700 15px/1 Georgia, serif; text-shadow: 0 0 1px #0008; }
+.art-props .made-slot { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+.art-props .made-slot textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; margin: 0; }
+.art-props .mk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.art-props .mk-row select { width: auto; margin: 0; }
+.art-props .mk-row label, .art-props .mk-name { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.art-props .mk-row input[type=number] { width: 4.5em; margin: 0; }
+.art-props .mk-col input[type=color] { width: 28px; height: 22px; padding: 0 1px; margin: 0; border: 1px solid var(--line); border-radius: 5px; background: none; }
+.art-props .mk-name input { flex: 1; margin: 0; }
+/* the look rows, effects */
+.art-props .props.look { margin-top: 2px; }
+.prop-row.off > :not(.pk-label) { visibility: hidden; }
+.prop-row .pk-label input[type=checkbox] { margin: 0 4px 0 0; vertical-align: -2px; }
+.pk-vals input.pk-colour { width: 38px; height: 22px; padding: 0 1px; border: 1px solid var(--line); border-radius: 5px; background: none; }
+.fx-box .fx-head { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 0; font-size: 12px; color: var(--ink); grid-column: 1 / -1; }
+.fx-box .fx-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0 2px; }
+.fx-box .fx-foot label { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.fx-box .fx-foot select { width: auto; margin: 0; }
+.fx-box .fx-none { margin: 4px 0; }
+.stage-made .st-rest { visibility: hidden; }
+/* the font browser */
+dialog.font-box { width: min(560px, 92vw); }
+.font-box .fb-sec { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #8a7a6c); margin: 12px 0 4px; }
+.font-box .fb-sec .hint { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.font-box .fb-search { display: flex; gap: 6px; margin-bottom: 6px; }
+.font-box .fb-search input { flex: 1; margin: 0; }
+.font-box .fb-search select { width: auto; margin: 0; }
+.font-box .fb-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
+.font-box .fb-mine { max-height: 150px; }
+.font-box .fb-google { max-height: 300px; }
+.font-box .fb-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-top: 1px solid var(--line); }
+.font-box .fb-list li:first-child { border-top: 0; }
+.font-box .fb-list li.empty { color: var(--muted, #8a7a6c); font-size: 13px; }
+.font-box .fb-sample { font-size: 22px; line-height: 1.2; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.font-box .fb-meta { font-size: 12px; color: var(--muted, #8a7a6c); white-space: nowrap; }
+.font-box .fb-acts { display: flex; gap: 4px; }
+.font-box .fb-more { margin-top: 6px; }
+.tl-bar .tl-bar-clip { position: absolute; bottom: 2px; width: 3px; height: 7px; margin-left: -1px; border-radius: 1px; background: #fff; opacity: .85; pointer-events: none; }
+.tl-bar .tl-bar-clip.act { height: 5px; background: #ffe3a3; }

@@ -31,7 +31,7 @@
     <div class="stage-frame" id="stage-frame">
       <div class="stage" id="stage">
         <div class="actors" id="actors"></div>
-        <div class="art-sel" id="art-sel" hidden></div><span class="art-h art-rot" id="art-rot" title="Drag to turn it" hidden></span><span class="art-h art-size" id="art-size" title="Drag to resize" hidden></span>
+        <div class="art-sel" id="art-sel" hidden></div><span class="art-h art-rot" id="art-rot" title="Drag to turn it" hidden></span><span class="art-h art-size" id="art-size" title="Drag to resize" hidden></span><span class="art-h art-wrap" id="art-wrap" title="Drag to make the text box wider or narrower: the lines wrap again, the letters keep their size" hidden></span>
         <div class="show-hud" id="show-hud"><span id="hud-pos"></span><span id="hud-wait" class="hud-wait" hidden>click or → for the next scene</span></div>
         <div class="show-end" id="show-end" hidden><div>End of the show</div><small>Click or press Esc to go back</small></div>
       </div>
@@ -121,6 +121,8 @@
           <button class="asset-fold" title="Fold this list"><span>▾</span> Art</button>
           <span class="h-note">click or drag into the scene or onto the timeline</span>
           <span class="spacer"></span>
+          <button id="btn-add-text" class="small" title="Put words on the stage: a title, a caption, a sign. Move, size, turn and fade it like art, and keyframe it on the timeline.">+ Text</button>
+          <button id="btn-add-shape" class="small" title="Put a shape on the stage: a rectangle, ellipse, star, heart, arrow or speech bubble">+ Shape ▾</button>
           <button id="btn-art-upload" class="small">Upload art…</button>
           <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov" multiple hidden />
         </div>
