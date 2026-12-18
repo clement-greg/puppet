@@ -19,7 +19,7 @@ A **show** is a cast of puppets, scenes in order and audio tracks. It is saved a
   - an **action clip** (kind "act"): actions only: \`[happy] [jump]\` (one after another) or \`[wave + kick]\` (together).
   - A puppet's new line cuts off its previous line if that is still talking, so space lines out: a line takes about 0.38 s a word plus its [pause]s. Different puppets can talk over each other. Action clips play alongside lines.
   - To take turns, start each reply after the line before it ends. add_clips reports each clip's estimated length ("about") and warns when lines cut each other off.
-- **Art** (add_art): a picture or video from the art library, or a text. A backdrop fills the stage, at the back. [show name] / [hide name] in a clip fade a piece of art in or out.
+- **Art** (add_art): a picture or video from the art library, a text, or a chart (bar, stacked, line, pie, doughnut; flat or 3D with d3: true) that grows in when it comes on: e.g. chart: { type: 'bar', d3: true, title: 'Sales', labels: ['Q1', 'Q2'], series: [{ name: 'Sales', values: [12, 19] }] }, with in: the second it appears. A backdrop fills the stage, at the back. [show name] / [hide name] in a clip fade a piece of art in or out.
 
 ## Actions
 ${catalog.syntax}

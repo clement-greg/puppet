@@ -3,7 +3,7 @@
 // saves it with base = the time it was loaded, so it never silently overwrites an edit made in the editor meanwhile (it tries again once).
 // An open editor page takes the new version when it is next focused (freshenShow in app.js).
 
-import { SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, LAYER_TRANSITIONS, TRIGGERS, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
+import { SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
@@ -252,11 +252,40 @@ export function createShows(api) {
 
   // ---- art -----------------------------------------------------------------------------------------------------------------
 
-  /** Put art in a scene: a file from the art library, or a text. backdrop: fills the stage, at the back. */
-  async function addArt(comp, sceneRef, { file, text, name, x, y, w, in: tin, out: tout, backdrop, enter, exit, style = {} }) {
+  /** A chart (the format charts.js draws) from add_art's chart settings: { type, d3, depth, title, labels, series, colors, values,
+   *  legend, ink, bg, bgAlpha, round, border, borderW, aspect, build }. */
+  function makeChart(c) {
+    const kind = c.type ?? c.chart ?? 'bar';
+    if (!CHART_TYPES.includes(kind)) fail(`chart.type must be one of ${CHART_TYPES.join(', ')}`);
+    const labels = Array.isArray(c.labels) ? c.labels.map((l) => String(l ?? '')) : [];
+    if (!labels.length) fail('A chart needs labels: one per bar, point or slice (["Jan", "Feb", …]).');
+    const series = (Array.isArray(c.series) ? c.series : []).filter((s) => s && Array.isArray(s.values));
+    if (!series.length) fail('A chart needs series: [{ name, values: [one number per label] }].');
+    const colour = (v, what) => { if (v == null) return undefined; if (!/^#[0-9a-f]{3,8}$/i.test(v)) fail(`${what} must be a #rrggbb colour.`); return v; };
+    const round = kind === 'pie' || kind === 'doughnut';
+    const p = {
+      id: uid(), type: 'chart', chart: kind, ...(c.d3 ? { d3: true } : {}), title: String(c.title ?? ''), labels,
+      series: series.map((s, i) => ({ name: String(s.name ?? `Series ${i + 1}`), values: labels.map((_, j) => (Number.isFinite(+s.values[j]) ? +s.values[j] : 0)), ...(s.color ? { color: colour(s.color, 'A series colour') } : {}) })),
+      values: c.values ?? true, aspect: num(c.aspect, 0.25, 2) ?? (round ? 0.7 : 0.62), build: num(c.build, 0, 30) ?? 1.5,
+      x: 0.5, y: 0.45, w: 0.45, rot: 0, flip: false,
+    };
+    if (c.bg !== null) p.bg = colour(c.bg, 'chart.bg') ?? '#ffffff';
+    if (Array.isArray(c.colors)) p.colors = c.colors.map((v) => colour(v, 'A slice colour'));
+    if (c.legend === false) p.legend = false;
+    if (c.d3 && c.depth != null) p.depth = num(c.depth, 0, 400);
+    for (const [k, lo, hi] of [['bgAlpha', 0, 100], ['round', 0, 100], ['borderW', 0, 20]]) if (c[k] != null) p[k] = num(c[k], lo, hi);
+    if (c.ink) p.ink = colour(c.ink, 'chart.ink');
+    if (c.border) p.border = colour(c.border, 'chart.border');
+    return p;
+  }
+
+  /** Put art in a scene: a file from the art library, a text or a chart. backdrop: fills the stage, at the back. */
+  async function addArt(comp, sceneRef, { file, text, chart, name, x, y, w, in: tin, out: tout, backdrop, enter, exit, style = {} }) {
     const s = sceneOf(comp, sceneRef);
     let p;
-    if (file) {
+    if ([file, text, chart].filter(Boolean).length > 1) fail('Give one of file, text or chart.');
+    if (chart) p = makeChart(chart);
+    else if (file) {
       const { data: lib } = await api('/api/art');
       const f = lib.find((a) => a.file === file) || lib.find((a) => a.name.toLowerCase() === String(file).toLowerCase());
       if (!f) fail(`There is no art "${file}". In the library: ${lib.map((a) => a.file).join(', ') || 'nothing'}`);
@@ -264,7 +293,7 @@ export function createShows(api) {
     } else if (text) {
       p = { id: uid(), type: 'text', text: String(text), font: style.font || 'rounded', size: num(style.size, 1, 80) ?? 12, color: style.color || '#ffffff', bold: style.bold ?? true, align: style.align || 'center', outline: style.outline ?? '#1d1a17', x: 0.5, y: 0.2, w: 0.5, rot: 0, flip: false };
       if (style.bg) p.bg = style.bg;
-    } else fail('Give a file from the art library (list_library) or a text.');
+    } else fail('Give a file from the art library (list_library), a text or a chart.');
     if (name) p.name = String(name).slice(0, 40);
     if (x !== undefined) p.x = r2(num(x, -0.5, 1.5));
     if (y !== undefined) p.y = r2(num(y, -0.5, 1.5));
@@ -316,7 +345,8 @@ export function createShows(api) {
       })),
       art: (s.art || []).map((a) => ({
         id: a.id, layer: 'a:' + a.id, ...(a.type ? { type: a.type } : { file: a.file }), ...(a.name ? { name: a.name } : {}),
-        ...(a.type === 'text' ? { text: a.text } : {}), x: a.x, y: a.y, w: a.w, ...(a.in ? { in: a.in } : {}), ...(a.out != null ? { out: a.out } : {}),
+        ...(a.type === 'text' ? { text: a.text } : {}),
+        ...(a.type === 'chart' ? { chart: { type: a.chart, ...(a.d3 ? { d3: true } : {}), title: a.title, labels: a.labels, series: a.series, ...(a.build != null ? { build: a.build } : {}) } } : {}), x: a.x, y: a.y, w: a.w, ...(a.in ? { in: a.in } : {}), ...(a.out != null ? { out: a.out } : {}),
         ...(a.trans?.in ? { enter: a.trans.in } : {}), ...(a.trans?.out ? { exit: a.trans.out } : {}),
         ...(a.locked ? { locked: true } : {}),
       })),
