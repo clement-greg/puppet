@@ -15,8 +15,9 @@ import { drawMultiSel, renderDetail, selectLayer } from './timeline-select.mjs';
 import { applyPresence, placeLayer } from './layers.mjs';
 import { artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artWrapEl, defaultArtW, drawMade, sceneLayers } from './art.mjs';
 import {
-  applyStageFx, transFilter, valueAt,
+  transFilter, valueAt,
 } from '../app.js';
+import { applyStageFx } from './stage-looks.mjs';
 import { drawPen } from './svg-import.mjs';
 import { propChanged, setProp } from './property-edit.mjs';
 

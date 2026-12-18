@@ -13,9 +13,7 @@ import { actorsEl, endSceneTrans, playSceneTrans, stageEl, stageSnapshot, syncOv
 import { audio, present, run, running } from './playback.mjs';
 import { castOf, renderTimeline, sceneIndex } from './timeline.mjs';
 import { applyPresence, renderSceneHead, selectScene, triggerText } from './layers.mjs';
-import {
-  renderStageFx,
-} from '../app.js';
+import { renderStageFx } from './stage-looks.mjs';
 import { placeArt, showArt } from './svg-filters.mjs';
 import { artEls } from './art.mjs';
 import { renderTrackEdit } from './library.mjs';

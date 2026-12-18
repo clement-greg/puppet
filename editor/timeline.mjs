@@ -15,8 +15,9 @@ import { save } from './shows.mjs';
 import { actors } from './stage.mjs';
 import { audio, keyLabel, running, sceneTok } from './playback.mjs';
 import {
-  STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, evDrag, fxControl, openEffectExplorer, renderStageFx, stageFxOn, stageFxProps, stageFxReady, sval,
+  evDrag, openEffectExplorer,
 } from '../app.js';
+import { STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, fxControl, renderStageFx, stageFxOn, stageFxProps, stageFxReady, sval } from './stage-looks.mjs';
 import { editPoints, shapesFromVector } from './svg-import.mjs';
 import { KEY_EPS } from './property-edit.mjs';
 import { drawArtSel, showArt } from './svg-filters.mjs';
