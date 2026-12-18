@@ -15,8 +15,9 @@ import { drawMultiSel, renderDetail, selectLayer } from './timeline-select.mjs';
 import { applyPresence, placeLayer } from './layers.mjs';
 import { artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artWrapEl, defaultArtW, drawMade, sceneLayers } from './art.mjs';
 import {
-  applyStageFx, drawPen, propChanged, setProp, transFilter, valueAt,
+  applyStageFx, drawPen, transFilter, valueAt,
 } from '../app.js';
+import { propChanged, setProp } from './property-edit.mjs';
 
 // ---- SVG filters: effects that work on the pixels (a graph of filter primitives), for what the CSS filter functions can't do ----
 // A shared filter serves everything with the same look (its id spells the look out). An element's own filter has numbers that change as they

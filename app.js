@@ -80,6 +80,9 @@ import {
 import {
   SVGNS, addArt, animate, artLook, dissolveFilter, drawArtSel, fxFilter, fxReflect, mblurFilter, meltFilter, moveLayer, pixelsFilter, placeArt, removeArt, selectArt, selectedArt, selectedPuppet, setupSvgFilters, shatterFilter, showArt, swirlFilter, threshFilter,
 } from './editor/svg-filters.mjs';
+import {
+  deleteKeys, fitTextBox, propChanged, saveSoon, selectedKeys, setProp, setupPropertyEdit, showLayerNow, stageHit,
+} from './editor/property-edit.mjs';
 
 
 setupLightbox(); // lightbox.mjs
@@ -135,7 +138,7 @@ export function transFilter(tl, el = null, kk = null) {
   return f.join(' ');
 }
 /** The value a layer's property has when it has no keys: a puppet at a spot (or home) has no x, y of its own, so its middle is worked out from its figure. */
-function staticVal(L, prop) {
+export function staticVal(L, prop) {
   const it = L.item, d = XPROPS[prop];
   if (d) return (d.fx ? it.fx?.[prop] : it[d.field]) ?? d.dflt;
   if (prop === 'rot') return it.rot || 0;
@@ -148,7 +151,7 @@ function staticVal(L, prop) {
 }
 export const valueAt = (L, prop, t) => sampleKeys(prop, keysOf(L.item, prop), t) ?? staticVal(L, prop);
 /** What a layer's properties are at time t: { pos, scale, rot, opacity }. */
-const valuesAt = (L, t) => Object.fromEntries(PROPS.map((p) => [p, valueAt(L, p, t)]));
+export const valuesAt = (L, t) => Object.fromEntries(PROPS.map((p) => [p, valueAt(L, p, t)]));
 /** What the puppet is told at time t: pos and scale only when keyframed (else the stage directions and the lane's place rule), rot and opacity always. */
 export const puppetProps = (L, t) => {
   const ks = sampleKeys('scale', keysOf(L.item, 'scale'), t), sc = scaleAt(L, t);
@@ -177,239 +180,7 @@ setupLibrary1(); // library.mjs
 setupLibrary2(); // library.mjs
 setupArt(); // art.mjs
 setupSvgFilters(); // svg-filters.mjs
-// ---- editing a property: a static value, or (once it has keyframes) a keyframe at the playhead ----
-export const KEY_EPS = 0.04; // a key this close to the playhead is the one there
-export const keyAt = (item, prop, t) => keysOf(item, prop).find((k) => Math.abs(k.t - t) < KEY_EPS);
-let artSaveT = 0;
-export const saveSoon = () => { clearTimeout(artSaveT); artSaveT = setTimeout(save, 250); };
-/** Set (or add) the key at t. Returns it. */
-export function putKey(L, prop, t, val) {
-  const arr = ((L.item.anim ||= {})[prop] ||= []);
-  t = roundTo(Math.max(0, t), 3);
-  let k = arr.find((q) => Math.abs(q.t - t) < KEY_EPS);
-  const v = prop === 'pos' ? { x: val.x, y: val.y } : { v: val };
-  if (k) Object.assign(k, v); else { k = { t, ...v, ease: 'inout' }; arr.push(k); arr.sort((a, b) => a.t - b.t); }
-  return k;
-}
-/** The layer's own field for a property, when it has no keys. */
-function setStatic(L, prop, v) {
-  const it = L.item, d = XPROPS[prop];
-  if (d) { if (d.fx) (it.fx ||= {})[prop] = v; else it[d.field] = v; return; }
-  if (L.kind === 'art') {
-    if (prop === 'pos') { it.x = v.x; it.y = v.y; } else if (prop === 'scale') it.w = v; else if (prop === 'rot') it.rot = v;
-    else if (v >= 100) delete it.opacity; else it.opacity = v;
-    return;
-  }
-  if (prop === 'pos') { it.x = v.x; it.y = v.y; delete it.spot; }
-  else if (prop === 'scale') { if (Math.abs(v - (L.cast.home?.scale ?? 1)) < 0.005) delete it.scale; else it.scale = v; }
-  else if (prop === 'rot') { if (v) it.rot = v; else delete it.rot; }
-  else if (v >= 100) delete it.opacity; else it.opacity = v;
-  const a = actors.get(L.cast.id);
-  if (a) { a.over = laneOver(it); a.overOn = !!a.over; }
-}
-/** Put the layer on the stage as its properties say at the playhead. */
-export function showLayerNow(L) {
-  if (L.kind === 'art') { const el = artEls.get(L.art.id); if (el) placeArt(el, L.art, tl.t); return; }
-  const a = actors.get(L.cast.id);
-  if (!a) return;
-  const h = homeOf(a);
-  if (a.hidden) a.goHome(); else a.moveTo(h.spot, 'instant', { scale: h.scale }); // (its place in this scene, then what the keys make of it)
-  a.setProps(puppetProps(L, tl.t));
-}
-/** The properties changed (a value, or keys): draw it, keep every readout in step, save soon. keys: the keyframes changed too, so the timeline is drawn again. */
-export function propChanged(L, { keys = false } = {}) {
-  if (L.kind === 'art' && L.art.type === 'path') rememberPenStyle(L.art); // (the pen draws the next line like this one)
-  showLayerNow(L);
-  drawArtSel();
-  syncProps();
-  if (keys) renderTimeline();
-  saveSoon();
-}
-/** Change a property of a layer: animated, it sets (or adds) the keyframe at the playhead; not animated, it is the layer's own value. */
-export function setProp(L, prop, val) {
-  if (!canEdit(L) || !scene) return;
-  val = cleanVal(L, prop, val);
-  let made = false;
-  if (isAnimated(L.item, prop)) { made = !keyAt(L.item, prop, tl.t); putKey(L, prop, tl.t, val); } else setStatic(L, prop, val);
-  propChanged(L, { keys: made });
-}
-/** The stopwatch is on: the key at the playhead, or a new one with the value there. */
-function addKeyHere(L, prop) {
-  if (!canEdit(L)) return;
-  const had = keyAt(L.item, prop, tl.t);
-  if (!had) putKey(L, prop, tl.t, cleanVal(L, prop, valueAt(L, prop, tl.t)));
-  tl.open.add(L.key);
-  propChanged(L, { keys: true });
-}
-/** Take keys out (a list of { L, prop, k }). Taking the last key of a property out makes its value at the playhead its static value. */
-export function deleteKeys(entries) {
-  entries = entries.filter((e) => canEdit(e.L));
-  if (!entries.length) return;
-  const baked = new Map(); // item → { prop: the value at the playhead before anything went }
-  for (const e of entries) { const m = baked.get(e.L.item) || baked.set(e.L.item, {}).get(e.L.item); m[e.prop] ??= valueAt(e.L, e.prop, tl.t); }
-  const layers = new Set();
-  for (const e of entries) {
-    const arr = keysOf(e.L.item, e.prop), i = arr.indexOf(e.k);
-    tl.keys.delete(e.k);
-    if (i < 0) continue;
-    arr.splice(i, 1);
-    layers.add(e.L);
-    if (!arr.length) { delete e.L.item.anim[e.prop]; if (!Object.keys(e.L.item.anim).length) delete e.L.item.anim; setStatic(e.L, e.prop, cleanVal(e.L, e.prop, baked.get(e.L.item)[e.prop])); }
-  }
-  for (const L of layers) showLayerNow(L);
-  drawArtSel(); syncProps(); renderTimeline(); saveSoon();
-}
-export const selectedKeys = () => [...tl.keys].map(([k, o]) => ({ k, ...o }));
-/** The stopwatch: on, a key at the playhead; off, ask, then the keys go and the value at the playhead stays. */
-export async function toggleAnimated(L, prop) {
-  if (!canEdit(L)) return;
-  if (!isAnimated(L.item, prop)) return addKeyHere(L, prop);
-  const ks = keysOf(L.item, prop);
-  if (!(await ui.confirm(`Stop animating ${PROP_LABEL[prop].toLowerCase()}? Its ${ks.length} keyframe${ks.length > 1 ? 's' : ''} will be removed, and the value at the playhead stays.`, { title: `${PROP_LABEL[prop]} keyframes`, ok: 'Remove keyframes', danger: true }))) return;
-  deleteKeys(ks.map((k) => ({ L, prop, k })));
-}
-/** The diamond in a property row: a key at the playhead is taken out, otherwise one is added. */
-export function toggleKeyHere(L, prop) {
-  if (!canEdit(L)) return;
-  const k = keyAt(L.item, prop, tl.t);
-  if (k && keysOf(L.item, prop).length > 1) deleteKeys([{ L, prop, k }]); else if (!k) addKeyHere(L, prop);
-}
-/** Move the playhead to the previous (dir -1) or next (1) keyframe of a property. */
-export function jumpKey(L, prop, dir) {
-  const ks = keysOf(L.item, prop), k = dir < 0 ? [...ks].reverse().find((q) => q.t < tl.t - 0.005) : ks.find((q) => q.t > tl.t + 0.005);
-  if (k) setPlayhead(Math.min(tl.cur.view, k.t), true);
-}
-/** What reset goes back to: upright, opaque, the piece's middle; a puppet's home place and size. */
-function defaultVal(L, prop) {
-  if (XPROPS[prop]) return XPROPS[prop].dflt;
-  if (prop === 'rot') return 0;
-  if (prop === 'opacity') return 100;
-  if (L.kind === 'art') return prop === 'pos' ? { x: 0.5, y: 0.5 } : madeKind(L.art) ? ({ text: 0.5, chart: 0.45 }[L.art.type] || 0.22) : defaultArtW(artFile(L.art.file));
-  const h = L.cast.home || {};
-  return prop === 'scale' ? h.scale ?? 1 : actors.get(L.cast.id)?.centreOf(h.spot || 'center', h.scale ?? 1, anchorOf(L.item)) || { x: 0.5, y: 0.5 };
-}
-export const isDefault = (L, prop) => {
-  const it = L.item;
-  if (isAnimated(it, prop)) return false;
-  if (XPROPS[prop]) return staticVal(L, prop) === XPROPS[prop].dflt;
-  if (prop === 'rot') return !it.rot;
-  if (prop === 'opacity') return it.opacity === undefined;
-  if (L.kind === 'art') return prop === 'pos' ? it.x === 0.5 && it.y === 0.5 : false;
-  return prop === 'pos' ? !(Number.isFinite(it.x) || it.spot) : !it.scale;
-};
-export function resetProp(L, prop) {
-  if (!canEdit(L)) return;
-  if (isAnimated(L.item, prop) || L.kind === 'art' || XPROPS[prop] || prop === 'rot' || prop === 'opacity') return setProp(L, prop, defaultVal(L, prop));
-  const it = L.item; // a puppet's place and size are the cast's home again
-  if (prop === 'pos') { delete it.x; delete it.y; delete it.spot; } else delete it.scale;
-  const a = actors.get(L.cast.id);
-  if (a) { a.over = laneOver(it); a.overOn = !!a.over; }
-  propChanged(L);
-}
-
-// on the stage: drag to move, the corner handle resizes (about the centre), the round handle turns it. They write the layer's properties at the playhead.
-function artDrag(e, mode) {
-  const p = selectedArt(), s = p ? null : selectedPuppet(), L = p ? layerOf(scene, 'a:' + p.id) : s && layerOf(scene, tl.sel);
-  if (!canEdit(L)) return; // (a locked layer can be selected, not dragged)
-  e.preventDefault(); e.stopPropagation();
-  const r = stageEl.getBoundingClientRect(), SW = r.width, SH = r.height, v0 = valuesAt(L, tl.t), y0 = valueAt(L, 'scaleY', tl.t), animPos = isAnimated(L.item, 'pos');
-  const cx = r.left + v0.pos.x * SW, cy = r.top + v0.pos.y * SH, start = { x: e.clientX, y: e.clientY };
-  const d0 = Math.hypot(e.clientX - cx, e.clientY - cy) || 1, a0 = Math.atan2(e.clientY - cy, e.clientX - cx);
-  const target = e.target;
-  try { target.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
-  let moved = false;
-  const move = (ev) => {
-    if (!moved && mode === 'size' && L.kind === 'puppet' && !animPos) setProp(L, 'pos', v0.pos); // a puppet resizes about its middle, which stays where it is (its place becomes a free one)
-    moved = true;
-    if (mode === 'move') setProp(L, 'pos', { x: v0.pos.x + (ev.clientX - start.x) / SW, y: v0.pos.y + (ev.clientY - start.y) / SH });
-    else if (mode === 'size') { // (split, both X and Y grow together, keeping their proportion)
-      const k = Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0;
-      setProp(L, 'scale', v0.scale * k);
-      if (scaleSplit(L.item)) setProp(L, 'scaleY', y0 * k);
-    }
-    else {
-      let rot = v0.rot + ((((Math.atan2(ev.clientY - cy, ev.clientX - cx) - a0) * 180) / Math.PI + 540) % 360 - 180);
-      if (!isAnimated(L.item, 'rot')) rot = ((rot % 360) + 540) % 360 - 180;
-      const snap = Math.round(rot / 45) * 45; // snaps to upright, sideways and diagonals when close
-      if (!ev.shiftKey && Math.abs(rot - snap) < 4) rot = snap;
-      setProp(L, 'rot', Math.round(rot * 10) / 10);
-    }
-  };
-  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); syncProps(); };
-  target.addEventListener('pointermove', move);
-  target.addEventListener('pointerup', up);
-  target.addEventListener('pointercancel', up);
-}
-/** What is under the pointer on the stage, front first: a piece of art, or a puppet (its drawn parts, not the empty box around it). */
-function stageHit(e) {
-  for (const n of document.elementsFromPoint(e.clientX, e.clientY)) {
-    const art = n.closest?.('.stage-art');
-    if (art) return { art: art.dataset.id };
-    const who = n !== n.ownerSVGElement && n.ownerSVGElement ? [...actors.values()].find((a) => a.svg === n.ownerSVGElement) : null;
-    if (who && laneOf(scene, who.cast.id)) return { puppet: who.cast.id };
-  }
-  const s = selectedPuppet(), b = s?.a.box(), r = stageEl.getBoundingClientRect(); // inside the selected puppet's outline: it is still the one
-  return b && Math.abs(e.clientX - r.left - b.cx) < b.w / 2 && Math.abs(e.clientY - r.top - b.cy) < b.h / 2 ? { puppet: s.cast.id } : null;
-}
-actorsEl.addEventListener('pointerdown', (e) => {
-  if (running || e.button !== 0) return;
-  const hit = stageHit(e);
-  if (!hit) { if (artSel || selectedPuppet()) selectLayer(null); return; } // empty stage deselects
-  const key = hit.art ? 'a:' + hit.art : 'p:' + hit.puppet;
-  if (directOn() && directEdit(hit)) { e.preventDefault(); return; } // Direct selection: a line or shape opens its points
-  if (tl.sel !== key) selectLayer(key); // (the explorer, the Script panel and the outline follow)
-  artDrag(e, 'move');
-});
-actorsEl.addEventListener('contextmenu', (e) => { // a layer's menu, on the stage
-  if (running) return;
-  const hit = stageHit(e);
-  if (!hit) return;
-  e.preventDefault();
-  const key = hit.art ? 'a:' + hit.art : 'p:' + hit.puppet;
-  if (tl.sel !== key) selectLayer(key);
-  menuAtPointer(e, (pin) => layerMenu(layerOf(scene, key), pin));
-});
-actorsEl.addEventListener('dblclick', (e) => { // a text: straight to its words
-  if (running) return;
-  const id = stageHit(e)?.art, p = id && artShown?.art?.find((q) => q.id === id);
-  if (p?.type === 'text') { if (tl.sel !== 'a:' + id) selectLayer('a:' + id); setTimeout(() => $('#mk-text')?.focus(), 30); }
-  if (p?.type === 'path' || p?.type === 'vector') editPoints(id);
-});
-artSizeEl.addEventListener('pointerdown', (e) => artDrag(e, 'size'));
-/** A text's right-edge handle: the box gets wider or narrower (the lines wrap again), the letters stay the size they are, and the left edge stays put
- *  (unless its position is keyframed: then it widens about its middle). */
-artWrapEl.addEventListener('pointerdown', (e) => {
-  const p = selectedArt(), L = p && layerOf(scene, 'a:' + p.id);
-  if (p?.type !== 'text' || !canEdit(L)) return;
-  e.preventDefault(); e.stopPropagation();
-  const r = stageEl.getBoundingClientRect(), SW = r.width, SH = r.height, v = artAt(p, tl.t), th = (v.rot * Math.PI) / 180, ax = { x: Math.cos(th), y: Math.sin(th) };
-  const w0 = v.w * boxOf(p) * SW, cx = r.left + v.x * SW, cy = r.top + v.y * SH, keepLeft = !isAnimated(p, 'pos'), An = anchorOf(p).x; // (x, y: its anchor point)
-  const left = { x: cx - ax.x * w0 * An, y: cy - ax.y * w0 * An };
-  const target = e.target;
-  try { target.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
-  const move = (ev) => {
-    const w = keepLeft ? (ev.clientX - left.x) * ax.x + (ev.clientY - left.y) * ax.y : ((ev.clientX - cx) * ax.x + (ev.clientY - cy) * ax.y) / Math.max(0.1, 1 - An);
-    const box = Math.min(20, Math.max(0.05, Math.max(12, w) / (v.w * SW)));
-    p.box = +box.toFixed(4);
-    if (keepLeft) { const nw = v.w * box * SW; setProp(L, 'pos', { x: (left.x + ax.x * nw * An - r.left) / SW, y: (left.y + ax.y * nw * An - r.top) / SH }); }
-    else propChanged(L);
-    const f = $('#mk-box'); if (f) f.value = Math.round(box * 100);
-  };
-  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); if (Math.abs(p.box - 1) < 0.005) delete p.box; saveSoon(); };
-  target.addEventListener('pointermove', move); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up);
-});
-/** Make a text's box just wide enough for its longest line, so nothing wraps (the letters keep their size; it widens about its middle). */
-function fitTextBox(p, L) {
-  const el = artEls.get(p.id), t = el?.querySelector('.st-text');
-  if (!t || !canEdit(L)) return;
-  t.style.width = 'max-content';
-  const need = t.getBoundingClientRect().width / (el.getBoundingClientRect().width || 1); // (both turned the same way: the ratio holds)
-  t.style.width = '';
-  const box = Math.min(20, Math.max(0.05, boxOf(p) * (Math.abs(Math.cos((artAt(p, tl.t).rot * Math.PI) / 180)) > 0.2 ? need : 1) * 1.01));
-  if (Math.abs(box - 1) < 0.005) delete p.box; else p.box = +box.toFixed(4);
-  propChanged(L);
-}
-artRotEl.addEventListener('pointerdown', (e) => artDrag(e, 'rot'));
+setupPropertyEdit(); // property-edit.mjs
 // ---- the pen tool (P): click for corner points, click and drag for smooth curves, like Illustrator. Click the first point to close the
 // shape; Enter, Esc or a double-click ends an open line. Shift keeps a segment or a handle to 45°. Backspace takes the last point back.
 // Editing points (the Direct selection tool, the Pen on a selected line, double-click, or Edit points in the layer menu): drag a point or a handle (Alt-drag a handle to break a smooth point),
@@ -2721,7 +2492,7 @@ pvApply();
 
 // ---- Direct selection (A): like Illustrator's white arrow. A click on a line or shape opens its points (Edit points) at once;
 // while editing, a click on another one moves to its points, on empty stage ends it. Anything else is picked and moved as with Select.
-function directOn() { return document.body.classList.contains('direct-on'); }
+export function directOn() { return document.body.classList.contains('direct-on'); }
 function setDirect(on) {
   if (on) { if (penActive()) penTool(false); document.body.classList.remove('hand-on'); pvReady(pv.space); }
   else if (directOn() && pen?.mode === 'edit') endEditPoints();
@@ -2729,7 +2500,7 @@ function setDirect(on) {
   penShown();
 }
 /** Direct selection on a hit: a line or shape (that may be changed) opens its points. False: not one, so it is picked as with Select. */
-function directEdit(hit) {
+export function directEdit(hit) {
   const p = hit?.art && artShown?.art?.find((q) => q.id === hit.art);
   if (!['path', 'vector'].includes(p?.type)) return false;
   if (!(pen?.mode === 'edit' && pen.id === p.id)) editPoints(p.id);
