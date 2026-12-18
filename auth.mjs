@@ -88,7 +88,7 @@ export function createAuth() {
   }
 
   /** The pages and calls anyone may reach: the login page and the sign-in calls. */
-  const isPublic = (pathname) => pathname === '/login' || pathname === '/login.html' || pathname.startsWith('/api/auth/');
+  const isPublic = (pathname) => pathname === '/login' || pathname === '/login.html' || pathname === '/favicon.svg' || pathname.startsWith('/api/auth/');
 
   /** Handle /api/auth/*. Returns true if it answered. */
   async function handle(req, res, pathname, readBody, json) {
