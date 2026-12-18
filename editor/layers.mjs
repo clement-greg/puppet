@@ -13,8 +13,9 @@ import { TL_NAME_W, addStop, canEdit, castOf, editorFlush, laneOf, layerOf, lock
 import { dropClip } from './timeline-grid.mjs';
 import { renderDetail, selectLayer } from './timeline-select.mjs';
 import {
-  addArt, addTrack, artEls, artLook, drawStageEvents, importFiles, placeArt, puppetProps, removeArt, renderArtPanel, renderTrackEdit, sceneLayers, showArt, stageEventMenu,
+  addArt, artEls, artLook, drawStageEvents, placeArt, puppetProps, removeArt, renderArtPanel, sceneLayers, showArt, stageEventMenu,
 } from '../app.js';
+import { addTrack, importFiles, renderTrackEdit } from './library.mjs';
 import { focusConfig, renderComposer, renderConfigHead, renderSceneTrans, renderTrigger, toast } from './scenes-panel.mjs';
 
 // ---- layers: add, remove and reorder (the order is scene.layers, back to front) ----

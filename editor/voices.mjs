@@ -15,9 +15,7 @@ import { editorFlush, laneOf, palette, puppetColour, renderTimeline, tl } from '
 import { renderDetail } from './timeline-select.mjs';
 import { PUPPET_MIME, addPuppetToScene } from './layers.mjs';
 import { assetRow, filterAssets, renderComposer, toast } from './scenes-panel.mjs';
-import {
-  addPuppet, exportPuppet, openEditor, puppetIn, uninstallMenu,
-} from '../app.js';
+import { addPuppet, exportPuppet, openEditor, puppetIn, uninstallMenu } from './library.mjs';
 
 // ---- cast ----
 export let elevenVoices = null, elevenNote = '', elevenDefault = ''; // [{ id, name, meta, find, preview }] | the .env voice

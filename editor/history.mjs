@@ -9,8 +9,9 @@ import { store } from './store.mjs';
 import { ui } from './lightbox.mjs';
 import { fetchShows, freeShowPath, markSeen, overwriteOk, save, saveStatus, showBase, showFolder, showKey, showPaths, showSaved, showStamp, showsUnloaded } from './shows.mjs';
 import {
-  compName, openComposition, renderTrackEdit,
+  compName, openComposition,
 } from '../app.js';
+import { renderTrackEdit } from './library.mjs';
 import { renderPuppetRows } from './voices.mjs';
 import { toast } from './scenes-panel.mjs';
 import { selectScene } from './layers.mjs';
