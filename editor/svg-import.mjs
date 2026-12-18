@@ -28,6 +28,7 @@ import {
   valueAt,
 } from '../app.js';
 import { openEffectExplorer } from './effect-explorer.mjs';
+import { fxDropTarget, selectFx, transDropTarget } from './effects-panel.mjs';
 
 // ---- reading an SVG drawing into shapes (Create shapes from vector layer) ----
 /** A computed CSS colour (or an SVG paint: url(#gradient) gives its first stop's colour) as { hex, alpha }, or null for none. */
@@ -459,12 +460,11 @@ export function effectsBox(L) {
   det.className = 'props-box fx-box'; det.open = settings.fxOpen !== false;
   det.innerHTML = `<summary title="Transitions in and out, drop shadow, glow, blur and colour changes. Each setting has a stopwatch, like the properties">Effects</summary>
     <div class="fx-trans"></div><div class="props fx-rows"></div>
-    <div class="fx-foot"><button type="button" class="small fx-add">+ Add effect ▾</button>
-      <button type="button" class="small fx-explore" title="Try every effect and transition on this layer, live, before adding one">✨ Explore…</button>
+    <div class="fx-foot"><button type="button" class="small fx-explore" title="Try every effect and transition on this layer, live, before adding one">✨ Explore…</button>
       <label title="How it mixes with what is behind it">Blend <select class="fx-blend">${BLENDS.map(([k, l]) => `<option value="${k}"${(p.blend || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
   const rows = $('.fx-rows', det);
   const on = FX_GROUPS.filter(([g]) => fxOn(p, g));
-  if (!on.length) rows.innerHTML = '<p class="hint fx-none">No effects yet.</p>';
+  if (!on.length) rows.innerHTML = '<p class="hint fx-none fx-well-hint">No effects yet. Drag one here from the Effects panel, or onto the layer on the stage or in the timeline.</p>';
   for (const [g, label] of on) {
     const head = document.createElement('div');
     head.className = 'fx-head';
@@ -488,43 +488,38 @@ export function effectsBox(L) {
   const fxChanged = () => { showLayerNow(L); drawArtSel(); saveSoon(); if (L.kind === 'art') renderArtProps(); else renderDetail(); renderTimeline(); };
   transRows($('.fx-trans', det), L);
   $('.fx-explore', det).onclick = () => openEffectExplorer({ L });
-  $('.fx-add', det).onclick = (e) => menuAt(e.currentTarget, FX_GROUPS.filter(([g]) => !fxOn(p, g)).map(([g, label]) => ({
-    label, run: () => { if (!canEdit(L)) return; p.fx ||= {}; for (const k of fxProps(g)) p.fx[k] = XPROPS[k].dflt; fxChanged(); },
-  })));
+  fxDropTarget(det, L); // a layer effect dragged from the Effects panel can be dropped anywhere on this box
   $('.fx-blend', det).onchange = (e) => { if (!canEdit(L)) return; if (e.target.value) p.blend = e.target.value; else delete p.blend; showLayerNow(L); saveSoon(); };
   det.ontoggle = () => { if (det.open !== (settings.fxOpen !== false)) remember('fxOpen', det.open); };
   return det;
 }
-/** A layer's In and Out transitions: which (or none), how long, and ▶ to see it at the playhead. */
+/** A layer's In and Out transitions, as two wells: drop a transition from the Effects panel on one; click one that is set for its settings. */
 function transRows(box, L) {
   const p = L.item;
   box.replaceChildren();
   for (const dir of ['in', 'out']) {
-    const x = p.trans?.[dir], row = document.createElement('div');
-    row.className = 'fx-tr-row';
+    const x = p.trans?.[dir], well = document.createElement('div');
+    well.className = 'fx-well' + (x ? ' set' : '');
+    well.dataset.dir = dir;
     const end = dir === 'out' ? transEnd(p, scene) : null;
-    row.innerHTML = `<label title="${dir === 'in' ? 'How it comes in: plays from its In' : 'How it goes: plays up to its Out (or the end of a scene with a set length)'}">${dir === 'in' ? 'In' : 'Out'}
-      <select class="tr-type"><option value="">None</option>${TRANS_GROUPS.map(([g, ks]) => `<optgroup label="${g}">${ks.map((k) => `<option value="${k}" title="${esc(TRANS_HELP[k])}"${x?.type === k ? ' selected' : ''}>${TRANSITIONS.find(([q]) => q === k)[1]}</option>`).join('')}</optgroup>`).join('')}</select></label>
-      <label title="How long it takes, in seconds"><input type="number" class="tr-dur" min="0.1" max="10" step="0.1"> s</label>
-      <button type="button" class="small tr-play" title="See it: the playhead runs through it">▶</button>`;
-    const sel = $('.tr-type', row), dur = $('.tr-dur', row), play = $('.tr-play', row);
-    dur.value = x?.dur ?? ''; dur.disabled = play.disabled = !x;
-    if (x && dir === 'out' && end == null) row.insertAdjacentHTML('beforeend', '<span class="hint">Give it an Out time (or the scene a set length) to play this.</span>');
-    const changed = () => { cleanTrans(p); showLayerNow(L); applyPresence(); saveSoon(); renderTimeline(); transRows(box, L); };
-    sel.onchange = () => {
-      if (!canEdit(L)) { sel.value = x?.type || ''; return; }
-      if (sel.value) (p.trans ||= {})[dir] = { type: sel.value, dur: x?.type === sel.value ? x.dur : TRANS_DUR[sel.value] };
-      else if (p.trans) delete p.trans[dir];
-      changed();
-      if (sel.value) previewTrans(L, dir);
-    };
-    dur.onchange = () => { if (!canEdit(L) || !p.trans?.[dir]) return; p.trans[dir].dur = +dur.value || TRANS_DUR[p.trans[dir].type]; changed(); };
-    play.onclick = () => previewTrans(L, dir);
-    box.appendChild(row);
+    well.title = dir === 'in' ? 'How it comes in: plays from its In. Drop a transition here from the Effects panel' : 'How it goes: plays up to its Out (or the end of a scene with a set length). Drop a transition here from the Effects panel';
+    well.innerHTML = `<span class="fx-well-dir">${dir === 'in' ? 'In' : 'Out'}</span>${x
+      ? `<button type="button" class="fx-well-name" title="Its settings, in this panel"></button><span class="fx-well-dur"></span><button type="button" class="small tr-play" title="See it: the playhead runs through it">▶</button><button type="button" class="pk-reset tr-x" title="Take this transition off">✕</button>`
+      : '<span class="fx-well-empty">Drop a transition here</span>'}`;
+    if (x) {
+      $('.fx-well-name', well).textContent = TRANSITIONS.find(([q]) => q === x.type)[1];
+      $('.fx-well-dur', well).textContent = `${x.dur} s`;
+      $('.fx-well-name', well).onclick = () => selectFx({ kind: 'trans', key: L.key, dir });
+      $('.tr-play', well).onclick = () => previewTrans(L, dir);
+      $('.tr-x', well).onclick = () => { if (!canEdit(L) || !p.trans) return; delete p.trans[dir]; cleanTrans(p); showLayerNow(L); applyPresence(); saveSoon(); renderTimeline(); transRows(box, L); };
+      if (dir === 'out' && end == null) well.insertAdjacentHTML('beforeend', '<span class="hint">Give it an Out time (or the scene a set length) to play this.</span>');
+    }
+    transDropTarget(well, L, dir);
+    box.appendChild(well);
   }
 }
 /** Run the playhead through a layer's transition (and its smoke or beam), then back to where it was. */
-function previewTrans(L, dir) {
+export function previewTrans(L, dir) {
   const x = L.item.trans?.[dir];
   if (!x || running || !scene) return;
   const start = dir === 'in' ? spanIn(L.item) : (transEnd(L.item, scene) ?? NaN) - x.dur;

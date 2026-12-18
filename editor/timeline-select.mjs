@@ -26,6 +26,7 @@ import { artDefaultName, artName, artSelEl } from './art.mjs';
 import { elevenDefault, voicePicker } from './voices.mjs';
 import { renderComposer, toast } from './scenes-panel.mjs';
 import { applyPresence } from './layers.mjs';
+import { renderFxProps } from './effects-panel.mjs';
 
 // ---- the selected layer ----
 /** Select a layer by its key ('p:<cast id>' or 'a:<art id>'): a puppet shows its script, art its properties. */
@@ -62,6 +63,7 @@ export function selectLayer(key) {
     if (c && !c.text.trim()) dropClip(c);
   }
   tl.sel = L ? key : null;
+  tl.fx = null; // (a selected effect gives way to the layer)
   if (L) { dock?.front('script'); dock?.front('properties'); } // if these panels are tabs behind another, bring them forward
   setArtSel(L?.kind === 'art' ? L.art.id : null);
   drawArtSel();
@@ -266,8 +268,10 @@ export function drawMultiSel() {
   });
 }
 
-/** Draw the details of the selected layer: a puppet's script in the Script panel, its properties (or a piece of art's) in the Properties panel. */
-export function renderDetail() {
+/** Draw the details of the selected layer: a puppet's script in the Script panel, its properties (or a piece of art's) in the Properties panel.
+ *  A selected effect (a stage look, a stage event or a transition: tl.fx) shows its settings in the Properties panel over them. */
+export function renderDetail() { renderLayerDetail(); renderFxProps(); }
+function renderLayerDetail() {
   editorFlush();
   for (const x of laneEds) x.dispose();
   setLaneEds([]); setActiveLane(null);
