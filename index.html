@@ -32,6 +32,8 @@
 <div class="toolbar" id="toolbar" role="toolbar" aria-label="Tools">
   <div class="tb-group">
     <button id="tool-select" class="tb-btn on" data-icon="select" title="Select (V): pick, move, size and turn things on the stage"></button>
+    <button id="tool-direct" class="tb-btn" data-icon="direct" title="Direct selection (A): click a line or shape to edit its points; click another to switch, empty stage to finish. Puppets, pictures and text: picked and moved as with Select"></button>
+    <button id="tool-hand" class="tb-btn" data-icon="hand" title="Hand (H): drag the preview to pan it when zoomed in. Space + drag pans with any tool"></button>
     <button id="btn-pen" class="tb-btn" data-icon="pen" title="Pen (P): draw lines and curves on the stage. Click for corners, click and drag for curves, click the first point to close the shape; Enter or Esc ends a line. Shift keeps to 45°. Double-click a line to edit its points"></button>
   </div>
   <span class="tb-sep"></span>
@@ -72,6 +74,13 @@
       </div>
     </div>
     <div class="transport">
+      <span class="pv-zoom" title="Zoom the preview. Scroll the mouse wheel or pinch to zoom where the pointer is; Shift + wheel, the Hand tool (H), Space + drag or the middle button to pan">
+        <button type="button" class="small" id="pv-zoom-out" title="Zoom out">−</button>
+        <select id="pv-zoom-sel" title="Zoom: 100% fits the stage in the panel">
+          <option value="0.5">50%</option><option value="1">Fit</option><option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option><option value="4">400%</option><option value="8">800%</option>
+        </select>
+        <button type="button" class="small" id="pv-zoom-in" title="Zoom in">+</button>
+      </span>
       <span id="tts-cache" class="tts-cache"><span id="tts-last"></span> <span id="tts-cache-info"></span> <a href="#" id="btn-tts-clear">Clear audio cache</a></span>
     </div>
   </section>
