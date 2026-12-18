@@ -1104,7 +1104,11 @@ dialog.lightbox.puppet-picker:not([open]) { display: none; }
 .tl-name.tl-look:hover .tl-x { opacity: 1; }
 .sc-stagefx .fx-head .lk-when { margin-left: auto; margin-right: 4px; font-size: 11px; color: var(--muted); }
 dialog.ev-edit h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-label.fxx-ctl.lk-anim { grid-template-columns: 20px 86px 1fr 58px 18px; }
+label.fxx-ctl.lk-anim { grid-template-columns: 20px 86px 1fr 58px 18px 54px; }
+label.fxx-ctl.lk-anim .pk-nav { grid-column: 6; margin: 0; }
+#sc-stagefx label.fxx-ctl.lk-anim { grid-template-columns: 20px 86px 1fr 58px 18px; } /* (the panel is narrow: ◀ ◆ ▶ are in the look's light box and on the timeline) */
+#sc-stagefx label.fxx-ctl.lk-anim .pk-nav { display: none; }
+dialog.ev-edit h4 small.lk-at { float: right; font-variant-numeric: tabular-nums; color: var(--ink); }
 label.fxx-ctl .lk-watch { display: inline-grid; place-items: center; }
 dialog.ev-edit h4 small { text-transform: none; letter-spacing: 0; font-weight: normal; margin-left: 6px; }
 .tl-lookprop .pk-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
