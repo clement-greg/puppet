@@ -13,8 +13,9 @@ import { TL_NAME_W, addStop, canEdit, castOf, editorFlush, laneOf, layerOf, lock
 import { dropClip } from './timeline-grid.mjs';
 import { renderDetail, selectLayer } from './timeline-select.mjs';
 import {
-  addArt, artLook, drawStageEvents, placeArt, puppetProps, removeArt, renderArtPanel, showArt, stageEventMenu,
+  drawStageEvents, puppetProps, renderArtPanel, stageEventMenu,
 } from '../app.js';
+import { addArt, artLook, placeArt, removeArt, showArt } from './svg-filters.mjs';
 import { artEls, sceneLayers } from './art.mjs';
 import { addTrack, importFiles, renderTrackEdit } from './library.mjs';
 import { focusConfig, renderComposer, renderConfigHead, renderSceneTrans, renderTrigger, toast } from './scenes-panel.mjs';

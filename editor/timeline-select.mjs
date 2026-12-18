@@ -16,8 +16,9 @@ import { running } from './playback.mjs';
 import { TL_NAME_W, TL_RULER, activateLane, canEdit, clipPlays, editorFlush, fmtT, grab, isLocked, laneOf, layerName, layerOf, r1, rawIn, renderTimeline, setPlayhead, tl, tlRows } from './timeline.mjs';
 import { addClip, clipLabel, deleteClip, dropClip, propViews, propsBlock, refreshKeySel, selectClip } from './timeline-grid.mjs';
 import {
-  attachAutocomplete, drawArtSel, effectsBox, habitsBox, layerBox, propChanged, renderArtProps, saveSoon, setProp, showArt, valueAt,
+  attachAutocomplete, effectsBox, habitsBox, propChanged, renderArtProps, saveSoon, setProp, valueAt,
 } from '../app.js';
+import { drawArtSel, layerBox, showArt } from './svg-filters.mjs';
 import { artDefaultName, artName, artSelEl } from './art.mjs';
 import { elevenDefault, voicePicker } from './voices.mjs';
 import { renderComposer, toast } from './scenes-panel.mjs';

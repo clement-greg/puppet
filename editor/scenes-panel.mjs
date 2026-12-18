@@ -14,8 +14,9 @@ import { audio, present, run, running } from './playback.mjs';
 import { castOf, renderTimeline, sceneIndex } from './timeline.mjs';
 import { applyPresence, renderSceneHead, selectScene, triggerText } from './layers.mjs';
 import {
-  placeArt, renderStageFx, showArt,
+  renderStageFx,
 } from '../app.js';
+import { placeArt, showArt } from './svg-filters.mjs';
 import { artEls } from './art.mjs';
 import { renderTrackEdit } from './library.mjs';
 

@@ -15,8 +15,9 @@ import { laneOf, renderTimeline, spanIn } from './timeline.mjs';
 import { placeLayer } from './layers.mjs';
 import { toast } from './scenes-panel.mjs';
 import {
-  drawArtSel, editorLook, fxAt, renderArtProps, scaleAt, selectArt, showArt, transNow, valueAt,
+  editorLook, fxAt, renderArtProps, scaleAt, transNow, valueAt,
 } from '../app.js';
+import { drawArtSel, selectArt, showArt } from './svg-filters.mjs';
 
 // ---- scene art: drawings, photos and videos placed on the stage, layered with the puppets -----------------------
 // scene.art    = [{ id, file, x, y, w, rot, flip, hidden?, in?, out? }]  x, y: centre as a fraction of the stage; w: width as a fraction of it

@@ -7,8 +7,9 @@ import { STAGE_MOVES } from './composition.mjs';
 import { jumpy, ramp, sampleKeys, transClip, transEnd } from './animation.mjs';
 import { artShown, comp } from './state.mjs';
 import {
-  fireStageEvent, fxFilter, fxReflect, setArtVisible, showArt, transFilter,
+  fireStageEvent, transFilter,
 } from '../app.js';
+import { fxFilter, fxReflect, setArtVisible, showArt } from './svg-filters.mjs';
 import { artEls, sceneLayers } from './art.mjs';
 import { ttsNote } from './library.mjs';
 import { applyPresence } from './layers.mjs';
