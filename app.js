@@ -2818,26 +2818,17 @@ function lookPropControl(k) {
   const label = mk('span', 'pk-label', d.label, d.help || ''), vals = mk('span', 'pk-vals');
   const inp = Object.assign(document.createElement('input'), isCol ? { type: 'color', className: 'pk-colour', title: d.help || '' } : { type: 'number', step: d.step || 1, min: d.lim[0], max: d.lim[1], title: d.help || '' });
   vals.append(inp, mk('span', 'pk-unit', isCol ? '' : d.unit ?? '%'));
-  const nav = mk('span', 'pk-nav'), prev = mk('button', 'pk-prev', '◀', 'Previous keyframe'), add = mk('button', 'pk-add', '◆', 'Add a keyframe at the playhead (with the value it has now); on a keyframe, takes it out'), next = mk('button', 'pk-next', '▶', 'Next keyframe');
-  nav.append(prev, add, next);
+  const { nav, sync: syncNav } = lookKeyNav(k);
   const sync = () => {
     if (!scene?.stageFx) return;
-    const t = playT(), v = lookValAt(scene, k, t), ks = lookKeys(scene, k);
+    const v = lookValAt(scene, k, playT()), ks = lookKeys(scene, k);
     if (document.activeElement !== inp || isCol) inp.value = isCol ? v : +(+v).toFixed((d.step || 1) < 1 ? 2 : 0);
-    inp.disabled = watch.disabled = add.disabled = running;
+    inp.disabled = watch.disabled = running;
     watch.classList.toggle('on', ks.length > 0);
-    add.classList.toggle('on', ks.some((x) => Math.abs(x.t - t) < KEY_EPS));
-    prev.disabled = !ks.some((x) => x.t < t - 0.005); next.disabled = !ks.some((x) => x.t > t + 0.005);
+    syncNav();
   };
   const clampV = (x) => Math.min(d.lim[1], Math.max(d.lim[0], x));
   watch.onclick = () => toggleLookAnim(k);
-  add.onclick = () => {
-    const ks = lookKeys(scene, k), here = ks.find((x) => Math.abs(x.t - tl.t) < KEY_EPS);
-    if (here) { scene.lookAnim[k] = ks.filter((x) => x !== here); if (!scene.lookAnim[k].length) scene.stageFx[k] = here.v; cleanLookAnim(scene); } else putLookKey(k, tl.t, lookValAt(scene, k, tl.t));
-    lookAnimChanged();
-  };
-  const jump = (dir) => { const t = tl.t, ks = lookKeys(scene, k), to = dir < 0 ? ks.filter((x) => x.t < t - 0.005).pop() : ks.find((x) => x.t > t + 0.005); if (to) setPlayhead(to.t, true); };
-  prev.onclick = () => jump(-1); next.onclick = () => jump(1);
   if (isCol) inp.oninput = () => setLookVal(k, inp.value);
   else {
     inp.onchange = () => { const x = parseFloat(inp.value); if (Number.isFinite(x)) setLookVal(k, clampV(x)); sync(); };
@@ -2854,6 +2845,30 @@ function lookPropControl(k) {
   propViews.add({ el: watch, sync });
   sync();
   return [watch, label, vals, nav];
+}
+/** ◀ ◆ ▶ for stage-look setting k: go to the keyframe before, put a keyframe at the playhead (or take out the one there), go to the keyframe after.
+ *  Returns { nav, sync }: sync keeps it in step with the playhead. */
+function lookKeyNav(k) {
+  const mk = (cls, text, title) => Object.assign(document.createElement('button'), { type: 'button', className: cls, textContent: text, title });
+  const nav = Object.assign(document.createElement('span'), { className: 'pk-nav' }), prev = mk('pk-prev', '◀', 'Previous keyframe'), add = mk('pk-add', '◆', 'Add a keyframe at the playhead (with the value it has now); on a keyframe, takes it out'), next = mk('pk-next', '▶', 'Next keyframe');
+  nav.append(prev, add, next);
+  const sync = () => {
+    if (!scene?.stageFx) return;
+    const t = playT(), ks = lookKeys(scene, k);
+    add.disabled = running;
+    add.classList.toggle('on', ks.some((x) => Math.abs(x.t - t) < KEY_EPS));
+    prev.disabled = running || !ks.some((x) => x.t < t - 0.005); next.disabled = running || !ks.some((x) => x.t > t + 0.005);
+  };
+  add.onclick = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (!scene?.stageFx || running) return;
+    const ks = lookKeys(scene, k), here = ks.find((x) => Math.abs(x.t - tl.t) < KEY_EPS);
+    if (here) { scene.lookAnim[k] = ks.filter((x) => x !== here); if (!scene.lookAnim[k].length) scene.stageFx[k] = here.v; cleanLookAnim(scene); } else putLookKey(k, tl.t, lookValAt(scene, k, tl.t));
+    lookAnimChanged();
+  };
+  const jump = (e, dir) => { e.preventDefault(); e.stopPropagation(); const t = tl.t, ks = lookKeys(scene, k), to = dir < 0 ? ks.filter((x) => x.t < t - 0.005).pop() : ks.find((x) => x.t > t + 0.005); if (to) { setPlayhead(to.t, true); syncProps(); } };
+  prev.onclick = (e) => jump(e, -1); next.onclick = (e) => jump(e, 1);
+  return { nav, sync };
 }
 /** Drag a stage-look keyframe along its row (snaps to 0.05 s); a click without a drag moves the playhead to it. */
 function lookKeyDrag(e, m, k, key) {
@@ -2920,13 +2935,15 @@ function lookSettingCtl(k) {
   const toggle = (e) => { e.preventDefault(); e.stopPropagation(); toggleLookAnim(k); };
   w.addEventListener('click', toggle);
   w.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); });
-  row.classList.add('lk-anim'); row.prepend(w);
+  const { nav, sync: syncNav } = lookKeyNav(k);
+  row.classList.add('lk-anim'); row.prepend(w); row.append(nav);
   const ins = [...row.querySelectorAll('input')];
   const sync = () => {
     if (!scene?.stageFx) return;
     const v = lookValAt(scene, k, playT());
     for (const i of ins) if (document.activeElement !== i) i.value = d.type === 'color' ? v : +(+v).toFixed((d.step || 1) < 1 ? 2 : 0);
     w.classList.toggle('on', lookKeys(scene, k).length > 0);
+    syncNav();
   };
   propViews.add({ el: w, sync });
   sync();
@@ -3008,7 +3025,7 @@ function editLookTime(g) {
   if (!scene || running) return;
   $('dialog.ev-edit')?.remove();
   const label = STAGE_FX_GROUPS.find(([h]) => h === g)?.[1] || g, dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox ev-edit' });
-  dlg.innerHTML = `<h2></h2><p class="hint"></p><h4>When</h4><div class="fxx-ctls lk-when"></div><h4>Settings <small>⏱ animates one with keyframes, on the timeline</small></h4><div class="fxx-ctls lk-set"></div>
+  dlg.innerHTML = `<h2></h2><p class="hint"></p><h4>When</h4><div class="fxx-ctls lk-when"></div><h4>Settings <small>⏱ animates one · ◆ keys it at the playhead</small><small class="lk-at"></small></h4><div class="fxx-ctls lk-set"></div>
     <div class="row lb-buttons"><button type="button" class="lk-all" title="On from the start to the end, with no fades">Whole scene</button><button type="button" class="lk-del danger">Take it off</button><span class="spacer"></span><button type="button" class="primary ev-done">Done</button></div>`;
   $('h2', dlg).textContent = `☁ ${label}`;
   $('.hint', dlg).textContent = STAGE_FX_HELP[g] || '';
@@ -3023,6 +3040,9 @@ function editLookTime(g) {
   };
   drawWhen();
   for (const k of stageFxProps(g)) set.appendChild(lookSettingCtl(k));
+  const at = $('.lk-at', dlg), syncAt = () => { at.textContent = `at ${fmtT(playT())}`; };
+  propViews.add({ el: at, sync: syncAt });
+  syncAt();
   document.body.appendChild(dlg);
   const close = () => { dlg.close(); dlg.remove(); };
   $('.lk-all', dlg).onclick = () => { if (scene.lookTimes) { delete scene.lookTimes[g]; cleanLookTimes(scene); } lookTimesChanged(); drawWhen(); };
