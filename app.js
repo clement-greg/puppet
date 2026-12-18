@@ -940,7 +940,7 @@ function closeHistoryStep() {
 }
 /** Put the open show back as a snapshot has it, keeping the scene, the playhead and the selection where they still exist. */
 function restoreSnap(s) {
-  const keepScene = scene?.id, keepSel = tl.sel, keepT = tl.t;
+  const keepScene = scene?.id, keepSel = tl.sel, keepMulti = [...tl.multi], keepT = tl.t;
   hist.busy = true;
   try {
     stopAll();
@@ -953,6 +953,7 @@ function restoreSnap(s) {
     renderPuppetRows(); renderTrackEdit();
     if (scene) setPlayhead(keepT);
     if (keepSel && scene && layerOf(scene, keepSel)) selectLayer(keepSel);
+    else if (keepMulti.length && scene) selectLayers(keepMulti);
     save();
   } finally { hist.busy = false; }
   hist.base = s;
@@ -2149,7 +2150,7 @@ function setActiveLane(x) {
 }
 
 // timeline state: t = the playhead the editor shows, now = scene time while a scene plays, pps = pixels per second (0: fit)
-const tl = { t: 0, sel: null, clip: null, fit: 0, pps: +settings.tlZoom || 0, cur: { end: 5, view: 8, pps: 40 }, raf: 0, open: new Set(), keys: new Map() }; // open: layers unfolded to their properties; keys: the selected keyframes (key → { L, prop }); clip: the selected clip of the selected puppet
+const tl = { t: 0, sel: null, clip: null, fit: 0, pps: +settings.tlZoom || 0, cur: { end: 5, view: 8, pps: 40 }, raf: 0, open: new Set(), keys: new Map(), multi: new Set(), anchor: null }; // multi: the layers selected when there are several (then sel is null); anchor: where a Shift-click selects from; open: layers unfolded to their properties; keys: the selected keyframes (key → { L, prop }); clip: the selected clip of the selected puppet
 const TL_NAME_W = 262, TL_ROW = 28, TL_PROP = 24, TL_CLIP = 26, TL_RULER = 26;
 /** The time the stage and the readouts show: the playhead, or the clock of the scene that plays. */
 const playT = () => (running ? tl.live ?? 0 : tl.t);
@@ -2258,6 +2259,7 @@ function renderTimeline() {
   const avail = Math.max(200, scroll.clientWidth - TL_NAME_W - 6);
   const pps = tl.pps || (tl.fit ||= Math.min(120, Math.max(10, avail / view))); // fitting is done once, so the scale doesn't jump while you edit
   tl.cur = { end, view, pps };
+  pruneMulti();
   const rows = tlRows();
   const lines = rows.flatMap((L) => [{ L }, ...(L.kind === 'puppet' && tl.open.has(L.key) ? CLIP_ROWS.map((clip) => ({ L, clip })) : []), ...(tl.open.has(L.key) ? rowProps(L).map((prop) => ({ L, prop })) : [])]); // every row of the grid: a layer, then when it is unfolded a puppet's dialog and actions, and its properties
   const el = (cls, parent = grid, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
@@ -2303,7 +2305,7 @@ function renderTimeline() {
     tr.textContent = 'Drag puppets and art here from Assets'; tr.style.gridArea = '2 / 2';
   }
   lines.forEach(({ L, prop, clip }, i) => {
-    const sel = L.key === tl.sel ? ' sel' : '', art = L.kind === 'art', item = L.item;
+    const sel = isPicked(L.key) ? ' sel' : '', art = L.kind === 'art', item = L.item;
     if (clip) { // a puppet's dialog or actions: its clips on the time grid
       const nm = el('tl-name tl-prop tl-clipname' + sel + (item.locked ? ' locked' : '')), tr = el(`tl-track tl-ctrack ${clip}` + sel + (item.locked ? ' locked' : ''));
       nm.style.gridArea = `${i + 2} / 1`; tr.style.gridArea = `${i + 2} / 2`;
@@ -2335,8 +2337,8 @@ function renderTimeline() {
     nm.title = art ? 'Click to select; click the name again (or double-click it) to rename it. Drag to change what is in front of what.' : 'Click to select. Drag to change what is in front of what. (A puppet goes by the name its lines use.)';
     nm.innerHTML = `<button class="tl-twirl" title="${L.kind === 'puppet' ? 'Show or hide its Dialog and Actions rows and its properties (position, scale, rotation, opacity) and their keyframes' : 'Show or hide its properties and their keyframes'}">${tl.open.has(L.key) ? '▾' : '▸'}</button><span class="tl-grab">⠿</span><button class="tl-eye" title="Show / hide this layer (not drawn in the editor or the show while it is off)">${item.off ? EYE_OFF : EYE_ON}</button><button class="tl-lock" title="Lock / unlock this layer (L)">${item.locked ? '🔒' : '🔓'}</button><span class="tl-thumb"></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${hasAnim(item) ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take it out of this scene">✕</button>`;
     $('.tl-twirl', nm).onclick = (e) => { e.stopPropagation(); if (tl.open.has(L.key)) tl.open.delete(L.key); else tl.open.add(L.key); renderTimeline(); };
-    $('.tl-lock', nm).onclick = (e) => { e.stopPropagation(); toggleLock(L); };
-    $('.tl-eye', nm).onclick = (e) => { e.stopPropagation(); toggleOff(L); };
+    $('.tl-lock', nm).onclick = (e) => { e.stopPropagation(); if (tl.multi.has(L.key)) lockMany(multiLayers(), !L.item.locked); else toggleLock(L); }; // (on one of several selected: all of them)
+    $('.tl-eye', nm).onclick = (e) => { e.stopPropagation(); if (tl.multi.has(L.key)) hideMany(multiLayers(), !L.item.off); else toggleOff(L); };
     const thumb = $('.tl-thumb', nm);
     if (art && L.art.type === 'text') { thumb.innerHTML = '<b class="tl-T">T</b>'; thumb.firstChild.style.color = colour(L.art.color, '#333'); }
     else if (art && L.art.type === 'chart') thumb.innerHTML = '<b class="tl-T">📊</b>';
@@ -2351,17 +2353,18 @@ function renderTimeline() {
     else if (!art && L.cast?.home?.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts off stage</small>');
     nm.onclick = (e) => {
       if (e.target.closest('.tl-x, .tl-twirl, .tl-lock, .tl-eye, .tl-rename')) return;
+      if (e.shiftKey || e.metaKey || e.ctrlKey) { pickLayer(e, L.key); return; } // Shift: a range, ⌘/Ctrl: one more or one less
       if (art && e.target.closest('.tl-label') && tl.sel === L.key && e.detail === 1) { renameLayer(L, nm); return; } // (the name of the layer already selected)
       selectLayer(L.key);
     };
     if (art) nm.ondblclick = (e) => { if (e.target.closest('.tl-label')) renameLayer(L, nm); };
-    nm.oncontextmenu = (e) => { e.preventDefault(); if (tl.sel !== L.key) selectLayer(L.key); menuAtPointer(e, (pin) => layerMenu(L, pin)); };
+    nm.oncontextmenu = (e) => { e.preventDefault(); if (tl.multi.has(L.key)) { menuAtPointer(e, (pin) => multiMenu(pin)); return; } if (tl.sel !== L.key) selectLayer(L.key); menuAtPointer(e, (pin) => layerMenu(L, pin)); };
     $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); removeLayer(L); };
     const tr = el('tl-track' + sel + (item.locked ? ' locked' : ''));
     tr.style.gridArea = `${i + 2} / 2`;
     tr.dataset.key = L.key;
     tr.style.backgroundImage = tickCss.map((g) => `repeating-linear-gradient(90deg, ${g})`).join(', ');
-    tr.onclick = (e) => { if (e.target === tr) selectLayer(L.key); };
+    tr.addEventListener('pointerdown', (e) => layerMarquee(e, tr, L)); // a click selects the layer; a drag selects the layers whose bars it touches
     drawBar(tr, L, item);
   });
   tracks.forEach((t, k) => drawTrackRow(el, t, body + k + 2, tickCss));
@@ -2379,7 +2382,7 @@ function renderTimeline() {
 function drawBar(tr, L, item) {
   const { end, pps } = tl.cur, a = rawIn(item), b = Math.max(a, item.out > 0 ? +item.out : end); // (as set: past either end of the scene, the track cuts it off)
   const bar = document.createElement('div');
-  bar.className = 'tl-bar ' + L.kind + (tl.sel === L.key ? ' sel' : '') + (a < 0 ? ' cut-l' : '') + (b > end + 1e-6 ? ' cut-r' : '');
+  bar.className = 'tl-bar ' + L.kind + (isPicked(L.key) ? ' sel' : '') + (a < 0 ? ' cut-l' : '') + (b > end + 1e-6 ? ' cut-r' : '');
   bar.dataset.key = L.key;
   bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
   if (L.kind === 'puppet') bar.style.setProperty('--bar', puppetColour(L.cast));
@@ -2410,6 +2413,8 @@ function drawBar(tr, L, item) {
 function barDrag(e, bar, L, item) {
   if (e.button !== 0) return;
   e.preventDefault(); e.stopPropagation();
+  if (e.shiftKey || e.metaKey || e.ctrlKey) { pickLayer(e, L.key); return; }
+  if (tl.multi.has(L.key)) { manyBarDrag(e, bar, L); return; }
   if (tl.sel !== L.key) selectLayer(L.key);
   if (!canEdit(L)) return;
   const { end, view, pps } = tl.cur, fixed = scene.duration > 0, lim = fixed ? end : view;
@@ -3043,6 +3048,8 @@ function renameLayer(L, nm) {
 
 function selectLayer(key) {
   const L = key && layerOf(scene, key);
+  if (L) tl.anchor = key;
+  tl.multi.clear(); // (drawArtSel, below, takes their outlines off the stage)
   if (tl.sel !== (L ? key : null)) {
     tl.keys.clear(); refreshKeySel();
     editorFlush();
@@ -3056,10 +3063,212 @@ function selectLayer(key) {
   syncSel();
   renderDetail();
 }
-function syncSel() {
-  $$('#tl-grid [data-key]').forEach((n) => n.classList.toggle('sel', n.dataset.key === tl.sel));
-  $$('#tl-grid .tl-bar').forEach((n) => n.classList.toggle('sel', n.dataset.key === tl.sel));
+function syncSel(picked = isPicked) {
+  $$('#tl-grid [data-key]').forEach((n) => n.classList.toggle('sel', picked(n.dataset.key)));
+  $$('#tl-grid .tl-bar').forEach((n) => n.classList.toggle('sel', picked(n.dataset.key)));
 }
+/* ---- several layers at once (the timeline): tl.multi holds their keys, two or more, and tl.sel is null then, so what works on the selected layer
+ * leaves them alone. A click selects one (as before), ⌘/Ctrl-click adds or takes away one, Shift-click selects from the last one clicked (tl.anchor) down
+ * or up to this one, and a drag on the empty part of the layer rows selects the layers whose bars it touches. Dragging a bar of one of them moves them all
+ * in time; the eye and the lock on one of their rows, L, the arrows and Delete act on all of them; the Properties panel says how many there are. */
+const selKeys = () => (tl.multi.size ? [...tl.multi] : tl.sel ? [tl.sel] : []);
+const isPicked = (key) => tl.sel === key || tl.multi.has(key);
+const multiLayers = () => (scene ? [...tl.multi].map((k) => layerOf(scene, k)).filter(Boolean) : []);
+/** Select these layers: none or one (as a click does), or several. */
+function selectLayers(keys) {
+  keys = [...new Set(keys)].filter((k) => scene && layerOf(scene, k));
+  if (keys.length < 2) { selectLayer(keys[0] || null); return; }
+  const anchor = tl.anchor;
+  if (tl.sel || tl.multi.size) selectLayer(null); // (lets the one layer go as usual: its keyframes, its clip, its script)
+  tl.multi = new Set(keys); tl.anchor = anchor;
+  syncSel(); renderDetail(); drawArtSel();
+}
+/** A click on a layer's row or bar with Shift, ⌘ or Ctrl held. */
+function pickLayer(e, key) {
+  const add = e.metaKey || e.ctrlKey;
+  if (e.shiftKey) {
+    const order = tlRows().map((L) => L.key), a = order.indexOf(tl.anchor ?? tl.sel), b = order.indexOf(key);
+    if (a < 0 || b < 0) { selectLayer(key); return; }
+    const range = order.slice(Math.min(a, b), Math.max(a, b) + 1);
+    selectLayers(add ? [...selKeys(), ...range] : range);
+    return;
+  }
+  const cur = selKeys();
+  selectLayers(cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]);
+  if (tl.multi.size) tl.anchor = key;
+}
+/** Layers that went away (taken out, undone) leave the selection; one left is just selected. (Called while the timeline is drawn.) */
+function pruneMulti() {
+  if (!tl.multi.size) return;
+  for (const k of tl.multi) if (!scene || !layerOf(scene, k)) tl.multi.delete(k);
+  if (tl.multi.size < 2) { const k = [...tl.multi][0] || null; tl.multi.clear(); queueMicrotask(() => selectLayer(k)); }
+}
+/** Pointer down on the empty part of a layer's row: a click selects the layer (with Shift / ⌘ as pickLayer does); a drag draws a box, and the layers whose
+ * bars it touches are selected (added to the selection with Shift / ⌘ / Ctrl). */
+function layerMarquee(e, tr, L) {
+  if (e.button !== 0 || e.target !== tr) return;
+  e.preventDefault();
+  const grid = $('#tl-grid'), scroll = $('#tl-scroll'), add = e.shiftKey || e.metaKey || e.ctrlKey, base = add ? selKeys() : [];
+  const x0 = e.clientX, y0 = e.clientY, g0 = grid.getBoundingClientRect(), sx0 = x0 - g0.left, sy0 = y0 - g0.top;
+  let box = null, last = null, picked = new Set(base);
+  const update = (ev) => {
+    const g = grid.getBoundingClientRect();
+    const x1 = Math.max(TL_NAME_W, Math.min(g.width, ev.clientX - g.left)), y1 = Math.max(TL_RULER, Math.min(g.height, ev.clientY - g.top));
+    const l = Math.min(sx0, x1), t = Math.min(sy0, y1), w = Math.abs(x1 - sx0), h = Math.abs(y1 - sy0);
+    Object.assign(box.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
+    picked = new Set(base);
+    for (const b of grid.querySelectorAll('.tl-bar')) {
+      const r = b.getBoundingClientRect(), bl = r.left - g.left, bt = r.top - g.top;
+      if (bl > l + w || bl + r.width < l || bt > t + h || bt + r.height < t) continue;
+      picked.add(b.dataset.key);
+    }
+    syncSel((k) => picked.has(k));
+  };
+  const move = (ev) => {
+    last = ev;
+    if (!box) {
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      box = document.createElement('div'); box.className = 'tl-marquee'; grid.appendChild(box);
+    }
+    const r = scroll.getBoundingClientRect(), edge = 24; // near an edge of the scrolling area, it scrolls
+    const dx = ev.clientX < r.left + TL_NAME_W + edge ? -12 : ev.clientX > r.right - edge ? 12 : 0, dy = ev.clientY < r.top + TL_RULER + edge ? -12 : ev.clientY > r.bottom - edge ? 12 : 0;
+    if (dx || dy) { scroll.scrollLeft += dx; scroll.scrollTop += dy; }
+    update(ev);
+  };
+  const onScroll = () => { if (box && last) update(last); };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); scroll.removeEventListener('scroll', onScroll);
+    if (box) { box.remove(); const keys = tlRows().map((x) => x.key).filter((k) => picked.has(k)); selectLayers(keys); return; } // (in the explorer's order)
+    if (add) pickLayer(e, L.key); else selectLayer(L.key); // just a click
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up); scroll.addEventListener('scroll', onScroll);
+}
+/** Drag the bar of one of several selected layers: the body moves them all in time, an edge moves all their ins (or outs) by as much. Locked ones stay.
+ * A click without a drag selects just that layer. */
+function manyBarDrag(e, bar, L) {
+  const { end, view, pps } = tl.cur, fixed = scene.duration > 0, lim = fixed ? end : view;
+  const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move', x0 = e.clientX;
+  const moving = multiLayers().filter(canEdit).map((M) => { const a0 = rawIn(M.item); return { M, item: M.item, a0, b0: Math.max(a0, M.item.out > 0 ? +M.item.out : end), outDefault: !(M.item.out > 0) }; });
+  let lo = -Infinity, hi = Infinity; // how far they may go together
+  for (const o of moving) {
+    if (mode === 'l') { lo = Math.max(lo, -3600 - o.a0); hi = Math.min(hi, Math.min(o.b0, lim) - 0.1 - o.a0); }
+    else if (mode === 'r') { lo = Math.max(lo, Math.max(o.a0, 0) + 0.1 - o.b0); hi = Math.min(hi, 3600 - o.b0); }
+    else { lo = Math.max(lo, 0.1 - (o.b0 - o.a0) - o.a0); hi = Math.min(hi, lim - 0.1 - o.a0); }
+  }
+  grab(bar, e);
+  let changed = false, moved = false;
+  const move = (ev) => {
+    if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+    moved = true;
+    const d = lo <= hi ? Math.max(lo, Math.min(hi, r1((ev.clientX - x0) / pps))) : 0;
+    for (const o of moving) {
+      let a = o.a0, b = o.b0;
+      if (mode === 'l') a = r1(o.a0 + d); else if (mode === 'r') b = r1(o.b0 + d); else { a = r1(o.a0 + d); b = r1(o.b0 + d); }
+      if (a === rawIn(o.item) && b === Math.max(a, o.item.out > 0 ? +o.item.out : end)) continue;
+      changed = true;
+      if (Math.abs(a) > 0.04) o.item.in = a; else delete o.item.in;
+      if (fixed ? Math.abs(b - end) < 0.04 : o.outDefault && Math.abs(b - o.b0) < 0.04) delete o.item.out; else o.item.out = b;
+      const el = $(`#tl-grid .tl-bar[data-key="${o.M.key}"]`);
+      if (el) { el.style.left = a * pps + 'px'; el.style.width = Math.max(4, (b - a) * pps) + 'px'; }
+    }
+    applyPresence();
+  };
+  const up = () => {
+    bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
+    if (changed) { save(); renderTimeline(); renderComposer(); }
+    else if (!moved) selectLayer(L.key);
+  };
+  bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+}
+/** Show (on false) or hide (on true) these layers. */
+function hideMany(Ls, on) {
+  if (running || !Ls.length) return;
+  for (const L of Ls) if (on) L.item.off = true; else delete L.item.off;
+  save(); showArt(scene); renderTimeline(); renderDetail(); drawArtSel();
+}
+function lockMany(Ls, on) {
+  if (running || !Ls.length) return;
+  for (const L of Ls) if (on) { L.item.locked = true; for (const [k, o] of tl.keys) if (o.L.item === L.item) tl.keys.delete(k); } else delete L.item.locked;
+  save(); renderTimeline(); renderDetail(); drawArtSel();
+}
+/** Take these layers out of the scene (not the locked ones). Asks first if a puppet among them has lines or actions here. */
+async function removeMany(Ls) {
+  if (!scene || running) return;
+  editorFlush();
+  const go = Ls.filter(canEdit), kept = Ls.length - go.length, sc = scene;
+  if (!go.length) { toast('They are locked: unlock them first (L).'); return; }
+  const talk = go.filter((L) => L.kind === 'puppet' && laneOf(sc, L.cast.id)?.clips?.some((c) => c.text.trim()));
+  if (talk.length && !(await ui.confirm(`Take ${go.length} layers out of this scene? ${talk.map((L) => L.cast.name).join(', ')} ${talk.length === 1 ? 'has' : 'have'} lines or actions here; those are deleted.`, { title: 'Remove from scene', ok: 'Remove', danger: true }))) return;
+  if (scene !== sc) return;
+  const keys = new Set(go.map((L) => L.key));
+  sc.art = (sc.art || []).filter((p) => !keys.has('a:' + p.id));
+  sc.lanes = sc.lanes.filter((l) => !keys.has('p:' + l.who));
+  sc.layers = (sc.layers || []).filter((k) => !keys.has(k));
+  for (const k of keys) tl.multi.delete(k);
+  if (tl.multi.size < 2) { const k = [...tl.multi][0] || null; tl.multi.clear(); tl.sel = k; artSel = k?.startsWith('a:') ? k.slice(2) : null; }
+  save(); showArt(sc); renderTimeline(); renderDetail(); renderComposer(); drawArtSel();
+  if (kept) toast(`${kept} locked layer${kept === 1 ? ' was' : 's were'} kept.`);
+}
+/** The right-click menu of a row of several selected layers. */
+function multiMenu(at) {
+  const many = multiLayers();
+  if (!many.length || running) return;
+  const off = many.every((L) => L.item.off), locked = many.every(isLocked);
+  menuAt(at, [
+    { note: `${many.length} layers` },
+    { label: off ? 'Show layers' : 'Hide layers', run: () => hideMany(many, !off) },
+    { label: locked ? 'Unlock' : 'Lock', run: () => lockMany(many, !locked) },
+    null,
+    { label: 'Take out of this scene', danger: true, run: () => removeMany(many) },
+  ]);
+}
+/** The Properties panel while several layers are selected: how many, which, and what can be done to all of them. */
+function renderMultiProps(many) {
+  const box = $('#layer-props'), off = many.every((L) => L.item.off), locked = many.every(isLocked);
+  box.innerHTML = `<div class="multi-props"><h4>${many.length} layers selected</h4><ul></ul><div class="multi-acts"><button class="small" data-a="off"></button><button class="small" data-a="lock"></button><button class="small danger-text" data-a="x">Take out of scene</button></div><p class="hint">Drag one of their bars to move them all in time; the arrow keys nudge them on the stage (Shift: further); L locks them; Delete takes them out. ⌘/Ctrl-click a layer to add or drop it, Shift-click to select a range.</p></div>`;
+  const ul = $('ul', box);
+  for (const L of tlRows().filter((x) => tl.multi.has(x.key))) {
+    const li = document.createElement('li');
+    li.textContent = layerName(L) + (L.item.locked ? ' 🔒' : '') + (L.item.off ? ' (hidden)' : '');
+    li.title = 'Select just this one';
+    li.onclick = () => selectLayer(L.key);
+    ul.appendChild(li);
+  }
+  const b = (a) => $(`[data-a="${a}"]`, box);
+  b('off').textContent = off ? 'Show all' : 'Hide all'; b('off').onclick = () => hideMany(many, !off);
+  b('lock').textContent = locked ? 'Unlock all' : 'Lock all'; b('lock').onclick = () => lockMany(many, !locked);
+  b('x').onclick = () => removeMany(many);
+  b('x').disabled = locked || running; b('off').disabled = b('lock').disabled = running;
+}
+/** On the stage, an outline (no handles) round each of several selected layers. */
+function drawMultiSel() {
+  const els = (drawMultiSel.els ||= []); // (kept on the function: drawArtSel can run before this part of the file has)
+  const many = running ? [] : multiLayers(), SW = stageEl.clientWidth, SH = stageEl.clientHeight;
+  const boxes = [];
+  for (const L of many) {
+    if (L.item.off) continue;
+    if (L.kind === 'art') {
+      const p = L.art, el = artEls.get(p.id);
+      if (!el || el.hidden || artShown !== scene) continue;
+      const v = artAt(p, playT());
+      boxes.push({ cx: v.x * SW, cy: v.y * SH, w: v.w * boxOf(p) * SW * Math.abs(v.sx ?? 1), h: el.offsetHeight * Math.abs(v.sy ?? 1), rot: v.rot, lock: isLocked(L) });
+    } else {
+      const a = actors.get(L.cast.id);
+      if (!a || a.hidden) continue;
+      const bx = a.box(), d = a.drive;
+      boxes.push({ ...bx, w: bx.w * Math.abs(d.sx ?? 1), h: bx.h * Math.abs(d.sy ?? 1), rot: d.rot, lock: isLocked(L) });
+    }
+  }
+  while (els.length < boxes.length) { const d = document.createElement('div'); d.className = 'art-sel multi-sel'; artSelEl.after(d); els.push(d); }
+  els.forEach((d, i) => {
+    const b = boxes[i];
+    d.hidden = !b;
+    if (!b) return;
+    d.classList.toggle('locked', b.lock);
+    Object.assign(d.style, { left: b.cx + 'px', top: b.cy + 'px', width: b.w + 'px', height: b.h + 'px', transform: `translate(-50%, -50%) rotate(${b.rot}deg)` });
+  });
+}
+
 /** Draw the details of the selected layer: a puppet's script in the Script panel, its properties (or a piece of art's) in the Properties panel. */
 function renderDetail() {
   editorFlush();
@@ -3068,6 +3277,13 @@ function renderDetail() {
   const box = $('#lanes'), L = tl.sel && scene ? layerOf(scene, tl.sel) : null;
   box.innerHTML = '';
   $('#layer-props').innerHTML = '';
+  const many = scene && !L ? multiLayers() : [];
+  if (many.length > 1) {
+    $('#props-hint').hidden = $('#palette').hidden = $('#art-props').hidden = true;
+    $('#tl-hint').hidden = false; $('#tl-hint').textContent = `${many.length} layers are selected. Select just one of them to script it.`;
+    renderMultiProps(many);
+    return;
+  }
   $('#props-hint').hidden = !!L;
   $('#palette').hidden = L?.kind !== 'puppet';
   $('#tl-hint').hidden = L?.kind === 'puppet';
@@ -3368,7 +3584,7 @@ function selectScene(s) {
   editorFlush();
   if (tl.clip && !tl.clip.text.trim()) dropClip(tl.clip); // (a new clip left empty)
   scene = s || comp.scenes[0] || null;
-  tl.t = 0; tl.sel = null; tl.clip = null; tl.fit = 0; artSel = null; tl.keys.clear(); selectedTrack = null; // (the Scenes panel shows the scene's settings, not a track's)
+  tl.t = 0; tl.sel = null; tl.multi.clear(); tl.anchor = null; tl.clip = null; tl.fit = 0; artSel = null; tl.keys.clear(); selectedTrack = null; // (the Scenes panel shows the scene's settings, not a track's)
   $('#scene-name').value = scene ? scene.name : '';
   $('#scene-name').disabled = !scene;
   remember('scene', scene?.id || null);
@@ -5183,6 +5399,7 @@ function selectedPuppet() {
  *  playhead. The handles are kept inside the stage, so a piece that fills it (or spills over) can still be grabbed. */
 function drawArtSel() {
   if (pen) drawPen();
+  drawMultiSel();
   const SW = stageEl.clientWidth, SH = stageEl.clientHeight, p = selectedArt(), el = p && artEls.get(p.id);
   let b = null;
   if (p && el && !el.hidden && !p.off) { const v = artAt(p, playT()); b = { cx: v.x * SW, cy: v.y * SH, w: v.w * boxOf(p) * SW * Math.abs(v.sx ?? 1), h: el.offsetHeight * Math.abs(v.sy ?? 1), rot: v.rot }; }
@@ -5201,7 +5418,7 @@ function selectArt(id) { // on the stage: the explorer follows
   artSel = id;
   drawArtSel();
   if (id) selectLayer('a:' + id);
-  else if (tl.sel?.startsWith('a:')) selectLayer(null);
+  else if (tl.sel?.startsWith('a:') || tl.multi.size) selectLayer(null);
 }
 /**
  * Put a piece of art in the scene. at: { x, y } where it was dropped on the stage, { pos, t } where on the timeline (the layer, and
@@ -6118,6 +6335,15 @@ document.addEventListener('keydown', (e) => {
   if (tl.clip && e.key === 'Escape') { selectClip(null); return; }
   if (tl.keys.size && e.key === 'Escape') { tl.keys.clear(); refreshKeySel(); return; }
   if ((e.key === 'l' || e.key === 'L') && !e.altKey && tl.sel && scene) { e.preventDefault(); toggleLock(layerOf(scene, tl.sel)); return; }
+  if (tl.multi.size && scene) { // several layers: L locks or unlocks them, the arrows nudge them, Delete takes them out, Esc lets them go
+    const many = multiLayers(), step = e.shiftKey ? 0.02 : 0.004;
+    const nudge = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if ((e.key === 'l' || e.key === 'L') && !e.altKey) { e.preventDefault(); lockMany(many, !many.every(isLocked)); }
+    else if (nudge) { e.preventDefault(); for (const L of many.filter(canEdit)) { const v = valueAt(L, 'pos', tl.t); setProp(L, 'pos', { x: v.x + nudge[0], y: v.y + nudge[1] }); } }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeMany(many); }
+    else if (e.key === 'Escape') selectLayer(null);
+    return;
+  }
   const p = selectedArt(), pup = p ? null : selectedPuppet();
   if (!p && !pup) return;
   const step = e.shiftKey ? 0.02 : 0.004, L = layerOf(scene, tl.sel);
