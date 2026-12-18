@@ -11,8 +11,9 @@ import { save } from './shows.mjs';
 import { running, typing } from './playback.mjs';
 import { TL_NAME_W, TL_RULER, canEdit, clipPlays, editorFlush, fmtT, grab, layerOf, playT, puppetColour, r1, renderTimeline, tl } from './timeline.mjs';
 import {
-  deleteKeys, drawArtSel, isDefault, jumpKey, keyAt, propChanged, putKey, rememberPenStyle, renderArtProps, resetProp, saveSoon, selectedKeys, setAnchor, setProp, showLayerNow, toggleAnimated, toggleKeyHere, valueAt, voiceName,
+  deleteKeys, drawArtSel, isDefault, jumpKey, keyAt, propChanged, putKey, rememberPenStyle, renderArtProps, resetProp, saveSoon, selectedKeys, setAnchor, setProp, showLayerNow, toggleAnimated, toggleKeyHere, valueAt,
 } from '../app.js';
+import { voiceName } from './voices.mjs';
 import { clean, renderComposer, toast } from './scenes-panel.mjs';
 import { renderDetail, selectLayer } from './timeline-select.mjs';
 
