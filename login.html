@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in – PuppetMaster</title>
+<!-- (self-contained: the app's own files are only served once signed in) -->
+<style>
+  :root { --bg: #fdf6ee; --ink: #2b1d12; --muted: #8a7563; --accent: #ec7c23; --line: #ead9c6; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { width: min(360px, calc(100vw - 32px)); padding: 32px 28px 28px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(43, 29, 18, .08); text-align: center; }
+  .brand { font-size: 24px; font-weight: 800; color: var(--accent); letter-spacing: .02em; margin: 0 0 4px; }
+  p { margin: 0 0 22px; color: var(--muted); }
+  #google { display: flex; justify-content: center; min-height: 44px; }
+  #msg { margin: 16px 0 0; min-height: 1.4em; font-size: 13px; }
+  #msg.error { color: #b3261e; }
+</style>
+</head>
+<body>
+<main>
+  <h1 class="brand">PuppetMaster</h1>
+  <p>Sign in with your Google account to continue.</p>
+  <div id="google"></div>
+  <div id="msg" role="status"></div>
+</main>
+<script>
+  const msg = document.getElementById('msg');
+  const say = (text, error) => { msg.textContent = text; msg.className = error ? 'error' : ''; };
+  // only a path on this site: never send someone on to another site after signing in
+  const next = (() => { const n = new URLSearchParams(location.search).get('next') || '/'; return n.startsWith('/') && !n.startsWith('//') ? n : '/'; })();
+
+  async function signedIn({ credential }) {
+    say('Signing in…');
+    const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential }) });
+    const body = await r.json().catch(() => ({}));
+    if (r.ok) location.replace(next);
+    else say(body.error || 'Sign-in failed. Try again.', true);
+  }
+
+  (async () => {
+    const cfg = await fetch('/api/auth/config').then((r) => r.json()).catch(() => null);
+    if (!cfg?.enabled) { location.replace(next); return; } // sign-in is off: straight in
+    if (await fetch('/api/auth/me').then((r) => r.ok)) { location.replace(next); return; } // already signed in
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    s.onerror = () => say('Could not reach Google. Check the connection and reload.', true);
+    s.onload = () => {
+      google.accounts.id.initialize({ client_id: cfg.clientId, callback: signedIn, ux_mode: 'popup' });
+      google.accounts.id.renderButton(document.getElementById('google'), { theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with' });
+    };
+    document.head.append(s);
+  })();
+</script>
+</body>
+</html>

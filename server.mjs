@@ -41,6 +41,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { unzip, checkPackage, createLibrary, packFiles } from './puppet-package.mjs';
 import { createBlobStore } from './blob-store.mjs';
+import { createAuth } from './auth.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -64,6 +65,10 @@ if (blob.enabled) {
   } catch (e) { console.error(`[blob] could not restore from ${blob.where}: ${e.message}`); }
   for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => blob.flush().finally(() => process.exit(0)));
 }
+
+// ---- sign-in with Google (when GOOGLE_CLIENT_ID is set): every page, file and call but the login page needs a session ----
+const auth = createAuth();
+if (auth.enabled) console.log('[auth] sign-in with Google is on');
 
 const PORT = +(process.env.PORT || 8123);
 const API_KEY = (process.env.ELEVENLABS_API_KEY || '').trim();
@@ -611,6 +616,9 @@ function sendPackage(res, files, id) {
 http.createServer(async (req, res) => {
   try {
     const { pathname, searchParams } = new URL(req.url, 'http://x');
+    if (auth.gate(req, res, pathname)) return;
+    if (pathname.startsWith('/api/auth/') && await auth.handle(req, res, pathname, readBody, json)) return;
+    if (pathname === '/login' && req.method === 'GET') { req.url = '/login.html'; return serveStatic(req, res); }
     if (pathname === '/api/tts/status') {
       const v = parseVoice(VOICE);
       return json(res, 200, { configured: !!(API_KEY && v.voiceId), voiceId: v.voiceId || null, modelId: MODEL_OVERRIDE || v.modelId || DEFAULT_MODEL_ID });
