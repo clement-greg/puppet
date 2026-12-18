@@ -552,6 +552,20 @@ const hasAnim = (item) => Object.keys(item?.anim || {}).some((p) => isAnimated(i
 const fxOn = (item, g) => fxProps(g).some((k) => item?.fx?.[k] !== undefined || isAnimated(item, k));
 /** The properties a layer has: the four, then (art) how a text or a shape looks, then the effects that are on (any layer, puppets too). */
 const propsFor = (L) => [...basicProps(L), ...Object.keys(XPROPS).filter((k) => { const d = XPROPS[k]; return d.dim ? false : d.on ? L.kind === 'art' && onType(d, L.art.type) && (!d.d3 || !!L.art.d3) : fxOn(L.item, d.fx); })];
+/**
+ * A layer's anchor point (item.anchor = { x, y }, fractions of its box: 0, 0 the top left, 1, 1 the bottom right; absent, the middle). Like an
+ * anchor point in a motion-graphics program: the layer's position is where its anchor sits on the stage, and it turns, scales and flips about it.
+ * It may lie outside the box (-1 to 2), so a layer can swing round a point beside it. Not keyframed.
+ */
+const ANCHOR_LIM = [-1, 2];
+const anchorOf = (item) => ({ x: Number.isFinite(item?.anchor?.x) ? item.anchor.x : 0.5, y: Number.isFinite(item?.anchor?.y) ? item.anchor.y : 0.5 });
+/** Keep a layer's anchor in range and rounded; the middle is no anchor at all. */
+function cleanAnchor(item) {
+  const a = item?.anchor;
+  if (!a || typeof a !== 'object' || !Number.isFinite(+a.x) || !Number.isFinite(+a.y)) { if (item) delete item.anchor; return; }
+  const R = (v) => +Math.max(ANCHOR_LIM[0], Math.min(ANCHOR_LIM[1], +v)).toFixed(4), x = R(a.x), y = R(a.y);
+  if (x === 0.5 && y === 0.5) delete item.anchor; else item.anchor = { x, y };
+}
 /** Is a layer's scale split into X and Y (Scale Y has a value or keys)? Linked, Y is the same as X. */
 const scaleSplit = (item) => item?.scaleY !== undefined || isAnimated(item, 'scaleY');
 /** The four properties, with Scale Y after Scale when the two are split. */
@@ -958,7 +972,7 @@ function staticVal(L, prop) {
   const scale = it.scale ? +it.scale : L.cast.home?.scale ?? 1;
   if (prop === 'scale') return scale;
   if (Number.isFinite(it.x) && Number.isFinite(it.y)) return { x: it.x, y: it.y };
-  return actors.get(L.cast.id)?.centreOf(it.spot || L.cast.home?.spot || 'center', scale) || { x: 0.5, y: 0.5 };
+  return actors.get(L.cast.id)?.centreOf(it.spot || L.cast.home?.spot || 'center', scale, anchorOf(it)) || { x: 0.5, y: 0.5 };
 }
 const valueAt = (L, prop, t) => sampleKeys(prop, keysOf(L.item, prop), t) ?? staticVal(L, prop);
 /** What a layer's properties are at time t: { pos, scale, rot, opacity }. */
@@ -967,7 +981,7 @@ const valuesAt = (L, t) => Object.fromEntries(PROPS.map((p) => [p, valueAt(L, p,
 const puppetProps = (L, t) => {
   const ks = sampleKeys('scale', keysOf(L.item, 'scale'), t), sc = scaleAt(L, t);
   return { pos: sampleKeys('pos', keysOf(L.item, 'pos'), t), scale: ks == null ? null : Math.min(3, Math.max(0.2, Math.abs(ks))), rot: valueAt(L, 'rot', t), opacity: valueAt(L, 'opacity', t),
-    sx: sc.fx, sy: sc.fy, fx: fxAt(L, t), blend: L.item.blend || '', tr: editorLook(transLook(transNow(L.item, t))) };
+    sx: sc.fx, sy: sc.fy, anchor: anchorOf(L.item), fx: fxAt(L, t), blend: L.item.blend || '', tr: editorLook(transLook(transNow(L.item, t))) };
 };
 /** In the editor a layer in the middle of a transition stays faintly there, so it can still be seen and picked. */
 const editorLook = (tl) => (!tl || running ? tl : { ...tl, ...(tl.op !== undefined ? { op: Math.max(0.2, tl.op) } : {}), ...(tl.dissolve !== undefined ? { dissolve: Math.max(0.2, tl.dissolve) } : {}), ...(tl.pixels !== undefined ? { pixels: Math.max(0.2, tl.pixels) } : {}) });
@@ -1030,10 +1044,10 @@ function cleanComposition(c) {
     cleanEvents(s);
     cleanLookTimes(s);
     cleanLookAnim(s);
-    for (const l of s.lanes || []) { if (l.off !== true) delete l.off; cleanAnim(l, 'puppet'); cleanFx(l); if (l.scaleY !== undefined && !Number.isFinite(+l.scaleY)) delete l.scaleY; if (!Number.isFinite(l.rot)) delete l.rot; if (!(l.opacity >= 0 && l.opacity < 100)) delete l.opacity; }
+    for (const l of s.lanes || []) { if (l.off !== true) delete l.off; cleanAnim(l, 'puppet'); cleanFx(l); if (l.scaleY !== undefined && !Number.isFinite(+l.scaleY)) delete l.scaleY; if (!Number.isFinite(l.rot)) delete l.rot; if (!(l.opacity >= 0 && l.opacity < 100)) delete l.opacity; cleanAnchor(l); }
     for (const p of s.art || []) {
       if (p.off !== true) delete p.off;
-      cleanAnim(p, 'art'); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity;
+      cleanAnim(p, 'art'); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity; cleanAnchor(p);
       cleanFx(p);
       if (p.type === 'path') cleanPath(p);
       if (p.type === 'vector') cleanVector(p);
@@ -1351,9 +1365,10 @@ function makeActor(cast) {
   const a = { cast, kind, vb: VIEWBOX, wrap, holder, svg, puppet, over: null, st: { spot: 'center', scale: 1, hidden: false, away: 0 } };
   const st = a.st;
   let cur = { x: 0, y: 0, s: 1 }, token = 0, figure = null, walking = false;
-  // what the properties (see Properties and keyframes) drive: pos { x, y } (the middle of the figure, as fractions of the stage) and scale override the spot and
-  // size the stage directions work with; rot and opacity are the holder's. null: not driven, the stage directions rule.
-  const drive = { pos: null, scale: null, rot: 0, opacity: 100 };
+  // what the properties (see Properties and keyframes) drive: pos { x, y } (where the figure's anchor point is, as fractions of the stage: its middle
+  // unless the lane moves the anchor) and scale override the spot and size the stage directions work with; rot and opacity are the holder's. null: not
+  // driven, the stage directions rule. anchor: the lane's anchor point, in fractions of the drawn figure (see anchorOf); it turns and scales about it.
+  const drive = { pos: null, scale: null, rot: 0, opacity: 100, anchor: { x: 0.5, y: 0.5 } };
   const S = () => drive.scale ?? st.scale;
   const clampScale = (v) => { v = parseFloat(v); return Number.isFinite(v) ? Math.min(3, Math.max(0.2, v)) : 1; };
   const ALIASES = { top: 'topCenter', bottom: 'bottomCenter', middle: 'center', home: 'center', centre: 'center', mid: 'center',
@@ -1376,12 +1391,12 @@ function makeActor(cast) {
     return figure;
   }
   /** translate (px from the stage centre) and scale that put the figure at a spot */
-  function target(spot, s) {
+  function target(spot, s, A = drive.anchor) { // (a free place puts the anchor point there; the nine spots put the figure's edges or middle)
     const W = wrap.clientWidth, H = wrap.clientHeight, SW = stageEl.clientWidth, SH = stageEl.clientHeight;
     if (!W || !H) return { x: 0, y: 0, s };
     const f = figureBox(), m = Math.max(4, Math.min(SW, SH) * 0.03);
     const fx0 = s * (f.x0 - 0.5) * W, fx1 = s * (f.x1 - 0.5) * W, fy0 = s * (f.y0 - 0.5) * H, fy1 = s * (f.y1 - 0.5) * H;
-    if (typeof spot === 'object') return { x: spot.x * SW - SW / 2 - (fx0 + fx1) / 2, y: spot.y * SH - SH / 2 - (fy0 + fy1) / 2, s };
+    if (typeof spot === 'object') return { x: spot.x * SW - SW / 2 - (fx0 + (fx1 - fx0) * A.x), y: spot.y * SH - SH / 2 - (fy0 + (fy1 - fy0) * A.y), s };
     const col = /Left$|^left$/.test(spot) ? 'l' : /Right$|^right$/.test(spot) ? 'r' : 'c';
     const row = /^top/.test(spot) ? 't' : /^bottom/.test(spot) ? 'b' : 'm';
     const x = col === 'l' ? -SW / 2 + m - fx0 : col === 'r' ? SW / 2 - m - fx1 : -(fx0 + fx1) / 2;
@@ -1406,13 +1421,12 @@ function makeActor(cast) {
     wrap.style.opacity = on ? '' : '0';
     if (on) offstage(false);
   };
-  function figRect(t) {
+  /** The drawn figure on the stage (px), upright: its middle cx, cy, its size w, h, and its anchor point px, py (ax, ay: in fractions of the figure). */
+  function figRect(t, A = drive.anchor) {
     const W = wrap.clientWidth, H = wrap.clientHeight, f = figureBox();
-    return {
-      w: (f.x1 - f.x0) * W * t.s, h: (f.y1 - f.y0) * H * t.s,
-      cx: stageEl.clientWidth / 2 + t.x + ((f.x0 + f.x1) / 2 - 0.5) * W * t.s,
-      cy: stageEl.clientHeight / 2 + t.y + ((f.y0 + f.y1) / 2 - 0.5) * H * t.s,
-    };
+    const at = (u, v) => ({ x: stageEl.clientWidth / 2 + t.x + (f.x0 + (f.x1 - f.x0) * u - 0.5) * W * t.s, y: stageEl.clientHeight / 2 + t.y + (f.y0 + (f.y1 - f.y0) * v - 0.5) * H * t.s });
+    const c = at(0.5, 0.5), p = at(A.x, A.y);
+    return { w: (f.x1 - f.x0) * W * t.s, h: (f.y1 - f.y0) * H * t.s, cx: c.x, cy: c.y, px: p.x, py: p.y, ax: A.x, ay: A.y };
   }
   function smoke(t) {
     const cloud = document.createElement('div');
@@ -1546,16 +1560,16 @@ function makeActor(cast) {
    *  pos and scale only when keyframed; fx: its effects; tr: what a transition does to it now (see transLook). */
   function setProps(p = {}) {
     const pos = p.pos ? { x: p.pos.x, y: p.pos.y } : null, sc = p.scale > 0 ? p.scale : null, rot = +p.rot || 0, tr = p.tr || {};
-    const op = (p.opacity ?? 100) * (tr.op ?? 1), k = tr.scale ?? 1;
-    const moved = pos?.x !== drive.pos?.x || pos?.y !== drive.pos?.y || sc !== drive.scale;
-    drive.pos = pos; drive.scale = sc;
+    const op = (p.opacity ?? 100) * (tr.op ?? 1), k = tr.scale ?? 1, A = p.anchor || { x: 0.5, y: 0.5 };
+    const moved = pos?.x !== drive.pos?.x || pos?.y !== drive.pos?.y || sc !== drive.scale || A.x !== drive.anchor.x || A.y !== drive.anchor.y;
+    drive.pos = pos; drive.scale = sc; drive.anchor = { x: A.x, y: A.y };
     if (moved && !st.away && !walking) place(target(pos || st.spot, S()));
     drive.opacity = op; holder.style.opacity = op < 100 ? String(Math.max(0, op) / 100) : '';
     drive.rot = rot;
     const sx = p.sx ?? 1, sy = p.sy ?? 1; // (Scale X and Y apart, or flipped: see scaleAt)
     drive.sx = sx; drive.sy = sy;
-    const f = figureBox(); // (the pivot is the middle of the drawn figure)
-    holder.style.transformOrigin = `${(f.x0 + f.x1) * 50}% ${(f.y0 + f.y1) * 50}%`;
+    const f = figureBox(); // (the pivot is the anchor point, in the drawn figure)
+    holder.style.transformOrigin = `${(f.x0 + (f.x1 - f.x0) * A.x) * 100}% ${(f.y0 + (f.y1 - f.y0) * A.y) * 100}%`;
     let mv = '';
     if (tr.dx || tr.dy) { // (moved in stage px; the holder sits in the scaled wrap, so in its own px)
       const ws = wrap.getBoundingClientRect().width / (wrap.offsetWidth || 1) || 1, sr = stageEl.getBoundingClientRect(), z = stageEl.clientWidth / (sr.width || 1);
@@ -1568,10 +1582,10 @@ function makeActor(cast) {
     holder.style.clipPath = transClip(tr, f, holder.offsetWidth, holder.offsetHeight);
     holder.style.webkitBoxReflect = fxReflect(p.fx, null, (1 - f.y1) * holder.offsetHeight); // (mirrored at the figure's feet, not the bottom of its box)
   }
-  /** Where the middle of the figure is (fractions of the stage) at one of the spots (or a free place) and a size. */
-  function centreOf(spotArg, s) {
-    const r = figRect(target(spotName(spotArg) || 'center', s));
-    return { x: r.cx / stageEl.clientWidth, y: r.cy / stageEl.clientHeight };
+  /** Where the figure's anchor point is (fractions of the stage; its middle by default) at one of the spots (or a free place) and a size. */
+  function centreOf(spotArg, s, A = drive.anchor) {
+    const r = figRect(target(spotName(spotArg) || 'center', s, A), A);
+    return { x: r.px / stageEl.clientWidth, y: r.py / stageEl.clientHeight };
   }
   function applyLook() { svg.style.filter = cast.hue ? `hue-rotate(${cast.hue}deg)` : ''; }
 
@@ -3210,9 +3224,9 @@ const toUI = (prop, v) => (Array.isArray(v) ? [`${ptCount(v)} points`] : typeof 
 const fromUI = (prop, n) => (typeof n[0] === 'string' ? n[0] : prop === 'pos' ? { x: n[0] / 100, y: n[1] / 100 } : prop === 'scale' ? n[0] / 100 : n[0]);
 const PROP_UNIT = { pos: '%', scale: '%', rot: '°', opacity: '%' };
 const PROP_HELP = {
-  pos: 'Where the middle of it is, as a percentage of the stage: X from the left edge (0) to the right (100), Y from the top (0) to the bottom (100)',
+  pos: 'Where its anchor point is (its middle, unless you move the anchor), as a percentage of the stage: X from the left edge (0) to the right (100), Y from the top (0) to the bottom (100)',
   scale: 'How big it is: a puppet, a percentage of its normal size; a piece of art, a percentage of the stage width',
-  rot: 'Turn in degrees, clockwise. It turns about its middle; 360 is a full turn',
+  rot: 'Turn in degrees, clockwise. It turns about its anchor point (its middle, unless you move it); 360 is a full turn',
   opacity: 'How see-through: 100 is solid, 0 invisible. It works with [show] / [hide], the fades and the In / Out transitions under Effects',
 };
 for (const [k, d] of Object.entries(XPROPS)) { PROP_LABEL[k] = (d.fx && fxProps(d.fx).length > 1 ? FX_GROUPS.find(([g]) => g === d.fx)[1] + ' ' + d.label.toLowerCase() : d.label); PROP_UNIT[k] = d.unit || ''; PROP_HELP[k] = d.help; }
@@ -3313,7 +3327,40 @@ function propsBlock(L) {
   const box = document.createElement('div');
   box.className = 'props';
   for (const prop of basicProps(L)) { const row = document.createElement('div'); row.className = 'prop-row'; row.append(...propControl(L, prop, { reset: true })); box.appendChild(row); }
+  box.appendChild(anchorRow(L));
   return box;
+}
+/** The Anchor row: the point of the layer it turns and scales about, and that its position puts on the stage. Nine quick points, or X and Y as
+ *  percentages of its box (outside 0 to 100 is outside it). Changing it leaves the layer where it is. Not keyframed. */
+function anchorRow(L) {
+  const help = 'Anchor point: the point it turns, scales and flips about, and that its position puts on the stage. X and Y are percentages of its box (0, 0 the top left; 50, 50 the middle). Changing it leaves it where it is. On the stage, drag the ⊕ in the outline';
+  const mk = (tag, cls, text, title = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text, title, ...(tag === 'button' ? { type: 'button' } : {}) });
+  const row = mk('div', 'prop-row anchor-row'), pad = mk('span', 'pk-watch', ''), label = mk('span', 'pk-label', 'Anchor', help), vals = mk('span', 'pk-vals'), grid = mk('span', 'anchor-grid');
+  pad.style.visibility = 'hidden';
+  const spots = [];
+  for (const y of [0, 0.5, 1]) for (const x of [0, 0.5, 1]) {
+    const b = mk('button', '', '', `Anchor at the ${{ 0: 'top', 0.5: 'middle', 1: 'bottom' }[y]}${x === 0.5 ? '' : x === 0 ? ' left' : ' right'}`);
+    b.onclick = () => { setAnchor(L, { x, y }); sync(); };
+    spots.push({ b, x, y }); grid.appendChild(b);
+  }
+  const inputs = [0, 1].map((i) => {
+    const inp = Object.assign(document.createElement('input'), { type: 'number', step: 1, title: help });
+    inp.onchange = () => { const n = parseFloat(inp.value); if (!Number.isFinite(n)) return sync(); const A = anchorOf(L.item); setAnchor(L, i ? { x: A.x, y: n / 100 } : { x: n / 100, y: A.y }); sync(); };
+    return inp;
+  });
+  vals.append(grid, mk('span', 'pk-xy', 'X'), inputs[0], mk('span', 'pk-xy', 'Y'), inputs[1], mk('span', 'pk-unit', '%'));
+  const rst = mk('button', 'pk-reset', '↺', 'Anchor in the middle again');
+  rst.onclick = () => { setAnchor(L, { x: 0.5, y: 0.5 }); sync(); };
+  const sync = () => {
+    const A = anchorOf(L.item), lock = !canEdit(L);
+    inputs.forEach((inp, i) => { if (document.activeElement !== inp) inp.value = +((i ? A.y : A.x) * 100).toFixed(1); inp.disabled = lock; });
+    for (const o of spots) { o.b.classList.toggle('on', Math.abs(o.x - A.x) < 1e-4 && Math.abs(o.y - A.y) < 1e-4); o.b.disabled = lock; }
+    rst.hidden = !L.item.anchor; rst.disabled = lock;
+  };
+  row.append(pad, label, vals, rst);
+  propViews.add({ el: row, sync });
+  sync();
+  return row;
 }
 /** Link Scale X and Y (Y follows X; its value and keyframes go), or set them apart (Y starts where X is at the playhead). */
 async function toggleScaleLink(L) {
@@ -3864,18 +3911,9 @@ function drawMultiSel() {
   const many = running ? [] : multiLayers(), SW = stageEl.clientWidth, SH = stageEl.clientHeight;
   const boxes = [];
   for (const L of many) {
-    if (L.item.off) continue;
-    if (L.kind === 'art') {
-      const p = L.art, el = artEls.get(p.id);
-      if (!el || el.hidden || artShown !== scene) continue;
-      const v = artAt(p, playT());
-      boxes.push({ cx: v.x * SW, cy: v.y * SH, w: v.w * boxOf(p) * SW * Math.abs(v.sx ?? 1), h: el.offsetHeight * Math.abs(v.sy ?? 1), rot: v.rot, lock: isLocked(L) });
-    } else {
-      const a = actors.get(L.cast.id);
-      if (!a || a.hidden) continue;
-      const bx = a.box(), d = a.drive;
-      boxes.push({ ...bx, w: bx.w * Math.abs(d.sx ?? 1), h: bx.h * Math.abs(d.sy ?? 1), rot: d.rot, lock: isLocked(L) });
-    }
+    if (L.item.off || (L.kind === 'art' && artShown !== scene)) continue;
+    const b = layerBox(L);
+    if (b) boxes.push({ ...b, lock: isLocked(L) });
   }
   while (els.length < boxes.length) { const d = document.createElement('div'); d.className = 'art-sel multi-sel'; artSelEl.after(d); els.push(d); }
   els.forEach((d, i) => {
@@ -5158,7 +5196,7 @@ let artSel = null;            // the selected piece (an id in artShown.art)
 let pen = null;               // the pen tool: { mode: 'draw', pts (stage widths), closed, hover, drag } | { mode: 'edit', id, sel (a point's index) } (see penTool)
 const penEl = $('#pen-layer'); // its overlay on the stage
 const artEls = new Map();     // art id → <img> (or <video>) on the stage
-const artSelEl = $('#art-sel'), artSizeEl = $('#art-size'), artRotEl = $('#art-rot'), artWrapEl = $('#art-wrap'); // the outline, and its two handles (laid over the stage, kept inside it)
+const artSelEl = $('#art-sel'), artSizeEl = $('#art-size'), artRotEl = $('#art-rot'), artWrapEl = $('#art-wrap'), artAnchorEl = $('#art-anchor'); // the outline, and its two handles (laid over the stage, kept inside it)
 const artFile = (file) => artFiles.find((f) => f.file === file);
 const artName = (p) => p.name || artDefaultName(p);
 /** What a piece of art is called when it has no name of its own: a text's words, the kind of shape or chart, a picture's file. */
@@ -6128,10 +6166,11 @@ function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el: the el
 const stageT = () => (running ? (sceneTok.alive && !sceneTok.done && sceneTok.sc === artShown ? sceneTok.now() : 0) : tl.t);
 function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
   el._v = v; // (where it is drawn: the next scene glides from here)
-  const tr = v.tr || {};
+  const tr = v.tr || {}, A = anchorOf(p); // (its anchor point is put at x, y, and it turns and scales about it)
   Object.assign(el.style, {
     left: v.x * 100 + '%', top: v.y * 100 + '%', width: v.w * boxOf(p) * 100 + '%',
-    transform: `translate(-50%, -50%)${tr.dx || tr.dy ? ` translate(${((tr.dx || 0) * stageEl.clientWidth).toFixed(2)}px, ${((tr.dy || 0) * stageEl.clientHeight).toFixed(2)}px)` : ''} rotate(${(v.rot + (tr.rot || 0)).toFixed(2)}deg)${tr.scale !== undefined ? ` scale(${tr.scale.toFixed(4)})` : ''}${(tr.sx ?? 1) !== 1 || (tr.sy ?? 1) !== 1 ? ` scale(${(tr.sx ?? 1).toFixed(4)}, ${(tr.sy ?? 1).toFixed(4)})` : ''}${(v.sx ?? 1) !== 1 || (v.sy ?? 1) !== 1 ? ` scale(${v.sx.toFixed(4)}, ${v.sy.toFixed(4)})` : ''}${p.flip ? ' scaleX(-1)' : ''}`,
+    transformOrigin: A.x === 0.5 && A.y === 0.5 ? '' : `${A.x * 100}% ${A.y * 100}%`,
+    transform: `translate(${-A.x * 100}%, ${-A.y * 100}%)${tr.dx || tr.dy ? ` translate(${((tr.dx || 0) * stageEl.clientWidth).toFixed(2)}px, ${((tr.dy || 0) * stageEl.clientHeight).toFixed(2)}px)` : ''} rotate(${(v.rot + (tr.rot || 0)).toFixed(2)}deg)${tr.scale !== undefined ? ` scale(${tr.scale.toFixed(4)})` : ''}${(tr.sx ?? 1) !== 1 || (tr.sy ?? 1) !== 1 ? ` scale(${(tr.sx ?? 1).toFixed(4)}, ${(tr.sy ?? 1).toFixed(4)})` : ''}${(v.sx ?? 1) !== 1 || (v.sy ?? 1) !== 1 ? ` scale(${v.sx.toFixed(4)}, ${v.sy.toFixed(4)})` : ''}${p.flip ? ' scaleX(-1)' : ''}`,
     filter: [fxFilter(v.fx, v.opacity * (tr.op ?? 1), el), transFilter(tr, el)].filter(Boolean).join(' '),
     clipPath: transClip(tr, undefined, el.offsetWidth, el.offsetHeight),
     mixBlendMode: p.blend || '',
@@ -6235,12 +6274,10 @@ function selectedPuppet() {
 function drawArtSel() {
   if (pen) drawPen();
   drawMultiSel();
-  const SW = stageEl.clientWidth, SH = stageEl.clientHeight, p = selectedArt(), el = p && artEls.get(p.id);
-  let b = null;
-  if (p && el && !el.hidden && !p.off) { const v = artAt(p, playT()); b = { cx: v.x * SW, cy: v.y * SH, w: v.w * boxOf(p) * SW * Math.abs(v.sx ?? 1), h: el.offsetHeight * Math.abs(v.sy ?? 1), rot: v.rot }; }
-  else if (!p) { const s = selectedPuppet(); if (s) { const bx = s.a.box(), d = s.a.drive; b = { ...bx, w: bx.w * Math.abs(d.sx ?? 1), h: bx.h * Math.abs(d.sy ?? 1), rot: d.rot }; } }
+  const SW = stageEl.clientWidth, SH = stageEl.clientHeight, p = selectedArt(), s = p ? null : selectedPuppet();
+  const b = p ? layerBox({ kind: 'art', art: p, item: p }) : s ? layerBox({ kind: 'puppet', cast: s.cast, item: s.lane }) : null;
   const lock = isLocked(tl.sel && scene ? layerOf(scene, tl.sel) : null);
-  artSelEl.hidden = !b; artSizeEl.hidden = artRotEl.hidden = !b || lock; artWrapEl.hidden = !b || lock || p?.type !== 'text'; artSelEl.classList.toggle('locked', lock); // (locked: the outline only, greyed, no handles)
+  artSelEl.hidden = !b; artSizeEl.hidden = artRotEl.hidden = artAnchorEl.hidden = !b || lock; artWrapEl.hidden = !b || lock || p?.type !== 'text'; artSelEl.classList.toggle('locked', lock); // (locked: the outline only, greyed, no handles)
   if (!b) return;
   Object.assign(artSelEl.style, { left: b.cx + 'px', top: b.cy + 'px', width: b.w + 'px', height: b.h + 'px', transform: `translate(-50%, -50%) rotate(${b.rot}deg)` });
   const th = (b.rot * Math.PI) / 180, sin = Math.sin(th), cos = Math.cos(th), M = 12;
@@ -6248,7 +6285,73 @@ function drawArtSel() {
   at(artSizeEl, b.w / 2, b.h / 2);
   at(artRotEl, 0, -b.h / 2 - 30);
   at(artWrapEl, b.w / 2, 0);
+  at(artAnchorEl, (b.px - b.cx) * cos + (b.py - b.cy) * sin, -(b.px - b.cx) * sin + (b.py - b.cy) * cos); // (the anchor point, where it turns and scales about)
 }
+/**
+ * Where a layer is drawn on the stage (px) at the playhead, or null when it isn't: { cx, cy (the middle of what is drawn), w, h (its size as drawn),
+ * rot, px, py (its anchor point), W0, H0 (its box, upright and before Scale X / Y apart or flips), sx, sy (those, signed), ax, ay (its anchor) }.
+ */
+function layerBox(L) {
+  const SW = stageEl.clientWidth, SH = stageEl.clientHeight;
+  let o;
+  if (L.kind === 'art') {
+    const p = L.art, el = artEls.get(p.id);
+    if (!el || el.hidden || p.off) return null;
+    const v = artAt(p, playT()), A = anchorOf(p);
+    o = { px: v.x * SW, py: v.y * SH, W0: v.w * boxOf(p) * SW, H0: el.offsetHeight, rot: v.rot, sx: (v.sx ?? 1) * (p.flip ? -1 : 1), sy: v.sy ?? 1, ax: A.x, ay: A.y };
+  } else {
+    const a = actors.get(L.cast.id);
+    if (!a || a.hidden) return null;
+    const bx = a.box(), d = a.drive;
+    o = { px: bx.px, py: bx.py, W0: bx.w, H0: bx.h, rot: d.rot || 0, sx: d.sx ?? 1, sy: d.sy ?? 1, ax: bx.ax, ay: bx.ay };
+  }
+  const th = (o.rot * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th), dx = (0.5 - o.ax) * o.W0 * o.sx, dy = (0.5 - o.ay) * o.H0 * o.sy;
+  return { ...o, cx: o.px + dx * c - dy * s, cy: o.py + dx * s + dy * c, w: o.W0 * Math.abs(o.sx), h: o.H0 * Math.abs(o.sy) };
+}
+/** A point of a layer's box (u, v: fractions of it) on the stage (px), as it is drawn now (b: its layerBox). */
+function boxPoint(b, u, v) {
+  const th = (b.rot * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th), dx = (u - 0.5) * b.W0 * b.sx, dy = (v - 0.5) * b.H0 * b.sy;
+  return { x: b.cx + dx * c - dy * s, y: b.cy + dx * s + dy * c };
+}
+/**
+ * Move a layer's anchor point to { x, y } (fractions of its box) and leave it where it is on the stage: its position moves to where the new anchor is
+ * (keyframed, every position key moves the same way, as worked out at the playhead).
+ */
+function setAnchor(L, a) {
+  if (!canEdit(L) || !scene) return;
+  const it = L.item, b = layerBox(L), old = valueAt(L, 'pos', tl.t);
+  it.anchor = { x: a.x, y: a.y }; cleanAnchor(it);
+  const A = anchorOf(it);
+  if (!b) { propChanged(L); return; }
+  const q = boxPoint(b, A.x, A.y), to = { x: q.x / stageEl.clientWidth, y: q.y / stageEl.clientHeight };
+  if (isAnimated(it, 'pos')) {
+    const dx = to.x - old.x, dy = to.y - old.y;
+    for (const k of keysOf(it, 'pos')) { k.x = roundTo(clampR(k.x + dx, LIMITS.x), 4); k.y = roundTo(clampR(k.y + dy, LIMITS.y), 4); }
+    propChanged(L, { keys: true });
+  } else setProp(L, 'pos', to);
+}
+// the anchor point on the stage: drag it to move it (the layer stays put); it snaps to the corners, the middles of the edges and the middle (Alt: no snap)
+artAnchorEl.addEventListener('pointerdown', (e) => {
+  const p = selectedArt(), s = p ? null : selectedPuppet(), L = p ? layerOf(scene, 'a:' + p.id) : s && layerOf(scene, tl.sel);
+  if (!canEdit(L)) return;
+  e.preventDefault(); e.stopPropagation();
+  const b = layerBox(L);
+  if (!b) return;
+  const r = stageEl.getBoundingClientRect(), k = r.width / (stageEl.clientWidth || 1), target = e.target;
+  try { target.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
+  const th = (b.rot * Math.PI) / 180, c = Math.cos(th), sn = Math.sin(th);
+  const move = (ev) => {
+    const ex = (ev.clientX - r.left) / k - b.cx, ey = (ev.clientY - r.top) / k - b.cy;
+    let u = (ex * c + ey * sn) / (b.W0 * b.sx || 1) + 0.5, v = (-ex * sn + ey * c) / (b.H0 * b.sy || 1) + 0.5;
+    if (!ev.altKey) { // (within 8 px on screen of a corner, an edge's middle or the middle)
+      const snap = (w, size) => { const g = Math.round(w * 2) / 2; return g >= 0 && g <= 1 && Math.abs(w - g) * size * k < 8 ? g : w; };
+      u = snap(u, b.W0 * Math.abs(b.sx)); v = snap(v, b.H0 * Math.abs(b.sy));
+    }
+    setAnchor(L, { x: u, y: v }); // (b holds: the layer doesn't move, only its anchor point does)
+  };
+  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); syncProps(); };
+  target.addEventListener('pointermove', move); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up);
+});
 function selectArt(id) { // on the stage: the explorer follows
   artSel = id;
   drawArtSel();
@@ -6412,7 +6515,7 @@ function defaultVal(L, prop) {
   if (prop === 'opacity') return 100;
   if (L.kind === 'art') return prop === 'pos' ? { x: 0.5, y: 0.5 } : madeKind(L.art) ? ({ text: 0.5, chart: 0.45 }[L.art.type] || 0.22) : defaultArtW(artFile(L.art.file));
   const h = L.cast.home || {};
-  return prop === 'scale' ? h.scale ?? 1 : actors.get(L.cast.id)?.centreOf(h.spot || 'center', h.scale ?? 1) || { x: 0.5, y: 0.5 };
+  return prop === 'scale' ? h.scale ?? 1 : actors.get(L.cast.id)?.centreOf(h.spot || 'center', h.scale ?? 1, anchorOf(L.item)) || { x: 0.5, y: 0.5 };
 }
 const isDefault = (L, prop) => {
   const it = L.item;
@@ -6509,15 +6612,15 @@ artWrapEl.addEventListener('pointerdown', (e) => {
   if (p?.type !== 'text' || !canEdit(L)) return;
   e.preventDefault(); e.stopPropagation();
   const r = stageEl.getBoundingClientRect(), SW = r.width, SH = r.height, v = artAt(p, tl.t), th = (v.rot * Math.PI) / 180, ax = { x: Math.cos(th), y: Math.sin(th) };
-  const w0 = v.w * boxOf(p) * SW, cx = r.left + v.x * SW, cy = r.top + v.y * SH, keepLeft = !isAnimated(p, 'pos');
-  const left = { x: cx - (ax.x * w0) / 2, y: cy - (ax.y * w0) / 2 };
+  const w0 = v.w * boxOf(p) * SW, cx = r.left + v.x * SW, cy = r.top + v.y * SH, keepLeft = !isAnimated(p, 'pos'), An = anchorOf(p).x; // (x, y: its anchor point)
+  const left = { x: cx - ax.x * w0 * An, y: cy - ax.y * w0 * An };
   const target = e.target;
   try { target.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
   const move = (ev) => {
-    const w = keepLeft ? (ev.clientX - left.x) * ax.x + (ev.clientY - left.y) * ax.y : 2 * ((ev.clientX - cx) * ax.x + (ev.clientY - cy) * ax.y);
+    const w = keepLeft ? (ev.clientX - left.x) * ax.x + (ev.clientY - left.y) * ax.y : ((ev.clientX - cx) * ax.x + (ev.clientY - cy) * ax.y) / Math.max(0.1, 1 - An);
     const box = Math.min(20, Math.max(0.05, Math.max(12, w) / (v.w * SW)));
     p.box = +box.toFixed(4);
-    if (keepLeft) { const nw = v.w * box * SW; setProp(L, 'pos', { x: (left.x + (ax.x * nw) / 2 - r.left) / SW, y: (left.y + (ax.y * nw) / 2 - r.top) / SH }); }
+    if (keepLeft) { const nw = v.w * box * SW; setProp(L, 'pos', { x: (left.x + ax.x * nw * An - r.left) / SW, y: (left.y + ax.y * nw * An - r.top) / SH }); }
     else propChanged(L);
     const f = $('#mk-box'); if (f) f.value = Math.round(box * 100);
   };
@@ -6623,9 +6726,10 @@ function finishPen() {
 function pathXf(p) {
   const SW = stageEl.clientWidth || 1, SH = stageEl.clientHeight || 1, v = artAt(p, tl.t), BW = v.w * SW, A = p.aspect || 0.5;
   const th = (v.rot * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th), sx = ((v.sx ?? 1) || 1e-3) * (p.flip ? -1 : 1), sy = (v.sy ?? 1) || 1e-3, cx = v.x * SW, cy = v.y * SH;
+  const an = anchorOf(p), ay = an.y * A; // (x, y is where its anchor point is, in the box: an.x across, ay down in widths of the box)
   return {
-    to: (u, w) => { const dx = (u - 0.5) * BW * sx, dy = (w - A / 2) * BW * sy; return { x: cx + dx * c - dy * s, y: cy + dx * s + dy * c }; },
-    from: (X, Y) => { const ex = X - cx, ey = Y - cy; return { x: (ex * c + ey * s) / (BW * sx) + 0.5, y: (-ex * s + ey * c) / (BW * sy) + A / 2 }; },
+    to: (u, w) => { const dx = (u - an.x) * BW * sx, dy = (w - ay) * BW * sy; return { x: cx + dx * c - dy * s, y: cy + dx * s + dy * c }; },
+    from: (X, Y) => { const ex = X - cx, ey = Y - cy; return { x: (ex * c + ey * s) / (BW * sx) + an.x, y: (-ex * s + ey * c) / (BW * sy) + ay }; },
     move: (u, w) => { const dx = u * BW * sx, dy = w * BW * sy; return { x: (dx * c - dy * s) / SW, y: (dx * s + dy * c) / SH }; }, // (a step in the box, as a step on the stage)
   };
 }
@@ -6642,7 +6746,7 @@ function normPath(p) {
   const MIN = 0.004 / (p.w || 1); // (a straight line still has a box to pick it by)
   if (x1 - x0 < MIN) { const m = (x0 + x1) / 2; x0 = m - MIN / 2; x1 = m + MIN / 2; }
   if (y1 - y0 < MIN) { const m = (y0 + y1) / 2; y0 = m - MIN / 2; y1 = m + MIN / 2; }
-  const nW = x1 - x0, A = p.aspect || 0.5, xf = pathXf(p), d = xf.move((x0 + x1) / 2 - 0.5, (y0 + y1) / 2 - A / 2);
+  const an = anchorOf(p), nW = x1 - x0, A = p.aspect || 0.5, xf = pathXf(p), d = xf.move(x0 + nW * an.x - an.x, y0 + (y1 - y0) * an.y - A * an.y); // (the anchor stays at the same place in the new box)
   const R = (v) => +v.toFixed(5);
   p.x = R(p.x + d.x); p.y = R(p.y + d.y); p.w = R(p.w * nW); p.aspect = R((y1 - y0) / nW);
   const fitPts = (pts) => pts.map((q) => {
@@ -6942,7 +7046,7 @@ async function shapesFromVector(id) {
     return it;
   });
   const p = { id: uid(), type: 'vector', name: `${artName(orig)} shapes`, pts, cl, items, aspect: +(H / W).toFixed(5) };
-  for (const k of ['x', 'y', 'w', 'rot', 'flip', 'opacity', 'scaleY', 'in', 'out', 'hidden', 'blend']) if (orig[k] !== undefined) p[k] = structuredClone(orig[k]);
+  for (const k of ['x', 'y', 'w', 'rot', 'flip', 'opacity', 'scaleY', 'anchor', 'in', 'out', 'hidden', 'blend']) if (orig[k] !== undefined) p[k] = structuredClone(orig[k]);
   for (const k of ['fx', 'trans']) if (orig[k]) p[k] = structuredClone(orig[k]);
   if (orig.anim) { const a = {}; for (const [k, v] of Object.entries(orig.anim)) if (['pos', 'scale', 'scaleY', 'rot', 'opacity'].includes(k) || XPROPS[k]?.fx) a[k] = structuredClone(v); if (Object.keys(a).length) p.anim = a; }
   cleanVector(p);
