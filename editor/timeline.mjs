@@ -15,8 +15,9 @@ import { save } from './shows.mjs';
 import { actors } from './stage.mjs';
 import { audio, keyLabel, running, sceneTok } from './playback.mjs';
 import {
-  KEY_EPS, STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, artFile, artName, drawArtSel, editPoints, evDrag, focusConfig, fxControl, openEffectExplorer, puppetThumb, renderComposer, renderStageFx, renderTrackEdit, renderTracks, sceneLayers, shapesFromVector, showArt, stageFxOn, stageFxProps, stageFxReady, sval, toast,
+  KEY_EPS, STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, artFile, artName, drawArtSel, editPoints, evDrag, fxControl, openEffectExplorer, puppetThumb, renderStageFx, renderTrackEdit, sceneLayers, shapesFromVector, showArt, stageFxOn, stageFxProps, stageFxReady, sval,
 } from '../app.js';
+import { focusConfig, renderComposer, renderTracks, toast } from './scenes-panel.mjs';
 import { applyPresence, removeLayer, renderSceneHead } from './layers.mjs';
 import { hideMany, isPicked, layerMarquee, lockMany, manyBarDrag, multiLayers, multiMenu, pickLayer, pruneMulti, renameLayer, renderDetail, selectLayer } from './timeline-select.mjs';
 import { CLIP_ROWS, addClip, clipDropZone, drawClips, drawKeys, marquee, propControl, propViews, refreshKeySel, selectClip, syncProps, timeAtX } from './timeline-grid.mjs';

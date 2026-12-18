@@ -16,8 +16,9 @@ import { running } from './playback.mjs';
 import { TL_NAME_W, TL_RULER, activateLane, canEdit, clipPlays, editorFlush, fmtT, grab, isLocked, laneOf, layerName, layerOf, r1, rawIn, renderTimeline, setPlayhead, tl, tlRows } from './timeline.mjs';
 import { addClip, clipLabel, deleteClip, dropClip, propViews, propsBlock, refreshKeySel, selectClip } from './timeline-grid.mjs';
 import {
-  artDefaultName, artName, artSelEl, attachAutocomplete, drawArtSel, effectsBox, elevenDefault, habitsBox, layerBox, propChanged, renderArtProps, renderComposer, saveSoon, setProp, showArt, toast, valueAt, voicePicker,
+  artDefaultName, artName, artSelEl, attachAutocomplete, drawArtSel, effectsBox, elevenDefault, habitsBox, layerBox, propChanged, renderArtProps, saveSoon, setProp, showArt, valueAt, voicePicker,
 } from '../app.js';
+import { renderComposer, toast } from './scenes-panel.mjs';
 import { applyPresence } from './layers.mjs';
 
 // ---- the selected layer ----

@@ -11,8 +11,9 @@ import { artShown, comp, laneEds, scene, soundFiles } from './state.mjs';
 import { save } from './shows.mjs';
 import { ac, actors, drawTransFx, effects, endSceneTrans, homeOf, layoutActors, playSceneTrans, resetLook, resetStage, sameSpot, stageEl, stageFrame, stageSnapshot, syncOver } from './stage.mjs';
 import {
-  artAt, artEls, drawStageEvents, markPlaying, placeArt, puppetProps, sceneLayers, setArtLive, showArt,
+  artAt, artEls, drawStageEvents, placeArt, puppetProps, sceneLayers, setArtLive, showArt,
 } from '../app.js';
+import { markPlaying } from './scenes-panel.mjs';
 import { applyPresence, selectScene } from './layers.mjs';
 import { editorFlush, laneOf, markStop, rawIn, renderTimeline, sceneIndex, settleEnd, spanIn, tl, tlTick, unfollowAll } from './timeline.mjs';
 
