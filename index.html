@@ -12,11 +12,14 @@
 
 <!-- ======================= top bar ======================= -->
 <header class="topbar">
-  <span class="brand">PuppetMaster</span>
+  <img class="brand-icon" src="/favicon.svg" alt="PuppetMaster" title="PuppetMaster">
+  <nav class="menubar">
+    <button id="btn-comp-menu" class="menubar-btn" title="Shows: open, save as, close, new, duplicate, export…">File</button>
+    <button id="btn-insert-menu" class="menubar-btn" title="Put a puppet, art, a sound, text, a chart or a shape into the selected scene">Insert</button>
+  </nav>
   <div class="comp-pick">
     <span id="comp-folder" class="comp-folder" hidden title="The folder it is saved in (Save as… puts it somewhere else)"></span>
     <input id="comp-name" class="comp-name" spellcheck="false" autocomplete="off" title="Composition name" />
-    <button id="btn-comp-menu" class="small" title="Shows: open, save as, new, duplicate, export…">▾</button>
   </div>
   <span id="save-status" class="save-status"></span>
   <span class="spacer"></span>
@@ -24,6 +27,35 @@
   <button id="btn-present-here" title="Present from the selected scene (Shift+F5)">▶ From this scene</button>
   <button id="btn-present" class="primary" title="Present from the beginning (F5)">▶ Present</button>
 </header>
+
+<!-- ======================= toolbar: tools, insert, preview ======================= -->
+<div class="toolbar" id="toolbar" role="toolbar" aria-label="Tools">
+  <div class="tb-group">
+    <button id="tool-select" class="tb-btn on" data-icon="select" title="Select (V): pick, move, size and turn things on the stage"></button>
+    <button id="btn-pen" class="tb-btn" data-icon="pen" title="Pen (P): draw lines and curves on the stage. Click for corners, click and drag for curves, click the first point to close the shape; Enter or Esc ends a line. Shift keeps to 45°. Double-click a line to edit its points"></button>
+  </div>
+  <span class="tb-sep"></span>
+  <div class="tb-group">
+    <button id="tb-text" class="tb-btn" data-icon="text" title="Text: words on the stage, a title, a caption, a sign"></button>
+    <button id="tb-shape" class="tb-btn tb-more" data-icon="shape" title="Shape: a rectangle, ellipse, star, heart, arrow or speech bubble"></button>
+    <button id="tb-chart" class="tb-btn tb-more" data-icon="chart" title="Chart: bar, stacked bar, line, pie or doughnut"></button>
+  </div>
+  <span class="tb-sep"></span>
+  <div class="tb-group">
+    <button id="tb-puppet" class="tb-btn" data-icon="puppet" title="Puppet: one of the cast, or a new one, into this scene"></button>
+    <button id="tb-art" class="tb-btn" data-icon="art" title="Art: a drawing, photo or video from the art library"></button>
+    <button id="tb-audio" class="tb-btn" data-icon="audio" title="Audio: a sound, as a track from this scene on"></button>
+  </div>
+  <span class="tb-sep"></span>
+  <div class="tb-group">
+    <button id="btn-play-scene" class="tb-btn" data-icon="play" title="Play the selected scene in the preview"></button>
+    <button id="btn-play-from" class="tb-btn" data-icon="playFrom" title="Play from the selected scene to the end, with the scene triggers and the audio tracks"></button>
+    <button id="btn-stop" class="tb-btn" data-icon="stop" title="Stop"></button>
+    <button id="btn-reset-stage" class="tb-btn" data-icon="reset" title="Reset stage: every puppet home, neutral and still"></button>
+  </div>
+  <span class="tb-sep"></span>
+  <label class="tb-check" title="Act it out without voices: free, and quick to check the timing of actions"><input type="checkbox" id="mime-mode"> Silent rehearsal</label>
+</div>
 
 <main class="builder dock" id="dock">
  <div class="dock-tree" id="dock-tree"></div>
@@ -40,12 +72,6 @@
       </div>
     </div>
     <div class="transport">
-      <button id="btn-play-scene" class="primary" title="Play the selected scene in the preview">▶ Play scene</button>
-      <button id="btn-play-from" title="Play from the selected scene to the end, with the scene triggers and the audio tracks">⏵ Play from here</button>
-      <button id="btn-stop" title="Stop">■ Stop</button>
-      <button id="btn-reset-stage" title="Put every puppet home, neutral and still">⟲ Reset stage</button>
-      <label class="check" title="Act it out without voices: free, and quick to check the timing of actions"><input type="checkbox" id="mime-mode"> Silent rehearsal</label>
-      <span class="spacer"></span>
       <span id="tts-cache" class="tts-cache"><span id="tts-last"></span> <span id="tts-cache-info"></span> <a href="#" id="btn-tts-clear">Clear audio cache</a></span>
     </div>
   </section>
@@ -125,10 +151,6 @@
           <button class="asset-fold" title="Fold this list"><span>▾</span> Art</button>
           <span class="h-note">click or drag into the scene or onto the timeline</span>
           <span class="asset-tools">
-          <button id="btn-add-text" class="small" title="Put words on the stage: a title, a caption, a sign. Move, size, turn and fade it like art, and keyframe it on the timeline.">+ Text</button>
-          <button id="btn-add-chart" class="small" title="Put a chart on the stage: bar, stacked bar, line, pie or doughnut, flat or 3D. It grows in when the scene plays">+ Chart ▾</button>
-          <button id="btn-add-shape" class="small" title="Put a shape on the stage: a rectangle, ellipse, star, heart, arrow or speech bubble">+ Shape ▾</button>
-          <button id="btn-pen" class="small" title="Pen (P): draw lines and curves on the stage. Click for corners, click and drag for curves, click the first point to close the shape; Enter or Esc ends a line. Shift keeps to 45°. Double-click a line to edit its points">✒ Pen</button>
           <button id="btn-art-upload" class="small">Upload art…</button>
           </span>
           <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov" multiple hidden />
