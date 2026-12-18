@@ -15,8 +15,9 @@ import { save } from './shows.mjs';
 import { actors } from './stage.mjs';
 import { audio, keyLabel, running, sceneTok } from './playback.mjs';
 import {
-  KEY_EPS, STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, artFile, artName, drawArtSel, editPoints, evDrag, fxControl, openEffectExplorer, renderStageFx, sceneLayers, shapesFromVector, showArt, stageFxOn, stageFxProps, stageFxReady, sval,
+  KEY_EPS, STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, drawArtSel, editPoints, evDrag, fxControl, openEffectExplorer, renderStageFx, shapesFromVector, showArt, stageFxOn, stageFxProps, stageFxReady, sval,
 } from '../app.js';
+import { artFile, artName, sceneLayers } from './art.mjs';
 import { renderTrackEdit } from './library.mjs';
 import { puppetThumb } from './voices.mjs';
 import { focusConfig, renderComposer, renderTracks, toast } from './scenes-panel.mjs';

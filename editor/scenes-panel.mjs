@@ -14,8 +14,9 @@ import { audio, present, run, running } from './playback.mjs';
 import { castOf, renderTimeline, sceneIndex } from './timeline.mjs';
 import { applyPresence, renderSceneHead, selectScene, triggerText } from './layers.mjs';
 import {
-  artEls, placeArt, renderStageFx, showArt,
+  placeArt, renderStageFx, showArt,
 } from '../app.js';
+import { artEls } from './art.mjs';
 import { renderTrackEdit } from './library.mjs';
 
 // ---- trigger (the selected scene's settings in the Scenes panel) ----

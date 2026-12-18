@@ -15,8 +15,9 @@ import { AUDIO_MIME, addPuppetToScene, selectScene } from './layers.mjs';
 import { assetEmpty, assetRow, filterAssets, focusConfig, renderConfigHead, renderTracks, showAssets, toast } from './scenes-panel.mjs';
 import { loadElevenVoices, playSample, renderPuppetRows, voiceName } from './voices.mjs';
 import {
-  addArt, artFile, artSize, loadArt, newPuppet, sceneLayers,
+  addArt, loadArt, newPuppet,
 } from '../app.js';
+import { artFile, artSize, sceneLayers } from './art.mjs';
 
 // ---- puppet packages: import, export, uninstall (the server checks and keeps them, see puppet-package.mjs) ----
 export const puppetIn = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: '.puppet,.zip,.json,.svg,.md', hidden: true });
