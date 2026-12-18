@@ -46,8 +46,8 @@ const ACTION = (() => {
   const eyes = ['open', 'half', 'closed', 'blink', 'wink'];
   const gaze = ['lookLeft', 'lookRight', 'lookUp', 'lookDown', 'lookCenter'];
   const mouths = [...EdgarPuppet.FRAMES.map((f) => 'mouth' + f[0].toUpperCase() + f.slice(1)), 'mouthAuto'];
-  const stageVerbs = ['move', 'poof', 'fade', 'teleport', 'jumpTo', 'vanish', 'appear', 'beamOut', 'beamIn', 'scale', 'grow', 'shrink', 'resetScene', 'shake', 'lightning', 'flash', 'zoomPunch'];
-  const stageOther = lower(['vanish', 'disappear', 'appear', 'reappear', 'beamOut', 'beamIn', 'scale', 'size', 'grow', 'bigger', 'shrink', 'smaller', 'resetScene', 'reset', 'shake', 'lightning', 'flash', 'zoomPunch', 'punch']);
+  const stageVerbs = ['move', 'poof', 'fade', 'teleport', 'jumpTo', 'vanish', 'appear', 'beamOut', 'beamIn', 'scale', 'grow', 'shrink', 'resetScene', ...Object.keys(STAGE_EVENTS)];
+  const stageOther = lower(['vanish', 'disappear', 'appear', 'reappear', 'beamOut', 'beamIn', 'scale', 'size', 'grow', 'bigger', 'shrink', 'smaller', 'resetScene', 'reset', ...Object.keys(EVENT_TAGS)]);
   const G = lower([...gestures, ...poses, 'release']), F = lower([...expressions, ...eyes, ...gaze, ...mouths]);
   const words = (x) => String(x).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
   const castNames = () => (comp?.cast || []).map((c) => c.name);
@@ -69,7 +69,7 @@ const ACTION = (() => {
     if (n === 'pause') return arg ? `pause ${arg}s` : 'pause';
     if (n === 'show' || n === 'hide') return arg ? `${n}: ${arg}` : `${n} art`;
     if (n === 'scale' || n === 'size') return arg ? `size ×${arg}` : 'size';
-    if (['shake', 'lightning', 'flash', 'zoompunch', 'punch'].includes(n)) return words(name) + (arg ? ` ×${arg}` : '');
+    if (EVENT_TAGS[n]) return words(name) + (arg ? ` ×${arg}` : '');
     if (STAGE_SPOTS.includes(arg)) return `${words(name)} ${SPOT_ARROWS[arg]} ${words(arg)}`;
     return words(name) + (arg ? ' ' + arg : '');
   }
@@ -80,7 +80,7 @@ const ACTION = (() => {
     if (STAGE_MOVES[n]) return { type: 'choice', options: STAGE_SPOTS };
     if (['appear', 'reappear', 'beamin'].includes(n)) return { type: 'choice', options: STAGE_SPOTS, optional: true, optionalLabel: 'where it was' };
     if (n === 'scale' || n === 'size') return { type: 'number', min: 0.2, max: 3, step: 0.05, placeholder: '1', label: '× normal' };
-    if (['shake', 'lightning', 'flash', 'zoompunch', 'punch'].includes(n)) return { type: 'number', min: 0.2, max: 3, step: 0.1, placeholder: '1', label: '× strength' };
+    if (EVENT_TAGS[n]) return { type: 'number', min: 0.2, max: 3, step: 0.1, placeholder: '1', label: '× strength' };
     if (n === 'show' || n === 'hide') return { type: 'choice', options: artNames() };
     return null;
   }
@@ -99,7 +99,7 @@ const ACTION = (() => {
       { title: 'Disappear and appear', items: ['[vanish]', `[appear ${spot}]`, '[beamOut]', `[beamIn ${spot}]`] },
       { title: 'Size', items: T(['scale 0.5', 'scale 0.75', 'scale 1', 'scale 1.5', 'grow', 'shrink']) },
       { title: 'Everyone', items: ['[resetScene]'] },
-      { title: 'Stage events (the whole stage, on this word)', items: ['[shake]', '[shake 2]', '[lightning]', '[flash]', '[zoomPunch]'] },
+      { title: 'Stage events (the whole stage, on this word)', items: ['[shake]', '[shake 2]', '[lightning]', '[flash]', '[zoomPunch]', '[iris]', '[blackout]', '[glitch]', '[dizzy]'] },
     ] },
     { id: 'pause', kind: 'pause', label: 'Timing', items: () => [{ title: 'Silence', items: T(['pause', 'pause 1', 'pause 2', 'pause 3', 'pause 5']) }] },
   ];
@@ -313,7 +313,7 @@ function transFilter(tl, el = null, kk = null) {
   if (tl.dissolve !== undefined) { if (tl.dissolve < 0.005) f.push('opacity(0)'); else if (tl.dissolve < 0.995 && el) f.push(`url(#${dissolveFilter(el, tl.dissolve)})`); }
   if (tl.pixels !== undefined) { if (tl.pixels < 0.005) f.push('opacity(0)'); else if (tl.pixels < 0.995 && el) f.push(`url(#${pixelsFilter(el, tl.pixels)})`); }
   if (tl.melt > 0.002 && el) f.push(`url(#${meltFilter(el, tl.melt)})`);
-  for (const kind of ['burn', 'ink']) if (tl[kind] !== undefined) { if (tl[kind] < 0.005) f.push('opacity(0)'); else if (tl[kind] < 0.995 && el) f.push(`url(#${threshFilter(el, kind, tl[kind])})`); }
+  for (const kind of ['burn', 'ink', 'brush']) if (tl[kind] !== undefined) { if (tl[kind] < 0.005) f.push('opacity(0)'); else if (tl[kind] < 0.995 && el) f.push(`url(#${threshFilter(el, kind, tl[kind])})`); }
   if (tl.swirl > 0.003 && el) f.push(`url(#${swirlFilter(el, tl.swirl)})`);
   if (tl.shatter > 0.003 && el) f.push(`url(#${shatterFilter(el, tl.shatter)})`);
   if (tl.smear > 0.5) f.push(`url(#${mblurFilter(el, tl.smear * k, 0, 'smear')})`);
@@ -1128,10 +1128,10 @@ function playSceneTrans(tr, ghost) {
   endSceneTrans();
   const ms = tr.dur * 1000, ease = 'cubic-bezier(.45,.05,.35,1)', N = actorsEl, type = tr.type, dir = tr.dir || 'right';
   const off = { right: '100%, 0', left: '-100%, 0', bottom: '0, 100%', top: '0, -100%' }[dir], away = { right: '-100%, 0', left: '100%, 0', bottom: '0, -100%', top: '0, 100%' }[dir];
-  const below = ['wipe', 'split', 'cover', 'shape', 'clock', 'ink'].includes(type); // the new scene comes in over the old
+  const below = ['wipe', 'split', 'cover', 'shape', 'clock', 'ink', 'blinds'].includes(type); // the new scene comes in over the old
   if (!stageEl.contains(ghost)) stageEl.appendChild(ghost);
   ghost.classList.toggle('below', below);
-  if (below || ['push', 'zoom', 'whip'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
+  if (below || ['push', 'zoom', 'whip', 'flip', 'crosszoom', 'pixelate'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
   const anims = [], opt = { duration: ms, easing: ease, fill: 'both' }, extra = [];
   let raf = 0;
   if (type === 'fade') anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { ...opt, easing: 'ease-in-out' }));
@@ -1154,6 +1154,16 @@ function playSceneTrans(tr, ghost) {
     const b = Math.max(8, stageEl.clientWidth * 0.04).toFixed(0), wopt = { ...opt, easing: 'cubic-bezier(.75,0,.25,1)' };
     anims.push(ghost.animate([{ transform: 'none', filter: 'blur(0)' }, { transform: `translate(${away})`, filter: `blur(${b}px)` }], wopt),
       N.animate([{ transform: `translate(${off})`, filter: `blur(${b}px)` }, { transform: 'none', filter: 'blur(0)' }], wopt));
+  } else if (type === 'flip') { // the old scene turns edge-on, and the new one turns round from its back
+    const P = 'perspective(1800px)';
+    anims.push(ghost.animate([{ transform: `${P} rotateY(0deg) scale(1)`, easing: 'cubic-bezier(.5,0,.9,.6)' }, { transform: `${P} rotateY(90deg) scale(.88)`, offset: 0.5 }, { transform: `${P} rotateY(90deg) scale(.88)` }], { ...opt, easing: 'linear' }),
+      N.animate([{ transform: `${P} rotateY(-90deg) scale(.88)` }, { transform: `${P} rotateY(-90deg) scale(.88)`, offset: 0.5, easing: 'cubic-bezier(.1,.4,.5,1)' }, { transform: `${P} rotateY(0deg) scale(1)` }], { ...opt, easing: 'linear' }),
+      ghost.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(.5)', offset: 0.5 }, { filter: 'brightness(.5)' }], { ...opt, easing: 'linear' }),
+      N.animate([{ filter: 'brightness(.5)' }, { filter: 'brightness(.5)', offset: 0.5 }, { filter: 'brightness(1)' }], { ...opt, easing: 'linear' }));
+  } else if (type === 'crosszoom') { // a zoom blur into the old scene that carries on into the new one
+    const b = Math.max(6, stageEl.clientWidth * 0.018).toFixed(0);
+    anims.push(ghost.animate([{ transform: 'scale(1)', filter: 'blur(0) brightness(1)', opacity: 1 }, { transform: 'scale(1.5)', filter: `blur(${b}px) brightness(1.4)`, opacity: 1, offset: 0.45 }, { transform: 'scale(2.2)', filter: `blur(${b}px) brightness(1.8)`, opacity: 0, offset: 0.6 }, { transform: 'scale(2.2)', opacity: 0 }], { ...opt, easing: 'cubic-bezier(.6,0,.4,1)' }),
+      N.animate([{ transform: 'scale(.45)', filter: `blur(${b}px) brightness(1.8)` }, { transform: 'scale(.6)', filter: `blur(${b}px) brightness(1.6)`, offset: 0.45 }, { transform: 'scale(1)', filter: 'blur(0) brightness(1)' }], { ...opt, easing: 'cubic-bezier(.3,0,.2,1)' }));
   } else if (type === 'page') { // the old scene, as a page, turns over its left edge, shading as it goes
     const shade = Object.assign(document.createElement('div'), { className: 'scene-ghost' });
     shade.style.background = 'linear-gradient(90deg, rgba(0,0,0,.05), rgba(0,0,0,.55))';
@@ -1169,7 +1179,7 @@ function playSceneTrans(tr, ghost) {
       sceneTransEnd = null; cancelAnimationFrame(raf);
       anims.forEach((an) => an.cancel());
       ghost.remove(); extra.forEach((x) => x.remove());
-      N.style.background = ''; N.style.maskImage = N.style.webkitMaskImage = ''; N.style.filter = '';
+      N.style.background = ''; N.style.maskImage = N.style.webkitMaskImage = ''; N.style.filter = ''; N.style.clipPath = ''; ghost.style.filter = '';
       done();
     };
     sceneTransEnd = finish;
@@ -1184,6 +1194,25 @@ function playSceneTrans(tr, ghost) {
         let d = '';
         for (let i = 0; i < n; i++) if (!gone.has(i)) d += `M0 ${(i * H) / n}H${W}V${((i + 1) * H) / n + 0.5}H0Z`;
         ghost.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
+        raf = requestAnimationFrame(step);
+      };
+      step();
+    } else if (type === 'blinds' || type === 'pixelate') { // drawn frame by frame: slats of the new scene opening, or big pixels
+      const t0 = performance.now(), W = stageEl.clientWidth, H = stageEl.clientHeight, n = 10, big = Math.max(8, Math.round(W * 0.06));
+      const step = () => {
+        const u = (performance.now() - t0) / ms;
+        if (u >= 1) { finish(); return; }
+        if (type === 'blinds') {
+          let d = '';
+          const sh = H / n;
+          for (let i = 0; i < n; i++) { const e = EASES.inout(ramp(u, i * 0.025, 0.75 + i * 0.025)); if (e > 0) d += `M0 ${(i * sh).toFixed(1)}H${W}V${(i * sh + e * sh + 0.6).toFixed(1)}H0Z`; }
+          N.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
+        } else { // the old scene breaks up into bigger and bigger pixels, then the new one comes back from them
+          const b1 = Math.round(1 + (big - 1) * EASES.in(ramp(u, 0, 0.5))), b2 = Math.round(1 + (big - 1) * (1 - EASES.out(ramp(u, 0.5, 1))));
+          ghost.style.filter = b1 >= 2 ? fxUrl(pixelFilter(b1)) : '';
+          ghost.style.opacity = String(1 - ramp(u, 0.45, 0.55));
+          N.style.filter = b2 >= 2 ? fxUrl(pixelFilter(b2)) : '';
+        }
         raf = requestAnimationFrame(step);
       };
       step();
@@ -5005,27 +5034,29 @@ function pixelsFilter(el, have) {
     f.querySelector('feMorphology').setAttribute('radius', (v.B / 2).toFixed(1));
   }, { big, B, t: +t.toFixed(4) });
 }
-/** Burn or ink blot on el: have (0 to 1) of it shows. A ragged front sweeps across it (burn: from the bottom up; ink: out from its middle),
- *  with a charred edge and glowing embers (burn) or a rim of ink (ink) just beyond it. */
+/** Burn, ink blot or brush stroke on el: have (0 to 1) of it shows. A ragged front sweeps across it (burn: from the bottom up; ink: out from its
+ *  middle; brush: from the left, streaked like bristles), with a charred edge and glowing embers (burn), a rim of ink (ink) or a faint dry edge (brush) beyond it. */
 function threshFilter(el, kind, have) {
   const W = el.offsetWidth || 1, H = el.offsetHeight || 1, E = 0.045, S = 40, t = -0.1 + have * 1.12;
   const grad = kind === 'burn'
     ? '<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>'
+    : kind === 'brush' ? '<linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>'
     : '<radialGradient id="g" r="0.71"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></radialGradient>';
   const img = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 1 1" preserveAspectRatio="none">${grad}<rect width="1" height="1" fill="url(#g)"/></svg>`)}`;
   const m = (th) => `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${-S} 0 0 0 ${(S * th).toFixed(3)}`;
-  const [c1, c2] = kind === 'burn' ? ['#1c0f08', '#ff7a1a'] : ['#0d0b14', '#2a2440'];
-  return ownFilter(el, kind, { x: '-5%', y: '-5%', width: '110%', height: '110%' }, `<feTurbulence type="fractalNoise" numOctaves="3" seed="${kind === 'burn' ? 5 : 13}" result="n"/>
+  const [c1, c2, o1, o2] = kind === 'burn' ? ['#1c0f08', '#ff7a1a', 1, 1] : kind === 'brush' ? ['#000000', '#000000', 0.22, 0] : ['#0d0b14', '#2a2440', 1, 1];
+  const nk = kind === 'brush' ? 0.3 : 0.4; // (how ragged the front is)
+  return ownFilter(el, kind, { x: '-5%', y: '-5%', width: '110%', height: '110%' }, `<feTurbulence type="fractalNoise" numOctaves="3" seed="${kind === 'burn' ? 5 : kind === 'brush' ? 21 : 13}" result="n"/>
     <feImage href="${img}" preserveAspectRatio="none" result="gr"/>
-    <feComposite in="n" in2="gr" operator="arithmetic" k1="0" k2="0.4" k3="0.6" k4="0" result="v"/>
+    <feComposite in="n" in2="gr" operator="arithmetic" k1="0" k2="${nk}" k3="${1 - nk}" k4="0" result="v"/>
     <feColorMatrix in="v" type="matrix" result="m"/><feColorMatrix in="v" type="matrix" result="m2"/><feColorMatrix in="v" type="matrix" result="m3"/>
     <feComposite in="SourceGraphic" in2="m" operator="in" result="keep"/>
     <feComposite in="m2" in2="m" operator="out" result="b1"/><feComposite in="b1" in2="SourceAlpha" operator="in" result="b1s"/>
     <feComposite in="m3" in2="m2" operator="out" result="b2"/><feComposite in="b2" in2="SourceAlpha" operator="in" result="b2s"/>
-    <feFlood flood-color="${c1}"/><feComposite in2="b1s" operator="in" result="e1"/>
-    <feFlood flood-color="${c2}"/><feComposite in2="b2s" operator="in" result="e2"/><feGaussianBlur in="e2" stdDeviation="${kind === 'burn' ? 2.5 : 0.6}" result="e2g"/>
+    <feFlood flood-color="${c1}" flood-opacity="${o1}"/><feComposite in2="b1s" operator="in" result="e1"/>
+    <feFlood flood-color="${c2}" flood-opacity="${o2}"/><feComposite in2="b2s" operator="in" result="e2"/><feGaussianBlur in="e2" stdDeviation="${kind === 'burn' ? 2.5 : 0.6}" result="e2g"/>
     <feMerge><feMergeNode in="e2g"/><feMergeNode in="e2"/><feMergeNode in="e1"/><feMergeNode in="keep"/></feMerge>`, (f, v) => {
-    f.querySelector('feTurbulence').setAttribute('baseFrequency', (5 / Math.max(v.W, v.H, 1)).toFixed(5));
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', kind === 'brush' ? `${(1.5 / v.W).toFixed(5)} ${(22 / v.H).toFixed(5)}` : (5 / Math.max(v.W, v.H, 1)).toFixed(5)); // (a brush: long streaks along the stroke)
     const im = f.querySelector('feImage');
     for (const [a, x] of Object.entries({ x: 0, y: 0, width: v.W, height: v.H })) im.setAttribute(a, x);
     const [a, b, c] = f.querySelectorAll('feColorMatrix');
@@ -5191,6 +5222,138 @@ function sketchFilter(a, line, ink) {
     <feMerge result="sk"><feMergeNode in="paper"/><feMergeNode in="inked"/></feMerge>
     <feComposite in="sk" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
 }
+/** Glitch (a layer effect): now and then (rate, 0 to 1 of the time) bands of it jump up to a px sideways and its red and blue split apart. */
+function glitchFxFilter(a, rate) {
+  const id = sharedFilter(`glitchfx-${a}-${rate}`, { x: '-15%', y: '-5%', width: '130%', height: '110%' },
+    `<feTurbulence type="fractalNoise" baseFrequency="0 0.035" numOctaves="1" seed="1" result="n"/>
+    <feComponentTransfer in="n" result="q"><feFuncR type="discrete" tableValues="0.5 0.5 0.1 0.5 0.5 0.9 0.5 0.3 0.5 0.5 0.75 0.5"/><feFuncG type="discrete" tableValues="0.5"/></feComponentTransfer>
+    <feDisplacementMap in="SourceGraphic" in2="q" scale="0" xChannelSelector="R" yChannelSelector="G" result="d"/>
+    <feOffset in="d" result="a"/><feOffset in="d" result="b"/>
+    <feColorMatrix in="a" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+    <feColorMatrix in="d" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+    <feColorMatrix in="b" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="bb"/>
+    <feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="bb" mode="screen"/>`);
+  const f = svgFx.shared.get(id);
+  if (!svgFx.anims.has(f)) {
+    const turb = f.querySelector('feTurbulence'), dm = f.querySelector('feDisplacementMap'), [oa, ob] = f.querySelectorAll('feOffset');
+    let last = -1;
+    animate(f, (now) => {
+      const fr = Math.floor(now / 60);
+      if (fr === last) return;
+      last = fr;
+      const on = (hashN(fr, 3) + 1) / 2 < rate, s = on ? 0.35 + 0.65 * Math.abs(hashN(fr, 4)) : 0;
+      dm.setAttribute('scale', (a * 2 * s).toFixed(2));
+      if (on) { turb.setAttribute('seed', String((fr % 997) + 1)); turb.setAttribute('baseFrequency', `0 ${(0.012 + 0.05 * Math.abs(hashN(fr, 5))).toFixed(4)}`); }
+      const d = on ? a * 0.35 * (0.5 + 0.5 * Math.abs(hashN(fr, 6))) : 0;
+      oa.setAttribute('dx', (-d).toFixed(2)); ob.setAttribute('dx', d.toFixed(2));
+    });
+  }
+  return id;
+}
+/** Neon tube: a bright tube of light w px wide round its edge, glowing glow px in a colour; fill (0 to 1) of the picture inside still shows; flicker 0 to 1. */
+function neonFilter(w, glow, color, fill, flicker) {
+  const id = sharedFilter(`neon-${w}-${glow}-${color}-${fill}-${flicker}`, { x: '-40%', y: '-40%', width: '180%', height: '180%' },
+    `<feMorphology in="SourceAlpha" operator="erode" radius="${w.toFixed(2)}" result="er"/>
+    <feComposite in="SourceAlpha" in2="er" operator="out" result="edge"/>
+    <feGaussianBlur in="edge" stdDeviation="${(w * 0.3).toFixed(2)}" result="es"/>
+    <feFlood flood-color="${color}"/><feComposite in2="es" operator="in" result="tube"/>
+    <feGaussianBlur in="tube" stdDeviation="${(glow * 0.3).toFixed(2)}" result="g1"/><feGaussianBlur in="tube" stdDeviation="${glow.toFixed(2)}" result="g2"/>
+    <feMerge result="gl"><feMergeNode in="g2"/><feMergeNode in="g1"/><feMergeNode in="g1"/></feMerge>
+    <feComponentTransfer in="gl" result="glf"><feFuncA type="linear" slope="1"/></feComponentTransfer>
+    <feMorphology in="edge" operator="erode" radius="${(w * 0.3).toFixed(2)}" result="ce"/><feGaussianBlur in="ce" stdDeviation="${(w * 0.2).toFixed(2)}" result="cs"/>
+    <feFlood flood-color="#ffffff" flood-opacity="0.85"/><feComposite in2="cs" operator="in" result="core"/>
+    <feComponentTransfer in="SourceGraphic" result="dim"><feFuncR type="linear" slope="${fill}"/><feFuncG type="linear" slope="${fill}"/><feFuncB type="linear" slope="${fill}"/></feComponentTransfer>
+    <feMerge><feMergeNode in="dim"/><feMergeNode in="glf"/><feMergeNode in="tube"/><feMergeNode in="core"/></feMerge>`);
+  const f = svgFx.shared.get(id);
+  if (flicker > 0 && !svgFx.anims.has(f)) {
+    const fa = f.querySelector('feComponentTransfer[result="glf"] feFuncA');
+    let last = -1;
+    animate(f, (now) => { // (mostly steady, with a dip now and then: more often and deeper as flicker goes up)
+      const fr = Math.floor(now / 70);
+      if (fr === last) return;
+      last = fr;
+      const dip = (hashN(fr, 8) + 1) / 2 < flicker * 0.35;
+      fa.setAttribute('slope', (dip ? 1 - flicker * (0.5 + 0.5 * Math.abs(hashN(fr, 9))) : 1 - 0.08 * flicker * Math.abs(hashN(fr, 10))).toFixed(3));
+    });
+  }
+  return id;
+}
+/** Watercolour: the paint runs bleed px past its lines, pools darker at its edges (edge 0 to 1) and dries paler in a paper grain, a of the way. */
+function wcolorFilter(a, bleed, edge) {
+  return sharedFilter(`wcolor-${a}-${bleed}-${edge}`, { x: '-10%', y: '-10%', width: '120%', height: '120%' },
+    `<feTurbulence type="fractalNoise" baseFrequency="${(1 / (bleed * 5)).toFixed(4)}" numOctaves="3" seed="4" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="${(bleed * 1.6).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="d"/>
+    <feGaussianBlur in="d" stdDeviation="${(bleed * 0.18).toFixed(2)}" result="s"/>
+    <feGaussianBlur in="s" stdDeviation="${(bleed * 0.7).toFixed(2)}" result="sb"/>
+    <feComposite in="s" in2="sb" operator="arithmetic" k1="0" k2="${(1 + 1.2 * edge).toFixed(3)}" k3="${(-1.2 * edge).toFixed(3)}" k4="0" result="w"/>
+    <feComponentTransfer in="w" result="p"><feFuncR type="linear" slope="0.84" intercept="0.14"/><feFuncG type="linear" slope="0.84" intercept="0.14"/><feFuncB type="linear" slope="0.84" intercept="0.14"/></feComponentTransfer>
+    <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="3" seed="9" result="pn"/>
+    <feColorMatrix in="pn" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.7 0 0 0 0.55" result="pm"/>
+    <feComposite in="p" in2="pm" operator="in" result="pg"/>
+    <feComposite in="pg" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
+}
+/** A data URL of an SVG w × h with svg inside it (for an feImage). */
+const svgUrl = (w, h, inner, attrs = '') => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"${attrs}>${inner}</svg>`)}`;
+/** Flag wave on el: waves amp px high and len px long run along it towards angle (90: to the right), speed × about once a second.
+ *  The side they come from is held still, like a flag on its pole. */
+function waveFilter(el, amp, len, speed, angle) {
+  const W = el ? el.offsetWidth || 1 : 1000, H = el ? el.offsetHeight || 1 : 1000;
+  const id = useFilter(el, 'wave', { x: '-12%', y: '-12%', width: '124%', height: '124%' }, `<feImage preserveAspectRatio="none" result="wv"/>
+    <feImage preserveAspectRatio="none" result="ramp"/>
+    <feComposite in="wv" in2="ramp" operator="arithmetic" k1="1" k2="0" k3="-0.5" k4="0.5" result="m"/>
+    <feDisplacementMap in="SourceGraphic" in2="m" xChannelSelector="R" yChannelSelector="G"/>`, (f, v) => {
+    const [ux, uy] = dirVec(v.angle), [px, py] = [-uy, ux], L = v.len, cx = v.W / 2, cy = v.H / 2, N = 16;
+    const IW = Math.ceil(v.W * 1.24 + 2 * L), IH = Math.ceil(v.H * 1.24 + 2 * L), ox = IW / 2, oy = IH / 2;
+    let stops = '';
+    for (let i = 0; i <= N; i++) { const sn = Math.sin((i / N) * Math.PI * 2), c = (q) => Math.round(255 * (0.5 + 0.5 * sn * q)); stops += `<stop offset="${(i / N).toFixed(4)}" stop-color="rgb(${c(px)},${c(py)},128)"/>`; }
+    const [wv, rp] = f.querySelectorAll('feImage');
+    wv.setAttribute('href', svgUrl(IW, IH, `<linearGradient id="g" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="${ox}" y1="${oy}" x2="${(ox + ux * L).toFixed(2)}" y2="${(oy + uy * L).toFixed(2)}">${stops}</linearGradient><rect width="${IW}" height="${IH}" fill="url(#g)"/>`));
+    for (const [k, x] of Object.entries({ width: IW, height: IH })) wv.setAttribute(k, x);
+    wv._o = { x: cx - ox, y: cy - oy, ux, uy, L, sp: v.speed };
+    // the ramp: no wave on the side they come from (the pole), all of it from 0.1 of the way past the middle; it covers the whole region, opaque
+    const P = (q) => [(ox + ux * q * v.W).toFixed(1), (oy + uy * q * v.H).toFixed(1)], [x1, y1] = P(-0.5), [x2, y2] = P(0.1);
+    rp.setAttribute('href', svgUrl(IW, IH, `<linearGradient id="r" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><rect width="${IW}" height="${IH}" fill="url(#r)"/>`));
+    for (const [k, x] of Object.entries({ x: (cx - ox).toFixed(1), y: (cy - oy).toFixed(1), width: IW, height: IH })) rp.setAttribute(k, x);
+    f.querySelector('feDisplacementMap').setAttribute('scale', (v.amp * 2).toFixed(2));
+    wv.setAttribute('x', wv._o.x.toFixed(1)); wv.setAttribute('y', wv._o.y.toFixed(1));
+  }, { W: Math.round(W), H: Math.round(H), amp: +amp.toFixed(1), len: Math.round(len), speed: +speed.toFixed(2), angle: Math.round(angle) });
+  const f = document.getElementById(id);
+  if (f && !svgFx.anims.has(f)) {
+    const wv = f.querySelector('feImage');
+    animate(f, (now) => { const o = wv._o; if (!o || !o.sp) return; const ph = ((now / 1000) * o.sp * o.L) % o.L; wv.setAttribute('x', (o.x - o.ux * ph).toFixed(1)); wv.setAttribute('y', (o.y - o.uy * ph).toFixed(1)); });
+  }
+  return id;
+}
+/** Chalk / crayon on el: streaky grain (grain px, strokes towards angle) breaks up the colour so the paper shows through, chalky and pale, a of the way. */
+function chalkFilter(el, a, grain, angle) {
+  const W = el ? el.offsetWidth || 1 : 1000, H = el ? el.offsetHeight || 1 : 1000;
+  return useFilter(el, 'chalk', { x: '-3%', y: '-3%', width: '106%', height: '106%' }, `<feImage x="0" y="0" preserveAspectRatio="none" result="n"/>
+    <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  3.4 0 0 0 -1.05" result="holes"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" xChannelSelector="R" yChannelSelector="G" result="rough"/>
+    <feComposite in="rough" in2="holes" operator="in" result="c"/>
+    <feComponentTransfer in="c" result="pastel"><feFuncR type="linear" slope="0.8" intercept="0.2"/><feFuncG type="linear" slope="0.8" intercept="0.2"/><feFuncB type="linear" slope="0.8" intercept="0.2"/></feComponentTransfer>
+    <feComposite in="pastel" in2="SourceGraphic" operator="arithmetic" k1="0" k3="0" k4="0"/>`, (f, v) => {
+    const D = Math.max(v.W, v.H), im = f.querySelector('feImage');
+    im.setAttribute('href', svgUrl(v.W, v.H, `<filter id="f" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${(1 / (v.g * 7)).toFixed(4)} ${(1 / v.g).toFixed(4)}" numOctaves="3" seed="7"/><feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1"/></filter><rect x="${-D}" y="${-D}" width="${v.W + 2 * D}" height="${v.H + 2 * D}" filter="url(#f)" transform="rotate(${v.angle} ${v.W / 2} ${v.H / 2})"/>`));
+    im.setAttribute('width', v.W); im.setAttribute('height', v.H);
+    f.querySelector('feDisplacementMap').setAttribute('scale', (v.g * 1.2).toFixed(2));
+    const last = f.lastElementChild;
+    last.setAttribute('k2', v.a); last.setAttribute('k3', +(1 - v.a).toFixed(3));
+  }, { W: Math.round(W), H: Math.round(H), a: +a.toFixed(2), g: +grain.toFixed(2), angle: Math.round(angle) });
+}
+/** Shine sweep: a band of light width % of it wide, leaning angle degrees, sweeps across it every every seconds, at strength s (0 to 1). */
+function shineFilter(s, width, every, angle, color) {
+  const band = svgUrl(100, 100, `<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="${(50 - width / 2).toFixed(2)}" y1="50" x2="${(50 + width / 2).toFixed(2)}" y2="50" gradientTransform="rotate(${angle} 50 50)"><stop offset="0" stop-color="${color}" stop-opacity="0"/><stop offset="0.3" stop-color="${color}" stop-opacity="${+(s * 0.55).toFixed(3)}"/><stop offset="0.5" stop-color="${color}" stop-opacity="${s}"/><stop offset="0.7" stop-color="${color}" stop-opacity="${+(s * 0.55).toFixed(3)}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient><rect x="-50" y="-50" width="200" height="200" fill="url(#g)"/>`, ' preserveAspectRatio="none"');
+  const id = sharedFilter(`shine-${s}-${width}-${every}-${angle}-${color}`, { primitiveUnits: 'objectBoundingBox' }, `<feImage href="${band}" x="-1" y="0" width="1" height="1" preserveAspectRatio="none" result="b"/>
+    <feComposite in="b" in2="SourceAlpha" operator="in" result="bi"/>
+    <feComposite in="bi" in2="SourceGraphic" operator="arithmetic" k1="0" k2="1" k3="1" k4="0"/>`); // (added: a glint, not a tint)
+  const f = svgFx.shared.get(id);
+  if (!svgFx.anims.has(f)) {
+    const im = f.querySelector('feImage'), sd = Math.min(0.8, every * 0.8);
+    animate(f, (now) => { const ph = (now / 1000) % every; im.setAttribute('x', (ph < sd ? -1 + 2 * EASES.inout(ph / sd) : -1).toFixed(4)); });
+  }
+  return id;
+}
 /** The -webkit-box-reflect of a layer's Reflection (fx), or ''. k: px per px on a 1000 px stage; below: px of empty box under the drawn part. */
 function fxReflect(fx = {}, kk = null, below = 0) {
   if (!fxProps('reflect').some((q) => fx[q] !== undefined)) return '';
@@ -5205,6 +5368,8 @@ function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el: the el
   if (on('jitter') && v('jitter') > 0) f.push(fxUrl(jitterFilter(+(v('jitter') * k).toFixed(1), Math.round(v('jitterRate')))));
   if (fx.boil > 0) f.push(fxUrl(boilFilter(+(fx.boil * k).toFixed(1), +((fx.boilSize ?? 30) * k).toFixed(0), Math.round(fx.boilRate ?? 8))));
   if (on('ripple') && v('ripple') > 0) f.push(fxUrl(rippleFilter(+(v('ripple') * k).toFixed(1), +Math.max(2, v('rippleSize') * k).toFixed(0), +v('rippleSpeed').toFixed(1))));
+  if (on('wave') && v('wave') > 0) f.push(fxUrl(waveFilter(el, v('wave') * k, Math.max(8, v('waveLen') * k), v('waveSpeed'), v('waveAngle'))));
+  if (on('glitchfx') && v('glitchfx') > 0 && v('glitchRate') > 0) f.push(fxUrl(glitchFxFilter(+(v('glitchfx') * k).toFixed(1), +(v('glitchRate') / 100).toFixed(2))));
   if (el && on('shock')) f.push(fxUrl(shockFilter(el, fx, k)));
   if (on('mblur') && v('mblur') > 0) f.push(fxUrl(mblurFilter(el, v('mblur') * k, v('mblurAngle'))));
   if (on('toon')) f.push(fxUrl(toonFilter(v('toon'))));
@@ -5213,11 +5378,15 @@ function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el: the el
   if (on('duo')) f.push(fxUrl(duoFilter(el, v('duo') / 100, colour(fx.duoDark, XPROPS.duoDark.dflt), colour(fx.duoLight, XPROPS.duoLight.dflt))));
   if (on('holo')) f.push(fxUrl(holoFilter(+(v('holo') / 100).toFixed(2), colour(fx.holoColor, XPROPS.holoColor.dflt))));
   if (on('sketch') && v('sketch') > 0) f.push(fxUrl(sketchFilter(+(v('sketch') / 100).toFixed(2), Math.round(v('sketchLine')), colour(fx.sketchInk, XPROPS.sketchInk.dflt))));
+  if (on('wcolor') && v('wcolor') > 0) f.push(fxUrl(wcolorFilter(+(v('wcolor') / 100).toFixed(2), +Math.max(0.5, v('wcolorBleed') * k).toFixed(1), +(v('wcolorEdge') / 100).toFixed(2))));
+  if (on('chalk') && v('chalk') > 0) f.push(fxUrl(chalkFilter(el, v('chalk') / 100, Math.max(0.4, v('chalkGrain') * k), v('chalkAngle'))));
   if (on('overlay') && v('overlay') > 0) f.push(fxUrl(overlayFilter(+(v('overlay') / 100).toFixed(2), colour(fx.overlayColor, XPROPS.overlayColor.dflt), colour(fx.overlayColor2, XPROPS.overlayColor2.dflt), Math.round(v('overlayAngle')), +(v('overlayShade') / 100).toFixed(2))));
   if (on('rgb') && v('rgb') > 0) f.push(fxUrl(rgbFilter(v('rgb') * k, v('rgbAngle'))));
   if (on('silhouette')) f.push(fxUrl(silFilter(el, v('silhouette') / 100, colour(fx.silColor, XPROPS.silColor.dflt))));
   if (on('texture') && v('texture') > 0) f.push(fxUrl(textureFilter(v('texture') / 100, v('textureSize') * k)));
   if (on('bevel') && v('bevel') > 0) f.push(fxUrl(bevelFilter(el, v('bevel') * k, v('bevelAngle'))));
+  if (on('shine') && v('shine') > 0) f.push(fxUrl(shineFilter(+(v('shine') / 100).toFixed(2), Math.round(v('shineWidth')), +v('shineEvery').toFixed(1), Math.round(v('shineAngle')), colour(fx.shineColor, XPROPS.shineColor.dflt))));
+  if (on('neon')) f.push(fxUrl(neonFilter(+Math.max(0.3, v('neon') * k).toFixed(1), +(v('neonGlow') * k).toFixed(1), colour(fx.neonColor, XPROPS.neonColor.dflt), +(v('neonFill') / 100).toFixed(2), +(v('neonFlicker') / 100).toFixed(2))));
   if (on('rim') && v('rim') > 0) f.push(fxUrl(rimFilter(el, v('rim') * k, v('rimAngle'), colour(fx.rimColor, XPROPS.rimColor.dflt))));
   if (on('sticker')) { const r = +(v('sticker') * k).toFixed(1); if (r > 0) f.push(fxUrl(stickerFilter(colour(fx.stickerColor, '#ffffff'), r))); }
   if (el && on('spot')) f.push(fxUrl(spotFilter(el, fx)));
@@ -7295,6 +7464,7 @@ function allActions() {
     { name: 'grow', kind: 'stageScale' }, { name: 'shrink', kind: 'stageScale' },
     { name: 'resetScene', kind: 'stageReset' },
     { name: 'shake', kind: 'stageEvent' }, { name: 'shake 2', kind: 'stageEvent' }, { name: 'lightning', kind: 'stageEvent' }, { name: 'flash', kind: 'stageEvent' }, { name: 'zoomPunch', kind: 'stageEvent' },
+    { name: 'iris', kind: 'stageEvent' }, { name: 'blackout', kind: 'stageEvent' }, { name: 'glitch', kind: 'stageEvent' }, { name: 'dizzy', kind: 'stageEvent' },
     ...artNames().flatMap((n) => [{ name: 'show ' + n, kind: 'art' }, { name: 'hide ' + n, kind: 'art' }]),
   ].filter((a) => !seen.has(a.name.toLowerCase()) && seen.add(a.name.toLowerCase()));
 }
@@ -7504,12 +7674,15 @@ window.theatre = { lanesFromText, clipsFromScripts, playScene, tl, valueAt, valu
 // They are drawn in a layer over the puppets and art (#stage-fx): grain, vignette, scanlines and rays as overlays, and the colour changes as
 // a backdrop filter of what is behind it. They aren't keyframed: a scene has its look, and the next scene can have another.
 var STAGE_FX_GROUPS = [['film', 'Film look'], ['tv', 'Old TV'], ['rays', 'Light rays'], ['rain', 'Rain'], ['snow', 'Snow'], ['leaves', 'Falling leaves'], ['confetti', 'Confetti'],
-  ['fog', 'Fog'], ['water', 'Underwater'], ['tod', 'Time of day'], ['letterbox', 'Letterbox'], ['bokeh', 'Bokeh lights'], ['flare', 'Lens flare'], ['dream', 'Dream']];
+  ['fog', 'Fog'], ['water', 'Underwater'], ['tod', 'Time of day'], ['letterbox', 'Letterbox'], ['bokeh', 'Bokeh lights'], ['flare', 'Lens flare'], ['dream', 'Dream'],
+  ['fireflies', 'Fireflies'], ['embers', 'Embers'], ['dust', 'Dust motes'], ['lamp', 'Stage spotlight']];
 var STAGE_FX_HELP = { film: 'Grain, flicker, a vignette and a faded tint, like old film', tv: 'Scanlines, a rounded glass screen and a rolling bar, like an old television', rays: 'Beams of light spilling across the stage from a window or a lamp',
   rain: 'Slanting rain streaking down, and the light a little greyer', snow: 'Snowflakes drifting down and swaying', leaves: 'Leaves or petals tumbling down on the wind',
   confetti: 'Coloured confetti fluttering down: a party, a win', fog: 'Fog drifting across, thickest near the ground', water: 'A blue-green tint, rippling light and rising bubbles',
   tod: 'The light of an hour of the day: dawn, golden afternoon, sunset or night', letterbox: 'Black bars top and bottom, like a wide cinema screen',
-  bokeh: 'Soft circles of out-of-focus light floating in front', flare: 'A camera lens catching a bright light: a glow, a streak and rings', dream: 'Soft focus and a hazy glow round the edges: a dream or a memory' };
+  bokeh: 'Soft circles of out-of-focus light floating in front', flare: 'A camera lens catching a bright light: a glow, a streak and rings', dream: 'Soft focus and a hazy glow round the edges: a dream or a memory',
+  fireflies: 'Little lights wandering and blinking in the dark: a summer night, a magic wood', embers: 'Sparks rising on the heat, with the glow of a fire below: a campfire, a forge, a burning city',
+  dust: 'Specks of dust hanging and turning in the light: an attic, an old library, a sunbeam', lamp: 'A pool of light on the stage with the rest in the dark: a follow-spot, a solo, a torch' };
 /** A canvas over the stage, w × h px, redrawn about 60 times a second by draw(ctx, seconds) while it is on the page. */
 function particleLayer(host, w, h, draw, css = '') {
   const dpr = Math.min(2, devicePixelRatio || 1), cv = document.createElement('canvas');
@@ -7669,6 +7842,58 @@ function stageFxMore(host, fx, w, h, layer, filters, on) {
       layer(`backdrop-filter: blur(${(d * 9 * k).toFixed(1)}px); -webkit-backdrop-filter: blur(${(d * 9 * k).toFixed(1)}px); -webkit-mask-image: ${m}; mask-image: ${m}`);
     }
     if (e > 0) layer(`background: radial-gradient(ellipse at center, transparent ${(55 - 35 * e).toFixed(0)}%, ${c} 100%); mix-blend-mode: screen; opacity: ${(0.85 * e).toFixed(3)}`);
+  }
+  if (on('dust') && v('dust') > 0) {
+    const c = hex2(col('dustColor')), ds = rnd(Math.round(20 + 220 * v('dust')), 'dust', (r) => ({ x: r(), y: r(), z: 0.3 + r() * 0.9, p: Array.from({ length: 4 }, () => r() * 6.3), tw: 0.3 + r() * 1.2 }));
+    const size = sval(fx, 'dustSize') / 35, drift = 0.15 + sval(fx, 'dustDrift') / 60;
+    particleLayer(host, w, h, (ctx, t) => {
+      for (const d of ds) { // (each drifts on slow waves of its own and catches the light now and then)
+        const T = t * drift, x = wrapTo(d.x * w + (Math.sin(T * 0.31 + d.p[0]) * 60 + Math.sin(T * 0.77 + d.p[1]) * 18 + T * 6) * d.z * k, w), y = wrapTo(d.y * h + (Math.sin(T * 0.23 + d.p[2]) * 40 + Math.sin(T * 0.61 + d.p[3]) * 14 - T * 3) * d.z * k, h);
+        const a = (0.25 + 0.55 * Math.max(0, Math.sin(t * d.tw + d.p[0])) ** 2) * (0.5 + 0.5 * d.z), R = Math.max(0.5, d.z * 1.5 * size * k);
+        ctx.fillStyle = `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a.toFixed(3)})`; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+  }
+  if (on('embers') && v('embers') > 0) {
+    const c = col('embersColor'), cr = hex2(c), glow = v('embersGlow');
+    if (glow > 0) { // (a warm light from below: tinted, then lit)
+      layer(`background: linear-gradient(to top, ${c}, transparent 45%); opacity: ${(0.35 * glow).toFixed(3)}; animation: stagefx-flick 1.7s ease-in-out infinite alternate`);
+      layer(`background: linear-gradient(to top, ${c}, transparent 65%); mix-blend-mode: screen; opacity: ${Math.min(1, 1.1 * glow).toFixed(3)}; animation: stagefx-flick 2.3s ease-in-out infinite alternate-reverse`);
+    }
+    const es = rnd(Math.round(10 + 150 * v('embers')), 'embers', (r) => ({ x: r(), y: r(), sp: 0.5 + r() * 0.9, s: 0.5 + r() * 1.1, ph: r() * 6.3, wg: 0.8 + r() * 2.2, fl: 4 + r() * 9 }));
+    const wind = sval(fx, 'embersWind');
+    particleLayer(host, w, h, (ctx, t) => {
+      ctx.globalCompositeOperation = 'lighter';
+      for (const e of es) { // (they rise, wiggle on the heat, flicker, and die away towards the top)
+        const span = h * 1.1, rise = wrapTo(e.y * span + t * e.sp * 90 * k, span), y = h + 10 * k - rise, life = rise / span;
+        const x = wrapTo(e.x * (w + 120 * k) + rise * wind * 0.006 + Math.sin(t * e.wg + e.ph) * 9 * k, w + 120 * k) - 60 * k;
+        const a = Math.min(1, 1.3 * (1 - life) ** 1.2 * (0.6 + 0.4 * Math.sin(t * e.fl + e.ph))), R = Math.max(1, e.s * 3.8 * k * (1 - 0.5 * life));
+        if (a < 0.02) continue;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, R * 2.5);
+        g.addColorStop(0, `rgba(255, 240, 200, ${a.toFixed(3)})`); g.addColorStop(0.3, `rgba(${cr[0]}, ${cr[1]}, ${cr[2]}, ${(a * 0.8).toFixed(3)})`); g.addColorStop(1, `rgba(${cr[0]}, ${cr[1]}, ${cr[2]}, 0)`);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 2.5, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+  }
+  if (on('fireflies') && v('fireflies') > 0) {
+    const c = hex2(col('firefliesColor')), fs = rnd(Math.round(4 + 56 * v('fireflies')), 'fireflies', (r) => ({ x: r(), y: 0.15 + r() * 0.8, p: Array.from({ length: 5 }, () => r() * 6.3), bl: 0.25 + r() * 0.5, z: 0.6 + r() * 0.6 }));
+    const size = sval(fx, 'firefliesSize') / 45, sp = 0.1 + sval(fx, 'firefliesSpeed') / 70;
+    particleLayer(host, w, h, (ctx, t) => {
+      for (const f of fs) { // (wandering on slow loops, each glowing up and fading on its own beat)
+        const T = t * sp, x = f.x * w + (Math.sin(T * 0.9 + f.p[0]) * 70 + Math.sin(T * 2.1 + f.p[1]) * 22) * k, y = f.y * h + (Math.sin(T * 0.7 + f.p[2]) * 45 + Math.sin(T * 1.9 + f.p[3]) * 16) * k;
+        const a = Math.max(0, Math.sin(t * f.bl * 2.4 + f.p[4])) ** 1.6, R = Math.max(4, 24 * f.z * size * k);
+        if (a < 0.02) continue;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+        g.addColorStop(0, `rgba(255, 255, 235, ${a.toFixed(3)})`); g.addColorStop(0.16, `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${(a * 0.95).toFixed(3)})`); g.addColorStop(0.45, `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${(a * 0.25).toFixed(3)})`); g.addColorStop(1, `rgba(${c[0]}, ${c[1]}, ${c[2]}, 0)`);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+      }
+    }, 'mix-blend-mode: screen');
+  }
+  if (on('lamp') && v('lamp') > 0) { // a pool of light: dark round it, a little of its colour in it
+    const x = (sval(fx, 'lampX') / 100) * w, y = (sval(fx, 'lampY') / 100) * h, R = Math.max(2, (sval(fx, 'lampSize') / 100) * w), s2 = v('lampSoft'), c = col('lampColor');
+    const r0 = R * (1 - 0.85 * s2), r1 = R * (1 + 0.6 * s2) + 1, at = `circle at ${x.toFixed(1)}px ${y.toFixed(1)}px`;
+    layer(`background: radial-gradient(${at}, transparent ${r0.toFixed(1)}px, rgba(0, 0, 0, ${(0.97 * v('lamp')).toFixed(3)}) ${r1.toFixed(1)}px)`);
+    layer(`background: radial-gradient(${at}, ${c} 0, transparent ${r1.toFixed(1)}px); mix-blend-mode: soft-light; opacity: 0.7`);
   }
   if (on('letterbox') && v('letterbox') > 0) { // (last: over everything)
     const c = col('letterboxColor'), bh = (v('letterbox') * 100).toFixed(2);
@@ -7859,14 +8084,27 @@ function applyEventLook(look, cam, over, w, h) {
   cam.style.transform = look && (look.dx || look.dy || look.rot || look.scale !== 1)
     ? `translate(${(look.dx * k).toFixed(2)}px, ${(look.dy * k).toFixed(2)}px) rotate(${look.rot.toFixed(3)}deg) scale(${look.scale.toFixed(4)})` : '';
   cam.style.transformOrigin = look && look.scale !== 1 ? `${look.ox}% ${look.oy}%` : '';
+  const cf = []; // (a glitch splits the colours and shifts them; dizzy blurs)
+  if (look?.glitch > 0.01) { const g = look.glitch, j = (s) => hashN(look.frame, s); cf.push(fxUrl(rgbFilter(Math.round(18 * g * k * (0.5 + 0.5 * Math.abs(j(1)))), j(2) > 0 ? 0 : 180)), `hue-rotate(${(j(3) * 70 * g).toFixed(0)}deg) contrast(${(1 + 0.4 * g).toFixed(2)}) saturate(${(1 + 0.8 * g).toFixed(2)})`); }
+  if (look?.blur > 0.2) cf.push(`blur(${(look.blur * k).toFixed(1)}px)`);
+  if (cf.length || cam._evFilter) { cam.style.filter = cf.join(' '); cam._evFilter = cf.length > 0; }
   if (!over) return;
-  let fl = over._flash, bo = over._bolt;
+  let fl = over._flash, bo = over._bolt, dk = over._dark, ir = over._iris;
   if (!fl) {
     fl = over._flash = Object.assign(document.createElement('div'), { className: 'ev-flash' });
     bo = over._bolt = document.createElementNS(SVGNS, 'svg');
     bo.setAttribute('class', 'ev-bolt');
-    over.append(fl, bo);
+    dk = over._dark = Object.assign(document.createElement('div'), { className: 'ev-dark' });
+    ir = over._iris = Object.assign(document.createElement('div'), { className: 'ev-iris' });
+    over.append(dk, fl, bo, ir);
   }
+  const d = look?.dark.filter((x) => x.a > 0.003) || [];
+  dk.style.opacity = d.length ? String(Math.min(1, Math.max(...d.map((x) => x.a))).toFixed(3)) : '0';
+  if (d.length) dk.style.background = d[0].color;
+  if (look?.iris) { // a circle r % of the stage's width round x, y; the rest covered
+    const { x, y, r, color } = look.iris, R = (r / 100) * w;
+    Object.assign(ir.style, { display: 'block', background: `radial-gradient(circle at ${((x / 100) * w).toFixed(1)}px ${((y / 100) * h).toFixed(1)}px, transparent ${R.toFixed(1)}px, ${color} ${(R + 1).toFixed(1)}px)` });
+  } else ir.style.display = 'none';
   const f = look?.flash.filter((x) => x.a > 0.003) || [];
   fl.style.opacity = f.length ? String(Math.min(1, f.reduce((a, x) => a + x.a, 0)).toFixed(3)) : '0';
   if (f.length) fl.style.background = f.reduce((a, x) => (x.a > a.a ? x : a)).color;
@@ -7933,7 +8171,7 @@ function thunderSound(delay = 0.4, strength = 0.8) {
 function stageEventMenu(anchor) {
   if (!scene) { toast('Select a scene first.'); return; }
   menuAt(anchor, [
-    { note: `Add at the playhead (${fmtT(tl.t)}). It happens to the whole stage; or put [shake], [lightning], [flash] or [zoomPunch] in a line to have it on a word.` },
+    { note: `Add at the playhead (${fmtT(tl.t)}). It happens to the whole stage; or put [shake], [lightning], [flash], [zoomPunch], [iris], [blackout], [glitch] or [dizzy] in a line to have it on a word.` },
     ...Object.entries(STAGE_EVENTS).map(([type, d]) => ({ label: `${d.icon}  ${d.label}`, run: () => addStageEvent(type, tl.t) })),
     null,
     { label: '✨ Explore stage events…', run: () => openEffectExplorer({ tab: 'events' }) },
@@ -8093,7 +8331,7 @@ function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     }
     if (it.kind === 'stage') { const key = JSON.stringify(vals) + v.view.clientWidth; if (v.key !== key) { v.key = key; stageFxInto(v.over, vals, v.view.clientWidth, v.view.clientHeight); } return; }
     if (it.kind === 'event') { // (round and round while looked at; else a still of its strongest moment)
-      const still = { shake: 0.12, lightning: 0.04, flash: 0.06, zoomPunch: 0.18 }[it.key] * vals.dur, at = v.live ? (now / 1000) % (vals.dur + 0.9) : still;
+      const still = { shake: 0.12, lightning: 0.04, flash: 0.06, zoomPunch: 0.18, iris: 0.5, blackout: 0.5, glitch: 0.1, dizzy: 0.45 }[it.key] * vals.dur, at = v.live ? (now / 1000) % (vals.dur + 0.9) : still;
       applyEventLook(eventLook([{ ev: vals, at }]), v.item, v.over, v.view.clientWidth, v.view.clientHeight);
       return;
     }
