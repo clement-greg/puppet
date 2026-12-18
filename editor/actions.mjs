@@ -3,10 +3,7 @@
 
 import { STAGE_SPOTS } from '../shared/catalog.mjs';
 import { STAGE_MOVES } from './composition.mjs';
-import { comp } from './state.mjs';
-import {
-  artNames,
-} from '../app.js';
+import { artFiles, comp } from './state.mjs';
 
 // ---- stage geometry and the action catalog ------------------------------------------------------------------
 export const SPOT_ARROWS = { topLeft: '↖', topCenter: '↑', topRight: '↗', left: '←', center: '●', right: '→', bottomLeft: '↙', bottomCenter: '↓', bottomRight: '↘' };
@@ -78,3 +75,5 @@ export const ACTION = (() => {
   return { gestures, poses, expressions, eyes, gaze, mouths, kindOf, label, argFor, verbGroups, paletteGroups };
 })();
 
+/** The names in the art library, each once (what [show …] and [hide …] can name). */
+export const artNames = () => [...new Set(artFiles.map((f) => f.name))];

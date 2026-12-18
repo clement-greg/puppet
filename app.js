@@ -33,7 +33,7 @@ import {
   comp, setComp, compositions, setCompositions, soundFiles, setSoundFiles, saveT, setSaveT, saving, setSaving, saveFailed, setSaveFailed, dock, setDock, scene, setScene, laneEds, setLaneEds, activeLane, setActiveLane, loadingScene, setLoadingScene, cardT, setCardT, selectedTrack, setSelectedTrack, artFiles, setArtFiles, artListed, setArtListed, artShown, setArtShown, artSel, setArtSel, pen, setPen,
 } from './editor/state.mjs';
 import {
-  ACTION, SPOT_ARROWS,
+  ACTION, SPOT_ARROWS, artNames,
 } from './editor/actions.mjs';
 import {
   remember, settings, setupStore, store,
@@ -3796,7 +3796,6 @@ function videoPlays(v, on) {
   if (on) v.play().catch(() => {});
   else if (!v.paused) v._stop = setTimeout(() => v.pause(), 500);
 }
-export const artNames = () => [...new Set(artFiles.map((f) => f.name))];
 /** [show name] / [hide name]: fade every piece of that art in the scene on stage in or out. */
 export function setArtVisible(name, on) {
   const want = String(name || '').toLowerCase();
