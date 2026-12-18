@@ -56,7 +56,8 @@ const onAppService = () => process.platform === 'linux' && !!process.env.WEBSITE
 const CFT = 'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json';
 const HOME = '/home/.puppet-chrome'; // <version>/chrome-headless-shell-linux64/chrome-headless-shell
 const APT_CACHE = '/home/.puppet-apt-cache';
-// what chrome-headless-shell links against (Debian names: on Ubuntu 24.04 apt picks the ...t64 package that provides each)
+// what chrome-headless-shell links against. Ubuntu 24.04 renamed some (libasound2 → libasound2t64, ...) and apt won't take the old
+// name for them, so each is installed as <name>t64 where that exists (see aptNames).
 const LIBS = ['libnss3', 'libnspr4', 'libdbus-1-3', 'libatk1.0-0', 'libatk-bridge2.0-0', 'libcups2', 'libdrm2', 'libxkbcommon0',
   'libxcomposite1', 'libxdamage1', 'libxfixes3', 'libxrandr2', 'libgbm1', 'libasound2', 'libpango-1.0-0', 'libcairo2', 'libexpat1',
   'fonts-dejavu-core', 'fontconfig', 'unzip', 'ca-certificates'];
@@ -71,6 +72,11 @@ function sh(script, env = {}) {
     p.on('error', reject);
     p.on('exit', (code) => code === 0 ? resolve(out) : reject(new Error(`code ${code}: ${err.trim().split('\n').slice(-5).join(' | ')}`)));
   });
+}
+/** The packages to install: each as <name>t64 if apt has that, else as itself. */
+async function aptNames() {
+  const out = await sh(`for p in ${LIBS.join(' ')}; do if apt-cache policy "\${p}t64" 2>/dev/null | grep -q 'Candidate: [^(]'; then echo "\${p}t64"; else echo "$p"; fi; done`);
+  return out.split('\n').map((l) => l.trim()).filter(Boolean);
 }
 const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
@@ -107,13 +113,22 @@ async function fetchShell() {
 }
 
 let installing = null;
+let installError = null; // why installChromium() failed, for render_puppet to say
+
+/** Should render_puppet be offered? When a browser is there, or one is being (or failed to be) installed: then render_puppet says
+ *  which, rather than vanishing without a word. */
+export function renderOffered() {
+  return canRender() || (!!installing && process.env.PUPPET_RENDER !== '0');
+}
+
 export function installChromium() {
   if (installing || process.env.PUPPET_RENDER === '0' || !onAppService() || canRender()) return installing;
   const t0 = Date.now();
   console.log('[render] installing a browser (App Service has none); render_puppet will appear when it is done');
   installing = (async () => {
     fs.mkdirSync(path.join(APT_CACHE, 'partial'), { recursive: true });
-    await sh(`apt-get update -qq && apt-get install -y -qq --no-install-recommends -o Dir::Cache::Archives=${APT_CACHE} ${LIBS.join(' ')}`,
+    await sh('apt-get update -qq');
+    await sh(`apt-get install -y -qq --no-install-recommends -o Dir::Cache::Archives=${APT_CACHE} ${(await aptNames()).join(' ')}`,
       { DEBIAN_FRONTEND: 'noninteractive' });
     const exe = keptShell() || await fetchShell();
     const missing = (await sh(`ldd ${q(exe)} || true`)).split('\n').filter((l) => /not found/.test(l)).map((l) => l.trim().split(' ')[0]);
@@ -122,7 +137,7 @@ export function installChromium() {
     try { await renderCheck(); } catch (e) { installed = null; throw new Error(`the headless shell does not start: ${e.message}`); }
     console.log(`[render] the browser is ready (${Math.round((Date.now() - t0) / 1000)} s): render_puppet is on`);
     return true;
-  })().catch((e) => { installed = null; console.error(`[render] installing a browser failed: ${e.message}`); return false; });
+  })().catch((e) => { installed = null; installError = e.message; console.error(`[render] installing a browser failed: ${e.message}`); return false; });
   return installing;
 }
 
@@ -189,6 +204,11 @@ let queue = Promise.resolve(); // one picture at a time
 /** A PNG (base64) of renderSheet(opts) on /render.html, and what it reported: { png, width, height, problems }.
  *  api (see api.mjs) says where the server is, and the headers the browser's requests to it carry. */
 export function renderSheet(opts, api) {
+  if (installing && !canRender()) {
+    return Promise.reject(new Error(installError
+      ? `There is no browser to draw with: installing one on this server failed: ${installError}`
+      : 'The browser to draw with is still being installed (it takes a minute or two after the server starts): try again shortly.'));
+  }
   clearTimeout(idleTimer);
   const job = queue.then(() => draw(opts, api));
   queue = job.catch(() => {});
