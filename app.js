@@ -677,10 +677,21 @@ function cleanAnim(item, kind) {
   if (!Object.keys(anim).length) delete item.anim;
   return item;
 }
+/** A scene's click stops, checked and in time order: [{ id, t (seconds), key ('' for a click or → / Space / Enter / PageDown, or one key) }]. */
+function cleanStops(sc) {
+  const list = (Array.isArray(sc.stops) ? sc.stops : []).filter((x) => x && Number.isFinite(+x.t) && +x.t >= 0)
+    .map((x) => ({ id: typeof x.id === 'string' && x.id ? x.id : uid(), t: Math.round(+x.t * 10) / 10, // (not r1: this runs while the page loads, before it is set up)
+      ...(typeof x.key === 'string' && x.key.length === 1 ? { key: x.key.toLowerCase() } : {}) }))
+    .sort((a, b) => a.t - b.t).filter((x, i, all) => !i || x.t > all[i - 1].t); // (one stop at a time)
+  if (list.length) sc.stops = list; else delete sc.stops;
+  return list;
+}
+const sceneStops = (sc) => (Array.isArray(sc.stops) ? sc.stops : []);
 /** All the saved layers of a composition, checked. */
 function cleanComposition(c) {
   for (const s of c.scenes) {
     cleanSceneTrans(s);
+    cleanStops(s);
     for (const l of s.lanes || []) { cleanAnim(l, 'puppet'); cleanFx(l); if (l.scaleY !== undefined && !Number.isFinite(+l.scaleY)) delete l.scaleY; if (!Number.isFinite(l.rot)) delete l.rot; if (!(l.opacity >= 0 && l.opacity < 100)) delete l.opacity; }
     for (const p of s.art || []) {
       cleanAnim(p, 'art'); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity;
@@ -1467,17 +1478,47 @@ function speakAs(actor, text, opts = {}) {
   // ElevenLabs; if it isn't set up or fails, the puppet acts the line out silently
   return actor.puppet.speakElevenLabs(text, { voice: v.elevenVoice || undefined, model: v.model || undefined, rate: v.rate ?? 1, ...opts });
 }
-/** Sleep until `t` seconds into the scene: true when it gets there, false when the scene was stopped (or is over) first. */
+/** Sleep until `t` seconds into the scene: true when it gets there, false when the scene was stopped (or is over) first.
+ *  While the clock is held at a click stop, sleepers for later times wait for it to go on (holdScene / releaseScene). */
 function sleepUntil(tok, t) {
   if (!tok.alive || tok.done) return Promise.resolve(false);
-  const ms = t * 1000 - (performance.now() - tok.t0);
-  if (ms <= 0) return Promise.resolve(true);
+  if (tok.now() >= t - 1e-6) return Promise.resolve(true);
   return new Promise((res) => {
-    const wake = () => { clearTimeout(h); tok.sleepers.delete(wake); res(false); };
-    const h = setTimeout(() => { tok.sleepers.delete(wake); res(true); }, ms);
+    let h = 0;
+    const finish = (v) => { clearTimeout(h); tok.sleepers.delete(wake); tok.held.delete(check); res(v); };
+    const wake = () => finish(false);
+    const check = () => {
+      h = 0;
+      if (!tok.alive || tok.done) return finish(false);
+      if (tok.now() >= t - 1e-6) return finish(true);
+      if (tok.frozen != null) { tok.held.add(check); return; } // (held: releaseScene checks again)
+      h = setTimeout(check, Math.max(4, (t - tok.now()) * 1000));
+    };
     tok.sleepers.add(wake);
+    check();
   });
 }
+/** Hold the scene's clock at `t` (a click stop): keyframes, art coming and going and clips timed after it wait; what is playing finishes. */
+function holdScene(tok, t) { tok.frozen = t; tok.holds++; }
+/** The clock goes on from where it was held. */
+function releaseScene(tok) {
+  if (tok.frozen == null) return;
+  tok.t0 = performance.now() - tok.frozen * 1000;
+  tok.frozen = null;
+  for (const f of [...tok.held]) { tok.held.delete(f); f(); }
+}
+// a scene held at a click stop: what lets it go on. { key: '' (a click, or → / Space / Enter / PageDown) or one key, go }
+let stopWaiter = null, stopLeft = 0; // stopLeft: when the last stop was let go (a double click doesn't skip the scene too)
+/** Wait at a click stop: true when the click (or key) comes, false when the scene is stopped first. */
+function waitAtStop(tok, stop) {
+  return new Promise((res) => {
+    const wake = () => { if (stopWaiter?.tok === tok) stopWaiter = null; tok.sleepers.delete(wake); res(false); };
+    tok.sleepers.add(wake);
+    stopWaiter = { tok, key: stop.key || '', go: () => { stopWaiter = null; stopLeft = performance.now(); tok.sleepers.delete(wake); res(true); } };
+  });
+}
+const stopHint = (key) => (key ? `press ${keyLabel(key)} to go on` : 'click or → to go on');
+const keyLabel = (k) => (k === ' ' ? 'Space' : k.length === 1 ? k.toUpperCase() : k);
 /** A puppet comes on stage (from the timeline, or when the scene starts and it isn't there): home, neutral, fading in (or as its In transition brings it). */
 function enterPuppet(a, show, lane, cut = false) { // cut: no fade (a scene transition brings it in)
   resetLook(a);
@@ -1493,7 +1534,8 @@ function enterPuppet(a, show, lane, cut = false) { // cut: no fade (a scene tran
  * Resolves true when the scene finished by itself, false when stopped or skipped.
  */
 async function playScene(sc, { intro = null } = {}) { // intro: a scene transition playing; the scene waits at its start until it is over
-  const tok = (sceneTok = { alive: true, done: false, t0: performance.now() + (intro ? 1e9 : 0), sleepers: new Set(), sc, now: () => Math.max(0, (performance.now() - tok.t0) / 1000) });
+  const tok = (sceneTok = { alive: true, done: false, t0: performance.now() + (intro ? 1e9 : 0), sleepers: new Set(), held: new Set(), frozen: null, holds: 0, sc,
+    now: () => (tok.frozen != null ? tok.frozen : Math.max(0, (performance.now() - tok.t0) / 1000)) });
   unfollowAll();
   const fixed = sc.duration > 0 ? +sc.duration : 0;
   const upto = (t) => sleepUntil(tok, t);
@@ -1526,6 +1568,20 @@ async function playScene(sc, { intro = null } = {}) { // intro: a scene transiti
     else if (a.over && !(sameSpot(a.spot, homeOf(a).spot) && Math.abs(a.scale - homeOf(a).scale) < 0.01)) a.moveTo(homeOf(a).spot, intro ? 'instant' : 'walk', { scale: homeOf(a).scale }); // already on stage: it goes to the place this scene gives it (after a transition, it is there already)
   }
   if (intro) { await intro; if (!tok.alive) return false; tok.t0 = performance.now(); } // (the clock starts once the scene is in)
+  // click stops: at each the clock holds until a click or key (like a click in a PowerPoint slide)
+  const stops = sceneStops(sc).filter((x) => !fixed || x.t < fixed);
+  (async () => {
+    for (const st of stops) {
+      if (!(await upto(st.t))) return;
+      holdScene(tok, st.t);
+      const hud = $('#hud-wait');
+      hud.textContent = stopHint(st.key); hud.hidden = false; markStop(st.id);
+      const ok = await waitAtStop(tok, st);
+      hud.hidden = true; markStop(null);
+      if (!ok || !tok.alive) return;
+      releaseScene(tok);
+    }
+  })();
   // art that comes and goes
   const cutAt = (x) => (x.out > 0 && (!fixed || x.out < fixed) ? +x.out : Infinity);
   for (const p of sc.art || []) {
@@ -1539,16 +1595,16 @@ async function playScene(sc, { intro = null } = {}) { // intro: a scene transiti
     const from = spanIn(lane), to = lane.out > 0 ? +lane.out : Infinity;
     const clips = (lane.clips || []).filter((c) => c.text.trim() && c.t >= from - 1e-6 && c.t < to && (!fixed || c.t < fixed));
     let line = null; // the line being spoken
-    const measure = (c, began) => { c.len = +(tok.now() - began).toFixed(1); c.lenH = clipHash(c); measured = true; };
+    const measure = (c, began, holds) => { if (tok.holds !== holds) return; c.len = +(tok.now() - began).toFixed(1); c.lenH = clipHash(c); measured = true; }; // (not across a click stop: the clock stood still)
     await Promise.all(clips.map(async (c) => {
       if (!(await upto(c.t)) || dead()) return;
-      const text = c.text.replace(/\[after[ :]+[\w.-]+\s*\]\s*/gi, ''), began = tok.now(); // ([after …] means nothing on a timeline)
-      if (c.kind === 'act') { if ((await a.puppet.act(text)) && !dead()) measure(c, began); return; }
+      const text = c.text.replace(/\[after[ :]+[\w.-]+\s*\]\s*/gi, ''), began = tok.now(), holds = tok.holds; // ([after …] means nothing on a timeline)
+      if (c.kind === 'act') { if ((await a.puppet.act(text)) && !dead()) measure(c, began, holds); return; }
       const me = (line = {});
       // highlight the word or action being performed, when the Script panel shows this clip
       const off = a.puppet.on('cue', (cue) => { const x = laneEds.find((e) => e.clip === c); if (line === me && tok.alive && x && x.ed.value === c.text) x.ed.follow(cue); });
       try { await speakAs(a, text, { keepActions: true, ...(c.voice ? { voice: c.voice } : {}) }); } finally { off(); }
-      if (line === me && !dead()) { line = null; measure(c, began); }
+      if (line === me && !dead()) { line = null; measure(c, began, holds); }
     }));
     if (!dead()) await a.puppet.actionsDone();
   }
@@ -1585,12 +1641,16 @@ async function playScene(sc, { intro = null } = {}) { // intro: a scene transiti
     if (measured) { save(); if (sc === scene) renderTimeline(); }
   }
 }
-function stopScene() { sceneTok.alive = false; sceneTok.sleepers?.forEach((f) => f()); sceneTok.sleepers?.clear(); unfollowAll(); for (const a of actors.values()) a.puppet.stop(); }
+function stopScene() { stopWaiter = null; markStop(null); sceneTok.alive = false; sceneTok.sleepers?.forEach((f) => f()); sceneTok.sleepers?.clear(); unfollowAll(); for (const a of actors.values()) a.puppet.stop(); }
 
 // user input while a run is going: next / prev
 let inputWaiter = null;
 const nextInput = () => new Promise((r) => { inputWaiter = r; });
-function sendInput(dir) { const w = inputWaiter; inputWaiter = null; w?.(dir); }
+function sendInput(dir) {
+  if (dir === 'next' && stopWaiter && sceneTok === stopWaiter.tok) { if (!stopWaiter.key) stopWaiter.go(); return; } // at a click stop (one waiting for its key ignores the rest)
+  if (dir === 'next' && performance.now() - stopLeft < 500) return; // (the second click of a double click that let a stop go)
+  const w = inputWaiter; inputWaiter = null; w?.(dir);
+}
 
 function stopAll() {
   runToken++;
@@ -1647,7 +1707,7 @@ async function run(start, { present = false, only = false, loop = false } = {}) 
       const t = sc.trigger || { type: 'click' };
       if (t.type === 'auto') go = 'next';
       else if (t.type === 'delay') go = await Promise.race([wait(Math.max(0, +t.delay || 0) * 1000).then(() => 'next'), input]);
-      else { $('#hud-wait').hidden = false; go = await input; $('#hud-wait').hidden = true; }
+      else { $('#hud-wait').textContent = 'click or → for the next scene'; $('#hud-wait').hidden = false; go = await input; $('#hud-wait').hidden = true; }
       if (token !== runToken) return;
     } else if (how === 'stopped') { // stopped from inside (another puppet took over the line, …): treat as skipped
       if (only) break;
@@ -1712,6 +1772,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { e.preventDefault(); running.present ? exitPresent() : stopAll(); return; }
   if (!running.present && typing(e)) return;
   if (!running.present && timelineSpace(e)) { e.preventDefault(); e.stopImmediatePropagation(); stopAll(); return; } // (the editor's keys, below, would start it again)
+  if (stopWaiter?.key && sceneTok === stopWaiter.tok && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === stopWaiter.key) { e.preventDefault(); stopWaiter.go(); return; } // the key a click stop waits for
   if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n'].includes(e.key)) { e.preventDefault(); sendInput('next'); }
   else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p'].includes(e.key)) { e.preventDefault(); sendInput('prev'); }
 });
@@ -1924,7 +1985,16 @@ function renderTimeline() {
   endMark.title = sc.duration > 0 ? 'Run time: drag to change' : 'The scene is on Auto: it ends when its scripts finish. Drag to set a run time.';
   el('tl-ph', ruler).style.left = tl.t * pps + 'px';
   endMark.addEventListener('pointerdown', (e) => endDrag(e, endMark));
-  ruler.addEventListener('pointerdown', (e) => { if (e.target !== endMark) scrub(e, ruler); });
+  for (const st of sceneStops(sc)) {
+    const m = el('tl-stop' + (st.key ? ' keyed' : ''), ruler);
+    m.dataset.stop = st.id;
+    m.style.left = st.t * pps + 'px';
+    m.textContent = st.key ? keyLabel(st.key) : '';
+    m.title = `Click stop at ${fmtT(st.t)}: the scene holds here until ${st.key ? `${keyLabel(st.key)} is pressed` : 'a click (or →, Space, Enter)'}. Drag to move it; click it for choices.`;
+    m.addEventListener('pointerdown', (e) => stopDrag(e, m, st));
+  }
+  ruler.addEventListener('pointerdown', (e) => { if (e.target === ruler || e.target.classList.contains('tl-tick')) scrub(e, ruler); });
+  ruler.addEventListener('dblclick', (e) => { if (e.target === ruler || e.target.classList.contains('tl-tick')) addStop(timeAtX(e, ruler)); });
   // one row per layer: the explorer cell, and the bar in the time area
   if (!rows.length) {
     const nm = el('tl-name tl-empty'), tr = el('tl-track');
@@ -1993,6 +2063,7 @@ function renderTimeline() {
   over.style.gridRow = `2 / ${Math.max(lines.length, 1) + 2}`;
   el('tl-shade', over).style.left = end * pps + 'px';
   el('tl-line', over).style.left = tl.t * pps + 'px';
+  for (const st of sceneStops(sc)) { const ln = el('tl-stopline', over); ln.dataset.stop = st.id; ln.style.left = st.t * pps + 'px'; }
   renderTlHead();
   updatePlayhead(running ? tl.live ?? 0 : tl.t);
   scroll.scrollLeft = keep.l; scroll.scrollTop = keep.t;
@@ -2082,6 +2153,73 @@ function endDrag(e, mark) {
   const up = () => { mark.removeEventListener('pointermove', move); mark.removeEventListener('pointerup', up); mark.removeEventListener('pointercancel', up); save(); renderTimeline(); renderSceneHead(); renderComposer(); applyPresence(); };
   mark.addEventListener('pointermove', move); mark.addEventListener('pointerup', up); mark.addEventListener('pointercancel', up);
 }
+/** A click stop's marker: drag it along the ruler, or click it (without moving) for its menu. */
+function stopDrag(e, mark, st) {
+  if (e.button !== 0 || running) return;
+  e.preventDefault(); e.stopPropagation();
+  const { view, pps } = tl.cur, x0 = mark.parentNode.getBoundingClientRect().left, sx = e.clientX;
+  let moved = false;
+  grab(mark, e);
+  const move = (ev) => {
+    if (!moved && Math.abs(ev.clientX - sx) < 4) return;
+    moved = true;
+    st.t = Math.max(0, Math.min(view, r1((ev.clientX - x0) / pps)));
+    mark.style.left = st.t * pps + 'px';
+    const ln = $(`.tl-stopline[data-stop="${st.id}"]`); if (ln) ln.style.left = st.t * pps + 'px';
+  };
+  const up = () => {
+    mark.removeEventListener('pointermove', move); mark.removeEventListener('pointerup', up); mark.removeEventListener('pointercancel', up);
+    if (moved) { cleanStops(scene); save(); renderTimeline(); renderComposer(); return; }
+    stopMenu(mark, st);
+  };
+  mark.addEventListener('pointermove', move); mark.addEventListener('pointerup', up); mark.addEventListener('pointercancel', up);
+}
+function stopMenu(mark, st) {
+  const set = (key) => { if (key) st.key = key; else delete st.key; cleanStops(scene); save(); renderTimeline(); };
+  menuAt(mark, [
+    { note: `Click stop at ${fmtT(st.t)}. The scene holds here; anything timed later waits.` },
+    { label: (st.key ? '\u2003' : '✓ ') + 'Go on with a click (or →, Space, Enter)', current: !st.key, run: () => set('') },
+    { label: (st.key ? `✓ Go on with a key: ${keyLabel(st.key)}` : '\u2003Go on with a key…') + (st.key ? '  (change…)' : ''), current: !!st.key, run: async () => {
+      const k = await askStopKey(st.key);
+      if (k) set(k);
+    } },
+    null,
+    { label: 'Move the playhead here', run: () => setPlayhead(st.t) },
+    { label: 'Remove this stop', danger: true, run: () => { scene.stops = sceneStops(scene).filter((x) => x !== st); cleanStops(scene); save(); renderTimeline(); renderComposer(); } },
+  ]);
+}
+/** Ask for the key a click stop waits for: the next key pressed (Escape cancels). */
+function askStopKey(cur) {
+  return new Promise((res) => {
+    const d = document.createElement('dialog');
+    d.className = 'lightbox key-ask';
+    d.innerHTML = `<h2>Press a key</h2><p class="lb-msg">Press the key that lets the scene go on from this stop${cur ? ` (now ${keyLabel(cur)})` : ''}.</p><p class="hint">A letter, a number or a symbol. Escape cancels.</p><div class="row lb-buttons"><button type="button">Cancel</button></div>`;
+    document.body.appendChild(d);
+    const done = (k) => { document.removeEventListener('keydown', key, true); d.close(); d.remove(); res(k); };
+    const key = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || ['Shift', 'Meta', 'Control', 'Alt', 'CapsLock', 'Tab'].includes(e.key)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === 'Escape') return done(null);
+      if (e.key.length !== 1 || e.key === ' ') { $('.hint', d).textContent = 'That key moves a show on anyway: pick a letter, a number or a symbol. Escape cancels.'; return; }
+      done(e.key.toLowerCase());
+    };
+    document.addEventListener('keydown', key, true);
+    $('button', d).onclick = () => done(null);
+    d.addEventListener('cancel', (e) => { e.preventDefault(); done(null); });
+    d.showModal();
+  });
+}
+/** A click stop at `t` (seconds) in the selected scene. */
+function addStop(t) {
+  if (!scene) return;
+  t = r1(Math.max(0, t));
+  if (sceneStops(scene).some((x) => Math.abs(x.t - t) < 0.05)) { toast('There is a click stop there already.'); return; }
+  scene.stops = [...sceneStops(scene), { id: uid(), t }];
+  cleanStops(scene); save(); renderTimeline(); renderComposer();
+  toast(`Click stop at ${fmtT(t)}: playing, the scene holds there until a click or →.`);
+}
+/** Show which stop the scene is held at (or none). */
+function markStop(id) { $$('.tl-stop, .tl-stopline').forEach((x) => x.classList.toggle('waiting', !!id && x.dataset.stop === id)); }
 /** Click or drag on the ruler: move the playhead, and the stage shows what is in the scene at that time. */
 function scrub(e, ruler) {
   if (e.button !== 0 || running) return;
@@ -2775,6 +2913,7 @@ $('#tl-auto').addEventListener('change', (e) => {
   save(); renderTimeline(); renderComposer(); applyPresence();
 });
 $('#tl-zoom').addEventListener('input', (e) => { tl.pps = +e.target.value; remember('tlZoom', tl.pps); renderTimeline(); });
+$('#btn-tl-stop').onclick = () => addStop(tl.t);
 $('#btn-tl-fit').onclick = () => { tl.pps = tl.fit = 0; remember('tlZoom', 0); renderTimeline(); };
 $('#btn-tl-lock').onclick = (e) => menuAt(e.currentTarget, [{ label: '🔒 Lock all layers', run: () => lockAll(true) }, { label: '🔓 Unlock all layers', run: () => lockAll(false) }]);
 new ResizeObserver(() => { if (!tl.pps && scene) { clearTimeout(tl.fitT); tl.fitT = setTimeout(() => { tl.fit = 0; renderTimeline(); }, 120); } }).observe($('#tl-scroll'));
@@ -2960,10 +3099,11 @@ function renderComposer() {
     $('.sc-name', card).textContent = s.name || 'Untitled';
     $('.sc-text', card).textContent = preview(s) || '(actions only)';
     const st = sceneTrans(s);
-    $('.sc-trig', card).textContent = (st ? '✦ ' : '') + trig + (s.duration > 0 ? ` · ${+(+s.duration).toFixed(1)}s` : '');
+    const nStops = sceneStops(s).length;
+    $('.sc-trig', card).textContent = (st ? '✦ ' : '') + trig + (s.duration > 0 ? ` · ${+(+s.duration).toFixed(1)}s` : '') + (nStops ? ` · ⏸ ${nStops}` : '');
     if (st) card.dataset.trans = SCENE_TRANS.find(([k]) => k === st.type)[1];
     $('.sc-trig', card).title = 'How the show moves on after this scene: click to change it';
-    card.title = `${s.name}\n${st ? `comes in with ${card.dataset.trans} (${st.dur} s), ` : ''}${s.duration > 0 ? `runs ${+(+s.duration).toFixed(1)} s, ` : ''}${triggerText(t)}`;
+    card.title = `${s.name}\n${st ? `comes in with ${card.dataset.trans} (${st.dur} s), ` : ''}${s.duration > 0 ? `runs ${+(+s.duration).toFixed(1)} s, ` : ''}${nStops ? `holds at ${nStops} click stop${nStops === 1 ? '' : 's'}, ` : ''}${triggerText(t)}`;
     card.onclick = () => { if (s !== scene) selectScene(s); else if (selectedTrack) { selectedTrack = null; renderTracks(); renderTrackEdit(); } }; // (a card brings back the scene's settings)
     $('.sc-trig', card).onclick = (e) => { e.stopPropagation(); if (s !== scene) selectScene(s); else selectedTrack = null; renderTracks(); renderTrackEdit(); focusConfig(); };
     card.ondblclick = () => { $('#scene-name').focus(); $('#scene-name').select(); };
