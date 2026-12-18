@@ -184,7 +184,7 @@ export function createShows(api) {
   /** Put a puppet in a scene, or change when and where it is: in / out (seconds), spot or x / y (fractions of the stage), scale. */
   function placePuppet(comp, sceneRef, { puppet, in: tin, out: tout, spot, x, y, scale, enter, exit }) {
     const s = sceneOf(comp, sceneRef), c = castOf(comp, puppet), l = laneOf(s, c, true);
-    if (tin !== undefined) { if (tin === null || +tin <= 0) delete l.in; else l.in = r2(num(tin, 0, 3600)); }
+    if (tin !== undefined) { if (tin === null || +tin === 0) delete l.in; else l.in = r2(num(tin, -3600, 3600)); } // (below 0: it came on before the scene starts, which cuts that part off)
     if (tout !== undefined) { if (tout === null) delete l.out; else l.out = r2(num(tout, 0, 3600)); }
     if (spot !== undefined) { if (spot && !SPOTS.includes(spot)) fail(`spot must be one of ${SPOTS.join(', ')}`); delete l.x; delete l.y; if (spot) l.spot = spot; else delete l.spot; }
     if (x !== undefined || y !== undefined) { delete l.spot; l.x = r2(num(x ?? l.x ?? 0.5, ...LIMITS.x)); l.y = r2(num(y ?? l.y ?? 0.6, ...LIMITS.y)); }
@@ -410,7 +410,7 @@ export function createShows(api) {
       if (o === undefined) fail('opacity is a percentage, 0-100 (100: solid).');
       if (o < 100) p.opacity = r2(o);
     }
-    if (tin > 0) p.in = r2(+tin);
+    if (Number.isFinite(+tin) && +tin) p.in = r2(num(tin, -3600, 3600));
     if (tout > 0) p.out = r2(+tout);
     setTrans(p, enter, exit);
     s.art = [...(s.art || []), p];
@@ -537,7 +537,7 @@ export function createShows(api) {
     if (a.rot !== undefined) { const v = num(a.rot ?? 0, ...LIMITS.rot); if (v === undefined) fail('rot is degrees.'); if (v || art) it.rot = r2(v); else delete it.rot; }
     if (a.opacity !== undefined) { const o = num(a.opacity ?? 100, 0, 100); if (o === undefined) fail('opacity is a percentage, 0-100.'); if (o < 100) it.opacity = r2(o); else delete it.opacity; }
     if (a.flip !== undefined) it.flip = !!a.flip;
-    if (a.in !== undefined) { if (a.in === null || +a.in <= 0) delete it.in; else it.in = r2(num(a.in, 0, 3600)); }
+    if (a.in !== undefined) { if (a.in === null || +a.in === 0) delete it.in; else it.in = r2(num(a.in, -3600, 3600)); }
     if (a.out !== undefined) { if (a.out === null) delete it.out; else it.out = r2(num(a.out, 0, 3600)); }
     if (it.in != null && it.out != null && it.out <= it.in) fail('out must be after in.');
     setTrans(it, a.enter, a.exit);
@@ -760,7 +760,7 @@ export function createShows(api) {
       volume: r2(num(volume, 0, 100) ?? 60) / 100, loop: loop ?? true,
       fadeIn: r2(num(fadeIn, 0, 30) ?? 1), fadeOut: r2(num(fadeOut, 0, 30) ?? 2), duck: duck ?? true,
     };
-    if (start != null && num(start, 0, 3600) > 0) t.start = r2(num(start, 0, 3600));
+    if (start != null && num(start, -3600, 3600)) t.start = r2(num(start, -3600, 3600)); // (below 0: it starts that far into its sound)
     if (end != null && num(end, 0, 3600) > 0) t.end = r2(num(end, 0, 3600));
     if (a === b && t.start != null && t.end != null && t.end <= t.start) fail('end is before start (they are both in the same scene).');
     (comp.tracks ||= []).push(t);
@@ -784,8 +784,8 @@ export function createShows(api) {
     for (const [k, v] of [['start', start], ['end', end]]) {
       if (v === undefined) continue;
       if (v === null || +v === 0) { delete t[k]; continue; }
-      const x = num(v, 0, 3600);
-      if (x === undefined) fail(`${k} is seconds into the track's ${k === 'start' ? 'first' : 'last'} scene.`);
+      const x = num(v, k === 'start' ? -3600 : 0, 3600);
+      if (x === undefined) fail(`${k} is seconds into the track's ${k === 'start' ? 'first' : 'last'} scene${k === 'start' ? ' (below 0: that far into its sound)' : ''}.`);
       t[k] = r2(x);
     }
     const ia = comp.scenes.findIndex((x) => x.id === t.from), ib = comp.scenes.findIndex((x) => x.id === t.to);
@@ -796,7 +796,7 @@ export function createShows(api) {
     if (fadeIn !== undefined) t.fadeIn = r2(num(fadeIn, 0, 30) ?? 1);
     if (fadeOut !== undefined) t.fadeOut = r2(num(fadeOut, 0, 30) ?? 2);
     if (duck !== undefined) t.duck = !!duck;
-    return { track: t.id, name: t.name, file: t.file, scenes: `${comp.scenes[ia]?.name} to ${comp.scenes[ib]?.name}`, ...(+t.start > 0 ? { start: +t.start } : {}), ...(+t.end > 0 ? { end: +t.end } : {}), volume: Math.round(t.volume * 100), loop: t.loop, fadeIn: t.fadeIn, fadeOut: t.fadeOut, duck: t.duck };
+    return { track: t.id, name: t.name, file: t.file, scenes: `${comp.scenes[ia]?.name} to ${comp.scenes[ib]?.name}`, ...(+t.start ? { start: +t.start } : {}), ...(+t.end > 0 ? { end: +t.end } : {}), volume: Math.round(t.volume * 100), loop: t.loop, fadeIn: t.fadeIn, fadeOut: t.fadeOut, duck: t.duck };
   }
 
   // ---- whole shows: rename / move, duplicate, delete, folders -----------------------------------------------------------------
@@ -945,7 +945,7 @@ export function createShows(api) {
       path, name: comp.name, id: comp.id, modified: new Date(modified).toISOString(),
       cast: comp.cast.map((c) => ({ id: c.id, name: c.name, puppet: c.kind || 'edgar', hue: c.hue || 0, home: c.home, ...(c.voice?.elevenVoice ? { voice: c.voice.elevenVoice } : {}), ...(c.voice?.model ? { model: c.voice.model } : {}) })),
       scenes: scenes.map((s) => sceneSummary(comp, s, comp.scenes.indexOf(s))),
-      tracks: (comp.tracks || []).map((t) => ({ id: t.id, name: t.name, file: t.file, from: comp.scenes.findIndex((s) => s.id === t.from) + 1, to: comp.scenes.findIndex((s) => s.id === t.to) + 1, ...(+t.start > 0 ? { start: +t.start } : {}), ...(+t.end > 0 ? { end: +t.end } : {}), volume: Math.round((t.volume ?? 0.6) * 100), loop: t.loop, fadeIn: t.fadeIn ?? 1, fadeOut: t.fadeOut ?? 2, ...(t.duck === false ? { duck: false } : {}) })),
+      tracks: (comp.tracks || []).map((t) => ({ id: t.id, name: t.name, file: t.file, from: comp.scenes.findIndex((s) => s.id === t.from) + 1, to: comp.scenes.findIndex((s) => s.id === t.to) + 1, ...(+t.start ? { start: +t.start } : {}), ...(+t.end > 0 ? { end: +t.end } : {}), volume: Math.round((t.volume ?? 0.6) * 100), loop: t.loop, fadeIn: t.fadeIn ?? 1, fadeOut: t.fadeOut ?? 2, ...(t.duck === false ? { duck: false } : {}) })),
     };
   }
 

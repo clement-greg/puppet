@@ -333,7 +333,7 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'place_puppet',
-      description: 'Put a cast member in a scene, or change when and where it is there: in / out (seconds; default the whole scene), a spot or x / y (fractions of the stage, y = the middle of the figure), scale, and how it comes in and goes (enter / exit: a layer transition like fade, pop, smoke, fly-left). null clears a setting.',
+      description: 'Put a cast member in a scene, or change when and where it is there: in / out (seconds; default the whole scene; in may be below 0 and out past the scene\'s end: that part is cut off), a spot or x / y (fractions of the stage, y = the middle of the figure), scale, and how it comes in and goes (enter / exit: a layer transition like fade, pop, smoke, fly-left). null clears a setting.',
       inputSchema: obj({
         show: SHOW, scene: SCENE, puppet: str('The cast member\'s name.'),
         in: { type: ['number', 'null'] }, out: { type: ['number', 'null'] }, spot: { type: ['string', 'null'] }, x: numb('0-1, left to right'), y: numb('0-1, top to bottom'),
@@ -539,7 +539,7 @@ export function createTools({ api, render = true, site = api.base }) {
       inputSchema: obj({
         show: SHOW, file: str('A sound library file (list_library).'), name: str('What to call the track.'),
         from: { type: ['string', 'integer'], description: 'The scene it starts with (default the first).' }, to: { type: ['string', 'integer'], description: 'The scene it ends with (default the last).' },
-        start: numb('Seconds into its first scene when it starts (default 0).'), end: numb('Seconds into its last scene when it stops (default: when that scene is over).'),
+        start: numb('Seconds into its first scene when it starts (default 0; below 0: it starts that far into its sound).'), end: numb('Seconds into its last scene when it stops (default: when that scene is over).'),
         volume: numb('0-100 (default 60).'), loop: { type: 'boolean', description: 'Loop it (default true).' },
         fadeIn: numb('Seconds (default 1).'), fadeOut: numb('Seconds (default 2).'), duck: { type: 'boolean', description: 'Turn it down while puppets talk (default true).' },
       }, ['show', 'file']),

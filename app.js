@@ -569,7 +569,7 @@ const transEnd = (item, sc) => (item.out > 0 ? +item.out : sc?.duration > 0 ? +s
 function transNow(item, t, sc = artShown) {
   const tr = item?.trans;
   if (!tr) return null;
-  const a = spanIn(item), b = tr.out ? transEnd(item, sc) : null;
+  const a = +item.in || 0, b = tr.out ? transEnd(item, sc) : null;
   if (tr.in && t >= a - 1e-6 && t < a + tr.in.dur) return { ...tr.in, dir: 'in', start: a, u: Math.max(0, (t - a) / tr.in.dur) };
   if (tr.out && b != null && t >= b - tr.out.dur && (t < b || running)) return { ...tr.out, dir: 'out', start: b - tr.out.dur, u: Math.min(1, (t - (b - tr.out.dur)) / tr.out.dur) }; // (while playing it stays gone after; in the editor it is a ghost there)
   return null;
@@ -1450,7 +1450,7 @@ function drawTransFx(sc, t = 0) {
     for (const dir of ['in', 'out']) {
       const x = tr[dir];
       if (!x || !['smoke', 'beam', 'sparkle'].includes(x.type)) continue;
-      const start = dir === 'in' ? spanIn(L.item) : (transEnd(L.item, sc) ?? NaN) - x.dur;
+      const start = dir === 'in' ? rawIn(L.item) : (transEnd(L.item, sc) ?? NaN) - x.dur;
       const at = t - start, len = x.type === 'smoke' ? 1.7 : x.type === 'sparkle' ? x.dur + 0.6 : x.dur + 0.9;
       if (!(at >= 0 && at < len)) continue;
       const r = layerRect(L);
@@ -1709,7 +1709,7 @@ async function playScene(sc, { intro = null } = {}) { // intro: a scene transiti
   for (const a of actors.values()) {
     const lane = laneOf(sc, a.cast.id), seen = a.here && !a.hidden;
     if (!lane || spanIn(lane) > 0) a.setPresence('off', seen && !intro ? 400 : 0);
-    else if (!seen) enterPuppet(a, false, lane, !!intro);
+    else if (!seen) enterPuppet(a, false, lane, !!intro || rawIn(lane) < 0); // (in before 0: it is already there, no fade)
     else if (a.over && !(sameSpot(a.spot, homeOf(a).spot) && Math.abs(a.scale - homeOf(a).scale) < 0.01)) a.moveTo(homeOf(a).spot, intro ? 'instant' : 'walk', { scale: homeOf(a).scale }); // already on stage: it goes to the place this scene gives it (after a transition, it is there already)
   }
   if (intro) { await intro; if (!tok.alive) return false; tok.t0 = performance.now(); } // (the clock starts once the scene is in)
@@ -1935,7 +1935,7 @@ const audio = (() => {
     if (b < 0) b = comp.scenes.length - 1;
     return a <= b ? [a, b] : [b, a];
   }
-  function start(t) {
+  function start(t, from = 0) { // from: seconds into its sound
     const f = soundFiles.find((x) => x.file === t.file);
     if (!f) { console.warn(`[audio] "${t.name}": its sound file is gone`); return; }
     const ctx = ac();
@@ -1944,6 +1944,10 @@ const audio = (() => {
     const g = ctx.createGain();
     g.gain.value = 0;
     ctx.createMediaElementSource(el).connect(g).connect(ctx.destination);
+    if (from > 0.05) { // (a start before its first scene's: it is that far in already)
+      const seek = () => { const d = el.duration; el.currentTime = Number.isFinite(d) && d > 0 ? (el.loop ? from % d : Math.min(from, d)) : from; };
+      if (el.readyState >= 1) seek(); else el.addEventListener('loadedmetadata', seek, { once: true });
+    }
     el.play().catch((e) => console.warn('[audio]', e.message));
     const L = { el, g, t, level: 1 };
     live.set(t.id, L);
@@ -1978,7 +1982,7 @@ const audio = (() => {
   function sync(i, time) {
     for (const t of comp.tracks) {
       const on = want(t, i, time) && !spent.has(t.id);
-      if (on && !live.has(t.id)) start(t);
+      if (on && !live.has(t.id)) start(t, i === span(t)[0] && +t.start < 0 ? time - +t.start : 0);
       else if (!on && live.has(t.id)) stop(t.id, +t.fadeOut || 1.5);
     }
     for (const id of [...live.keys()]) if (!comp.tracks.some((t) => t.id === id)) stop(id, 0.3);
@@ -2048,6 +2052,8 @@ const grab = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch { /* 
 const fmtT = (t) => { const d = Math.round(Math.max(0, t) * 10); return `${Math.floor(d / 600)}:${((d % 600) / 10).toFixed(1).padStart(4, '0')}`; };
 const laneOf = (sc, castId) => sc?.lanes?.find((l) => l.who === castId);
 const spanIn = (x) => Math.max(0, +x.in || 0);
+/** Its in as set: below 0 when it starts before the scene does (the part before 0 is cut off, so it is already partway through). */
+const rawIn = (x) => +x.in || 0;
 const spanOut = (x, end) => (x.out > 0 ? Math.min(+x.out, end) : end);
 /** Clips that play: something in them, while the puppet is in the scene (from its in, before its out). */
 const clipPlays = (l, c) => !!c.text.trim() && c.t >= spanIn(l) - 1e-6 && !(l.out > 0 && c.t >= +l.out);
@@ -2265,15 +2271,15 @@ function renderTimeline() {
 }
 /** One layer's bar: where it is in the scene. */
 function drawBar(tr, L, item) {
-  const { end, pps } = tl.cur, a = spanIn(item), b = Math.max(a, spanOut(item, end));
+  const { end, pps } = tl.cur, a = rawIn(item), b = Math.max(a, item.out > 0 ? +item.out : end); // (as set: past either end of the scene, the track cuts it off)
   const bar = document.createElement('div');
-  bar.className = 'tl-bar ' + L.kind + (tl.sel === L.key ? ' sel' : '');
+  bar.className = 'tl-bar ' + L.kind + (tl.sel === L.key ? ' sel' : '') + (a < 0 ? ' cut-l' : '') + (b > end + 1e-6 ? ' cut-r' : '');
   bar.dataset.key = L.key;
   bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
   if (L.kind === 'puppet') bar.style.setProperty('--bar', puppetColour(L.cast));
   bar.innerHTML = '<i class="tl-grip l"></i><span class="tl-bar-label"></span><i class="tl-grip r"></i>';
   $('.tl-bar-label', bar).textContent = layerName(L);
-  let tip = `${layerName(L)}: in at ${fmtT(a)}, ${item.out > 0 ? `out at ${fmtT(b)}` : 'until the end'}`;
+  let tip = `${layerName(L)}: in at ${a < 0 ? `${fmtT(-a)} before the start (cut off)` : fmtT(a)}, ${item.out > 0 ? `out at ${fmtT(b)}${b > end + 1e-6 ? ' (after the end: cut off)' : ''}` : 'until the end'}`;
   for (const dir of ['in', 'out']) { // its transitions, as ramps at the ends
     const x = item.trans?.[dir], e = dir === 'out' ? transEnd(item, scene) : a;
     if (!x || e == null) continue;
@@ -2293,7 +2299,8 @@ function drawBar(tr, L, item) {
   }
   tr.appendChild(bar);
 }
-/** Drag a bar: the body moves it, its edges change the in or the out. Snaps to 0.1 s and stays inside the run. */
+/** Drag a bar: the body moves it, its edges change the in or the out. Snaps to 0.1 s. It may hang off either end of the scene
+ *  (in before 0, out after the end): that part is cut off. Some of it always stays inside the run, so it can be grabbed again. */
 function barDrag(e, bar, L, item) {
   if (e.button !== 0) return;
   e.preventDefault(); e.stopPropagation();
@@ -2301,20 +2308,20 @@ function barDrag(e, bar, L, item) {
   if (!canEdit(L)) return;
   const { end, view, pps } = tl.cur, fixed = scene.duration > 0, lim = fixed ? end : view;
   const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move';
-  const a0 = spanIn(item), b0 = Math.max(a0, spanOut(item, end)), x0 = e.clientX, outDefault = !(item.out > 0);
+  const a0 = rawIn(item), b0 = Math.max(a0, item.out > 0 ? +item.out : end), x0 = e.clientX, outDefault = !(item.out > 0);
   const clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   grab(bar, e);
   let changed = false;
   const move = (ev) => {
     const dx = (ev.clientX - x0) / pps;
     let a = a0, b = b0;
-    if (mode === 'l') a = clampTo(r1(a0 + dx), 0, b0 - 0.1);
-    else if (mode === 'r') b = clampTo(r1(b0 + dx), a0 + 0.1, lim);
-    else { const len = b0 - a0; a = clampTo(r1(a0 + dx), 0, Math.max(0, lim - len)); b = a + len; }
-    if (a === spanIn(item) && b === Math.max(a, spanOut(item, end))) return;
+    if (mode === 'l') a = clampTo(r1(a0 + dx), -3600, Math.min(b0, lim) - 0.1);
+    else if (mode === 'r') b = clampTo(r1(b0 + dx), Math.max(a0, 0) + 0.1, 3600);
+    else { const len = b0 - a0; a = clampTo(r1(a0 + dx), 0.1 - len, lim - 0.1); b = r1(a + len); }
+    if (a === rawIn(item) && b === Math.max(a, item.out > 0 ? +item.out : end)) return;
     changed = true;
-    if (a > 0.04) item.in = r1(a); else delete item.in;
-    if (fixed ? b >= end - 0.04 : outDefault && Math.abs(b - b0) < 0.04) delete item.out; else item.out = r1(b);
+    if (Math.abs(a) > 0.04) item.in = r1(a); else delete item.in;
+    if (fixed ? Math.abs(b - end) < 0.04 : outDefault && Math.abs(b - b0) < 0.04) delete item.out; else item.out = r1(b);
     bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
     syncSpanFields(item);
     applyPresence();
@@ -2333,8 +2340,8 @@ function sceneTracks(sc) {
 /** Where track t plays in the scene on the timeline: [a, b] in seconds, and whether it comes in from the scene before / goes on into the next. */
 function trackSpan(t) {
   const i = sceneIndex(), [ai, bi] = audio.span(t), { end } = tl.cur;
-  const a = i === ai ? Math.min(+t.start || 0, end) : 0;
-  const b = i === bi && +t.end > 0 ? Math.min(+t.end, end) : end;
+  const a = i === ai ? Math.min(+t.start || 0, end) : 0; // (start below 0: it starts partway into its sound)
+  const b = i === bi && +t.end > 0 ? +t.end : end; // (an end after the scene's: cut off when the scene ends)
   return { a, b: Math.max(a, b), first: i === ai, last: i === bi };
 }
 const selectTrack = (t) => { selectedTrack = t; renderTracks(); renderTrackEdit(); focusConfig(); renderTimeline(); };
@@ -2353,17 +2360,18 @@ function drawTrackRow(el, t, row, tickCss) {
   tr.style.backgroundImage = tickCss.map((g) => `repeating-linear-gradient(90deg, ${g})`).join(', ');
   tr.onclick = (e) => { if (e.target === tr) selectTrack(t); };
   const { pps } = tl.cur, bar = document.createElement('div');
-  bar.className = 'tl-bar audio' + (t === selectedTrack ? ' sel' : '') + (first ? '' : ' cont-l') + (last ? '' : ' cont-r') + (missing ? ' missing' : '');
+  bar.className = 'tl-bar audio' + (t === selectedTrack ? ' sel' : '') + (first ? '' : ' cont-l') + (last ? '' : ' cont-r') + (missing ? ' missing' : '') + (a < 0 ? ' cut-l' : '') + (b > tl.cur.end + 1e-6 ? ' cut-r' : '');
   bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
   bar.innerHTML = `${first ? '<i class="tl-grip l"></i>' : ''}<span class="tl-bar-label"></span>${last ? '<i class="tl-grip r"></i>' : ''}`;
   $('.tl-bar-label', bar).textContent = `♪ ${t.name}${t.loop ? ' ⟳' : ''}`;
-  bar.title = `${t.name}: ${first ? `starts at ${fmtT(a)}` : `on from scene ${ai + 1}`}, ${last ? (+t.end > 0 ? `stops at ${fmtT(b)}` : 'plays until the scene is over') : `goes on into scene ${sceneIndex() + 2}`}`
+  bar.title = `${t.name}: ${first ? (a < 0 ? `starts ${fmtT(-a)} into its sound` : `starts at ${fmtT(a)}`) : `on from scene ${ai + 1}`}, ${last ? (+t.end > 0 ? (b > tl.cur.end + 1e-6 ? 'plays until the scene is over (its end is after it: cut off)' : `stops at ${fmtT(b)}`) : 'plays until the scene is over') : `goes on into scene ${sceneIndex() + 2}`}`
     + (first || last ? '\nDrag its ends to change when it starts and stops' : '') + (first && last ? ', its middle to move it' : '');
   bar.addEventListener('pointerdown', (e) => trackDrag(e, bar, t));
   tr.appendChild(bar);
 }
 /** Drag a track's bar: its left end is when it starts in its first scene, its right end when it stops in its last (at the scene's end: when it
- *  is over). Its middle moves it, when it starts and stops in this scene. Snaps to 0.1 s. */
+ *  is over). Its middle moves it, when it starts and stops in this scene. Snaps to 0.1 s. It may hang off either end: before 0 it starts
+ *  partway into its sound, after the end it is cut off when the scene ends. */
 function trackDrag(e, bar, t) {
   if (e.button !== 0) return;
   e.preventDefault(); e.stopPropagation();
@@ -2377,12 +2385,12 @@ function trackDrag(e, bar, t) {
   const move = (ev) => {
     const dx = (ev.clientX - x0) / pps;
     let a = a0, b = b0;
-    if (mode === 'l') a = clampTo(r1(a0 + dx), 0, (last ? b0 : end) - 0.1);
-    else if (mode === 'r') b = clampTo(r1(b0 + dx), (first ? a0 : 0) + 0.1, end);
-    else { const len = b0 - a0; a = clampTo(r1(a0 + dx), 0, Math.max(0, end - len)); b = a + len; }
+    if (mode === 'l') a = clampTo(r1(a0 + dx), -3600, Math.min(last ? b0 : end, end) - 0.1);
+    else if (mode === 'r') b = clampTo(r1(b0 + dx), Math.max(first ? a0 : 0, 0) + 0.1, 3600);
+    else { const len = b0 - a0; a = clampTo(r1(a0 + dx), 0.1 - len, end - 0.1); b = r1(a + len); }
     changed = true;
-    if (mode !== 'r') { if (a > 0.04) t.start = r1(a); else delete t.start; }
-    if (mode !== 'l') { if (b >= end - 0.04) delete t.end; else t.end = r1(b); }
+    if (mode !== 'r') { if (Math.abs(a) > 0.04) t.start = r1(a); else delete t.start; }
+    if (mode !== 'l') { if (Math.abs(b - end) < 0.04) delete t.end; else t.end = r1(b); }
     bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
   };
   const up = () => {
@@ -2395,7 +2403,7 @@ function trackDrag(e, bar, t) {
 /** The in / out boxes in the details follow a bar being dragged. */
 function syncSpanFields(item) {
   const i = $('#tl-in'), o = $('#tl-out');
-  if (i && document.activeElement !== i) i.value = spanIn(item) || 0;
+  if (i && document.activeElement !== i) i.value = rawIn(item);
   if (o && document.activeElement !== o) o.value = item.out > 0 ? +item.out : '';
 }
 /** Drag the end marker on the ruler: sets the run time. */
@@ -3032,7 +3040,7 @@ function mountLane(box, pbox, lane, c) {
   pel.innerHTML = `
     <div class="lane-head">
       <span class="cast-swatch"></span><b class="lane-who"></b>
-      <label class="tl-field" title="When it comes on stage, in seconds from the start of the scene">In <input type="number" id="tl-in" min="0" step="0.1"> s</label>
+      <label class="tl-field" title="When it comes on stage, in seconds from the start of the scene (below 0: before the scene starts, so it is already partway in)">In <input type="number" id="tl-in" step="0.1"> s</label>
       <label class="tl-field" title="When it leaves (cut mid-sentence if a clip is still running). Empty: it stays to the end of the scene">Out <input type="number" id="tl-out" min="0" step="0.1" placeholder="end"> s</label>
     </div>
     <div class="lock-note" hidden>🔒 Locked: its script and properties can't be changed. Unlock it in the timeline (L).</div>`;
@@ -3042,12 +3050,12 @@ function mountLane(box, pbox, lane, c) {
   }
   const setSpanField = () => {
     if (!canEdit(layerOf(scene, 'p:' + c.id))) return;
-    const a = Math.max(0, parseFloat($('#tl-in', pel).value) || 0), o = parseFloat($('#tl-out', pel).value);
-    if (a > 0) lane.in = r1(a); else delete lane.in;
+    const a = parseFloat($('#tl-in', pel).value) || 0, o = parseFloat($('#tl-out', pel).value);
+    if (a !== 0) lane.in = r1(a); else delete lane.in;
     if (o > a) lane.out = r1(o); else delete lane.out;
     save(); renderTimeline(); renderComposer(); applyPresence();
   };
-  $('#tl-in', pel).value = spanIn(lane); $('#tl-out', pel).value = lane.out > 0 ? +lane.out : '';
+  $('#tl-in', pel).value = rawIn(lane); $('#tl-out', pel).value = lane.out > 0 ? +lane.out : '';
   $('#tl-in', pel).onchange = setSpanField; $('#tl-out', pel).onchange = setSpanField;
   const L = layerOf(scene, 'p:' + c.id), lock = isLocked(L);
   if (lock) $$('#tl-in, #tl-out', pel).forEach((n) => { n.disabled = true; });
@@ -4088,7 +4096,7 @@ function renderTrackEdit() {
       <div class="cast-grid">
         <label>From scene <select class="t-from">${opts}</select></label>
         <label>Until the end of <select class="t-to">${opts}</select></label>
-        <label title="Seconds into its first scene. Or drag the left end of its bar in the Timeline.">Starts at (s) <input type="number" class="t-start" min="0" step="0.1"></label>
+        <label title="Seconds into its first scene (below 0: it starts that far into its sound). Or drag the left end of its bar in the Timeline.">Starts at (s) <input type="number" class="t-start" step="0.1"></label>
         <label title="Seconds into its last scene; empty: when that scene is over. Or drag the right end of its bar in the Timeline.">Stops at (s) <input type="number" class="t-end" min="0" step="0.1" placeholder="scene end"></label>
         <label>Volume <input type="range" class="t-vol" min="0" max="1" step="0.05"></label>
         <label>Fade in (s) <input type="number" class="t-in" min="0" max="20" step="0.5"></label>
@@ -4104,14 +4112,14 @@ function renderTrackEdit() {
   q('.t-from').value = comp.scenes[a]?.id; q('.t-to').value = comp.scenes[b]?.id;
   q('.t-vol').value = t.volume ?? 0.6; q('.t-in').value = t.fadeIn ?? 1; q('.t-out').value = t.fadeOut ?? 2;
   q('.t-loop').checked = !!t.loop; q('.t-duck').checked = t.duck !== false;
-  q('.t-start').value = +t.start > 0 ? +t.start : 0; q('.t-end').value = +t.end > 0 ? +t.end : '';
+  q('.t-start').value = +t.start || 0; q('.t-end').value = +t.end > 0 ? +t.end : '';
   const upd = () => {
     t.name = q('.t-name').value.trim() || t.name; t.file = q('.t-file').value;
     t.from = q('.t-from').value; t.to = q('.t-to').value;
     t.volume = +q('.t-vol').value; t.fadeIn = Math.max(0, +q('.t-in').value || 0); t.fadeOut = Math.max(0, +q('.t-out').value || 0);
     t.loop = q('.t-loop').checked; t.duck = q('.t-duck').checked;
-    const st = r1(Math.max(0, +q('.t-start').value || 0)), en = r1(Math.max(0, +q('.t-end').value || 0));
-    if (st > 0) t.start = st; else delete t.start;
+    const st = r1(+q('.t-start').value || 0), en = r1(Math.max(0, +q('.t-end').value || 0));
+    if (st !== 0) t.start = st; else delete t.start;
     if (en > 0) t.end = en; else delete t.end;
     save(); renderTracks(); renderConfigHead(); audio.update(t); renderTimeline();
   };
@@ -6316,7 +6324,7 @@ function renderArtProps() {
     <div class="span3 art-name"><b></b></div>
     <div class="span3 lock-note" hidden>🔒 Locked: it can't be changed. Unlock it in the timeline (L).</div>
     <div class="span3 made-slot"></div>
-    <label for="tl-in">In</label><input id="tl-in" type="number" min="0" step="0.1"><span>s</span>
+    <label for="tl-in">In</label><input id="tl-in" type="number" step="0.1"><span>s</span>
     <label for="tl-out">Out</label><input id="tl-out" type="number" min="0" step="0.1" placeholder="end"><span>s</span>
     <div class="span3 art-props-slot"></div>
     <div class="span3"><label class="check"><input type="checkbox" id="art-flip"> Flip</label>
@@ -6334,11 +6342,11 @@ function renderArtProps() {
   if (/\.svg$/i.test(p.file || '')) { $('#art-shapes').hidden = false; $('#art-shapes').onclick = () => shapesFromVector(p.id); }
   if (p.type === 'text' || p.type === 'chart') { $('#art-flip').closest('label').hidden = true; $('#art-fill').hidden = p.type === 'text'; }
   $('#art-flip').checked = !!p.flip;
-  $('#tl-in').value = spanIn(p); $('#tl-out').value = p.out > 0 ? +p.out : '';
+  $('#tl-in').value = rawIn(p); $('#tl-out').value = p.out > 0 ? +p.out : '';
   const span = () => {
     if (!canEdit(L)) return;
-    const a = Math.max(0, parseFloat($('#tl-in').value) || 0), o = parseFloat($('#tl-out').value);
-    if (a > 0) p.in = r1(a); else delete p.in;
+    const a = parseFloat($('#tl-in').value) || 0, o = parseFloat($('#tl-out').value);
+    if (a !== 0) p.in = r1(a); else delete p.in;
     if (o > a) p.out = r1(o); else delete p.out;
     save(); renderTimeline(); applyPresence();
   };
