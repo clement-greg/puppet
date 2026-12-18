@@ -305,10 +305,10 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'add_art',
-      description: 'Put art in a scene: a picture or video from the art library (file), a text, or a chart (bar, stacked, line, pie, doughnut; flat or 3D) that grows in as it comes on: bars rise one after another, a line draws itself, a pie sweeps round. backdrop: true makes it fill the stage at the back. x, y: its middle as fractions of the stage; w: its width as a fraction of it. in / out: when it is there (seconds). name: what [show name] / [hide name] call it.',
+      description: 'Put art in a scene: a picture or video from the art library (file), a text, or a chart (bar, stacked, line, pie, doughnut; flat or 3D) that grows in as it comes on: bars rise one after another, a line draws itself, a pie sweeps round. backdrop: true makes it fill the stage at the back. x, y: its middle as fractions of the stage; w: its width as a fraction of it. opacity: how solid it is, 0-100 (default 100; e.g. 25 for a faint backdrop). in / out: when it is there (seconds). name: what [show name] / [hide name] call it.',
       inputSchema: obj({
         show: SHOW, scene: SCENE, file: str('An art library file (list_library).'), text: str('A text to show instead of a file.'), name: str('Its name for [show] / [hide].'),
-        backdrop: { type: 'boolean' }, x: numb('0-1'), y: numb('0-1'), w: numb('width, a fraction of the stage'), in: numb('seconds'), out: numb('seconds'),
+        backdrop: { type: 'boolean' }, x: numb('0-1'), y: numb('0-1'), w: numb('width, a fraction of the stage'), opacity: numb('How solid it is, 0-100 (default 100: solid).'), in: numb('seconds'), out: numb('seconds'),
         enter: { type: ['string', 'object'], description: 'A layer transition as it comes in.' }, exit: { type: ['string', 'object'], description: 'A layer transition as it goes.' },
         chart: obj({
           type: str('bar (default), stacked, line, pie or doughnut.', { enum: ['bar', 'stacked', 'line', 'pie', 'doughnut'] }),
