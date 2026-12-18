@@ -5,6 +5,8 @@
 //
 // Hot reload: GET /api/livereload is an event stream. When index.html, a .js or a .css file next to this one
 // changes, open pages swap the stylesheet in place (CSS) or reload (everything else). LIVE_RELOAD=0 turns it off.
+// In production (on Azure App Service, or RELOAD_PROMPT=1) pages don't reload by themselves: they show a toast
+// offering to reload or ignore the update. RELOAD_PROMPT=0 brings back the automatic reload there.
 //
 // POST /api/tts        { text, voice?, model? } → { audio_base64, alignment, normalized_alignment }
 // GET  /api/tts/status → { configured, voiceId, modelId }
@@ -593,6 +595,7 @@ function writeShow(rel, comp, { overwrite = false, base = 0 } = {}) {
 let puppetsQuiet = 0; // until then, changes in puppets/ are the server's own (an import), not edits to reload for
 const BOOT_ID = crypto.randomBytes(6).toString('hex'); // pages reload when this changes, i.e. the server restarted
 const liveClients = new Set();
+const RELOAD_PROMPT = process.env.RELOAD_PROMPT ? process.env.RELOAD_PROMPT !== '0' : !!process.env.WEBSITE_SITE_NAME; // production: ask before reloading
 if (process.env.LIVE_RELOAD !== '0') {
   const timers = new Map();
   try {
@@ -706,7 +709,7 @@ const appServer = http.createServer(async (req, res) => {
     }
     if (pathname === '/api/livereload') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-      res.write(`retry: 1000\nevent: hello\ndata: ${JSON.stringify({ boot: BOOT_ID, enabled: process.env.LIVE_RELOAD !== '0' })}\n\n`);
+      res.write(`retry: 1000\nevent: hello\ndata: ${JSON.stringify({ boot: BOOT_ID, enabled: process.env.LIVE_RELOAD !== '0', prompt: RELOAD_PROMPT })}\n\n`);
       liveClients.add(res);
       req.on('close', () => liveClients.delete(res));
       return;

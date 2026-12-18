@@ -537,6 +537,8 @@ dialog.puppet-box .hint { margin: 6px 0 0; }
 dialog.puppet-box .lb-buttons { margin-top: 12px; }
 .toast { position: fixed; left: 50%; bottom: 22px; z-index: 80; max-width: min(520px, 90vw); padding: 9px 16px; border-radius: 8px; background: #2d2118; color: #fff; font-size: 13px; box-shadow: 0 8px 24px rgba(60, 30, 10, .3); transform: translateX(-50%); transition: opacity .5s; }
 .toast.out { opacity: 0; }
+.reload-toast { position: fixed; left: 50%; bottom: 22px; z-index: 81; display: flex; align-items: center; gap: 10px; max-width: 90vw; padding: 8px 10px 8px 16px; border-radius: 8px; background: #2d2118; color: #fff; font-size: 13px; box-shadow: 0 8px 24px rgba(60, 30, 10, .3); transform: translateX(-50%); }
+.reload-toast span { margin-right: 4px; }
 
 .trigger-pick { display: flex; flex-direction: column; gap: 6px; }
 label.radio { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); cursor: pointer; }
