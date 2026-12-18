@@ -152,6 +152,8 @@ const MENU_ICONS = Object.fromEntries(Object.entries({
   export: '<path d="M8 10V2M5 4.8L8 1.8l3 3M2.5 9.5v4h11v-4"/>',
   import: '<path d="M8 2v8M5 7l3 3 3-3M2.5 9.5v4h11v-4"/>',
   select: '<path d="M3.5 1.75v11.5l3-3 2 4.5 2-.9-2-4.4h4.25z" fill="currentColor" stroke-width="1"/>',
+  direct: '<path d="M3.5 1.75v11.5l3-3 2 4.5 2-.9-2-4.4h4.25z" fill="#fff" stroke-width="1.1"/>',
+  hand: '<path d="M5 8.5V3.25a1 1 0 0 1 2 0V7.5M7 7V2.25a1 1 0 0 1 2 0V7M9 7V3a1 1 0 0 1 2 0v4.5M11 7.5V5a1 1 0 0 1 2 0v4.5c0 3-1.75 5-4.5 5H8c-1.75 0-2.75-.75-3.75-2.25L2.5 9.6a1 1 0 0 1 1.6-1.2L5 9.5"/>',
   pen: '<path d="M8 1.5l5 5.5-2.5 6.5h-5L3 7z"/><circle cx="8" cy="8.5" r="1.25"/><path d="M8 1.5v5.75M5.5 13.5h5v1.5h-5z"/>',
   play: '<path d="M4.5 2.5v11l9-5.5z" fill="currentColor"/>',
   playFrom: '<path d="M2.5 2.5v11"/><path d="M5.5 2.5v11l8-5.5z" fill="currentColor"/>',
@@ -906,11 +908,75 @@ const overwriteOk = new WeakSet(); // shows the user said may replace what is at
 /** A show as its content, for telling whether it changed (its updated time aside). */
 function showKey(c) { const { updated, ...rest } = c; return JSON.stringify(rest); } // (a declaration: the shows are loaded above this line)
 function save() {
+  noteHistory();
   try { localStorage.setItem(LOCAL_SHOWS, JSON.stringify(compositions)); } catch { /* full */ }
   saveStatus.textContent = 'Saving…';
   clearTimeout(saveT);
   saveT = setTimeout(() => { saving = saving.then(writeShows); }, 400);
 }
+// ---- undo / redo: snapshots of the open show ----
+// Every change goes through save(), so that is where a step starts: the show as it was before is kept. Changes that come
+// close together (a slider dragged, a keyframe moved, typing) make one step, which ends after a quiet half second.
+const HISTORY_MAX = 100;
+const hist = { undo: [], redo: [], base: null, open: false, t: 0, busy: false };
+const histSnap = () => JSON.stringify(comp);
+/** Start a fresh history for the show just opened. */
+function resetHistory() { clearTimeout(hist.t); hist.undo = []; hist.redo = []; hist.open = false; hist.base = comp ? histSnap() : null; }
+function noteHistory() {
+  if (hist.busy || !comp) return;
+  if (hist.base == null) { hist.base = histSnap(); return; }
+  if (!hist.open) { hist.undo.push(hist.base); if (hist.undo.length > HISTORY_MAX) hist.undo.shift(); hist.redo = []; hist.open = true; }
+  clearTimeout(hist.t);
+  hist.t = setTimeout(closeHistoryStep, 500);
+}
+/** End the step being made: the show now is the base of the next one (a step that changed nothing after all is dropped). */
+function closeHistoryStep() {
+  clearTimeout(hist.t);
+  if (!hist.open) return;
+  hist.open = false;
+  const now = histSnap();
+  if (hist.undo[hist.undo.length - 1] === now) hist.undo.pop();
+  hist.base = now;
+}
+/** Put the open show back as a snapshot has it, keeping the scene, the playhead and the selection where they still exist. */
+function restoreSnap(s) {
+  const keepScene = scene?.id, keepSel = tl.sel, keepT = tl.t;
+  hist.busy = true;
+  try {
+    stopAll();
+    for (const k of Object.keys(comp)) delete comp[k];
+    Object.assign(comp, JSON.parse(s));
+    compName.value = comp.name;
+    selectedTrack = null;
+    syncActors(); resetStage(); palette.render();
+    selectScene(comp.scenes.find((x) => x.id === keepScene) || comp.scenes[0] || null);
+    renderPuppetRows(); renderTrackEdit();
+    if (scene) setPlayhead(keepT);
+    if (keepSel && scene && layerOf(scene, keepSel)) selectLayer(keepSel);
+    save();
+  } finally { hist.busy = false; }
+  hist.base = s;
+}
+function undo() {
+  if (running) return;
+  editorFlush(); closeHistoryStep();
+  if (!hist.undo.length) { toast('Nothing to undo.'); return; }
+  hist.redo.push(hist.base);
+  restoreSnap(hist.undo.pop());
+}
+function redo() {
+  if (running) return;
+  editorFlush(); closeHistoryStep();
+  if (!hist.redo.length) { toast('Nothing to redo.'); return; }
+  hist.undo.push(hist.base);
+  restoreSnap(hist.redo.pop());
+}
+document.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || typing(e) || document.body.classList.contains('presenting')) return; // (in a text field: its own undo)
+  const k = e.key.toLowerCase();
+  if (k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  else if (k === 'y' && e.ctrlKey && !e.metaKey) { e.preventDefault(); redo(); }
+});
 /** Write every show whose file is out of date, each to its path (a renamed or moved show moves its file). */
 async function writeShows(keepalive = false) {
   if (!store.online) { saveStatus.textContent = 'Saved in this browser (server offline)'; return; }
@@ -5317,6 +5383,7 @@ actorsEl.addEventListener('pointerdown', (e) => {
   const hit = stageHit(e);
   if (!hit) { if (artSel || selectedPuppet()) selectLayer(null); return; } // empty stage deselects
   const key = hit.art ? 'a:' + hit.art : 'p:' + hit.puppet;
+  if (directOn() && directEdit(hit)) { e.preventDefault(); return; } // Direct selection: a line or shape opens its points
   if (tl.sel !== key) selectLayer(key); // (the explorer, the Script panel and the outline follow)
   artDrag(e, 'move');
 });
@@ -5386,19 +5453,52 @@ function rememberPenStyle(p) {
 const stagePt = (e) => { const r = stageEl.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.width }; };
 /** b kept to a multiple of 45° from a. */
 const snap45 = (a, b) => { const d = Math.hypot(b.x - a.x, b.y - a.y), g = Math.round(Math.atan2(b.y - a.y, b.x - a.x) / (Math.PI / 4)) * (Math.PI / 4); return { x: a.x + d * Math.cos(g), y: a.y + d * Math.sin(g) }; };
-function penTool(on = !pen || pen.mode !== 'draw') {
+function penTool(on = !penActive()) {
   if (pen?.mode === 'edit') endEditPoints();
   if (on && (!scene || running)) { toast(running ? 'Stop the show to draw.' : 'Select a scene first.'); on = false; }
   if (pen?.mode === 'draw' && !on) finishPen();
-  pen = on ? { mode: 'draw', pts: [], closed: false, hover: null, drag: false } : null;
-  if (on && artSel) selectArt(null);
+  pen = on ? penFresh() : null;
+  if (on && artSel && pen.mode === 'draw') selectArt(null);
   penShown();
+}
+/** The Pen is out: drawing, or on a selected line or shape (its points: click the line to add one, a point to take it away). */
+const penActive = () => pen?.mode === 'draw' || pen?.tool === 'pen';
+const penDraw = () => ({ mode: 'draw', pts: [], closed: false, hover: null, drag: false });
+/** The Pen as it starts: on the selected line or shape (one that may be changed) if there is one, else drawing a new one. */
+function penFresh() {
+  const p = selectedArt(), L = p && layerOf(scene, 'a:' + p.id);
+  return ['path', 'vector'].includes(p?.type) && canEdit(L) ? { mode: 'edit', id: p.id, sel: null, tool: 'pen' } : penDraw();
+}
+/** Under the Pen, on the shape it is on: a point ({ kind: 'pt', s, i }), the line between two ({ kind: 'seg' }), or nothing. */
+function penEditHit(e) {
+  const p = editedPath();
+  if (!p) return null;
+  const subs = subsOf(p, workPts(p)), xf = pathXf(p), r = stageEl.getBoundingClientRect(), X = e.clientX - r.left, Y = e.clientY - r.top;
+  let hit = null;
+  subs.forEach((sp, si) => sp.pts.forEach((q, i) => { const a = xf.to(q.x, q.y), dd = Math.hypot(a.x - X, a.y - Y); if (dd < 7 && (!hit || dd < hit.dd)) hit = { kind: 'pt', s: si, i, dd }; }));
+  if (hit) return hit;
+  for (const sp of subs) for (const q of pathPoly(sp.pts, sp.closed)) { const a = xf.to(q.x, q.y); if (Math.hypot(a.x - X, a.y - Y) < 8 && q.t > 0 && q.t < 1) return { kind: 'seg' }; }
+  return null;
+}
+/** Take point i of sub-path si out of the line being edited (and out of every Path keyframe). */
+function removePoint(si, i) {
+  const p = editedPath(), sp = p && subsOf(p)[si];
+  if (!sp) return;
+  if (sp.pts.length <= 2) { toast('A path needs two points at least.'); return; }
+  restructure(p, inSub(p, si, (pts) => pts.filter((_, j) => j !== i)));
+  pen.sel = null;
+  propChanged(layerOf(scene, 'a:' + p.id), { keys: true });
 }
 function penShown() {
   penEl.toggleAttribute('hidden', !pen); // (an <svg> has no .hidden)
-  document.body.classList.toggle('pen-on', pen?.mode === 'draw');
-  $('#btn-pen')?.classList.toggle('on', pen?.mode === 'draw');
-  $('#tool-select')?.classList.toggle('on', pen?.mode !== 'draw');
+  const penOut = penActive();
+  document.body.classList.toggle('pen-on', penOut);
+  $('#btn-pen')?.classList.toggle('on', penOut);
+  if (penOut) document.body.classList.remove('hand-on', 'direct-on'); // (one tool at a time)
+  const hand = document.body.classList.contains('hand-on'), direct = document.body.classList.contains('direct-on');
+  $('#tool-hand')?.classList.toggle('on', hand);
+  $('#tool-direct')?.classList.toggle('on', direct);
+  $('#tool-select')?.classList.toggle('on', !penOut && !hand && !direct);
   drawPen();
 }
 /** The line being drawn becomes a piece of art (two points at least), and the pen goes on to the next one. */
@@ -5417,6 +5517,7 @@ function finishPen() {
   showArt(scene);
   renderTimeline();
   selectArt(p.id);
+  if (pen?.mode === 'draw') { pen = { mode: 'edit', id: p.id, sel: null, tool: 'pen' }; penShown(); return; } // (the Pen stays on it: its points can be added to or taken away; a click off it starts the next)
   drawPen();
 }
 /** From the drawing's box (widths of the box) to the stage (px) and back, as it is drawn at the playhead. */
@@ -5767,6 +5868,8 @@ function editPoints(id) {
   if (tl.sel !== 'a:' + id) selectLayer('a:' + id);
   pen = { mode: 'edit', id, sel: null };
   penShown();
+  if (directOn() && editPoints.told) return; // (the Direct selection tool opens one after another: once is enough)
+  editPoints.told = true;
   toast('Editing points: drag a point or a handle, click the line to add one, Alt-click a point to make it a corner or smooth. Enter when done.');
 }
 function endEditPoints() {
@@ -5782,6 +5885,7 @@ function endEditPoints() {
 /** Draw the pen's overlay: the line so far, its points and handles (drawing), or the points of the line being edited. */
 function drawPen() {
   if (!pen) { penEl.innerHTML = ''; return; }
+  if (pen.tool === 'pen' && !running && scene && (!editedPath() || tl.sel !== 'a:' + pen.id)) { pen = penFresh(); penShown(); renderArtProps(); return; } // (the Pen: on what is selected now)
   if (running || !scene || (pen.mode === 'edit' && (!editedPath() || tl.sel !== 'a:' + pen.id))) { const was = pen.mode; pen = null; penShown(); if (was === 'edit') renderArtProps(); return; }
   const SW = stageEl.clientWidth, SH = stageEl.clientHeight, f = (v) => +v.toFixed(2);
   penEl.setAttribute('viewBox', `0 0 ${SW} ${SH}`);
@@ -5816,6 +5920,11 @@ function drawPen() {
   }
   penEl.innerHTML = g;
 }
+penEl.addEventListener('pointermove', (e) => { // the Pen on a shape: + over its line, − over a point
+  if (pen?.tool !== 'pen' || pen.mode !== 'edit' || pen.busy) { if (penEl.dataset.hover) penEl.dataset.hover = ''; return; }
+  const hit = penEditHit(e);
+  penEl.dataset.hover = hit?.kind === 'pt' ? 'remove' : hit ? 'add' : '';
+});
 penEl.addEventListener('pointermove', (e) => { if (pen?.mode === 'draw' && !pen.drag) { const h = stagePt(e), last = pen.pts[pen.pts.length - 1]; pen.hover = e.shiftKey && last ? snap45(last, h) : h; drawPen(); } });
 penEl.addEventListener('pointerleave', () => { if (pen?.mode === 'draw') { pen.hover = null; drawPen(); } });
 penEl.addEventListener('dblclick', (e) => { if (pen?.mode === 'draw') { e.preventDefault(); const P = pen.pts; if (P.length > 2 && Math.hypot(P[P.length - 1].x - P[P.length - 2].x, P[P.length - 1].y - P[P.length - 2].y) * stageEl.clientWidth < 4) P.pop(); finishPen(); } });
@@ -5828,6 +5937,11 @@ penEl.addEventListener('pointerdown', (e) => {
     penEl.addEventListener('pointermove', mv); penEl.addEventListener('pointerup', fin); penEl.addEventListener('pointercancel', fin);
   };
   const SW = stageEl.clientWidth;
+  if (pen.tool === 'pen' && pen.mode === 'edit') { // the Pen on a shape: a point goes, the line gets one (below), anywhere else starts a new shape
+    const hit = penEditHit(e), L = layerOf(scene, 'a:' + pen.id);
+    if (hit?.kind === 'pt' && !e.altKey) { if (canEdit(L)) removePoint(hit.s, hit.i); penEl.dataset.hover = ''; return; } // (Alt-click: corner or smooth, below)
+    if (!hit) { endEditPoints(); pen = penDraw(); selectArt(null); penShown(); }
+  }
   if (pen.mode === 'draw') {
     const P = pen.pts, at = stagePt(e);
     const closing = P.length >= 2 && Math.hypot(P[0].x - at.x, P[0].y - at.y) * SW < 9;
@@ -5919,6 +6033,12 @@ penEl.addEventListener('pointerdown', (e) => {
     return;
   }
   endEditPoints(); // (empty stage: done)
+  if (directOn()) { // Direct selection: what is under the click instead (another line's points, or picked as with Select)
+    const hit = stageHit(e);
+    if (!hit) { selectLayer(null); return; }
+    if (directEdit(hit)) return;
+    selectLayer(hit.art ? 'a:' + hit.art : 'p:' + hit.puppet); // (picked: the overlay this press began on is gone, so a drag starts with the next press)
+  }
 });
 document.addEventListener('keydown', (e) => { // the pen's keys come first while it is out
   if (typing(e) || e.metaKey || e.ctrlKey) return;
@@ -5934,17 +6054,12 @@ document.addEventListener('keydown', (e) => { // the pen's keys come first while
     else if (e.key === 'p' || e.key === 'P' || e.key === 'v' || e.key === 'V') { stop(); penTool(false); }
     return;
   }
-  if (e.key === 'Enter' || e.key === 'Escape') { stop(); endEditPoints(); }
-  else if ((e.key === 'Backspace' || e.key === 'Delete') && pen.sel !== null) {
-    stop();
-    const p = editedPath(), { s: si, i } = pen.sel, sp = p && subsOf(p)[si];
-    if (sp && sp.pts.length > 2) { // (out of every Path keyframe too)
-      const L = layerOf(scene, 'a:' + p.id);
-      restructure(p, inSub(p, si, (pts) => pts.filter((_, j) => j !== i)));
-      pen.sel = null;
-      propChanged(L, { keys: true });
-    } else if (sp) toast('A path needs two points at least.');
+  if (pen.tool === 'pen') { // the Pen on a shape: Enter or Esc lets the shape go (the Pen stays out, to draw), P or V puts the Pen away
+    if (e.key === 'Enter' || e.key === 'Escape') { stop(); endEditPoints(); selectArt(null); pen = penDraw(); penShown(); return; }
+    if ('pPvV'.includes(e.key) && e.key.length === 1) { stop(); penTool(false); return; }
   }
+  if (e.key === 'Enter' || e.key === 'Escape') { stop(); endEditPoints(); }
+  else if ((e.key === 'Backspace' || e.key === 'Delete') && pen.sel !== null) { stop(); removePoint(pen.sel.s, pen.sel.i); }
 }, true);
 $('#btn-pen').onclick = () => penTool();
 new ResizeObserver(() => drawArtSel()).observe(stageEl);
@@ -6148,11 +6263,15 @@ function madeProps(slot, p, L) {
   }
   slot.appendChild(look);
 }
-/** Keyframe Trim end from 0 to 100 % over a second from the playhead: the line (or every line of a group) draws itself on. */
+/** Keyframe Trim end from 0 to 100 % over a second from the playhead: the line (or every line of a group) draws itself on.
+ *  The second is kept inside the layer's time on stage: with the playhead at (or near) the end, it ends there instead of
+ *  running past it, which would leave the line at 0 %, drawn nowhere, for the whole scene. */
 function drawOn(L) {
   if (!canEdit(L)) return;
-  const t0 = tl.t, p = L.art;
-  putKey(L, 'trimEnd', t0, 0); putKey(L, 'trimEnd', t0 + 1, 100);
+  const p = L.art, it = L.item;
+  const a = Math.max(0, rawIn(it)), b = Math.max(a, it.out > 0 ? +it.out : tl.cur.end);
+  const len = Math.min(1, b - a) || 1, t0 = Math.min(Math.max(tl.t, a), b - len);
+  putKey(L, 'trimEnd', t0, 0); putKey(L, 'trimEnd', t0 + len, 100);
   if (!isAnimated(p, 'trimStart')) delete p.trimStart;
   propChanged(L, { keys: true }); renderArtProps();
   toast('Trim end keyframed from 0 to 100 % over a second: play or scrub to see it draw on. Drag the keyframes to change the timing.');
@@ -6716,8 +6835,9 @@ function openComposition(c, standIn = false) {
   document.title = standIn ? 'PuppetMaster' : `${c.name} – PuppetMaster`;
   if (!standIn) remember('recent', [c.id, ...(settings.recent || []).filter((id) => id !== c.id)].slice(0, 6));
   renderShowPath();
+  resetHistory();
 }
-/** A show from the server, ready to open: the one already loaded if it is (it may be newer than its file), else cleaned and added. */
+/** A show from the server, ready to open:the one already loaded if it is (it may be newer than its file), else cleaned and added. */
 function adoptShow(x) {
   const have = compositions.find((c) => c.id === x.comp.id);
   if (have) { showPaths.set(have, x.path); return have; }
@@ -6853,6 +6973,7 @@ function download(data, file) {
 }
 const showHere = () => showFolder(showPaths.get(comp) || ''); // (new shows go in the folder of the one open)
 $('#btn-comp-menu').onclick = (e) => menuAt(e.currentTarget, [
+  { label: 'New', icon: 'new', run: newShow },
   { label: 'Open…', icon: 'open', run: openShow },
   { label: 'Save as…', icon: 'saveAs', run: saveShowAs },
   { label: 'Close', icon: 'close', run: showStart }, // (it stays saved: a change not written yet still is, as it is one of the shows)
@@ -6860,7 +6981,6 @@ $('#btn-comp-menu').onclick = (e) => menuAt(e.currentTarget, [
   { label: 'Recent', icon: 'recent', sub: (settings.recent || []).map((id) => compositions.find((c) => c.id === id)).filter(Boolean).slice(0, 8)
     .map((c) => ({ label: (c === comp ? '✓ ' : '\u2003') + c.name + (showFolder(showPaths.get(c) || '') ? `  — ${showFolder(showPaths.get(c))}` : ''), current: c === comp, run: () => openComposition(c) })) },
   null,
-  { label: 'New composition', icon: 'new', run: newShow },
   { label: 'Duplicate this composition', icon: 'duplicate', run: () => {
     const c = { ...structuredClone(comp), id: uid(), name: comp.name + ' (copy)', created: Date.now() };
     showPaths.set(c, freeShowPath(showHere(), c.name));
@@ -7202,7 +7322,9 @@ $('#btn-insert-menu').onclick = inScene((e) => menuAt(e.currentTarget, [
 ]));
 // ---- the toolbar: its icons, the tools, insert ----
 for (const b of $$('#toolbar [data-icon]')) b.innerHTML = MENU_ICONS[b.dataset.icon] || '';
-$('#tool-select').onclick = () => penTool(false);
+$('#tool-select').onclick = () => { penTool(false); setHand(false); setDirect(false); };
+$('#tool-direct').onclick = () => setDirect(true);
+$('#tool-hand').onclick = () => setHand(!document.body.classList.contains('hand-on'));
 $('#tb-text').onclick = inScene(() => addMade('text'));
 $('#tb-shape').onclick = inScene((e) => menuAt(e.currentTarget, shapeItems()));
 $('#tb-chart').onclick = inScene((e) => menuAt(e.currentTarget, chartItems()));
@@ -7216,6 +7338,7 @@ syncActors();
 layoutActors();
 for (const a of actors.values()) a.goHome();
 selectScene(comp.scenes.find((s) => s.id === settings.scene) || comp.scenes[0] || null);
+resetHistory(); // (the show open at load: its first change can be undone too)
 
 saveStatus.textContent = showsUnloaded ? 'Your shows didn\'t load from the server: reload the page (nothing here is saved)' : store.online ? 'All changes saved' : 'Server offline: saving in this browser';
 refreshCache();
@@ -7498,3 +7621,120 @@ function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
 // this file, and a focus during that wait used to reach freshenShow before `running` and `pen` existed (a ReferenceError).
 document.addEventListener('visibilitychange', () => { if (!document.hidden) freshenShow(); });
 window.addEventListener('focus', () => freshenShow());
+
+// ---- preview zoom and pan ----
+// The stage is laid out at zoom × the size that fits the panel (so it stays sharp and its own pixels stay true for dragging and
+// drawing), centred, then moved by the pan. Presenting always shows it fitted (builder.css). The wheel or a pinch zooms about
+// the pointer; Shift + wheel, a sideways swipe, the Hand tool (H), Space + drag or the middle button pans.
+const pv = { z: 1, x: 0, y: 0, space: false, over: false, drag: null };
+const PV_MIN = 0.25, PV_MAX = 8;
+const pvZoomSel = $('#pv-zoom-sel');
+/** The stage's size at zoom 1 (fitted in the frame), and the frame's. */
+function pvSizes() {
+  const fw = stageFrame.clientWidth, fh = stageFrame.clientHeight, w = Math.min(fw, fh * 16 / 9);
+  return { fw, fh, w, h: w * 9 / 16 };
+}
+function pvApply() {
+  const { fw, fh, w, h } = pvSizes();
+  const mx = Math.max(0, (w * pv.z - fw) / 2), my = Math.max(0, (h * pv.z - fh) / 2); // (no further than an edge of the stage reaching the frame's edge)
+  pv.x = Math.min(mx, Math.max(-mx, pv.x)); pv.y = Math.min(my, Math.max(-my, pv.y));
+  stageFrame.style.setProperty('--zoom', pv.z);
+  stageFrame.style.setProperty('--pan-x', pv.x.toFixed(1) + 'px');
+  stageFrame.style.setProperty('--pan-y', pv.y.toFixed(1) + 'px');
+  const val = String(+pv.z.toFixed(3));
+  let opt = [...pvZoomSel.options].find((o) => o.value === val);
+  $$('option.pv-custom', pvZoomSel).forEach((o) => { if (o !== opt) o.remove(); });
+  if (!opt) { opt = new Option(`${Math.round(pv.z * 100)}%`, val); opt.className = 'pv-custom'; pvZoomSel.add(opt); }
+  pvZoomSel.value = val;
+}
+/** Zoom to z, keeping the point at (cx, cy) on screen (default: the frame's centre) where it is. */
+function pvZoom(z, cx, cy) {
+  z = Math.min(PV_MAX, Math.max(PV_MIN, z));
+  const r = stageFrame.getBoundingClientRect();
+  const dx = (cx ?? r.left + r.width / 2) - (r.left + r.width / 2), dy = (cy ?? r.top + r.height / 2) - (r.top + r.height / 2);
+  pv.x = dx - (dx - pv.x) * z / pv.z; pv.y = dy - (dy - pv.y) * z / pv.z;
+  pv.z = z;
+  pvApply();
+}
+const pvStep = (dir) => { const steps = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8]; return dir > 0 ? steps.find((s) => s > pv.z + 1e-3) ?? PV_MAX : [...steps].reverse().find((s) => s < pv.z - 1e-3) ?? PV_MIN; };
+const pvFit = () => { pv.x = pv.y = 0; pvZoom(1); };
+$('#pv-zoom-in').onclick = () => pvZoom(pvStep(1));
+$('#pv-zoom-out').onclick = () => pvZoom(pvStep(-1));
+pvZoomSel.onchange = () => { if (+pvZoomSel.value === 1) pvFit(); else pvZoom(+pvZoomSel.value); pvZoomSel.blur(); }; // (blurred: so H, V and the other keys work again)
+const pvLive = () => !document.body.classList.contains('presenting');
+stageFrame.addEventListener('wheel', (e) => {
+  if (!pvLive()) return;
+  e.preventDefault();
+  const k = e.deltaMode === 1 ? 16 : 1;
+  if (e.shiftKey || (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaX) > Math.abs(e.deltaY))) { // Shift + wheel, or a sideways swipe: pan
+    pv.x -= (e.deltaX || e.deltaY) * k; if (!e.shiftKey) pv.y -= e.deltaY * k;
+    pvApply();
+    return;
+  }
+  const d = Math.max(-50, Math.min(50, e.deltaY * k)); // the wheel (and a pinch, which comes as a wheel with ctrlKey): zoom about the pointer
+  pvZoom(pv.z * Math.exp(-d * 0.006), e.clientX, e.clientY);
+}, { passive: false });
+stageFrame.addEventListener('pointerenter', () => { pv.over = true; });
+stageFrame.addEventListener('pointerleave', () => { pv.over = false; });
+const handOn = () => document.body.classList.contains('hand-on');
+const pvReady = (on) => { pv.space = on; stageFrame.classList.toggle('pan-ready', on && pvLive()); }; // (Space held; the Hand tool's cursor comes from body.hand-on)
+/** The Hand tool (H): dragging the preview pans it, and nothing on the stage is picked or moved. V or the Select tool ends it. */
+function setHand(on) {
+  if (on && pen) penTool(false);
+  if (on) document.body.classList.remove('direct-on');
+  document.body.classList.toggle('hand-on', on);
+  penShown();
+  pvReady(pv.space);
+}
+document.addEventListener('keydown', (e) => {
+  if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || !pvLive()) return;
+  const k = e.key.toLowerCase();
+  if (k === 'h') { e.preventDefault(); setHand(true); }
+  else if (k === 'a' && !e.shiftKey) { e.preventDefault(); setDirect(true); }
+  else if (k === 'v' && (handOn() || directOn())) { e.preventDefault(); setHand(false); setDirect(false); }
+});
+document.addEventListener('keydown', (e) => { // Space over the preview: the hand (before the timeline's Space, which would play)
+  if (e.key !== ' ' || !pv.over || !pvLive() || typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (!e.repeat) pvReady(true);
+}, true);
+document.addEventListener('keyup', (e) => { if (e.key === ' ' && pv.space) pvReady(false); }, true);
+window.addEventListener('blur', () => pvReady(false));
+stageFrame.addEventListener('pointerdown', (e) => {
+  if (!pvLive() || !(e.button === 1 || (e.button === 0 && (pv.space || handOn())))) return;
+  e.preventDefault(); e.stopPropagation();
+  pv.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, px: pv.x, py: pv.y };
+  try { stageFrame.setPointerCapture(e.pointerId); } catch { /* (no such pointer) */ }
+  stageFrame.classList.add('panning');
+}, true);
+stageFrame.addEventListener('pointermove', (e) => {
+  if (pv.drag?.id !== e.pointerId) return;
+  pv.x = pv.drag.px + e.clientX - pv.drag.x; pv.y = pv.drag.py + e.clientY - pv.drag.y;
+  pvApply();
+});
+const pvEnd = (e) => { if (pv.drag?.id !== e.pointerId) return; pv.drag = null; stageFrame.classList.remove('panning'); };
+stageFrame.addEventListener('pointerup', pvEnd);
+stageFrame.addEventListener('pointercancel', pvEnd);
+stageFrame.addEventListener('click', (e) => { if (pvLive() && (pv.space || handOn())) { e.stopImmediatePropagation(); e.preventDefault(); } }, true); // (a pan isn't a click on the stage)
+stageFrame.addEventListener('dblclick', (e) => { if (pvLive() && (pv.space || handOn())) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+stageFrame.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); }); // (no middle-click paste or autoscroll)
+stageFrame.addEventListener('mousedown', (e) => { if (e.button === 1 && pvLive()) e.preventDefault(); }, true); // (no autoscroll)
+new ResizeObserver(() => pvApply()).observe(stageFrame);
+pvApply();
+
+// ---- Direct selection (A): like Illustrator's white arrow. A click on a line or shape opens its points (Edit points) at once;
+// while editing, a click on another one moves to its points, on empty stage ends it. Anything else is picked and moved as with Select.
+function directOn() { return document.body.classList.contains('direct-on'); }
+function setDirect(on) {
+  if (on) { if (penActive()) penTool(false); document.body.classList.remove('hand-on'); pvReady(pv.space); }
+  else if (directOn() && pen?.mode === 'edit') endEditPoints();
+  document.body.classList.toggle('direct-on', on);
+  penShown();
+}
+/** Direct selection on a hit: a line or shape (that may be changed) opens its points. False: not one, so it is picked as with Select. */
+function directEdit(hit) {
+  const p = hit?.art && artShown?.art?.find((q) => q.id === hit.art);
+  if (!['path', 'vector'].includes(p?.type)) return false;
+  if (!(pen?.mode === 'edit' && pen.id === p.id)) editPoints(p.id);
+  return true;
+}
