@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "nova",
+  "name": "Nova",
+  "rig": "cutout",
+  "about": "astronaut",
+  "description": "A cheerful astronaut in a white space suit with orange trim, a chest control panel, a big backpack and a round glass bubble helmet. Brave, curious and always a little out of breath with excitement.",
+  "author": "PuppetMaster",
+  "license": "CC0-1.0",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 0.85,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Bright, clear and enthusiastic; steady like a radio call when serious."
+    }
+  }
+}

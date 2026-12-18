@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "ada",
+  "name": "Ada",
+  "rig": "cutout",
+  "about": "mad scientist",
+  "description": "Dr. Ada Volt: a brilliant, slightly frazzled scientist with a huge cloud of hair, brass goggles pushed up on her forehead, round glasses and a white lab coat with pens in the pocket. Excitable, fast-talking, full of ideas.",
+  "author": "PuppetMaster",
+  "license": "CC0-1.0",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 0.85,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Quick and excitable, crisp and clear; rising when she has an idea."
+    }
+  }
+}

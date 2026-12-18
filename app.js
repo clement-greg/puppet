@@ -725,14 +725,26 @@ async function fetchShows() {
   return r.json();
 }
 let compositions = null;
+// the server answered but the shows didn't come (it is restarting, say): no show is written from this page until it is reloaded,
+// so a stand-in (this browser's copy, or a new first show) can never land on the server next to the real ones
+let showsUnloaded = false, trashedShows = new Set();
 if (store.online) {
-  try { compositions = (await fetchShows()).shows.map((x) => { showPaths.set(x.comp, x.path); showStamp.set(x.comp, x.modified); return x.comp; }); } catch (e) { console.warn('[shows] not loaded from the server:', e.message); }
+  for (let i = 0; i < 12 && !compositions; i++) { // (a restart takes a second or two)
+    try { const got = await fetchShows(); trashedShows = new Set(got.trashed || []); compositions = got.shows.map((x) => { showPaths.set(x.comp, x.path); showStamp.set(x.comp, x.modified); return x.comp; }); }
+    catch (e) { if (i === 11) { console.warn('[shows] not loaded from the server:', e.message); showsUnloaded = true; } else await new Promise((r) => setTimeout(r, 500)); }
+  }
 }
 let browserCopy = null;
+// the ids of every show this browser has seen on the server (kept, never trimmed): one of those missing from the server was deleted there, not lost
+const LOCAL_SEEN = 'puppetmaster.showsSeen';
+function readSeen() { try { const v = JSON.parse(localStorage.getItem(LOCAL_SEEN)); return Array.isArray(v) ? v : []; } catch { return []; } }
+function markSeen(ids) { const all = new Set(readSeen()); const n = all.size; for (const id of ids) if (id) all.add(id); if (all.size !== n) try { localStorage.setItem(LOCAL_SEEN, JSON.stringify([...all])); } catch { /* full */ } }
 try { browserCopy = JSON.parse(localStorage.getItem(LOCAL_SHOWS)); } catch { /* none */ }
-if (!compositions) compositions = browserCopy; // the server is away: this browser's copy
-else if (Array.isArray(browserCopy)) { // shows this browser has that the server doesn't (saved while it was away, or lost there): they come back, and get files
-  const back = browserCopy.filter((c) => c && c.id && Array.isArray(c.scenes) && !compositions.some((x) => x.id === c.id));
+if (!compositions) compositions = browserCopy; // the server is away (or didn't send the shows): this browser's copy
+else if (Array.isArray(browserCopy) && !showsUnloaded) { // shows this browser has that the server never had (made while it was away): they come back, and get files
+  // not one the server has had (seen here before) or has in its trash: that was deleted, or moved by another page
+  const seen = new Set(readSeen());
+  const back = browserCopy.filter((c) => c && c.id && Array.isArray(c.scenes) && !compositions.some((x) => x.id === c.id) && !seen.has(c.id) && !trashedShows.has(c.id));
   if (back.length) { compositions.push(...back); console.info(`[shows] ${back.length} show(s) only in this browser, saved to the server now:`, back.map((c) => c.name)); }
 }
 if (!Array.isArray(compositions)) compositions = [];
@@ -747,6 +759,7 @@ if (!compositions.length) {
 comp = compositions.find((c) => c.id === settings.composition) || compositions[0];
 for (const c of compositions) { c.cast ||= []; c.scenes ||= []; c.tracks ||= []; migrateScenes(c); cleanComposition(c); clipComposition(c); }
 for (const c of compositions) if (showPaths.get(c)) showSaved.set(c, showKey(c)); // (as its file has it: written again only once it changes here)
+markSeen(compositions.filter((c) => showPaths.get(c)).map((c) => c.id));
 if (compositions.some((c) => !showPaths.get(c))) setTimeout(() => save(), 0); // (a first show, or shows from this browser's copy: they get files)
 
 const saveStatus = $('#save-status');
@@ -763,6 +776,7 @@ function save() {
 /** Write every show whose file is out of date, each to its path (a renamed or moved show moves its file). */
 async function writeShows(keepalive = false) {
   if (!store.online) { saveStatus.textContent = 'Saved in this browser (server offline)'; return; }
+  if (showsUnloaded) { saveStatus.textContent = 'Your shows didn\'t load from the server: reload the page (nothing here is saved)'; return; }
   let ok = true;
   for (const c of compositions) {
     const key = showKey(c);
@@ -781,7 +795,7 @@ async function writeShows(keepalive = false) {
       }
       if (!r.ok) throw new Error('the server said ' + r.status);
       const got = await r.json().catch(() => ({}));
-      showSaved.set(c, key); overwriteOk.delete(c); if (got.modified) showStamp.set(c, got.modified);
+      showSaved.set(c, key); overwriteOk.delete(c); if (got.modified) showStamp.set(c, got.modified); markSeen([c.id]);
     } catch (e) { ok = false; console.warn(`[shows] "${p}" not saved:`, e.message); }
   }
   saveFailed = !ok;
@@ -5470,7 +5484,7 @@ layoutActors();
 for (const a of actors.values()) a.goHome();
 selectScene(comp.scenes.find((s) => s.id === settings.scene) || comp.scenes[0] || null);
 
-saveStatus.textContent = store.online ? 'All changes saved' : 'Server offline: saving in this browser';
+saveStatus.textContent = showsUnloaded ? 'Your shows didn\'t load from the server: reload the page (nothing here is saved)' : store.online ? 'All changes saved' : 'Server offline: saving in this browser';
 refreshCache();
 loadArt().then(convertAllBackgrounds);
 loadSounds();

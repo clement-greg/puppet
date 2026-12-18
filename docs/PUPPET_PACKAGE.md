@@ -111,7 +111,8 @@ The drawing is one SVG. The app finds its parts **by id**, and turns them about 
   │       └─ #hand-l                         turns at the wrist
   │           ├─ #hand-l-open                shown at rest
   │           ├─ #hand-l-fist   style="display:none"   (optional) for fist shakes
-  │           └─ #hand-l-point  style="display:none"   (optional) a pointing finger, along the forearm
+  │           ├─ #hand-l-point  style="display:none"   (optional) a pointing finger, along the forearm
+  │           └─ #hand-l-bird   style="display:none"   (optional) the middle finger raised, along the forearm, for [flipOff]
   ├─ #arm-r  … the same, with -r
   └─ #head  data-pivot="neck"                nods, tilts and bobs about the neck
       ├─ (the head's shapes: hair, ears, nose…)
@@ -137,6 +138,7 @@ An arm is three nested groups that each turn about one point: **the whole arm** 
 - If the arm isn't drawn in its resting pose, give `data-rest="a b"` on `#arm-?`: the upper arm's angle and the elbow bend for rest (Bill: `data-rest="105 -4"`).
 - **Joints:** end the upper arm and start the forearm with round caps (or a circle) centred on the elbow, overlapping, so the joint looks whole at any bend. The same at the shoulder (tuck the top of the arm under the torso or a sleeve) and the wrist.
 - **Pointing hand:** the finger points along the forearm, away from the elbow (with the arm out sideways, it points away from the body).
+- **Middle-finger hand** (`#hand-?-bird`, optional): like the pointing hand, but the finger raised is the middle one, coming out of the middle of the knuckles with a curled finger either side. `[flipOff]` and `[flipOffLeft]` use it; without it they show the pointing hand.
 - Advanced (see Bill): `data-behind-below="a"` with an `#arm-?-front` part puts the forearm and hand behind `#torso` while the arm hangs lower than angle a; `data-trim-below="a"` shows the arm's `.rest-trim` parts only then.
 
 ### Legs and feet

@@ -11,6 +11,7 @@
 // GET  /api/voices     → voices available to the key (for the picker): [{ id, name, category, preview, gender, age, accent, useCase, description }]
 // GET  /api/voice-library?search=&gender=&page= → { voices, hasMore }: ElevenLabs' shared library    POST /api/voices/add { ownerId, voiceId, name } adds one to the account
 // GET  /api/shows      → { shows: [{ path, comp, modified }], folders: ['Christmas', 'Christmas/2026', …] }: the compositions, one file each in data/shows/
+//                          and trashed: the ids of the shows in data/shows/.trash
 // PUT  /api/shows?path=Folder/Name[&overwrite=1][&base=<modified>] (a composition) saves it there (moving it if it was elsewhere; 409 { exists } if another show is;
 //      409 { stale, modified } if its file was saved since base, by another page)
 // DELETE /api/shows?path= moves one to data/shows/.trash    POST /api/shows/folder { path } makes a folder
@@ -480,7 +481,19 @@ function scanShows() {
     }
   };
   walk(SHOWS_DIR, '');
-  return { shows, folders };
+  return { shows, folders, trashed: trashedIds() };
+}
+/** The ids of the shows in the trash: a page doesn't bring one of those back from its browser's copy. */
+const trashSeen = new Map(); // file name → id (the files never change once there)
+function trashedIds() {
+  let names = [];
+  try { names = fs.readdirSync(SHOWS_TRASH).filter((n) => n.toLowerCase().endsWith('.json')); } catch { return []; }
+  const ids = new Set();
+  for (const n of names) {
+    if (!trashSeen.has(n)) { let id = null; try { id = JSON.parse(fs.readFileSync(path.join(SHOWS_TRASH, n), 'utf8'))?.id ?? null; } catch { /* not a show */ } trashSeen.set(n, id); }
+    if (trashSeen.get(n)) ids.add(trashSeen.get(n));
+  }
+  return [...ids];
 }
 const toTrash = (rel) => {
   try { fs.mkdirSync(SHOWS_TRASH, { recursive: true }); fs.renameSync(showFile(rel), path.join(SHOWS_TRASH, `${new Date().toISOString().replace(/[:.]/g, '-')} ${rel.replace(/\//g, ' - ')}.json`)); } catch { /* already gone */ }

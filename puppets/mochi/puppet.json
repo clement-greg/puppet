@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "mochi",
+  "name": "Mochi",
+  "rig": "cutout",
+  "about": "cat in overalls",
+  "description": "A ginger tabby cat in blue overalls and a yellow T-shirt, with big green eyes, whiskers and a stripy tail. Curious, playful and easily distracted.",
+  "author": "PuppetMaster",
+  "license": "CC0-1.0",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 0.85,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Light and playful, a little purr in it; quick and bouncy."
+    }
+  }
+}
