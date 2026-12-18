@@ -394,6 +394,9 @@ body.dock-dragging .panel { pointer-events: none; }
 .tl-bar.audio.cont-l { border-top-left-radius: 0; border-bottom-left-radius: 0; cursor: default; }
 .tl-bar.audio.cont-r { border-top-right-radius: 0; border-bottom-right-radius: 0; cursor: default; }
 .tl-bar.audio.cont-l:not(.cont-r), .tl-bar.audio.cont-r:not(.cont-l) { cursor: default; }
+/* a bar that hangs off the start or the end of the scene: square, dashed where the scene cuts it */
+.tl-bar.cut-l { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 2px dashed rgba(255, 255, 255, .7); }
+.tl-bar.cut-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .tl-name.tl-audio { padding-left: 12px; border-top: 1px dashed #d9d6cf; }
 .tl-track.tl-atrack { border-top: 1px dashed #d9d6cf; background-color: #f6fbf9; }
 .tl-track.tl-atrack.sel { background-color: #fde7d4; }
