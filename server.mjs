@@ -21,6 +21,7 @@
 //   Art is SVG, PNG, JPEG, WebP, GIF or a video (MP4, WebM, MOV): a stage background is just art at the back.
 // POST /api/art/migrate-backgrounds → { "<old background name>": { name, file } }   moves backgrounds/ into art/ (also done at startup)
 // GET  /api/tts/cache  → { entries, bytes, hits, misses, charsSaved }   DELETE clears it
+//      ?list adds lines: [{ key, text, voiceId, modelId, created, bytes }]; DELETE /api/tts/cache/<key> removes one
 // Puppet packages (see puppet-package.mjs and docs/PUPPET_PACKAGE.md): installed puppets are puppets/<id>/{puppet.json, puppet.svg, README.md?, preview.png?}
 // GET  /api/puppets            → [{ id, name, about, rig, defaults, url, … }]
 // POST /api/puppets[?replace=1] (a .puppet zip, or JSON { manifest, svg, readme? }) installs one → { puppet, warnings }; 422 { error, problems, warnings }; 409 { exists }
@@ -148,6 +149,21 @@ function cacheInfo() {
     }
   } catch { /* no cache yet */ }
   return { entries, bytes, ...stats };
+}
+/** Every cached line, newest first, without its audio: what the View → Audio cache list shows. */
+function cacheList() {
+  const out = [];
+  try {
+    for (const f of fs.readdirSync(CACHE_DIR)) {
+      if (!f.endsWith('.json')) continue;
+      const file = path.join(CACHE_DIR, f);
+      const st = fs.statSync(file);
+      let e = {};
+      try { e = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* unreadable: still listed, so it can be deleted */ }
+      out.push({ key: f.slice(0, -5), text: e.text || '', voiceId: e.voiceId || '', modelId: e.modelId || '', created: e.created || st.mtime.toISOString(), bytes: st.size });
+    }
+  } catch { /* no cache yet */ }
+  return out.sort((a, b) => (a.created < b.created ? 1 : -1));
 }
 
 async function synthesize(text, voiceStr, modelStr) {
@@ -930,7 +946,15 @@ const appServer = http.createServer(async (req, res) => {
       console.log(`[art] deleted ${file}`);
       return json(res, 200, { deleted: file });
     }
-    if (pathname === '/api/tts/cache' && req.method === 'GET') return json(res, 200, cacheInfo());
+    if (pathname === '/api/tts/cache' && req.method === 'GET') return json(res, 200, searchParams.has('list') ? { ...cacheInfo(), lines: cacheList() } : cacheInfo());
+    if (pathname.startsWith('/api/tts/cache/') && req.method === 'DELETE') { // one line: the next play makes it again
+      const key = pathname.slice('/api/tts/cache/'.length);
+      if (!/^[0-9a-f]{40}$/.test(key)) return json(res, 400, { error: 'Not a cache key' });
+      cache.delete(key);
+      try { fs.unlinkSync(cacheFile(key)); } catch { return json(res, 404, { error: 'No such cached line' }); }
+      blob.sync(cacheFile(key));
+      return json(res, 200, { deleted: key });
+    }
     if (pathname === '/api/tts/cache' && req.method === 'DELETE') {
       cache.clear();
       let removed = 0;

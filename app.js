@@ -7984,28 +7984,100 @@ async function convertAllBackgrounds() {
   if (n && scene) { editorFlush(); selectScene(comp.scenes.find((x) => x.id === scene.id)); } // (the scenes were replaced by converted copies)
 }
 
-// ---- ElevenLabs audio cache note ----
+// ---- ElevenLabs audio cache: View → Audio cache ----
+// Every line ElevenLabs speaks is kept on the server, so a replay costs no credits. The light box lists the cached lines; delete some
+// (they are made again, and paid for, the next time they play) or all of them.
 const mb = (b) => (!b ? 'empty' : b < 1e6 ? `${Math.max(1, Math.round(b / 1e3))} KB` : `${(b / 1e6).toFixed(1)} MB`);
-let ttsRun = { cached: 0, paid: 0 };
-async function refreshCache() {
-  try {
-    const c = await fetch('/api/tts/cache').then((r) => (r.ok ? r.json() : null));
-    if (c) $('#tts-cache-info').textContent = c.entries ? `Voice cache: ${c.entries} lines, ${mb(c.bytes)}.` : 'Voice cache is empty.';
-  } catch { /* no server */ }
-}
+let ttsRun = { cached: 0, paid: 0, seen: false };
+const ttsLastNote = () => (!ttsRun.seen ? '' : ttsRun.paid ? `Last play: ${ttsRun.paid} characters from ElevenLabs${ttsRun.cached ? `, ${ttsRun.cached} from the cache` : ''}.` : 'Last play: all from the cache, no credits used.');
 function ttsNote(e) {
-  if (e.index === 0) ttsRun = { cached: 0, paid: 0 };
+  if (e.index === 0) ttsRun = { cached: 0, paid: 0, seen: true };
+  ttsRun.seen = true;
   ttsRun[e.cached ? 'cached' : 'paid'] += e.chars;
-  $('#tts-last').textContent = ttsRun.paid ? `Last line: ${ttsRun.paid} characters from ElevenLabs${ttsRun.cached ? `, ${ttsRun.cached} cached` : ''}.` : 'Last line: from the cache, no credits used.';
-  refreshCache();
+  audioCacheBox?.refresh();
 }
-$('#btn-tts-clear').onclick = async (e) => {
-  e.preventDefault();
-  if (!(await ui.confirm('Lines will be made again (and use credits) the next time they play.', { title: 'Delete all cached ElevenLabs audio?', ok: 'Delete', danger: true }))) return;
-  await fetch('/api/tts/cache', { method: 'DELETE' });
-  $('#tts-last').textContent = '';
-  refreshCache();
-};
+let audioCacheBox = null; // the open light box, if any
+const spokenText = (t) => String(t || '').replace(/\[[^\]]*(?:\]|$)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+async function audioCacheDialog() {
+  if (audioCacheBox) return;
+  loadElevenVoices().then(() => audioCacheBox?.draw()); // (for the voices' names)
+  const dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox audio-cache' });
+  dlg.innerHTML = `<h2>Audio cache</h2>
+    <p class="ac-sum lb-msg"></p>
+    <div class="row ac-tools"><input type="search" class="ac-filter" placeholder="Filter by words or voice…" aria-label="Filter cached lines">
+      <label class="ac-only"><input type="checkbox" class="ac-show"> Only lines in this show</label></div>
+    <div class="ac-list" role="table"></div>
+    <div class="row lb-buttons"><button type="button" class="danger" data-a="all">Delete all…</button><span class="grow"></span>
+      <button type="button" class="danger" data-a="sel" disabled>Delete selected</button><button type="button" class="primary" data-a="close">Close</button></div>`;
+  const list = $('.ac-list', dlg), filter = $('.ac-filter', dlg), onlyShow = $('.ac-show', dlg), delSel = $('[data-a="sel"]', dlg);
+  let data = { entries: 0, bytes: 0, lines: [] }, picked = new Set();
+  const inShow = () => {
+    const texts = comp.scenes.flatMap((sc) => (sc.lanes || []).flatMap((l) => [l.text, ...(l.clips || []).filter((c) => c.kind === 'say').map((c) => c.text)])).map(spokenText).filter(Boolean);
+    return (line) => { const t = spokenText(line.text); return !!t && texts.some((x) => x.includes(t)); };
+  };
+  const draw = () => {
+    const used = inShow(), q = filter.value.trim().toLowerCase();
+    const extra = [ttsLastNote(), data.hits || data.misses ? `Since the server started: ${data.hits} lines from the cache (${data.charsSaved} characters not paid for), ${data.misses} made by ElevenLabs.` : ''].filter(Boolean).join('\n');
+    $('.ac-sum', dlg).textContent = (data.entries ? `${data.entries} line${data.entries === 1 ? '' : 's'}, ${mb(data.bytes)}. A cached line replays without using ElevenLabs credits; a deleted one is made again (and paid for) the next time it plays.` : 'The audio cache is empty.') + (extra ? '\n' + extra : '');
+    list.innerHTML = '';
+    let shown = 0;
+    for (const L of data.lines) {
+      const voice = voiceName(L.voiceId) || 'unknown voice', isUsed = used(L);
+      if (onlyShow.checked && !isUsed) continue;
+      if (q && !`${L.text} ${voice}`.toLowerCase().includes(q)) continue;
+      shown++;
+      const row = Object.assign(document.createElement('label'), { className: 'ac-row' });
+      row.setAttribute('role', 'row');
+      const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: picked.has(L.key) });
+      box.onchange = () => { box.checked ? picked.add(L.key) : picked.delete(L.key); sync(); };
+      const when = new Date(L.created);
+      row.append(box,
+        Object.assign(document.createElement('span'), { className: 'ac-text', textContent: L.text || '(no text recorded)', title: L.text }),
+        Object.assign(document.createElement('span'), { className: 'ac-voice', textContent: voice, title: `${voiceName(L.voiceId, true) || L.voiceId}${L.modelId ? ` · ${L.modelId}` : ''}` }),
+        Object.assign(document.createElement('span'), { className: 'ac-when', textContent: isNaN(when) ? '' : when.toLocaleDateString(), title: isNaN(when) ? '' : when.toLocaleString() }),
+        Object.assign(document.createElement('span'), { className: 'ac-size', textContent: mb(L.bytes) }));
+      if (isUsed) row.querySelector('.ac-text').prepend(Object.assign(document.createElement('i'), { className: 'ac-used', textContent: 'in this show' }));
+      list.appendChild(row);
+    }
+    if (!shown) list.appendChild(Object.assign(document.createElement('p'), { className: 'hint ac-none', textContent: data.lines.length ? 'No cached line matches.' : 'Nothing cached yet: lines are kept here the first time they play.' }));
+    sync();
+  };
+  const sync = () => { for (const k of picked) if (!data.lines.some((L) => L.key === k)) picked.delete(k); delSel.disabled = !picked.size; delSel.textContent = picked.size ? `Delete ${picked.size} selected` : 'Delete selected'; };
+  const refresh = async () => {
+    try { const r = await fetch('/api/tts/cache?list'); if (r.ok) data = await r.json(); } catch { /* no server */ }
+    if (audioCacheBox) draw();
+  };
+  filter.oninput = draw;
+  onlyShow.onchange = draw;
+  $('.lb-buttons', dlg).onclick = async (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (a === 'close') dlg.close();
+    if (a === 'sel' && picked.size) {
+      const keys = [...picked];
+      delSel.disabled = true;
+      await Promise.all(keys.map((k) => fetch(`/api/tts/cache/${k}`, { method: 'DELETE' }).catch(() => {})));
+      picked.clear();
+      refresh();
+    }
+    if (a === 'all') {
+      if (!(await ui.confirm('Lines will be made again (and use credits) the next time they play.', { title: 'Delete all cached ElevenLabs audio?', ok: 'Delete', danger: true }))) return;
+      await fetch('/api/tts/cache', { method: 'DELETE' });
+      picked.clear(); ttsRun = { cached: 0, paid: 0, seen: false };
+      refresh();
+    }
+  };
+  dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', () => { dlg.remove(); audioCacheBox = null; });
+  audioCacheBox = { refresh, draw };
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  draw();
+  await refresh();
+  filter.focus();
+}
+$('#btn-view-menu').onclick = (e) => menuAt(e.currentTarget, [
+  { label: 'Audio cache…', icon: 'audio', run: audioCacheDialog },
+]);
 
 // ---- transport and present buttons ----
 $('#btn-play-scene').onclick = () => { editorFlush(); if (scene) run(sceneIndex(), { only: true }); };
@@ -8549,7 +8621,6 @@ selectScene(comp.scenes.find((s) => s.id === settings.scene) || comp.scenes[0] |
 resetHistory(); // (the show open at load: its first change can be undone too)
 
 saveStatus.textContent = showsUnloaded ? 'Your shows didn\'t load from the server: reload the page (nothing here is saved)' : store.online ? 'All changes saved' : 'Server offline: saving in this browser';
-refreshCache();
 if (startAtLoad) showStart();
 loadArt().then(convertAllBackgrounds);
 loadSounds();
