@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "rosa",
+  "name": "Rosa",
+  "rig": "cutout",
+  "about": "pirate captain",
+  "description": "Captain Rosa: a bold pirate captain with curly hair, a tricorn hat, a red coat with gold trim, a gold hoop earring and tall boots. Loud, fearless and always up for an adventure.",
+  "author": "PuppetMaster",
+  "license": "CC0-1.0",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 0.85,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Bold and brassy, a hearty laugh; quick when excited."
+    }
+  }
+}

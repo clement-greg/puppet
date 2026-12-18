@@ -153,7 +153,7 @@ export function checkSvg(text, rig = 'cutout') {
     if (!has(`hand-${s}`)) warnings.push(`No #hand-${s}: that hand can't turn.`);
     else if (has(`forearm-${s}`) && !inside(`hand-${s}`, `forearm-${s}`)) problems.push(`#hand-${s} must be inside #forearm-${s}.`);
     if (has(`hand-${s}`) && !['open', 'fist', 'point'].some((k) => has(`hand-${s}-${k}`))) warnings.push(`#hand-${s} has no #hand-${s}-fist or #hand-${s}-point: it keeps the same shape when it points or makes a fist.`);
-    for (const k of ['fist', 'point']) if (has(`hand-${s}-${k}`) && !hidden(`hand-${s}-${k}`)) problems.push(`#hand-${s}-${k} must start hidden (display="none"): only the open hand shows at rest.`);
+    for (const k of ['fist', 'point', 'bird']) if (has(`hand-${s}-${k}`) && !hidden(`hand-${s}-${k}`)) problems.push(`#hand-${s}-${k} must start hidden (display="none"): only the open hand shows at rest.`);
     if (!has(`foot-${s}`)) warnings.push(`No #foot-${s}: that foot can't tap or point its toe.`);
     else { point(`foot-${s}`, 'data-pivot'); if (has(`leg-${s}`) && !inside(`foot-${s}`, `leg-${s}`)) problems.push(`#foot-${s} must be inside #leg-${s}.`); }
     if (!has(`eye-${s}`)) warnings.push(`No #eye-${s}: it can't blink, look around or open wide.`);

@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "basil",
+  "name": "Basil",
+  "rig": "cutout",
+  "about": "jolly chef",
+  "description": "Chef Basil: a round, jolly chef in a tall white toque and a double-breasted jacket, with a red neckerchief, a magnificent curly moustache and checked trousers. Loves food, loves people, waves his hands when he talks.",
+  "author": "PuppetMaster",
+  "license": "CC0-1.0",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 0.85,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Rich, round and jolly; expressive, with big rolling enthusiasm."
+    }
+  }
+}

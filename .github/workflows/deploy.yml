@@ -1,0 +1,35 @@
+name: Build and Deploy to Azure
+
+# A merged pull request lands as a push to main, so this runs whenever one completes.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      # The app has no npm dependencies or build step: check the server parses, then ship it.
+      - name: Check server syntax
+        run: node --check server.mjs
+
+      # git archive packs only tracked files, so .env, caches and local shows never ship.
+      - name: Create deployment zip
+        run: git archive --format=zip -o deploy.zip HEAD
+
+      - name: Deploy to Azure Web App
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: puppetmaster-gbc
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: deploy.zip

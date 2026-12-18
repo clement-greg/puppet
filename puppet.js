@@ -1287,7 +1287,7 @@
         // a gesture moving this limb wins; otherwise a dragged joint, then a held pose, then rest
         const tgt = gp[L.name] ? { ...L.rest, ...(L.override || held[L.name]), ...gp[L.name] }
           : L.override || { ...L.rest, ...held[L.name] };
-        // hand shape: open | fist | point  (pose.hand = { armR: 'point' }; pose.fist = { armR: true } still works)
+        // hand shape: open | fist | point | bird  (pose.hand = { armR: 'point' }; pose.fist = { armR: true } still works)
         if (L.shapes) {
           const pick = (p) => p?.hand?.[L.name] || (p?.fist?.[L.name] ? 'fist' : null);
           let want = (L.override && L.override.hand) || pick(gp) || pick(held) || 'open';
@@ -1505,9 +1505,9 @@
           const trim = parseFloat(g.getAttribute('data-trim-below'));
           if (Number.isFinite(trim)) L.trim = { below: trim, on: null, els: [...g.querySelectorAll('.rest-trim')].map((el) => ({ el, clip: el.getAttribute('clip-path') })) };
           if (L.front && $('torso') && Number.isFinite(behind)) Object.assign(L, { behindBelow: behind, torso: $('torso'), frontParent: L.front.parentNode, frontNext: L.front.nextSibling, isBack: false });
-          // extra hand shapes, if the art has them (hand-l-fist, hand-l-point)
-          const shapes = { open: $(`hand-${k}-open`), fist: $(`hand-${k}-fist`), point: $(`hand-${k}-point`) };
-          if (shapes.fist || shapes.point) L.shapes = shapes; // no 'bird' drawn: it shows 'point'
+          // extra hand shapes, if the art has them (hand-l-fist, hand-l-point, hand-l-bird: the middle finger)
+          const shapes = { open: $(`hand-${k}-open`), fist: $(`hand-${k}-fist`), point: $(`hand-${k}-point`), bird: $(`hand-${k}-bird`) };
+          if (shapes.fist || shapes.point || shapes.bird) L.shapes = shapes; // no 'bird' drawn: it shows 'point'
         } else {
           const foot = $('foot-' + k);
           Object.assign(L, { foot, heel: pt(foot, 'data-pivot') });

@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "wendel",
+  "name": "Wendel",
+  "rig": "cutout",
+  "about": "old wizard",
+  "description": "A kindly old wizard in a starry purple robe and a tall floppy hat, with a long white beard and bushy brows. Absent-minded, warm, fond of a long story.",
+  "author": "PuppetMaster",
+  "license": "CC0-1.0",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 0.85,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Old, warm and a little creaky; slow, with twinkly pauses."
+    }
+  }
+}

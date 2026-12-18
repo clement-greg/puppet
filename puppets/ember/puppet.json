@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "ember",
+  "name": "Ember",
+  "rig": "cutout",
+  "about": "little dragon",
+  "description": "A small, round green dragon with stubby wings, cream horns, orange spikes and a pointy tail. Means well, sneezes sparks, very proud of being a dragon.",
+  "author": "PuppetMaster",
+  "license": "CC0-1.0",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 0.85,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Young and eager, a bit gravelly; big and dramatic when showing off."
+    }
+  }
+}
