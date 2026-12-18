@@ -23,7 +23,7 @@ A **show** is a cast of puppets, scenes in order and audio tracks. It is saved a
 - **Shapes and lines** (add_art shape / path): a shape (rect, round, ellipse, triangle, star, heart, arrow, bubble), or a line through points on the stage (curved with in / out handles, dashed, with arrow ends) that can draw itself on (draw_on: seconds).
 - **Changing what is there** (update_layer): any puppet or art layer's place, size, rotation, opacity, transitions, blend mode, **effects** (shadow, glow, blur, silhouette, toon… get_catalog looks.effects), lock, order in the stack, and art's own look. **Keyframes** (set_keyframes) animate any of those over the scene, e.g. a puppet's pos from { t: 0, x: 0.2, y: 0.6 } to { t: 2, x: 0.8, y: 0.6 }, or a text's reveal 0 → 100 to type it out.
 - **Scene extras** (update_scene): stage looks over the whole stage (film, tv, rays), click stops where the scene waits for the presenter; duplicate_scene copies a scene.
-- **Music** (add_track): a sound from the library (upload_asset kind "sound") under a run of scenes (from / to, default the whole show); it loops, fades in and out, and dips under dialogue.
+- **Music** (add_track): a sound from the library (upload_asset kind "sound") under a run of scenes (from / to, default the whole show; start / end: seconds into the first / last scene); it loops, fades in and out, and dips under dialogue.
 
 ## Actions
 ${catalog.syntax}

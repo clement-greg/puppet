@@ -747,7 +747,7 @@ export function createShows(api) {
   // ---- audio tracks: music or sound under a run of scenes ------------------------------------------------------------------
 
   /** A track plays a sound file from the start of scene `from` to the end of scene `to` (the editor's "+ Track"). */
-  async function addTrack(comp, { file, name, from, to, volume, loop, fadeIn, fadeOut, duck }) {
+  async function addTrack(comp, { file, name, from, to, start, end, volume, loop, fadeIn, fadeOut, duck }) {
     if (!comp.scenes.length) fail('The show has no scenes yet: add_scene first.');
     const { data: lib } = await api('/api/audio');
     const f = lib.find((a) => a.file === file) || lib.find((a) => a.name.toLowerCase() === String(file).toLowerCase());
@@ -760,8 +760,11 @@ export function createShows(api) {
       volume: r2(num(volume, 0, 100) ?? 60) / 100, loop: loop ?? true,
       fadeIn: r2(num(fadeIn, 0, 30) ?? 1), fadeOut: r2(num(fadeOut, 0, 30) ?? 2), duck: duck ?? true,
     };
+    if (start != null && num(start, 0, 3600) > 0) t.start = r2(num(start, 0, 3600));
+    if (end != null && num(end, 0, 3600) > 0) t.end = r2(num(end, 0, 3600));
+    if (a === b && t.start != null && t.end != null && t.end <= t.start) fail('end is before start (they are both in the same scene).');
     (comp.tracks ||= []).push(t);
-    return { track: t.id, name: t.name, file: t.file, scenes: `${a.name} to ${b.name}`, volume: Math.round(t.volume * 100), loop: t.loop, duck: t.duck };
+    return { track: t.id, name: t.name, file: t.file, scenes: `${a.name} to ${b.name}`, ...(t.start ? { start: t.start } : {}), ...(t.end ? { end: t.end } : {}), volume: Math.round(t.volume * 100), loop: t.loop, duck: t.duck };
   }
 
   /** Change a track: name, file, from / to, volume, loop, fades, ducking. */

@@ -535,10 +535,11 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'add_track',
-      description: 'Add music or a sound under a run of scenes: a sound from the library (list_library; upload_asset kind "sound" adds one). It starts with scene from and plays until scene to ends (default: the whole show), looping unless loop: false, and dips under dialogue unless duck: false.',
+      description: 'Add music or a sound under a run of scenes: a sound from the library (list_library; upload_asset kind "sound" adds one). It starts with scene from (start: that many seconds into it) and plays until scene to ends (end: stops that many seconds into it) (default: the whole show), looping unless loop: false, and dips under dialogue unless duck: false.',
       inputSchema: obj({
         show: SHOW, file: str('A sound library file (list_library).'), name: str('What to call the track.'),
         from: { type: ['string', 'integer'], description: 'The scene it starts with (default the first).' }, to: { type: ['string', 'integer'], description: 'The scene it ends with (default the last).' },
+        start: numb('Seconds into its first scene when it starts (default 0).'), end: numb('Seconds into its last scene when it stops (default: when that scene is over).'),
         volume: numb('0-100 (default 60).'), loop: { type: 'boolean', description: 'Loop it (default true).' },
         fadeIn: numb('Seconds (default 1).'), fadeOut: numb('Seconds (default 2).'), duck: { type: 'boolean', description: 'Turn it down while puppets talk (default true).' },
       }, ['show', 'file']),
