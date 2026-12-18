@@ -581,7 +581,7 @@ export function createScriptEditor(el, { catalog, placeholder = '' }) {
 }
 
 /** Tabs of draggable action chips. groups: [{ id, label, items(state) → [raw…], spotPicker? }] */
-export function createActionPalette(box, { catalog, groups, onInsert, spots, spotIcons, initial = {} , onState }) {
+export function createActionPalette(box, { catalog, groups, onInsert, onPreview, spots, spotIcons, initial = {} , onState }) { // onPreview(raw): ▶ beside each chip plays it
   const doc = box.ownerDocument;
   const state = { tab: groups.some((g) => g.id === initial.tab) ? initial.tab : groups[0].id, spot: initial.spot || 'center' };
   box.classList.add('palette');
@@ -624,7 +624,14 @@ export function createActionPalette(box, { catalog, groups, onInsert, spots, spo
         // no preventDefault on mousedown here: it would stop the browser starting a drag (the editor remembers its cursor anyway)
         chip.onclick = () => onInsert(raw);
         chip.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onInsert(raw); } };
-        wrap.appendChild(chip);
+        if (!onPreview) { wrap.appendChild(chip); continue; }
+        const item = doc.createElement('span'); item.className = 'palette-item';
+        const play = doc.createElement('button');
+        play.type = 'button'; play.className = 'palette-try'; play.textContent = '▶';
+        play.title = `Preview ${raw} on the selected puppet (not added to the script)`;
+        play.onclick = () => onPreview(raw);
+        item.append(chip, play);
+        wrap.appendChild(item);
       }
       body.appendChild(wrap);
     }

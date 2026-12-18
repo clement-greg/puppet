@@ -1,4 +1,4 @@
-// Edgar's local server: serves the puppet page and proxies ElevenLabs TTS so the
+// PuppetMaster's local server: serves the puppet page and proxies ElevenLabs TTS so the
 // API key never reaches the browser.
 //
 //   node --watch server.mjs    (reads ./.env — see .env.example; --watch restarts it when server.mjs changes)
@@ -10,6 +10,10 @@
 // GET  /api/tts/status → { configured, voiceId, modelId }
 // GET  /api/voices     → voices available to the key (for the picker): [{ id, name, category, preview, gender, age, accent, useCase, description }]
 // GET  /api/voice-library?search=&gender=&page= → { voices, hasMore }: ElevenLabs' shared library    POST /api/voices/add { ownerId, voiceId, name } adds one to the account
+// GET  /api/shows      → { shows: [{ path, comp, modified }], folders: ['Christmas', 'Christmas/2026', …] }: the compositions, one file each in data/shows/
+// PUT  /api/shows?path=Folder/Name[&overwrite=1][&base=<modified>] (a composition) saves it there (moving it if it was elsewhere; 409 { exists } if another show is;
+//      409 { stale, modified } if its file was saved since base, by another page)
+// DELETE /api/shows?path= moves one to data/shows/.trash    POST /api/shows/folder { path } makes a folder
 // GET  /api/store      → { settings, scripts, customVoices }   PUT / PATCH (merge keys) / DELETE /api/store/<key>  (files in data/)
 // GET  /api/audio       → [{ name, file, url }]         POST (raw sound file body, ?name=) adds    DELETE /api/audio/<file>
 // GET  /api/art         → [{ name, file, kind, url, w, h }]   POST (raw SVG, image or video body, ?name=) adds   DELETE /api/art/<file>
@@ -425,7 +429,7 @@ function sniffAudio(buf) {
 
 // ---- saved configuration (settings, scripts, pasted voice IDs) in data/*.json, shared by every browser ----
 const DATA_DIR = path.join(ROOT, 'data');
-const STORE_KEYS = new Set(['settings', 'scripts', 'customVoices', 'compositions']);
+const STORE_KEYS = new Set(['settings', 'scripts', 'customVoices']); // (compositions are files of their own: see shows, below)
 const storeFile = (key) => path.join(DATA_DIR, key + '.json');
 function storeRead(key) {
   try { return JSON.parse(fs.readFileSync(storeFile(key), 'utf8')); } catch { return null; }
@@ -436,6 +440,88 @@ function storeWrite(key, value) {
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
   fs.renameSync(tmp, storeFile(key)); // never leave a half-written file
 }
+
+// ---- shows: each composition is a file of its own, data/shows/<folders…>/<name>.json, in folders the user makes ----
+// A page names one by its path without .json, with / between folders: 'Christmas/2026/The big night'.
+const SHOWS_DIR = path.join(DATA_DIR, 'shows');
+const SHOWS_TRASH = path.join(SHOWS_DIR, '.trash'); // deleted or replaced shows go here, not away
+const showsIndex = new Map(); // composition id → its path (kept by scanning and by writing)
+/** A path from a page, cleaned: folders and a name, none empty, none starting with a dot, no characters a file name can't have. null if it won't do. */
+function showRel(p) {
+  const parts = String(p ?? '').replace(/\\/g, '/').split('/').map((x) => x.trim()).filter(Boolean);
+  if (!parts.length || parts.some((x) => x.startsWith('.') || /[<>:"|?*\x00-\x1f]/.test(x) || x.length > 120)) return null;
+  return parts.join('/');
+}
+const showFile = (rel) => path.join(SHOWS_DIR, ...rel.split('/')) + '.json';
+const showName = (name) => String(name || '').replace(/[\/\\<>:"|?*\x00-\x1f]+/g, '-').replace(/^[.\s]+/, '').trim().slice(0, 100) || 'Untitled show';
+/** A path in a folder that no show has yet: the name, or "name (2)", … */
+function freeShow(folder, name) {
+  const base = showName(name), at = (n) => (folder ? folder + '/' : '') + n;
+  for (let i = 1; ; i++) { const rel = at(i === 1 ? base : `${base} (${i})`); if (!fs.existsSync(showFile(rel))) return rel; }
+}
+function scanShows() {
+  const shows = [], folders = [];
+  showsIndex.clear();
+  const walk = (dir, rel) => {
+    let ents = [];
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      if (e.name.startsWith('.')) continue;
+      const r = rel ? rel + '/' + e.name : e.name;
+      if (e.isDirectory()) { folders.push(r); walk(path.join(dir, e.name), r); continue; }
+      if (!e.isFile() || !e.name.toLowerCase().endsWith('.json')) continue;
+      try {
+        const comp = JSON.parse(fs.readFileSync(path.join(dir, e.name), 'utf8'));
+        if (!comp || typeof comp !== 'object' || !Array.isArray(comp.scenes)) continue;
+        const p = r.slice(0, -5);
+        shows.push({ path: p, comp, modified: fs.statSync(path.join(dir, e.name)).mtimeMs });
+        if (comp.id) showsIndex.set(comp.id, p);
+      } catch (err) { console.warn(`[shows] ${r} is not a show:`, err.message); }
+    }
+  };
+  walk(SHOWS_DIR, '');
+  return { shows, folders };
+}
+const toTrash = (rel) => {
+  try { fs.mkdirSync(SHOWS_TRASH, { recursive: true }); fs.renameSync(showFile(rel), path.join(SHOWS_TRASH, `${new Date().toISOString().replace(/[:.]/g, '-')} ${rel.replace(/\//g, ' - ')}.json`)); } catch { /* already gone */ }
+};
+/** Write a show at a path. A show saved somewhere new (its id was elsewhere) moves there. Another show at that path: { conflict } unless overwrite (then that one goes to the trash).
+ *  base: the time of the file the page loaded or last saved; if the file has been saved since (by another page), { stale, modified } and nothing is written. */
+function writeShow(rel, comp, { overwrite = false, base = 0 } = {}) {
+  const file = showFile(rel);
+  if (base > 0) { // (the file it was loaded from: where it is now, if it moved)
+    const was = showsIndex.get(comp.id), cur = was && fs.existsSync(showFile(was)) ? showFile(was) : fs.existsSync(file) ? file : null;
+    const m = cur ? fs.statSync(cur).mtimeMs : 0;
+    if (m > base + 1) return { stale: true, modified: m };
+  }
+  let there = null;
+  try { there = JSON.parse(fs.readFileSync(file, 'utf8'))?.id ?? '?'; } catch { /* nothing there */ }
+  const was = showsIndex.get(comp.id);
+  if (there && there !== comp.id && was?.toLowerCase() !== rel.toLowerCase()) { // (a name differing only in capitals is the same file on a Mac)
+    if (!overwrite) return { conflict: true };
+    toTrash(rel);
+    for (const [id, p] of showsIndex) if (p === rel) showsIndex.delete(id);
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (was && was !== rel && fs.existsSync(showFile(was))) fs.renameSync(showFile(was), file); // moved or renamed: the same file, somewhere else
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(comp, null, 2));
+  fs.renameSync(tmp, file); // never leave a half-written file
+  showsIndex.set(comp.id, rel);
+  return { path: rel, modified: fs.statSync(file).mtimeMs };
+}
+// once: the shows that were all in data/compositions.json become files (that file is kept, renamed, as a backup)
+(function moveToShows() {
+  const old = storeFile('compositions');
+  if (!fs.existsSync(old)) return;
+  let list = null;
+  try { list = JSON.parse(fs.readFileSync(old, 'utf8')); } catch { return; }
+  scanShows();
+  let n = 0;
+  for (const c of Array.isArray(list) ? list : []) if (c && Array.isArray(c.scenes) && c.id && !showsIndex.has(c.id)) { writeShow(freeShow('', c.name), c); n++; }
+  fs.renameSync(old, old + '.moved-to-shows');
+  console.log(`[shows] ${n} composition(s) moved from data/compositions.json to data/shows/ (the old file is data/compositions.json.moved-to-shows)`);
+})();
 
 // ---- hot reload: watch the page's files and tell open pages ----
 let puppetsQuiet = 0; // until then, changes in puppets/ are the server's own (an import), not edits to reload for
@@ -491,7 +577,7 @@ function sendPackage(res, files, id) {
 
 http.createServer(async (req, res) => {
   try {
-    const { pathname } = new URL(req.url, 'http://x');
+    const { pathname, searchParams } = new URL(req.url, 'http://x');
     if (pathname === '/api/tts/status') {
       const v = parseVoice(VOICE);
       return json(res, 200, { configured: !!(API_KEY && v.voiceId), voiceId: v.voiceId || null, modelId: MODEL_OVERRIDE || v.modelId || DEFAULT_MODEL_ID });
@@ -550,6 +636,35 @@ http.createServer(async (req, res) => {
     }
     if (pathname === '/api/store' && req.method === 'GET') {
       return json(res, 200, Object.fromEntries([...STORE_KEYS].map((k) => [k, storeRead(k)])));
+    }
+    if (pathname === '/api/shows' && req.method === 'GET') return json(res, 200, scanShows());
+    if (pathname === '/api/shows' && req.method === 'PUT') { // ?path=Folder/Name[&overwrite=1], the composition as the body
+      const rel = showRel(searchParams.get('path'));
+      if (!rel) return json(res, 400, { error: 'That is not a name a show can have' });
+      const comp = JSON.parse((await readBinary(req, 20 * 1024 * 1024)).toString('utf8') || 'null');
+      if (!comp || typeof comp !== 'object' || !comp.id || !Array.isArray(comp.scenes)) return json(res, 400, { error: 'Not a composition' });
+      if (!showsIndex.has(comp.id)) scanShows(); // (a file put there by hand since: know where it is)
+      const out = writeShow(rel, comp, { overwrite: searchParams.get('overwrite') === '1', base: +searchParams.get('base') || 0 });
+      return json(res, out.conflict || out.stale ? 409 : 200, out.conflict ? { exists: rel } : out);
+    }
+    if (pathname === '/api/shows' && req.method === 'DELETE') { // ?path=: to data/shows/.trash
+      const rel = showRel(searchParams.get('path'));
+      if (!rel) return json(res, 400, { error: 'No such show' });
+      toTrash(rel);
+      for (const [id, p] of showsIndex) if (p === rel) showsIndex.delete(id);
+      return json(res, 200, { deleted: rel });
+    }
+    if (pathname === '/api/shows/folder' && req.method === 'POST') { // { path }: a new folder (and any folders on the way to it)
+      const rel = showRel(JSON.parse((await readBody(req)) || '{}').path);
+      if (!rel) return json(res, 400, { error: 'That is not a name a folder can have' });
+      fs.mkdirSync(path.join(SHOWS_DIR, ...rel.split('/')), { recursive: true });
+      return json(res, 200, { path: rel });
+    }
+    if (pathname === '/api/store/compositions' && req.method === 'PUT') { // (a page from before shows were files: each composition goes to its file)
+      const list = JSON.parse((await readBinary(req, 20 * 1024 * 1024)).toString('utf8') || 'null');
+      if (!showsIndex.size) scanShows();
+      for (const c of Array.isArray(list) ? list : []) if (c?.id && Array.isArray(c.scenes)) writeShow(showsIndex.get(c.id) || freeShow('', c.name), c, { overwrite: true });
+      return json(res, 200, { saved: 'compositions' });
     }
     if (pathname.startsWith('/api/store/')) {
       const key = pathname.slice('/api/store/'.length);
@@ -762,5 +877,5 @@ http.createServer(async (req, res) => {
   }
 }).listen(PORT, () => {
   const v = parseVoice(VOICE);
-  console.log(`Edgar on http://localhost:${PORT}  ·  ElevenLabs ${API_KEY && v.voiceId ? `ready (voice ${v.voiceId})` : 'not configured (see .env.example)'}`);
+  console.log(`PuppetMaster on http://localhost:${PORT}  ·  ElevenLabs ${API_KEY && v.voiceId ? `ready (voice ${v.voiceId})` : 'not configured (see .env.example)'}`);
 });
