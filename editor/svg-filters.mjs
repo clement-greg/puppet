@@ -1,0 +1,826 @@
+// SVG filters: layer effects that work on the pixels (graphs of filter primitives), for what CSS filters can't do.
+// Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
+
+import { LIMITS, XPROPS } from '../shared/catalog.mjs';
+import { colour, seeded, uid } from './util.mjs';
+import { anchorOf, clampR, cleanAnchor, fxProps, hex2, isAnimated, keysOf, roundTo, transClip } from './animation.mjs';
+import { boxOf, coverWidth, madeKind } from './draw.mjs';
+import { artSel, artShown, pen, scene, setArtSel, setArtShown } from './state.mjs';
+import { save } from './shows.mjs';
+import { actors, actorsEl, stageEl, syncOver } from './stage.mjs';
+import { artLive, running, sceneTok } from './playback.mjs';
+import { applyOff, canEdit, isLocked, laneOf, layerOf, playT, r1, renderTimeline, spanIn, tl } from './timeline.mjs';
+import { syncProps } from './timeline-grid.mjs';
+import { drawMultiSel, renderDetail, selectLayer } from './timeline-select.mjs';
+import { applyPresence, placeLayer } from './layers.mjs';
+import { artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artWrapEl, defaultArtW, drawMade, sceneLayers } from './art.mjs';
+import {
+  transFilter, valueAt,
+} from '../app.js';
+import { applyStageFx } from './stage-looks.mjs';
+import { drawPen } from './svg-import.mjs';
+import { propChanged, setProp } from './property-edit.mjs';
+
+// ---- SVG filters: effects that work on the pixels (a graph of filter primitives), for what the CSS filter functions can't do ----
+// A shared filter serves everything with the same look (its id spells the look out). An element's own filter has numbers that change as they
+// animate (a spotlight that moves, a dissolve), so they are changed in place rather than making a filter per value: useFilter gives an element
+// its own when it is named, else a shared one. A filter whose element has left the page is taken away. Some filters move by themselves
+// (boiling lines, ripples, a hologram's flicker, film grain): animate() runs them about 60 times a second while they are on the page.
+export const SVGNS = 'http://www.w3.org/2000/svg';
+const svgFx = { defs: null, shared: new Map(), own: new WeakMap(), owned: new Set(), anims: new Map(), timer: 0, n: 0, swept: 0 };
+const BOIL_FRAMES = 3; // (animators loop three tracings)
+const R10 = { x: '-10%', y: '-10%', width: '120%', height: '120%' };
+const LUM = '0.2126 0.7152 0.0722 0 0';
+const LUM_MATRIX = `${LUM}  ${LUM}  ${LUM}  0 0 0 1 0`;
+const rgb01 = (c, dflt) => hex2(colour(c, dflt)).map((v) => v / 255);
+const fxUrl = (id) => `url(#${id})`;
+function makeFilter(id, region, inner) {
+  if (!svgFx.defs) {
+    svgFx.defs = document.createElementNS(SVGNS, 'svg');
+    svgFx.defs.setAttribute('aria-hidden', 'true');
+    svgFx.defs.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
+    document.body.appendChild(svgFx.defs);
+  }
+  const f = document.createElementNS(SVGNS, 'filter');
+  f.id = id;
+  for (const [a, v] of Object.entries({ x: '0', y: '0', width: '1', height: '1', ...region, 'color-interpolation-filters': 'sRGB' })) f.setAttribute(a, v);
+  f.innerHTML = inner;
+  svgFx.defs.appendChild(f);
+  return f;
+}
+function sharedFilter(id, region, inner) {
+  id = id.replace(/[^\w-]/g, '_');
+  if (!svgFx.shared.has(id)) svgFx.shared.set(id, makeFilter(id, region, inner));
+  fxTimer();
+  return id;
+}
+/** el's own filter of this kind: inner made once, then set(filter, vals) whenever vals change. */
+function ownFilter(el, kind, region, inner, set, vals) {
+  let m = svgFx.own.get(el);
+  if (!m) svgFx.own.set(el, (m = {}));
+  let o = m[kind];
+  if (!o || !o.f.isConnected) {
+    o = m[kind] = { id: `fx-${kind}-${++svgFx.n}`, key: '' };
+    o.f = makeFilter(o.id, region, inner);
+    svgFx.owned.add({ el, f: o.f });
+    fxTimer();
+  }
+  const key = JSON.stringify(vals);
+  if (key !== o.key) { o.key = key; o.f._v = vals; set(o.f, vals); }
+  return o.id;
+}
+/** el's own filter (its numbers animate in place), or with no el one shared by everything with these values. */
+function useFilter(el, kind, region, inner, set, vals) {
+  if (el) return ownFilter(el, kind, region, inner, set, vals);
+  const id = sharedFilter(`${kind}-${Object.values(vals).join('-')}`, region, inner), f = svgFx.shared.get(id);
+  if (!f._v) { f._v = vals; set(f, vals); }
+  return id;
+}
+/** Run fn(now) about 60 times a second while el is on the page. */
+export function animate(el, fn) { svgFx.anims.set(el, fn); fxTimer(); }
+const fxTimer = () => { if (!svgFx.timer) svgFx.timer = setInterval(fxTick, 1000 / 60); };
+function fxTick() {
+  const now = performance.now();
+  for (const [el, fn] of svgFx.anims) { if (!el.isConnected) { svgFx.anims.delete(el); continue; } fn(now); }
+  if (now - svgFx.swept > 2000) { // (sweep up the filters of elements that are gone)
+    svgFx.swept = now;
+    for (const o of svgFx.owned) if (!o.el.isConnected) { o.f.remove(); svgFx.owned.delete(o); }
+    if (svgFx.shared.size > 200) for (const [id, f] of svgFx.shared) if (!document.querySelector(`[style*="#${id}"]`)) { f.remove(); svgFx.shared.delete(id); }
+  }
+  if (!svgFx.anims.size && !svgFx.owned.size) { clearInterval(svgFx.timer); svgFx.timer = 0; }
+}
+/** Boiling line: fractal noise pushes the pixels about, like a hand-drawn line traced again each frame. */
+function boilFilter(amount, size, rate) {
+  const id = sharedFilter(`boil-${amount}-${size}-${rate}`, R10,
+    `<feTurbulence type="fractalNoise" baseFrequency="${(1 / size).toFixed(4)}" numOctaves="2" seed="1" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="${(amount * 2).toFixed(2)}" xChannelSelector="R" yChannelSelector="G"/>`);
+  const f = svgFx.shared.get(id);
+  if (!svgFx.anims.has(f)) {
+    const turb = f.firstElementChild;
+    let last = -1;
+    animate(f, (now) => { const fr = Math.floor((now / 1000) * rate) % BOIL_FRAMES; if (fr !== last) { last = fr; turb.setAttribute('seed', String(fr * 17 + 1)); } });
+  }
+  return id;
+}
+/** Ripple / heat haze: like the boiling line, but the noise flows smoothly from one pattern into the next. */
+function rippleFilter(amount, size, speed) {
+  const bf = (1 / size).toFixed(4);
+  const id = sharedFilter(`ripple-${amount}-${size}-${speed}`, R10,
+    `<feTurbulence type="fractalNoise" baseFrequency="${bf}" numOctaves="2" seed="1" result="a"/>
+    <feTurbulence type="fractalNoise" baseFrequency="${bf}" numOctaves="2" seed="2" result="b"/>
+    <feComposite in="a" in2="b" operator="arithmetic" k1="0" k2="1" k3="0" k4="0" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="${(amount * 2).toFixed(2)}" xChannelSelector="R" yChannelSelector="G"/>`);
+  const f = svgFx.shared.get(id);
+  if (!svgFx.anims.has(f)) {
+    const [ta, tb] = f.querySelectorAll('feTurbulence'), mix = f.querySelector('feComposite');
+    let seg = -1;
+    animate(f, (now) => {
+      const ph = (now / 1000) * speed * 0.8, i = Math.floor(ph), u = ph - i, e = u * u * (3 - 2 * u);
+      if (i !== seg) { seg = i; ta.setAttribute('seed', String((i % 997) + 1)); tb.setAttribute('seed', String(((i + 1) % 997) + 1)); }
+      mix.setAttribute('k2', (1 - e).toFixed(3)); mix.setAttribute('k3', e.toFixed(3));
+    });
+  }
+  return id;
+}
+/** Sticker outline: the shape grown by r px, rounded, filled with a colour and laid under it. */
+function stickerFilter(color, r) {
+  return sharedFilter(`sticker-${color}-${r}`, { x: '-15%', y: '-15%', width: '130%', height: '130%' },
+    `<feMorphology in="SourceAlpha" operator="dilate" radius="${(r * 0.6).toFixed(2)}" result="d"/>
+    <feGaussianBlur in="d" stdDeviation="${(r * 0.4).toFixed(2)}" result="b"/>
+    <feComponentTransfer in="b" result="m"><feFuncA type="linear" slope="3" intercept="-0.5"/></feComponentTransfer>
+    <feFlood flood-color="${color}"/><feComposite in2="m" operator="in" result="o"/>
+    <feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge>`);
+}
+/** Spotlight on el: a pool of light at (x, y) % of it, radius size % of its width, soft 0 (hard edge) to 100, dark 0 to 100 (outside the pool). */
+function spotFilter(el, fx) {
+  const w = el.offsetWidth || 1, h = el.offsetHeight || 1;
+  const vals = { x: (fx.spotX ?? 50) / 100 * w, y: (fx.spotY ?? 45) / 100 * h, R: Math.max(1, (fx.spotSize ?? 25) / 100 * w), soft: (fx.spotSoft ?? 50) / 100, dark: (fx.spotDark ?? 70) / 100, color: colour(fx.spotColor, '#fff4dc') };
+  return ownFilter(el, 'spot', {}, `<feDiffuseLighting in="SourceAlpha" surfaceScale="0" diffuseConstant="1" result="L"><feSpotLight pointsAtZ="0"/></feDiffuseLighting>
+    <feComponentTransfer in="L" result="A"><feFuncR type="linear"/><feFuncG type="linear"/><feFuncB type="linear"/></feComponentTransfer>
+    <feComposite in="SourceGraphic" in2="A" operator="arithmetic" k1="1" k2="0" k3="0" k4="0"/>`, (f, v) => {
+    // Straight down from height z: the light is cos^(n+1) of the angle off its axis, so it is at half strength at the pool's edge (R) when z is this.
+    const n = 1 + 79 * (1 - v.soft) ** 2, c = 0.5 ** (1 / (n + 1)), z = (v.R * c) / Math.sqrt(1 - c * c), amb = 1 - v.dark;
+    f.firstElementChild.setAttribute('lighting-color', v.color);
+    const s = f.querySelector('feSpotLight');
+    for (const [a, x] of Object.entries({ x: v.x, y: v.y, z, pointsAtX: v.x, pointsAtY: v.y, specularExponent: n })) s.setAttribute(a, x.toFixed(2));
+    for (const fn of f.querySelectorAll('feComponentTransfer > *')) { fn.setAttribute('slope', (1 - amb).toFixed(3)); fn.setAttribute('intercept', amb.toFixed(3)); }
+  }, vals);
+}
+/** Felt or paper: a bumpy grain, lit from the top left, pressed into the colours. */
+function textureFilter(s, size) {
+  return useFilter(null, 'texture', {}, `<feTurbulence type="fractalNoise" numOctaves="4" seed="3" result="n"/>
+    <feColorMatrix in="n" type="luminanceToAlpha" result="h"/>
+    <feDiffuseLighting in="h" surfaceScale="3" diffuseConstant="1.2" lighting-color="#fff" result="l"><feDistantLight azimuth="225" elevation="55"/></feDiffuseLighting>
+    <feBlend in="SourceGraphic" in2="l" mode="multiply" result="b"/>
+    <feComposite in="b" in2="SourceGraphic" operator="arithmetic" k1="0" k4="0" result="m"/>
+    <feComposite in="m" in2="SourceAlpha" operator="in"/>`, (f, v) => {
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', (1 / v.size).toFixed(4));
+    const c = f.querySelectorAll('feComposite')[0];
+    c.setAttribute('k2', v.s); c.setAttribute('k3', +(1 - v.s).toFixed(3));
+  }, { s: +s.toFixed(2), size: +Math.max(0.5, size).toFixed(1) });
+}
+/** Silhouette: the shape filled with one colour, a amount of the way. */
+function silFilter(el, a, color) {
+  return useFilter(el, 'sil', {}, `<feFlood result="c"/><feComposite in="c" in2="SourceAlpha" operator="in" result="s"/>
+    <feComposite in="s" in2="SourceGraphic" operator="arithmetic" k1="0" k4="0"/>`, (f, v) => {
+    f.querySelector('feFlood').setAttribute('flood-color', v.c);
+    const c = f.querySelectorAll('feComposite')[1];
+    c.setAttribute('k2', v.a); c.setAttribute('k3', +(1 - v.a).toFixed(3));
+  }, { a: +a.toFixed(3), c: color });
+}
+/** Rim light: a bright edge on the side the light comes from (angle: 0 from above, 90 from the right). */
+function rimFilter(el, w, angle, color) {
+  return useFilter(el, 'rim', R10, `<feOffset in="SourceAlpha" result="o"/>
+    <feComposite in="SourceAlpha" in2="o" operator="out" result="e"/><feGaussianBlur in="e" result="eb"/>
+    <feComposite in="eb" in2="SourceAlpha" operator="in" result="e2"/><feFlood/><feComposite in2="e2" operator="in" result="rim"/>
+    <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="rim"/></feMerge>`, (f, v) => {
+    const a = (v.angle * Math.PI) / 180, o = f.querySelector('feOffset');
+    o.setAttribute('dx', (-Math.sin(a) * v.w).toFixed(2)); o.setAttribute('dy', (Math.cos(a) * v.w).toFixed(2));
+    f.querySelector('feGaussianBlur').setAttribute('stdDeviation', (v.w * 0.3).toFixed(2));
+    f.querySelector('feFlood').setAttribute('flood-color', v.c);
+  }, { w: +w.toFixed(2), angle: +angle.toFixed(1), c: color });
+}
+/** Toon: each colour cut down to a few flat steps. */
+function toonFilter(levels) {
+  const n = Math.max(2, Math.round(levels)), tv = Array.from({ length: n }, (_, i) => +(i / (n - 1)).toFixed(3)).join(' ');
+  return sharedFilter(`toon-${n}`, {}, `<feComponentTransfer><feFuncR type="discrete" tableValues="${tv}"/><feFuncG type="discrete" tableValues="${tv}"/><feFuncB type="discrete" tableValues="${tv}"/></feComponentTransfer>`);
+}
+/** Duotone: the lights and darks mapped onto two colours. */
+function duoFilter(el, a, dark, light) {
+  return useFilter(el, 'duo', {}, `<feColorMatrix in="SourceGraphic" type="matrix" values="${LUM_MATRIX}" result="g"/>
+    <feComponentTransfer in="g" result="d"><feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/></feComponentTransfer>
+    <feComposite in="d" in2="SourceGraphic" operator="arithmetic" k1="0" k4="0"/>`, (f, v) => {
+    const d = rgb01(v.dark, '#000000'), l = rgb01(v.light, '#ffffff');
+    [...f.querySelectorAll('feComponentTransfer > *')].forEach((fn, i) => fn.setAttribute('tableValues', `${d[i].toFixed(3)} ${l[i].toFixed(3)}`));
+    const c = f.querySelector('feComposite');
+    c.setAttribute('k2', v.a); c.setAttribute('k3', +(1 - v.a).toFixed(3));
+  }, { a: +a.toFixed(3), dark, light });
+}
+/** Emboss / bevel: the edges rounded up and lit from one side, like clay or a carved cut-out. */
+function bevelFilter(el, depth, angle) {
+  return useFilter(el, 'bevel', {}, `<feGaussianBlur in="SourceAlpha" result="b"/>
+    <feDiffuseLighting in="b" diffuseConstant="1" lighting-color="#fff" result="dl"><feDistantLight elevation="45"/></feDiffuseLighting>
+    <feComposite in="SourceGraphic" in2="dl" operator="arithmetic" k1="1.414" k2="0" k3="0" k4="0" result="sh"/>
+    <feSpecularLighting in="b" specularConstant="0.9" specularExponent="18" lighting-color="#fff" result="sp"><feDistantLight elevation="45"/></feSpecularLighting>
+    <feComposite in="sp" in2="SourceAlpha" operator="in" result="spi"/>
+    <feComposite in="sh" in2="spi" operator="arithmetic" k1="0" k2="1" k3="0.7" k4="0" result="lit"/>
+    <feComposite in="lit" in2="SourceAlpha" operator="in"/>`, (f, v) => {
+    f.querySelector('feGaussianBlur').setAttribute('stdDeviation', (v.d / 2).toFixed(2));
+    for (const l of f.querySelectorAll('feDiffuseLighting, feSpecularLighting')) l.setAttribute('surfaceScale', (v.d * 1.5).toFixed(2));
+    for (const l of f.querySelectorAll('feDistantLight')) l.setAttribute('azimuth', (v.angle - 90).toFixed(1));
+  }, { d: +Math.max(0.5, depth).toFixed(2), angle: +angle.toFixed(1) });
+}
+/** Pixelate: one colour per b × b block (a pixel picked from each block, grown to fill it). */
+function pixelFilter(b) {
+  b = Math.max(2, Math.round(b));
+  return sharedFilter(`pixel-${b}`, {}, `<feFlood x="${Math.floor(b / 2)}" y="${Math.floor(b / 2)}" width="1" height="1" flood-color="#000"/>
+    <feComposite width="${b}" height="${b}"/><feTile result="dots"/>
+    <feComposite in="SourceGraphic" in2="dots" operator="in"/><feMorphology operator="dilate" radius="${(b / 2).toFixed(1)}"/>`);
+}
+/** Halftone: printed dots on a grid of cell s px, bigger where it is darker, in its own colours on a pale paper. */
+function halftoneFilter(s) {
+  s = Math.max(3, Math.round(s));
+  const cell = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}"><radialGradient id="g" r="0.71"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient><rect width="${s}" height="${s}" fill="url(#g)"/></svg>`)}`;
+  const inv = '-0.2126 -0.7152 -0.0722 0 1';
+  return sharedFilter(`halftone-${s}`, {}, `<feImage href="${cell}" x="0" y="0" width="${s}" height="${s}" preserveAspectRatio="none" result="cell"/>
+    <feTile in="cell" result="grid"/>
+    <feColorMatrix in="SourceGraphic" type="matrix" values="${inv}  ${inv}  ${inv}  0 0 0 0 1" result="dark"/>
+    <feComposite in="dark" in2="grid" operator="arithmetic" k1="0" k2="1" k3="1" k4="-1" result="diff"/>
+    <feColorMatrix in="diff" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  6 0 0 0 0" result="m"/>
+    <feComposite in="SourceGraphic" in2="m" operator="in" result="ink"/>
+    <feFlood flood-color="#fff" result="w"/>
+    <feComposite in="SourceGraphic" in2="w" operator="arithmetic" k1="0" k2="0.3" k3="0.7" k4="0" result="pt"/>
+    <feComposite in="pt" in2="SourceAlpha" operator="in" result="paper"/>
+    <feMerge><feMergeNode in="paper"/><feMergeNode in="ink"/></feMerge>`);
+}
+/** Hologram: tinted one colour, its red and blue pulled apart, in scanlines that flicker. */
+function holoFilter(s, color) {
+  const c = rgb01(color, '#5ff2ff'), tv = (i) => `0 ${c[i].toFixed(3)} 1`;
+  const lines = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"><rect width="4" height="2" fill="#fff"/><rect y="2" width="4" height="1" fill="#fff" fill-opacity="0.2"/></svg>')}`;
+  const id = sharedFilter(`holo-${s}-${color}`, R10, `<feColorMatrix in="SourceGraphic" type="matrix" values="${LUM_MATRIX}" result="g"/>
+    <feComponentTransfer in="g" result="t"><feFuncR type="table" tableValues="${tv(0)}"/><feFuncG type="table" tableValues="${tv(1)}"/><feFuncB type="table" tableValues="${tv(2)}"/></feComponentTransfer>
+    <feOffset in="t" dx="-2" result="tl"/><feOffset in="t" dx="2" result="tr"/>
+    <feColorMatrix in="tl" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+    <feColorMatrix in="t" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="gg"/>
+    <feColorMatrix in="tr" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b"/>
+    <feBlend in="r" in2="gg" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen" result="rgb"/>
+    <feImage href="${lines}" x="0" y="0" width="4" height="3" result="cell"/><feTile in="cell" result="lines"/>
+    <feComposite in="rgb" in2="lines" operator="in" result="sl"/>
+    <feComponentTransfer in="sl" result="fl"><feFuncA type="linear" slope="0.85"/></feComponentTransfer>
+    <feComposite in="fl" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${s}" k3="${+(1 - s).toFixed(3)}" k4="0"/>`);
+  const f = svgFx.shared.get(id);
+  if (!svgFx.anims.has(f)) {
+    const a = f.querySelector('feFuncA'), [ol, or] = f.querySelectorAll('feOffset');
+    let last = 0;
+    animate(f, (now) => {
+      if (now - last < 50) return;
+      last = now;
+      const glitch = Math.random() < 0.04, d = glitch ? 3 + Math.random() * 6 : 2;
+      a.setAttribute('slope', (glitch ? 0.45 : 0.78 + Math.random() * 0.14).toFixed(3));
+      ol.setAttribute('dx', (-d).toFixed(1)); or.setAttribute('dx', d.toFixed(1));
+    });
+  }
+  return id;
+}
+/** Motion blur: copies smeared len px along a line (angle: 0 is across, 90 is up and down). */
+const MB_TAPS = 9;
+export function mblurFilter(el, len, angle, kind = 'mblur') {
+  let inner = '', acc = 'o0';
+  for (let i = 0; i < MB_TAPS; i++) inner += `<feOffset in="SourceGraphic" result="o${i}"/>`;
+  for (let i = 1; i < MB_TAPS; i++) { inner += `<feComposite in="${acc}" in2="o${i}" operator="arithmetic" k1="0" k2="${(i / (i + 1)).toFixed(4)}" k3="${(1 / (i + 1)).toFixed(4)}" k4="0" result="a${i}"/>`; acc = `a${i}`; }
+  inner += `<feGaussianBlur in="${acc}"/>`;
+  return useFilter(el, kind, { x: '-25%', y: '-25%', width: '150%', height: '150%' }, inner, (f, v) => {
+    const a = (v.angle * Math.PI) / 180, cs = Math.cos(a), sn = -Math.sin(a);
+    f.querySelectorAll('feOffset').forEach((o, i) => { const d = (i / (MB_TAPS - 1) - 0.5) * v.len; o.setAttribute('dx', (d * cs).toFixed(2)); o.setAttribute('dy', (d * sn).toFixed(2)); });
+    f.querySelector('feGaussianBlur').setAttribute('stdDeviation', (v.len / MB_TAPS / 2).toFixed(2));
+  }, { len: +len.toFixed(1), angle: +angle.toFixed(1) });
+}
+/** A displacement map (as a data URL) of a ring of radius r px, rw px wide, round (cx, cy) (fractions of W × H), pushing outwards. */
+const shockMaps = new Map();
+function shockMap(cx, cy, r, rw, W, H) {
+  const key = [cx, cy, r, rw, W, H].map((v) => v.toFixed(2)).join(',');
+  if (shockMaps.has(key)) return shockMaps.get(key);
+  const N = 128, cv = document.createElement('canvas');
+  cv.width = cv.height = N;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(N, N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const dx = ((i + 0.5) / N) * W - cx * W, dy = ((j + 0.5) / N) * H - cy * H, d = Math.hypot(dx, dy), q = (d - r) / rw;
+    const v = Math.abs(q) < 1 ? Math.sin(Math.PI * q) * (1 - q * q) : 0, o = (j * N + i) * 4;
+    img.data[o] = 128 + 127 * v * (d ? dx / d : 0); img.data[o + 1] = 128 + 127 * v * (d ? dy / d : 0); img.data[o + 2] = 128; img.data[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const url = cv.toDataURL();
+  if (shockMaps.size > 80) shockMaps.delete(shockMaps.keys().next().value);
+  shockMaps.set(key, url);
+  return url;
+}
+/** Shockwave: a ring that bends what is under it, spreading out from (x, y) % as progress goes from 0 to 100, and fading as it goes. */
+function shockFilter(el, fx, k) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1;
+  const vals = { p: +Math.min(1, Math.max(0, (fx.shock ?? 40) / 100)).toFixed(3), x: fx.shockX ?? 50, y: fx.shockY ?? 50, size: fx.shockSize ?? 60, s: +((fx.shockStrength ?? 20) * k).toFixed(1), W, H };
+  return ownFilter(el, 'shock', {}, `<feImage preserveAspectRatio="none" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" xChannelSelector="R" yChannelSelector="G"/>`, (f, v) => {
+    const big = Math.max(v.W, v.H), R = (v.p * v.size / 100) * big, rw = Math.max(4, (0.12 * v.size / 100) * big), img = f.querySelector('feImage');
+    img.setAttribute('href', shockMap(v.x / 100, v.y / 100, R, rw, v.W, v.H));
+    for (const [a, x] of Object.entries({ x: 0, y: 0, width: v.W, height: v.H })) img.setAttribute(a, x);
+    f.querySelector('feDisplacementMap').setAttribute('scale', (v.s * 2 * (1 - v.p)).toFixed(2));
+  }, vals);
+}
+/** Dissolve on el: have (0 to 1) of it shows, broken up by ragged noise with a glowing ember edge. */
+export function dissolveFilter(el, have) {
+  const w = el.offsetWidth || 1, h = el.offsetHeight || 1, E = 0.07, S = 40, t = 0.18 - E + have * (0.84 - 0.18 + E);
+  const m = (th) => `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${-S} 0 0 0 ${(S * th).toFixed(3)}`;
+  return ownFilter(el, 'dissolve', { x: '-5%', y: '-5%', width: '110%', height: '110%' }, `<feTurbulence type="fractalNoise" numOctaves="3" seed="7" result="n"/>
+    <feColorMatrix in="n" type="matrix" result="m"/><feColorMatrix in="n" type="matrix" result="m2"/>
+    <feComposite in="SourceGraphic" in2="m" operator="in" result="keep"/>
+    <feComposite in="m2" in2="m" operator="out" result="band"/><feComposite in="band" in2="SourceAlpha" operator="in" result="band2"/>
+    <feFlood flood-color="#ff7a1a"/><feComposite in2="band2" operator="in" result="ember"/><feGaussianBlur in="ember" stdDeviation="2" result="eg"/>
+    <feMerge><feMergeNode in="eg"/><feMergeNode in="ember"/><feMergeNode in="keep"/></feMerge>`, (f, v) => {
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', (6 / Math.max(v.w, v.h, 1)).toFixed(5));
+    const [a, b] = f.querySelectorAll('feColorMatrix');
+    a.setAttribute('values', m(v.t)); b.setAttribute('values', m(v.t + E));
+  }, { w, h, t: +t.toFixed(4) });
+}
+/** Melt on el: m (0 solid to 1 gone) of the way to dripping down in uneven columns. */
+export function meltFilter(el, m) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1;
+  return ownFilter(el, 'melt', { x: '-5%', y: '-10%', width: '110%', height: '170%' }, `<feTurbulence type="fractalNoise" numOctaves="2" seed="4" result="n"/>
+    <feComponentTransfer in="n" result="d"><feFuncR type="linear" slope="0" intercept="0.5"/><feFuncG type="linear" slope="1.5" intercept="-0.6"/></feComponentTransfer>
+    <feDisplacementMap in="SourceGraphic" in2="d" xChannelSelector="R" yChannelSelector="G"/>`, (f, v) => {
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', `${(8 / v.W).toFixed(5)} ${(0.4 / v.H).toFixed(5)}`);
+    f.querySelector('feDisplacementMap').setAttribute('scale', (v.m * v.H * 0.9).toFixed(1));
+  }, { W, H, m: +m.toFixed(3) });
+}
+/** Pixel burst on el: have (0 to 1) of its blocks show, the blocks shrinking to nothing as it arrives. */
+export function pixelsFilter(el, have) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1, big = Math.max(W, H);
+  const B = Math.max(2, Math.round((0.012 + 0.1 * (1 - have) ** 1.5) * big)), S = 30, t = 0.18 + have * (0.84 - 0.18);
+  return ownFilter(el, 'pixels', {}, `<feTurbulence type="fractalNoise" numOctaves="2" seed="9" result="n"/>
+    <feColorMatrix in="n" type="matrix" result="m"/>
+    <feComposite in="SourceGraphic" in2="m" operator="in" result="k"/>
+    <feFlood width="1" height="1" flood-color="#000"/><feComposite width="1" height="1"/><feTile result="dots"/>
+    <feComposite in="k" in2="dots" operator="in"/><feMorphology operator="dilate"/>`, (f, v) => {
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', (6 / v.big).toFixed(5));
+    f.querySelector('feColorMatrix').setAttribute('values', `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${-S} 0 0 0 ${(S * v.t).toFixed(3)}`);
+    const fl = f.querySelector('feFlood');
+    fl.setAttribute('x', Math.floor(v.B / 2)); fl.setAttribute('y', Math.floor(v.B / 2));
+    const c = f.querySelectorAll('feComposite')[1];
+    c.setAttribute('width', v.B); c.setAttribute('height', v.B);
+    f.querySelector('feMorphology').setAttribute('radius', (v.B / 2).toFixed(1));
+  }, { big, B, t: +t.toFixed(4) });
+}
+/** Burn or ink blot on el: have (0 to 1) of it shows. A ragged front sweeps across it (burn: from the bottom up; ink: out from its middle),
+ *  with a charred edge and glowing embers (burn) or a rim of ink (ink) just beyond it. */
+export function threshFilter(el, kind, have) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1, E = 0.045, S = 40, t = -0.1 + have * 1.12;
+  const grad = kind === 'burn'
+    ? '<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>'
+    : '<radialGradient id="g" r="0.71"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></radialGradient>';
+  const img = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 1 1" preserveAspectRatio="none">${grad}<rect width="1" height="1" fill="url(#g)"/></svg>`)}`;
+  const m = (th) => `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${-S} 0 0 0 ${(S * th).toFixed(3)}`;
+  const [c1, c2] = kind === 'burn' ? ['#1c0f08', '#ff7a1a'] : ['#0d0b14', '#2a2440'];
+  return ownFilter(el, kind, { x: '-5%', y: '-5%', width: '110%', height: '110%' }, `<feTurbulence type="fractalNoise" numOctaves="3" seed="${kind === 'burn' ? 5 : 13}" result="n"/>
+    <feImage href="${img}" preserveAspectRatio="none" result="gr"/>
+    <feComposite in="n" in2="gr" operator="arithmetic" k1="0" k2="0.4" k3="0.6" k4="0" result="v"/>
+    <feColorMatrix in="v" type="matrix" result="m"/><feColorMatrix in="v" type="matrix" result="m2"/><feColorMatrix in="v" type="matrix" result="m3"/>
+    <feComposite in="SourceGraphic" in2="m" operator="in" result="keep"/>
+    <feComposite in="m2" in2="m" operator="out" result="b1"/><feComposite in="b1" in2="SourceAlpha" operator="in" result="b1s"/>
+    <feComposite in="m3" in2="m2" operator="out" result="b2"/><feComposite in="b2" in2="SourceAlpha" operator="in" result="b2s"/>
+    <feFlood flood-color="${c1}"/><feComposite in2="b1s" operator="in" result="e1"/>
+    <feFlood flood-color="${c2}"/><feComposite in2="b2s" operator="in" result="e2"/><feGaussianBlur in="e2" stdDeviation="${kind === 'burn' ? 2.5 : 0.6}" result="e2g"/>
+    <feMerge><feMergeNode in="e2g"/><feMergeNode in="e2"/><feMergeNode in="e1"/><feMergeNode in="keep"/></feMerge>`, (f, v) => {
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', (5 / Math.max(v.W, v.H, 1)).toFixed(5));
+    const im = f.querySelector('feImage');
+    for (const [a, x] of Object.entries({ x: 0, y: 0, width: v.W, height: v.H })) im.setAttribute(a, x);
+    const [a, b, c] = f.querySelectorAll('feColorMatrix');
+    a.setAttribute('values', m(v.t)); b.setAttribute('values', m(v.t + E)); c.setAttribute('values', m(v.t + 2 * E));
+  }, { W, H, t: +t.toFixed(4) });
+}
+/**
+ * A displacement map (with its own mask) as a data URL: fn(x, y) → [dx, dy, shown] for each point of a W × H box (dx, dy: where, from x, y, to take
+ * what is drawn there, in px, at most S; shown 0 to 1). Kept for reuse (a transition comes back to the same moments as it is scrubbed).
+ */
+const dispMaps = new Map();
+function dispMap(key, W, H, S, fn, N = 160) {
+  if (dispMaps.has(key)) return dispMaps.get(key);
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = N;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(N, N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const [dx, dy, a] = fn(((i + 0.5) / N) * W, ((j + 0.5) / N) * H), o = (j * N + i) * 4;
+    img.data[o] = 128 + 127 * Math.max(-1, Math.min(1, dx / S)); img.data[o + 1] = 128 + 127 * Math.max(-1, Math.min(1, dy / S)); img.data[o + 2] = 255 * a; img.data[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const url = cv.toDataURL();
+  if (dispMaps.size > 160) dispMaps.delete(dispMaps.keys().next().value);
+  dispMaps.set(key, url);
+  return url;
+}
+/** el's own filter that moves its pixels by a dispMap (the map's blue is what shows). */
+function mapFilter(el, kind, url, W, H, S) {
+  return ownFilter(el, kind, {}, `<feImage preserveAspectRatio="none" result="m"/>
+    <feDisplacementMap in="SourceGraphic" in2="m" xChannelSelector="R" yChannelSelector="G" result="d"/>
+    <feColorMatrix in="m" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0" result="a"/>
+    <feComposite in="d" in2="a" operator="in"/>`, (f, v) => {
+    const im = f.querySelector('feImage');
+    im.setAttribute('href', v.url);
+    for (const [a, x] of Object.entries({ x: 0, y: 0, width: v.W, height: v.H })) im.setAttribute(a, x);
+    f.querySelector('feDisplacementMap').setAttribute('scale', (v.S * 2).toFixed(1));
+  }, { url, W, H, S });
+}
+/** Swirl on el: s (0 none to 1 a whirlpool) of a twist about its middle, strongest at the middle. */
+export function swirlFilter(el, s) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1, q = Math.round(s * 60) / 60, R = Math.hypot(W, H) / 2, S = R * 2, cx = W / 2, cy = H / 2;
+  const url = dispMap(`swirl-${q}-${Math.round(W)}x${Math.round(H)}`, W, H, S, (x, y) => {
+    const px = x - cx, py = y - cy, r = Math.hypot(px, py) / R;
+    if (r >= 1) return [0, 0, 1];
+    const th = -q * 5 * Math.PI * (1 - r) ** 2, c = Math.cos(th), sn = Math.sin(th);
+    return [cx + px * c - py * sn - x, cy + px * sn + py * c - y, 1];
+  });
+  return mapFilter(el, 'swirl', url, W, H, S);
+}
+/** Shards: the same for every layer (seeded), cut as cells round 20 points, each flying off its own way. */
+const SHARDS = (() => {
+  const r = seeded('shatter'), pts = [];
+  for (let i = 0; i < 20; i++) pts.push({ x: 0.08 + r() * 0.84, y: 0.06 + r() * 0.88, sp: 0.25 + r() * 0.6, spin: (r() * 2 - 1) * 2.4, wob: r() * 2 - 1 });
+  return pts;
+})();
+/** Shatter on el: s (0 whole to 1 scattered) of the way to flying apart in shards and falling. */
+export function shatterFilter(el, s) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1, q = Math.round(s * 50) / 50, big = Math.max(W, H), S = big * 1.4, n = SHARDS.length, G = 64;
+  const url = dispMap(`shatter-${q}-${Math.round(W)}x${Math.round(H)}`, W, H, S, (() => {
+    // which shard each point of the whole picture belongs to, and how far inside it (for the cracks)
+    const cell = new Int8Array(G * G), edge = new Float32Array(G * G);
+    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+      const x = (i + 0.5) / G, y = (j + 0.5) / G;
+      let a = 1e9, b = 1e9, k = 0;
+      SHARDS.forEach((p, m) => { const d = Math.hypot((x - p.x) * W, (y - p.y) * H); if (d < a) { b = a; a = d; k = m; } else if (d < b) b = d; });
+      cell[j * G + i] = k; edge[j * G + i] = (b - a) / 2;
+    }
+    const moves = SHARDS.map((p) => {
+      const ang = Math.atan2(p.y - 0.55, p.x - 0.5) + p.wob * 0.4, d = p.sp * q * big;
+      return { cx: p.x * W, cy: p.y * H, dx: Math.cos(ang) * d, dy: Math.sin(ang) * d + q * q * 0.5 * H, th: p.spin * q };
+    });
+    const gap = 1 + q * 0.02 * big;
+    return (x, y) => {
+      for (let m = 0; m < n; m++) {
+        const v = moves[m], c = Math.cos(-v.th), sn = Math.sin(-v.th), ux = x - v.cx - v.dx, uy = y - v.cy - v.dy;
+        const sx = v.cx + ux * c - uy * sn, sy = v.cy + ux * sn + uy * c; // where this point was before shard m moved
+        if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+        const g = Math.floor((sy / H) * G) * G + Math.floor((sx / W) * G);
+        if (cell[g] === m && edge[g] > gap) return [sx - x, sy - y, 1];
+      }
+      return [0, 0, 0];
+    };
+  })());
+  return mapFilter(el, 'shatter', url, W, H, S);
+}
+/** RGB split: the red pulled d px one way and the blue the other (angle: 0 is across, 90 up and down), screened back over the green. */
+function rgbFilter(d, angle) {
+  const a = (angle * Math.PI) / 180, dx = (Math.cos(a) * d).toFixed(2), dy = (-Math.sin(a) * d).toFixed(2);
+  return sharedFilter(`rgb-${dx}-${dy}`, R10, `<feOffset in="SourceGraphic" dx="${-dx}" dy="${-dy}" result="a"/><feOffset in="SourceGraphic" dx="${dx}" dy="${dy}" result="b"/>
+    <feColorMatrix in="a" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+    <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+    <feColorMatrix in="b" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="bb"/>
+    <feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="bb" mode="screen"/>`);
+}
+/** Colour overlay: a gradient from c1 to c2 (angle: 0 bottom to top, 90 left to right) laid over the shape, a of the way, keeping shade of its shading. */
+function overlayFilter(a, c1, c2, angle, shade) {
+  const grad = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" preserveAspectRatio="none"><linearGradient id="g" x1="50" y1="100" x2="50" y2="0" gradientUnits="userSpaceOnUse" gradientTransform="rotate(${angle} 50 50)"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient><rect x="-50" y="-50" width="200" height="200" fill="url(#g)"/></svg>`)}`;
+  return sharedFilter(`overlay-${a}-${c1}-${c2}-${angle}-${shade}`, { primitiveUnits: 'objectBoundingBox' }, `<feImage href="${grad}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="c"/>
+    <feComposite in="c" in2="SourceAlpha" operator="in" result="ci"/>
+    <feBlend in="ci" in2="SourceGraphic" mode="color" result="tint"/>
+    <feComposite in="tint" in2="ci" operator="arithmetic" k1="0" k2="${shade}" k3="${+(1 - shade).toFixed(3)}" k4="0" result="t2"/>
+    <feComposite in="t2" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
+}
+/** Unit vector of a direction in degrees: 0 is up, 90 right, 180 down (screen y grows down). */
+const dirVec = (deg) => { const a = (deg * Math.PI) / 180; return [Math.sin(a), -Math.cos(a)]; };
+/** Long shadow: the shape's outline swept len px towards angle, filled with a colour, under it. */
+const LONG_TAPS = 24;
+function longFilter(el, len, angle, color, alpha) {
+  let inner = '';
+  for (let i = 0; i < LONG_TAPS; i++) inner += `<feOffset in="SourceAlpha" result="o${i}"/>`;
+  inner += `<feMerge result="m">${Array.from({ length: LONG_TAPS }, (_, i) => `<feMergeNode in="o${i}"/>`).join('')}</feMerge>
+    <feComponentTransfer in="m" result="m2"><feFuncA type="linear" slope="4"/></feComponentTransfer>
+    <feFlood/><feComposite in2="m2" operator="in" result="s"/>
+    <feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>`;
+  return useFilter(el, 'long', { x: '-60%', y: '-60%', width: '220%', height: '220%' }, inner, (f, v) => {
+    const [ux, uy] = dirVec(v.angle);
+    f.querySelectorAll('feOffset').forEach((o, i) => { const d = ((i + 1) / LONG_TAPS) * v.len; o.setAttribute('dx', (ux * d).toFixed(2)); o.setAttribute('dy', (uy * d).toFixed(2)); });
+    const fl = f.querySelector('feFlood');
+    fl.setAttribute('flood-color', v.c); fl.setAttribute('flood-opacity', v.a);
+  }, { len: +len.toFixed(1), angle: +angle.toFixed(1), c: color, a: +alpha.toFixed(3) });
+}
+/** Echo trail: n ghost copies gap px apart towards angle, each fade fainter than the one in front, behind it. */
+function echoFilter(el, n, gap, angle, fade) {
+  n = Math.max(1, Math.min(10, Math.round(n)));
+  let inner = '';
+  for (let i = n; i >= 1; i--) inner += `<feOffset in="SourceGraphic" result="o${i}"/><feComponentTransfer in="o${i}" result="e${i}"><feFuncA type="linear"/></feComponentTransfer>`;
+  inner += `<feMerge>${Array.from({ length: n }, (_, k) => `<feMergeNode in="e${n - k}"/>`).join('')}<feMergeNode in="SourceGraphic"/></feMerge>`;
+  return useFilter(el, `echo${n}`, { x: '-150%', y: '-150%', width: '400%', height: '400%' }, inner, (f, v) => {
+    const [ux, uy] = dirVec(v.angle);
+    for (let i = 1; i <= n; i++) {
+      const o = f.querySelector(`feOffset[result="o${i}"]`);
+      o.setAttribute('dx', (ux * v.gap * i).toFixed(2)); o.setAttribute('dy', (uy * v.gap * i).toFixed(2));
+      f.querySelector(`feComponentTransfer[result="e${i}"] feFuncA`).setAttribute('slope', ((1 - v.fade) ** i * 0.85).toFixed(3));
+    }
+  }, { gap: +gap.toFixed(1), angle: +angle.toFixed(1), fade: +fade.toFixed(3) });
+}
+/** A number from -1 to 1 that is the same for the same i and salt. */
+const hashN = (i, salt) => { const x = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+/** Jitter: the whole layer jumps up to a px about, rate times a second. */
+function jitterFilter(a, rate) {
+  const id = sharedFilter(`jitter-${a}-${rate}`, { x: '-20%', y: '-20%', width: '140%', height: '140%' }, '<feOffset in="SourceGraphic"/>');
+  const f = svgFx.shared.get(id);
+  if (!svgFx.anims.has(f)) {
+    const o = f.firstElementChild;
+    let last = -1;
+    animate(f, (now) => { const fr = Math.floor((now / 1000) * rate); if (fr !== last) { last = fr; o.setAttribute('dx', (hashN(fr, 1) * a).toFixed(2)); o.setAttribute('dy', (hashN(fr, 2) * a).toFixed(2)); } });
+  }
+  return id;
+}
+/** Ink sketch: the edges of its lights and darks (and its outline) inked in one colour on pale paper, a of the way. */
+function sketchFilter(a, line, ink) {
+  const g = (2 + line * 0.14).toFixed(2), K = '-1 -1 -1 -1 8 -1 -1 -1 -1', NK = '1 1 1 1 -8 1 1 1 1';
+  return sharedFilter(`sketch-${a}-${line}-${ink}`, {}, `<feColorMatrix in="SourceGraphic" type="matrix" values="${LUM_MATRIX}" result="g"/>
+    <feConvolveMatrix in="g" order="3" kernelMatrix="${K}" preserveAlpha="true" result="e1"/>
+    <feConvolveMatrix in="g" order="3" kernelMatrix="${NK}" preserveAlpha="true" result="e2"/>
+    <feComposite in="e1" in2="e2" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="e"/>
+    <feColorMatrix in="e" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${g} 0 0 0 0" result="ea"/>
+    <feComposite in="ea" in2="SourceAlpha" operator="in" result="lines"/>
+    <feFlood flood-color="${ink}"/><feComposite in2="lines" operator="in" result="inked"/>
+    <feFlood flood-color="#fbf7ee" result="w"/>
+    <feComposite in="SourceGraphic" in2="w" operator="arithmetic" k1="0" k2="0.18" k3="0.82" k4="0" result="pt"/>
+    <feComposite in="pt" in2="SourceAlpha" operator="in" result="paper"/>
+    <feMerge result="sk"><feMergeNode in="paper"/><feMergeNode in="inked"/></feMerge>
+    <feComposite in="sk" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
+}
+/** The -webkit-box-reflect of a layer's Reflection (fx), or ''. k: px per px on a 1000 px stage; below: px of empty box under the drawn part. */
+export function fxReflect(fx = {}, kk = null, below = 0) {
+  if (!fxProps('reflect').some((q) => fx[q] !== undefined)) return '';
+  const k = kk ?? (stageEl.clientWidth || 1000) / 1000, s = (fx.reflect ?? 40) / 100, len = fx.reflectLen ?? 45;
+  if (s <= 0) return '';
+  return `below ${((fx.reflectGap ?? 0) * k - 2 * below).toFixed(1)}px linear-gradient(to bottom, transparent ${(100 - len).toFixed(1)}%, rgba(0, 0, 0, ${s.toFixed(3)}))`;
+}
+export function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el: the element it is for, which some need; kk: px per px on a 1000 px stage)
+  const k = kk ?? (stageEl.clientWidth || 1000) / 1000, f = [], px = (v) => +(v * k).toFixed(2) + 'px';
+  const on = (g) => fxProps(g).some((q) => fx[q] !== undefined), v = (q) => fx[q] ?? XPROPS[q].dflt;
+  // distortions first (so the looks and outlines below follow the bent shape), then looks, then lighting and outlines, then the CSS ones
+  if (on('jitter') && v('jitter') > 0) f.push(fxUrl(jitterFilter(+(v('jitter') * k).toFixed(1), Math.round(v('jitterRate')))));
+  if (fx.boil > 0) f.push(fxUrl(boilFilter(+(fx.boil * k).toFixed(1), +((fx.boilSize ?? 30) * k).toFixed(0), Math.round(fx.boilRate ?? 8))));
+  if (on('ripple') && v('ripple') > 0) f.push(fxUrl(rippleFilter(+(v('ripple') * k).toFixed(1), +Math.max(2, v('rippleSize') * k).toFixed(0), +v('rippleSpeed').toFixed(1))));
+  if (el && on('shock')) f.push(fxUrl(shockFilter(el, fx, k)));
+  if (on('mblur') && v('mblur') > 0) f.push(fxUrl(mblurFilter(el, v('mblur') * k, v('mblurAngle'))));
+  if (on('toon')) f.push(fxUrl(toonFilter(v('toon'))));
+  if (on('pixel')) f.push(fxUrl(pixelFilter(v('pixel') * k)));
+  if (on('halftone')) f.push(fxUrl(halftoneFilter(v('halftone') * k)));
+  if (on('duo')) f.push(fxUrl(duoFilter(el, v('duo') / 100, colour(fx.duoDark, XPROPS.duoDark.dflt), colour(fx.duoLight, XPROPS.duoLight.dflt))));
+  if (on('holo')) f.push(fxUrl(holoFilter(+(v('holo') / 100).toFixed(2), colour(fx.holoColor, XPROPS.holoColor.dflt))));
+  if (on('sketch') && v('sketch') > 0) f.push(fxUrl(sketchFilter(+(v('sketch') / 100).toFixed(2), Math.round(v('sketchLine')), colour(fx.sketchInk, XPROPS.sketchInk.dflt))));
+  if (on('overlay') && v('overlay') > 0) f.push(fxUrl(overlayFilter(+(v('overlay') / 100).toFixed(2), colour(fx.overlayColor, XPROPS.overlayColor.dflt), colour(fx.overlayColor2, XPROPS.overlayColor2.dflt), Math.round(v('overlayAngle')), +(v('overlayShade') / 100).toFixed(2))));
+  if (on('rgb') && v('rgb') > 0) f.push(fxUrl(rgbFilter(v('rgb') * k, v('rgbAngle'))));
+  if (on('silhouette')) f.push(fxUrl(silFilter(el, v('silhouette') / 100, colour(fx.silColor, XPROPS.silColor.dflt))));
+  if (on('texture') && v('texture') > 0) f.push(fxUrl(textureFilter(v('texture') / 100, v('textureSize') * k)));
+  if (on('bevel') && v('bevel') > 0) f.push(fxUrl(bevelFilter(el, v('bevel') * k, v('bevelAngle'))));
+  if (on('rim') && v('rim') > 0) f.push(fxUrl(rimFilter(el, v('rim') * k, v('rimAngle'), colour(fx.rimColor, XPROPS.rimColor.dflt))));
+  if (on('sticker')) { const r = +(v('sticker') * k).toFixed(1); if (r > 0) f.push(fxUrl(stickerFilter(colour(fx.stickerColor, '#ffffff'), r))); }
+  if (el && on('spot')) f.push(fxUrl(spotFilter(el, fx)));
+  if (on('long') && v('long') > 0 && v('longAlpha') > 0) f.push(fxUrl(longFilter(el, v('long') * k, v('longAngle'), colour(fx.longColor, XPROPS.longColor.dflt), v('longAlpha') / 100)));
+  if (on('echo') && v('echoGap') > 0) f.push(fxUrl(echoFilter(el, v('echo'), v('echoGap') * k, v('echoAngle'), v('echoFade') / 100)));
+  const rgba = (c, a) => { const [r, g, b] = hex2(colour(c, '#000000')); return `rgba(${r}, ${g}, ${b}, ${+(a / 100).toFixed(3)})`; };
+  if (fx.blur > 0) f.push(`blur(${px(fx.blur)})`);
+  for (const n of ['brightness', 'contrast']) if (fx[n] !== undefined) f.push(`${n}(${fx[n]}%)`);
+  if (fx.saturate !== undefined) f.push(`saturate(${fx.saturate}%)`);
+  if (fx.hue !== undefined) f.push(`hue-rotate(${fx.hue}deg)`);
+  for (const n of ['grayscale', 'sepia', 'invert']) if (fx[n] !== undefined) f.push(`${n}(${fx[n]}%)`);
+  if (fx.shadowColor !== undefined || fx.shadowBlur !== undefined) f.push(`drop-shadow(${px(fx.shadowX ?? 8)} ${px(fx.shadowY ?? 10)} ${px(fx.shadowBlur ?? 12)} ${rgba(fx.shadowColor, fx.shadowAlpha ?? 55)})`);
+  if ((fx.glow ?? 0) > 0 || fx.glowColor !== undefined) { const g = fx.glow ?? 18; f.push(`drop-shadow(0 0 ${px(g / 2)} ${rgba(fx.glowColor || '#ffd76a', 100)})`, `drop-shadow(0 0 ${px(g)} ${rgba(fx.glowColor || '#ffd76a', 80)})`); }
+  if (opacity < 100) f.push(`opacity(${opacity / 100})`);
+  return f.join(' ');
+}
+/** The time the art on the stage is drawn at: the playhead, or the clock of the scene that plays. Opacity is a filter, so it composes with the fades of [show] / [hide]. */
+const stageT = () => (running ? (sceneTok.alive && !sceneTok.done && sceneTok.sc === artShown ? sceneTok.now() : 0) : tl.t);
+export function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
+  el._v = v; // (where it is drawn: the next scene glides from here)
+  const tr = v.tr || {}, A = anchorOf(p); // (its anchor point is put at x, y, and it turns and scales about it)
+  Object.assign(el.style, {
+    left: v.x * 100 + '%', top: v.y * 100 + '%', width: v.w * boxOf(p) * 100 + '%',
+    transformOrigin: A.x === 0.5 && A.y === 0.5 ? '' : `${A.x * 100}% ${A.y * 100}%`,
+    transform: `translate(${-A.x * 100}%, ${-A.y * 100}%)${tr.dx || tr.dy ? ` translate(${((tr.dx || 0) * stageEl.clientWidth).toFixed(2)}px, ${((tr.dy || 0) * stageEl.clientHeight).toFixed(2)}px)` : ''} rotate(${(v.rot + (tr.rot || 0)).toFixed(2)}deg)${tr.scale !== undefined ? ` scale(${tr.scale.toFixed(4)})` : ''}${(tr.sx ?? 1) !== 1 || (tr.sy ?? 1) !== 1 ? ` scale(${(tr.sx ?? 1).toFixed(4)}, ${(tr.sy ?? 1).toFixed(4)})` : ''}${(v.sx ?? 1) !== 1 || (v.sy ?? 1) !== 1 ? ` scale(${v.sx.toFixed(4)}, ${v.sy.toFixed(4)})` : ''}${p.flip ? ' scaleX(-1)' : ''}`,
+    filter: [fxFilter(v.fx, v.opacity * (tr.op ?? 1), el), transFilter(tr, el)].filter(Boolean).join(' '),
+    clipPath: transClip(tr, undefined, el.offsetWidth, el.offsetHeight),
+    mixBlendMode: p.blend || '',
+    webkitBoxReflect: fxReflect(v.fx),
+  });
+  if (madeKind(p)) drawMade(el, { ...p, ...(v.look || {}), _w: v.w });
+}
+/** Put a scene's art on the stage (and stack the puppets as it says). fade: ms for art coming and going. */
+export function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // jump: straight to the new scene, no glides or fades (a scene transition covers the change)
+  setArtShown(sc);
+  applyStageFx(sc);
+  syncOver(sc);
+  applyOff(sc);
+  if (live) { artLive.clear(); for (const p of sc?.art || []) artLive.set(p.id, !p.hidden && !(spanIn(p) > 0)); } // a scene starts: as it's set (art that comes in later waits)
+  const keep = new Set();
+  sceneLayers(sc).forEach((L, i) => {
+    const z = String(i + 1);
+    if (L.kind === 'puppet') { const a = actors.get(L.cast.id); if (a) a.wrap.style.zIndex = z; return; }
+    const p = L.art, made = madeKind(p), f = made ? null : artFile(p.file);
+    keep.add(p.id);
+    let el = artEls.get(p.id);
+    const fresh = !el;
+    if (el && (made || f) && el.dataset.kind !== (made || f.kind)) { el.remove(); artEls.delete(p.id); el = null; } // (it was made before the list came, as a picture)
+    if (!el && made) {
+      el = Object.assign(document.createElement('div'), { className: 'stage-art stage-made' });
+      el.dataset.id = p.id; el.dataset.kind = made;
+      actorsEl.appendChild(el);
+      artEls.set(p.id, el);
+      if (fade) { el.style.opacity = '0'; requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = `opacity ${fade}ms ease`; el.style.opacity = ''; })); }
+    }
+    if (!el) {
+      const video = f?.kind === 'video';
+      el = Object.assign(document.createElement(video ? 'video' : 'img'), { className: 'stage-art', draggable: false });
+      if (video) { Object.assign(el, { muted: true, loop: true, playsInline: true, preload: 'auto' }); el.setAttribute('muted', ''); } else el.alt = '';
+      el.dataset.id = p.id; el.dataset.kind = f?.kind || 'image';
+      el.addEventListener(video ? 'loadedmetadata' : 'load', () => { if (artSel === el.dataset.id) drawArtSel(); });
+      actorsEl.appendChild(el);
+      artEls.set(p.id, el);
+      if (fade) { el.style.opacity = '0'; requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = `opacity ${fade}ms ease`; el.style.opacity = ''; })); }
+    }
+    if (f && el.dataset.src !== f.url) { el.src = f.url; el.dataset.src = f.url; }
+    el.hidden = !f && !made; // its file was deleted
+    el.style.zIndex = z;
+    if (live && !fresh) { el.style.transition = ''; el._prev = el._v; } // (a piece that animated in the scene before had its glide switched off; it glides on from where it was)
+    if (jump) { el.style.transition = 'none'; el._prev = null; }
+    artLook(el, p);
+    placeArt(el, p, live ? 0 : stageT());
+  });
+  for (const [id, el] of artEls) {
+    if (keep.has(id)) continue;
+    artEls.delete(id);
+    if (!fade) { el.pause?.(); el.remove(); continue; }
+    el.style.transition = `opacity ${fade}ms ease`; el.style.opacity = '0';
+    setTimeout(() => { el.pause?.(); el.remove(); }, fade + 50);
+  }
+  if (jump) for (const n of actorsEl.querySelectorAll('.stage-art')) if (!keep.has(n.dataset.id)) n.remove(); // (still fading out from before)
+  if (artSel && !keep.has(artSel)) setArtSel(null);
+  drawArtSel();
+  applyPresence(sc); // who is in the scene (editor only)
+}
+/** Shown, hidden ([hide …] or out, while playing) or a see-through ghost (starts hidden, or outside its in / out at the playhead, in the editor). */
+export function artLook(el, p) {
+  const live = artLive.get(p.id), gone = live === undefined && !(tl.t >= spanIn(p) - 1e-6 && (!(p.out > 0) || tl.t < p.out));
+  el.classList.toggle('off', live === false);
+  el.classList.toggle('layer-off', !!p.off);
+  el.classList.toggle('ghost', live === undefined && (!!p.hidden || gone));
+  el.title = live !== undefined ? '' : p.hidden ? `${artName(p)}: starts hidden; [show ${artName(p)}] brings it in` : gone ? `${artName(p)}: not in the scene at this time` : '';
+  if (el.tagName === 'VIDEO') videoPlays(el, live !== undefined ? live : !(p.hidden || gone));
+}
+/** A video plays while it is shown, and stops (once it has faded out) when it is hidden. */
+function videoPlays(v, on) {
+  clearTimeout(v._stop);
+  if (on) v.play().catch(() => {});
+  else if (!v.paused) v._stop = setTimeout(() => v.pause(), 500);
+}
+/** [show name] / [hide name]: fade every piece of that art in the scene on stage in or out. */
+export function setArtVisible(name, on) {
+  const want = String(name || '').toLowerCase();
+  const hits = (artShown?.art || []).filter((p) => artName(p).toLowerCase() === want);
+  if (!hits.length) { console.warn(`[${on ? 'show' : 'hide'}] no art called "${name}" in this scene`); return; }
+  for (const p of hits) setArtLive(p, on);
+}
+export function setArtLive(p, on) {
+  artLive.set(p.id, on);
+  const el = artEls.get(p.id);
+  if (!el) return;
+  if (p.trans?.[on ? 'in' : 'out']) el.style.transition = 'none'; // (its transition brings it in or takes it away, not the CSS fade)
+  artLook(el, p);
+}
+export const selectedArt = () => artShown?.art?.find((p) => p.id === artSel) || null;
+/** The selected puppet on the stage: { a: its actor, lane } (not while a show runs, or if it is off stage). */
+export function selectedPuppet() {
+  const L = tl.sel && scene && !running ? layerOf(scene, tl.sel) : null;
+  if (L?.kind !== 'puppet') return null;
+  const a = actors.get(L.cast.id), lane = laneOf(scene, L.cast.id);
+  return a && lane && !a.hidden ? { a, lane, cast: L.cast } : null;
+}
+/** Outline the selected piece of art or puppet, with its handles: resize at the bottom right, and turn above the top. They follow the properties at the
+ *  playhead. The handles are kept inside the stage, so a piece that fills it (or spills over) can still be grabbed. */
+export function drawArtSel() {
+  if (pen) drawPen();
+  drawMultiSel();
+  const SW = stageEl.clientWidth, SH = stageEl.clientHeight, p = selectedArt(), s = p ? null : selectedPuppet();
+  const b = p ? layerBox({ kind: 'art', art: p, item: p }) : s ? layerBox({ kind: 'puppet', cast: s.cast, item: s.lane }) : null;
+  const lock = isLocked(tl.sel && scene ? layerOf(scene, tl.sel) : null);
+  artSelEl.hidden = !b; artSizeEl.hidden = artRotEl.hidden = artAnchorEl.hidden = !b || lock; artWrapEl.hidden = !b || lock || p?.type !== 'text'; artSelEl.classList.toggle('locked', lock); // (locked: the outline only, greyed, no handles)
+  if (!b) return;
+  Object.assign(artSelEl.style, { left: b.cx + 'px', top: b.cy + 'px', width: b.w + 'px', height: b.h + 'px', transform: `translate(-50%, -50%) rotate(${b.rot}deg)` });
+  const th = (b.rot * Math.PI) / 180, sin = Math.sin(th), cos = Math.cos(th), M = 12;
+  const at = (el, dx, dy) => { el.style.left = Math.min(SW - M, Math.max(M, b.cx + dx * cos - dy * sin)) + 'px'; el.style.top = Math.min(SH - M, Math.max(M, b.cy + dx * sin + dy * cos)) + 'px'; };
+  at(artSizeEl, b.w / 2, b.h / 2);
+  at(artRotEl, 0, -b.h / 2 - 30);
+  at(artWrapEl, b.w / 2, 0);
+  at(artAnchorEl, (b.px - b.cx) * cos + (b.py - b.cy) * sin, -(b.px - b.cx) * sin + (b.py - b.cy) * cos); // (the anchor point, where it turns and scales about)
+}
+/**
+ * Where a layer is drawn on the stage (px) at the playhead, or null when it isn't: { cx, cy (the middle of what is drawn), w, h (its size as drawn),
+ * rot, px, py (its anchor point), W0, H0 (its box, upright and before Scale X / Y apart or flips), sx, sy (those, signed), ax, ay (its anchor) }.
+ */
+export function layerBox(L) {
+  const SW = stageEl.clientWidth, SH = stageEl.clientHeight;
+  let o;
+  if (L.kind === 'art') {
+    const p = L.art, el = artEls.get(p.id);
+    if (!el || el.hidden || p.off) return null;
+    const v = artAt(p, playT()), A = anchorOf(p);
+    o = { px: v.x * SW, py: v.y * SH, W0: v.w * boxOf(p) * SW, H0: el.offsetHeight, rot: v.rot, sx: (v.sx ?? 1) * (p.flip ? -1 : 1), sy: v.sy ?? 1, ax: A.x, ay: A.y };
+  } else {
+    const a = actors.get(L.cast.id);
+    if (!a || a.hidden) return null;
+    const bx = a.box(), d = a.drive;
+    o = { px: bx.px, py: bx.py, W0: bx.w, H0: bx.h, rot: d.rot || 0, sx: d.sx ?? 1, sy: d.sy ?? 1, ax: bx.ax, ay: bx.ay };
+  }
+  const th = (o.rot * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th), dx = (0.5 - o.ax) * o.W0 * o.sx, dy = (0.5 - o.ay) * o.H0 * o.sy;
+  return { ...o, cx: o.px + dx * c - dy * s, cy: o.py + dx * s + dy * c, w: o.W0 * Math.abs(o.sx), h: o.H0 * Math.abs(o.sy) };
+}
+/** A point of a layer's box (u, v: fractions of it) on the stage (px), as it is drawn now (b: its layerBox). */
+function boxPoint(b, u, v) {
+  const th = (b.rot * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th), dx = (u - 0.5) * b.W0 * b.sx, dy = (v - 0.5) * b.H0 * b.sy;
+  return { x: b.cx + dx * c - dy * s, y: b.cy + dx * s + dy * c };
+}
+/**
+ * Move a layer's anchor point to { x, y } (fractions of its box) and leave it where it is on the stage: its position moves to where the new anchor is
+ * (keyframed, every position key moves the same way, as worked out at the playhead).
+ */
+export function setAnchor(L, a) {
+  if (!canEdit(L) || !scene) return;
+  const it = L.item, b = layerBox(L), old = valueAt(L, 'pos', tl.t);
+  it.anchor = { x: a.x, y: a.y }; cleanAnchor(it);
+  const A = anchorOf(it);
+  if (!b) { propChanged(L); return; }
+  const q = boxPoint(b, A.x, A.y), to = { x: q.x / stageEl.clientWidth, y: q.y / stageEl.clientHeight };
+  if (isAnimated(it, 'pos')) {
+    const dx = to.x - old.x, dy = to.y - old.y;
+    for (const k of keysOf(it, 'pos')) { k.x = roundTo(clampR(k.x + dx, LIMITS.x), 4); k.y = roundTo(clampR(k.y + dy, LIMITS.y), 4); }
+    propChanged(L, { keys: true });
+  } else setProp(L, 'pos', to);
+}
+export function selectArt(id) { // on the stage: the explorer follows
+  setArtSel(id);
+  drawArtSel();
+  if (id) selectLayer('a:' + id);
+  else if (tl.sel?.startsWith('a:') || tl.multi.size) selectLayer(null);
+}
+/**
+ * Put a piece of art in the scene. at: { x, y } where it was dropped on the stage, { pos, t } where on the timeline (the layer, and
+ * the time it comes in), or backdrop: true to make it fill the stage, at the back. A photo or a video that is about the shape of the stage
+ * and is not dropped anywhere in particular (a click, or empty space in the timeline) does that by itself: it is a backdrop.
+ */
+export async function addArt(file, at = {}) {
+  if (!scene) return;
+  const f = artFile(file), sc = scene;
+  if (!f) return;
+  const size = await artSize(f);
+  if (scene !== sc) return; // (the scene was changed while it loaded)
+  const w = defaultArtW(size);
+  const photo = /^\.(jpe?g)$|^\.(mp4|webm|mov)$/i.test(file.match(/\.\w+$/)?.[0] || '');
+  const backdrop = at.backdrop || (photo && size && !at.pos && at.x === undefined && Math.abs(size.w / size.h / (16 / 9) - 1) < 0.06);
+  const p = { id: uid(), file, x: at.x ?? 0.5, y: at.y ?? 0.5, w, rot: 0, flip: false };
+  if (backdrop) Object.assign(p, { x: 0.5, y: 0.5, w: coverWidth(size) });
+  if (at.t > 0.04) p.in = r1(at.t);
+  scene.art = [...(scene.art || []), p];
+  const back = sceneLayers(scene).find((L) => L.key !== 'a:' + p.id); // the one at the very back now
+  placeLayer(scene, 'a:' + p.id, backdrop ? back && { key: back.key, before: false } : at.pos); // in front, unless it was dropped between layers (or is a backdrop)
+  save();
+  showArt(scene, { fade: 200 });
+  renderTimeline();
+  selectArt(p.id);
+}
+export function removeArt(id, sc = artShown) {
+  if (!sc?.art || sc.art.find((p) => p.id === id)?.locked) return;
+  sc.art = sc.art.filter((p) => p.id !== id);
+  sc.layers = (sc.layers || []).filter((k) => k !== 'a:' + id);
+  if (artSel === id) { setArtSel(null); if (tl.sel === 'a:' + id) tl.sel = null; }
+  save();
+  if (sc === artShown) { showArt(sc); renderTimeline(); renderDetail(); }
+}
+/** dir +1: one layer nearer the front; -1: one further back; 'front' / 'back': all the way. */
+export function moveLayer(key, dir) {
+  if (!scene || !canEdit(layerOf(scene, key))) return;
+  const order = sceneLayers(scene).map((L) => L.key);
+  const i = order.indexOf(key);
+  if (i < 0) return;
+  order.splice(i, 1);
+  const j = dir === 'front' ? order.length : dir === 'back' ? 0 : Math.max(0, Math.min(order.length, i + dir));
+  order.splice(j, 0, key);
+  scene.layers = order;
+  save();
+  showArt(scene);
+  renderTimeline();
+}
+
+
+/** The wiring this part of the page needs (app.js calls it where this code used to be, so it runs in the same order). */
+export function setupSvgFilters() {
+  // the anchor point on the stage: drag it to move it (the layer stays put); it snaps to the corners, the middles of the edges and the middle (Alt: no snap)
+  artAnchorEl.addEventListener('pointerdown', (e) => {
+    const p = selectedArt(), s = p ? null : selectedPuppet(), L = p ? layerOf(scene, 'a:' + p.id) : s && layerOf(scene, tl.sel);
+    if (!canEdit(L)) return;
+    e.preventDefault(); e.stopPropagation();
+    const b = layerBox(L);
+    if (!b) return;
+    const r = stageEl.getBoundingClientRect(), k = r.width / (stageEl.clientWidth || 1), target = e.target;
+    try { target.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
+    const th = (b.rot * Math.PI) / 180, c = Math.cos(th), sn = Math.sin(th);
+    const move = (ev) => {
+      const ex = (ev.clientX - r.left) / k - b.cx, ey = (ev.clientY - r.top) / k - b.cy;
+      let u = (ex * c + ey * sn) / (b.W0 * b.sx || 1) + 0.5, v = (-ex * sn + ey * c) / (b.H0 * b.sy || 1) + 0.5;
+      if (!ev.altKey) { // (within 8 px on screen of a corner, an edge's middle or the middle)
+        const snap = (w, size) => { const g = Math.round(w * 2) / 2; return g >= 0 && g <= 1 && Math.abs(w - g) * size * k < 8 ? g : w; };
+        u = snap(u, b.W0 * Math.abs(b.sx)); v = snap(v, b.H0 * Math.abs(b.sy));
+      }
+      setAnchor(L, { x: u, y: v }); // (b holds: the layer doesn't move, only its anchor point does)
+    };
+    const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); syncProps(); };
+    target.addEventListener('pointermove', move); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up);
+  });
+}
