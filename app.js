@@ -29,14 +29,15 @@ import {
 import {
   ART_MIME, HABITS, applyHabits, elementSubs, habitOn, unOutline,
 } from './editor/svg-paths.mjs';
+import {
+  comp, setComp, compositions, setCompositions, soundFiles, setSoundFiles, saveT, setSaveT, saving, setSaving, saveFailed, setSaveFailed, dock, setDock, scene, setScene, laneEds, setLaneEds, activeLane, setActiveLane, loadingScene, setLoadingScene, cardT, setCardT, selectedTrack, setSelectedTrack, artFiles, setArtFiles, artListed, setArtListed, artShown, setArtShown, artSel, setArtSel, pen, setPen,
+} from './editor/state.mjs';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
 // ---- stage geometry and the action catalog ------------------------------------------------------------------
 const SPOT_ARROWS = { topLeft: '↖', topCenter: '↑', topRight: '↗', left: '←', center: '●', right: '→', bottomLeft: '↙', bottomCenter: '↓', bottomRight: '↘' };
-let soundFiles = [];   // [{ name, file, url }] from the server
-let comp = null;       // the composition being edited
 
 const ACTION = (() => {
   const keys = (o) => Object.keys(o);
@@ -365,13 +366,12 @@ async function fetchShows() {
   if (!r.ok) throw new Error('the server said ' + r.status);
   return r.json();
 }
-let compositions = null;
 // the server answered but the shows didn't come (it is restarting, say): no show is written from this page until it is reloaded,
 // so a stand-in (this browser's copy, or a new first show) can never land on the server next to the real ones
 let showsUnloaded = false, trashedShows = new Set();
 if (store.online) {
   for (let i = 0; i < 12 && !compositions; i++) { // (a restart takes a second or two)
-    try { const got = await fetchShows(); trashedShows = new Set(got.trashed || []); compositions = got.shows.map((x) => { showPaths.set(x.comp, x.path); showStamp.set(x.comp, x.modified); return x.comp; }); }
+    try { const got = await fetchShows(); trashedShows = new Set(got.trashed || []); setCompositions(got.shows.map((x) => { showPaths.set(x.comp, x.path); showStamp.set(x.comp, x.modified); return x.comp; })); }
     catch (e) { if (i === 11) { console.warn('[shows] not loaded from the server:', e.message); showsUnloaded = true; } else await new Promise((r) => setTimeout(r, 500)); }
   }
 }
@@ -381,20 +381,20 @@ const LOCAL_SEEN = 'puppetmaster.showsSeen';
 function readSeen() { try { const v = JSON.parse(localStorage.getItem(LOCAL_SEEN)); return Array.isArray(v) ? v : []; } catch { return []; } }
 function markSeen(ids) { const all = new Set(readSeen()); const n = all.size; for (const id of ids) if (id) all.add(id); if (all.size !== n) try { localStorage.setItem(LOCAL_SEEN, JSON.stringify([...all])); } catch { /* full */ } }
 try { browserCopy = JSON.parse(localStorage.getItem(LOCAL_SHOWS)); } catch { /* none */ }
-if (!compositions) compositions = browserCopy; // the server is away (or didn't send the shows): this browser's copy
+if (!compositions) setCompositions(browserCopy); // the server is away (or didn't send the shows): this browser's copy
 else if (Array.isArray(browserCopy) && !showsUnloaded) { // shows this browser has that the server never had (made while it was away): they come back, and get files
   // not one the server has had (seen here before) or has in its trash: that was deleted, or moved by another page
   const seen = new Set(readSeen());
   const back = browserCopy.filter((c) => c && c.id && Array.isArray(c.scenes) && !compositions.some((x) => x.id === c.id) && !seen.has(c.id) && !trashedShows.has(c.id));
   if (back.length) { compositions.push(...back); console.info(`[shows] ${back.length} show(s) only in this browser, saved to the server now:`, back.map((c) => c.name)); }
 }
-if (!Array.isArray(compositions)) compositions = [];
+if (!Array.isArray(compositions)) setCompositions([]);
 if (!compositions.length && (store.get('scripts') || []).length) {
   // a browser from before shows: its saved scripts become the scenes of a first composition (the scripts themselves stay saved too)
   const scripts = store.get('scripts');
   const edgar = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, voiceFrom(scripts[0] || settings));
   const scenes = scripts.map((sc) => newScene(sc.name, sc.text, edgar.id));
-  compositions = [{ id: uid(), name: 'My first show', cast: [edgar], scenes, tracks: [], created: Date.now() }];
+  setCompositions([{ id: uid(), name: 'My first show', cast: [edgar], scenes, tracks: [], created: Date.now() }]);
 }
 /** A new, empty show: Edgar and one scene. */
 function blankShow(voice = voiceFrom(settings)) {
@@ -404,16 +404,15 @@ function blankShow(voice = voiceFrom(settings)) {
 // the show open in this tab (kept for the tab, in sessionStorage): a reload opens it again; a new tab or window, or no show open, starts at the start screen
 const OPEN_SHOW = 'puppetmaster.openShow';
 const openInTab = (() => { try { return sessionStorage.getItem(OPEN_SHOW); } catch { return null; } })();
-comp = compositions.find((c) => c.id === openInTab) || null;
+setComp(compositions.find((c) => c.id === openInTab) || null);
 const startAtLoad = !comp;
-if (!comp) comp = blankShow(); // a stand-in under the start screen: not one of the shows, so never saved
+if (!comp) setComp(blankShow()); // a stand-in under the start screen: not one of the shows, so never saved
 for (const c of compositions) { c.cast ||= []; c.scenes ||= []; c.tracks ||= []; migrateScenes(c); cleanComposition(c); clipComposition(c); }
 for (const c of compositions) if (showPaths.get(c)) showSaved.set(c, showKey(c)); // (as its file has it: written again only once it changes here)
 markSeen(compositions.filter((c) => showPaths.get(c)).map((c) => c.id));
 if (compositions.some((c) => !showPaths.get(c))) setTimeout(() => save(), 0); // (a first show, or shows from this browser's copy: they get files)
 
 const saveStatus = $('#save-status');
-let saveT = 0, saving = Promise.resolve(), saveFailed = false;
 const overwriteOk = new WeakSet(); // shows the user said may replace what is at their path (Save As over another show)
 /** A show as its content, for telling whether it changed (its updated time aside). */
 function showKey(c) { const { updated, ...rest } = c; return JSON.stringify(rest); } // (a declaration: the shows are loaded above this line)
@@ -422,7 +421,7 @@ function save() {
   try { localStorage.setItem(LOCAL_SHOWS, JSON.stringify(compositions)); } catch { /* full */ }
   saveStatus.textContent = 'Saving…';
   clearTimeout(saveT);
-  saveT = setTimeout(() => { saving = saving.then(writeShows); }, 400);
+  setSaveT(setTimeout(() => { setSaving(saving.then(writeShows)); }, 400));
 }
 // ---- undo / redo: snapshots of the open show ----
 // Every change goes through save(), so that is where a step starts: the show as it was before is kept. Changes that come
@@ -457,7 +456,7 @@ function restoreSnap(s) {
     for (const k of Object.keys(comp)) delete comp[k];
     Object.assign(comp, JSON.parse(s));
     compName.value = comp.name;
-    selectedTrack = null;
+    setSelectedTrack(null);
     syncActors(); resetStage(); palette.render();
     selectScene(comp.scenes.find((x) => x.id === keepScene) || comp.scenes[0] || null);
     renderPuppetRows(); renderTrackEdit();
@@ -513,9 +512,9 @@ async function writeShows(keepalive = false) {
       showSaved.set(c, key); overwriteOk.delete(c); if (got.modified) showStamp.set(c, got.modified); markSeen([c.id]);
     } catch (e) { ok = false; console.warn(`[shows] "${p}" not saved:`, e.message); }
   }
-  saveFailed = !ok;
+  setSaveFailed(!ok);
   saveStatus.textContent = ok ? 'All changes saved' : 'Not saved to the server yet (it will try again)';
-  if (!ok) { clearTimeout(saveT); saveT = setTimeout(() => { saving = saving.then(writeShows); }, 5000); }
+  if (!ok) { clearTimeout(saveT); setSaveT(setTimeout(() => { setSaving(saving.then(writeShows)); }, 5000)); }
   renderShowPath();
 }
 /** Take the server's copy of a show (x: from fetchShows) in place of this page's c. */
@@ -1660,11 +1659,8 @@ const audio = (() => {
 
 // ============================================ the builder ============================================
 // ---- scene editor: a timeline (the scene explorer, one bar per layer) and the details of the selected layer ----
-let scene = null;
 const sceneIndex = () => Math.max(0, comp.scenes.indexOf(scene));
 const castOf = (id) => comp.cast.find((c) => c.id === id);
-let laneEds = [];   // the script editor on screen, the selected puppet's: { lane, ed, el, dispose }
-let activeLane = null;
 const unfollowAll = () => laneEds.forEach((x) => x.ed.unfollow());
 const palette = createActionPalette($('#palette'), {
   catalog: ACTION,
@@ -1685,14 +1681,13 @@ const palette = createActionPalette($('#palette'), {
     a.puppet.act(raw);
   },
 });
-let loadingScene = false, cardT = 0;
 function editorFlush() {
   let changed = false;
   for (const x of laneEds) if (x.clip && x.clip.text !== x.ed.value) { x.clip.text = x.ed.value; changed = true; }
   if (changed) save();
 }
-function setActiveLane(x) {
-  activeLane = x;
+function activateLane(x) {
+  setActiveLane(x);
   laneEds.forEach((o) => o.el.classList.toggle('active', o === x));
 }
 
@@ -2305,7 +2300,7 @@ function trackSpan(t) {
   const b = i === bi && +t.end > 0 ? +t.end : end; // (an end after the scene's: cut off when the scene ends)
   return { a, b: Math.max(a, b), first: i === ai, last: i === bi };
 }
-const selectTrack = (t) => { selectedTrack = t; renderTracks(); renderTrackEdit(); focusConfig(); renderTimeline(); };
+const selectTrack = (t) => { setSelectedTrack(t); renderTracks(); renderTrackEdit(); focusConfig(); renderTimeline(); };
 /** A row for an audio track under the layers: its name, and a bar from where it starts to where it stops in this scene. */
 function drawTrackRow(el, t, row, tickCss) {
   const sel = t === selectedTrack ? ' sel' : '', missing = !soundFiles.some((f) => f.file === t.file);
@@ -2336,7 +2331,7 @@ function drawTrackRow(el, t, row, tickCss) {
 function trackDrag(e, bar, t) {
   if (e.button !== 0) return;
   e.preventDefault(); e.stopPropagation();
-  if (t !== selectedTrack) { selectedTrack = t; renderTracks(); renderTrackEdit(); bar.classList.add('sel'); }
+  if (t !== selectedTrack) { setSelectedTrack(t); renderTracks(); renderTrackEdit(); bar.classList.add('sel'); }
   const { first, last, a: a0, b: b0 } = trackSpan(t), { end, pps } = tl.cur;
   const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : first && last ? 'move' : null;
   if (!mode) return;
@@ -2985,7 +2980,7 @@ function selectLayer(key) {
   }
   tl.sel = L ? key : null;
   if (L) { dock?.front('script'); dock?.front('properties'); } // if these panels are tabs behind another, bring them forward
-  artSel = L?.kind === 'art' ? L.art.id : null;
+  setArtSel(L?.kind === 'art' ? L.art.id : null);
   drawArtSel();
   syncSel();
   renderDetail();
@@ -3132,7 +3127,7 @@ async function removeMany(Ls) {
   sc.lanes = sc.lanes.filter((l) => !keys.has('p:' + l.who));
   sc.layers = (sc.layers || []).filter((k) => !keys.has(k));
   for (const k of keys) tl.multi.delete(k);
-  if (tl.multi.size < 2) { const k = [...tl.multi][0] || null; tl.multi.clear(); tl.sel = k; artSel = k?.startsWith('a:') ? k.slice(2) : null; }
+  if (tl.multi.size < 2) { const k = [...tl.multi][0] || null; tl.multi.clear(); tl.sel = k; setArtSel(k?.startsWith('a:') ? k.slice(2) : null); }
   save(); showArt(sc); renderTimeline(); renderDetail(); renderComposer(); drawArtSel();
   if (kept) toast(`${kept} locked layer${kept === 1 ? ' was' : 's were'} kept.`);
 }
@@ -3191,7 +3186,7 @@ function drawMultiSel() {
 function renderDetail() {
   editorFlush();
   for (const x of laneEds) x.dispose();
-  laneEds = []; activeLane = null;
+  setLaneEds([]); setActiveLane(null);
   const box = $('#lanes'), L = tl.sel && scene ? layerOf(scene, tl.sel) : null;
   box.innerHTML = '';
   $('#layer-props').innerHTML = '';
@@ -3339,8 +3334,8 @@ function mountLane(box, pbox, lane, c) {
     catalog: ACTION,
     placeholder: clip.kind === 'say' ? `What ${c.name} says, starting at ${fmtT(clip.t)}. Type [ for actions in the line.` : `What ${c.name} does at ${fmtT(clip.t)}: drag or click actions in from the Actions panel, or type [. Words make it a line.`,
   });
-  loadingScene = true;
-  try { ed.value = clip.text; } finally { loadingScene = false; }
+  setLoadingScene(true);
+  try { ed.value = clip.text; } finally { setLoadingScene(false); }
   ed.readOnly = lock; // (a locked layer's clips can be read and played, not changed)
   const x = { lane, clip, ed, el, dispose: null };
   let barsT = 0;
@@ -3349,15 +3344,15 @@ function mountLane(box, pbox, lane, c) {
     clip.text = ed.value;
     if (clip.kind === 'act' && wordCount(clip.text)) { clip.kind = 'say'; $('.lane-note', el).textContent = '💬 Line'; $('.clip-voice', el).hidden = false; } // words: it is a line now
     save();
-    clearTimeout(cardT); cardT = setTimeout(renderComposer, 250);
+    clearTimeout(cardT); setCardT(setTimeout(renderComposer, 250));
     clearTimeout(barsT); barsT = setTimeout(() => { if (laneEds.includes(x)) renderTimeline(); }, 400); // its bar follows the words
   });
-  for (const ev of ['focusin', 'pointerdown', 'keydown']) el.addEventListener(ev, () => { if (activeLane !== x) setActiveLane(x); });
+  for (const ev of ['focusin', 'pointerdown', 'keydown']) el.addEventListener(ev, () => { if (activeLane !== x) activateLane(x); });
   const offAc = attachAutocomplete(ed.el, ed.autocomplete);
   x.dispose = () => { clearTimeout(barsT); offAc(); ed.destroy(); pel.remove(); };
   laneEds.push(x);
   box.appendChild(el);
-  setActiveLane(x);
+  activateLane(x);
 }
 
 // ---- layers: add, remove and reorder (the order is scene.layers, back to front) ----
@@ -3504,8 +3499,8 @@ function applyPresence(sc = scene, t = tl.t) {
 function selectScene(s) {
   editorFlush();
   if (tl.clip && !tl.clip.text.trim()) dropClip(tl.clip); // (a new clip left empty)
-  scene = s || comp.scenes[0] || null;
-  tl.t = 0; tl.sel = null; tl.multi.clear(); tl.anchor = null; tl.clip = null; tl.fit = 0; artSel = null; tl.keys.clear(); selectedTrack = null; // (the Scenes panel shows the scene's settings, not a track's)
+  setScene(s || comp.scenes[0] || null);
+  tl.t = 0; tl.sel = null; tl.multi.clear(); tl.anchor = null; tl.clip = null; tl.fit = 0; setArtSel(null); tl.keys.clear(); setSelectedTrack(null); // (the Scenes panel shows the scene's settings, not a track's)
   $('#scene-name').value = scene ? scene.name : '';
   $('#scene-name').disabled = !scene;
   remember('scene', scene?.id || null);
@@ -3526,7 +3521,7 @@ function renderSceneHead() {
   $('#scene-num').textContent = scene ? `Scene ${sceneIndex() + 1}` : 'No scenes yet';
   $('#scene-trigger-badge').textContent = scene ? triggerText(scene.trigger) : '';
 }
-$('#scene-name').addEventListener('input', () => { if (!scene) return; scene.name = $('#scene-name').value; save(); renderConfigHead(); clearTimeout(cardT); cardT = setTimeout(renderComposer, 150); });
+$('#scene-name').addEventListener('input', () => { if (!scene) return; scene.name = $('#scene-name').value; save(); renderConfigHead(); clearTimeout(cardT); setCardT(setTimeout(renderComposer, 150)); });
 $('#scene-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); (activeLane || laneEds[0])?.ed.focus(); } });
 $('#scene-trigger-badge').onclick = () => focusConfig();
 
@@ -3643,7 +3638,7 @@ const preview = (s) => {
   const many = new Set(lines.map((x) => x.who)).size > 1;
   return lines.map((x) => (many ? `${castOf(x.who)?.name || '?'}: ` : '') + x.text).join(' · ');
 };
-let playingIndex = -1, selectedTrack = null, dock = null; // dock: the panel layout (see start, at the end)
+let playingIndex = -1;
 function markPlaying(i) { playingIndex = i; $$('.scene-card').forEach((c, k) => c.classList.toggle('playing', k === i)); }
 
 function renderComposer() {
@@ -3671,8 +3666,8 @@ function renderComposer() {
     if (st) card.dataset.trans = SCENE_TRANS.find(([k]) => k === st.type)[1];
     $('.sc-trig', card).title = 'How the show moves on after this scene: click to change it';
     card.title = `${s.name}\n${st ? `comes in with ${card.dataset.trans} (${st.dur} s), ` : ''}${s.duration > 0 ? `runs ${+(+s.duration).toFixed(1)} s, ` : ''}${nStops ? `holds at ${nStops} click stop${nStops === 1 ? '' : 's'}, ` : ''}${triggerText(t)}`;
-    card.onclick = () => { if (s !== scene) selectScene(s); else if (selectedTrack) { selectedTrack = null; renderTracks(); renderTrackEdit(); } }; // (a card brings back the scene's settings)
-    $('.sc-trig', card).onclick = (e) => { e.stopPropagation(); if (s !== scene) selectScene(s); else selectedTrack = null; renderTracks(); renderTrackEdit(); focusConfig(); };
+    card.onclick = () => { if (s !== scene) selectScene(s); else if (selectedTrack) { setSelectedTrack(null); renderTracks(); renderTrackEdit(); } }; // (a card brings back the scene's settings)
+    $('.sc-trig', card).onclick = (e) => { e.stopPropagation(); if (s !== scene) selectScene(s); else setSelectedTrack(null); renderTracks(); renderTrackEdit(); focusConfig(); };
     card.ondblclick = () => { $('#scene-name').focus(); $('#scene-name').select(); };
     card.oncontextmenu = (e) => { e.preventDefault(); selectScene(s); menuAt(card, [
       { label: 'Play this scene', run: () => run(i, { only: true }) },
@@ -3730,7 +3725,7 @@ function renderTracks() {
     bar.innerHTML = `<span class="grip l" title="Drag: the scene it starts at"></span><span class="tb-name"></span><span class="grip r" title="Drag: the scene it ends after"></span>`;
     $('.tb-name', bar).textContent = `♪ ${t.name}${t.loop ? ' ⟳' : ''}`;
     bar.title = `${t.name}: plays from scene ${audio.span(t)[0] + 1} to scene ${audio.span(t)[1] + 1}`;
-    bar.onclick = (e) => { if (!e.target.classList.contains('grip')) { selectedTrack = t; renderTracks(); renderTrackEdit(); setConfigOpen(true); renderTimeline(); } };
+    bar.onclick = (e) => { if (!e.target.classList.contains('grip')) { setSelectedTrack(t); renderTracks(); renderTrackEdit(); setConfigOpen(true); renderTimeline(); } };
     for (const side of ['l', 'r']) {
       const grip = $('.grip.' + side, bar);
       grip.addEventListener('pointerdown', (e) => {
@@ -3780,7 +3775,7 @@ function focusConfig() {
   });
 }
 $('#sc-cfg-fold').onclick = () => setConfigOpen(!cfgOpen);
-$('#sc-cfg-back').onclick = () => { selectedTrack = null; renderTracks(); renderTrackEdit(); };
+$('#sc-cfg-back').onclick = () => { setSelectedTrack(null); renderTracks(); renderTrackEdit(); };
 setConfigOpen(cfgOpen);
 /** Bring the Assets panel forward, with one of its lists unfolded. */
 function showAssets(group, reveal = true) {
@@ -4351,7 +4346,7 @@ function addPuppet(kind) {
 
 // ---- audio: the sound library and the selected track ----
 async function loadSounds() {
-  try { const r = await fetch('/api/audio'); soundFiles = r.ok ? await r.json() : []; } catch { soundFiles = []; }
+  try { const r = await fetch('/api/audio'); setSoundFiles(r.ok ? await r.json() : []); } catch { setSoundFiles([]); }
   renderSoundLib(); renderTracks(); renderTrackEdit(); renderTimeline(); // (the timeline's track rows say when a sound is missing)
 }
 function renderSoundLib() {
@@ -4383,7 +4378,7 @@ function addTrack(f, { quiet = false } = {}) { // quiet: leave the panels as the
   const s = scene || comp.scenes[0];
   const t = { id: uid(), name: f.name, file: f.file, from: s?.id, to: comp.scenes[comp.scenes.length - 1]?.id, volume: 0.6, loop: true, fadeIn: 1, fadeOut: 2, duck: true };
   comp.tracks.push(t);
-  selectedTrack = t;
+  setSelectedTrack(t);
   save(); renderTracks(); renderTrackEdit(); renderSoundLib(); renderTimeline(); if (!quiet) focusConfig();
 }
 function renderTrackEdit() {
@@ -4428,7 +4423,7 @@ function renderTrackEdit() {
     save(); renderTracks(); renderConfigHead(); audio.update(t); renderTimeline();
   };
   box.querySelectorAll('input, select').forEach((el) => el.addEventListener(el.type === 'range' ? 'input' : 'change', upd));
-  q('.t-del').onclick = () => { comp.tracks = comp.tracks.filter((x) => x !== t); selectedTrack = null; save(); renderTracks(); renderTrackEdit(); renderSoundLib(); renderTimeline(); };
+  q('.t-del').onclick = () => { comp.tracks = comp.tracks.filter((x) => x !== t); setSelectedTrack(null); save(); renderTracks(); renderTrackEdit(); renderSoundLib(); renderTimeline(); };
 }
 $('#btn-audio-upload').onclick = () => $('#audio-file-in').click();
 $('#audio-file-in').onchange = async () => {
@@ -4451,11 +4446,6 @@ $('#btn-track-add').onclick = (e) => {
 //                A background is just a piece of art at the back that fills the stage. A video plays muted and looped while it is shown.
 // scene.layers = ['p:<cast id>' | 'a:<art id>', …] back to front. Puppets or art missing from it go in front.
 //                A puppet is a layer only when the scene has a lane for it.
-let artFiles = [];            // [{ name, file, kind: 'image' | 'video', url, w, h }] from the server (w, h: natural size, once known)
-let artListed = false;        // did the list come from the server? (an empty one from a server that is away isn't the library)
-let artShown = null;          // the scene whose art is on the stage
-let artSel = null;            // the selected piece (an id in artShown.art)
-let pen = null;               // the pen tool: { mode: 'draw', pts (stage widths), closed, hover, drag } | { mode: 'edit', id, sel (a point's index) } (see penTool)
 const penEl = $('#pen-layer'); // its overlay on the stage
 const artEls = new Map();     // art id → <img> (or <video>) on the stage
 const artSelEl = $('#art-sel'), artSizeEl = $('#art-size'), artRotEl = $('#art-rot'), artWrapEl = $('#art-wrap'), artAnchorEl = $('#art-anchor'); // the outline, and its two handles (laid over the stage, kept inside it)
@@ -5242,7 +5232,7 @@ function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
 }
 /** Put a scene's art on the stage (and stack the puppets as it says). fade: ms for art coming and going. */
 function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // jump: straight to the new scene, no glides or fades (a scene transition covers the change)
-  artShown = sc;
+  setArtShown(sc);
   applyStageFx(sc);
   syncOver(sc);
   applyOff(sc);
@@ -5289,7 +5279,7 @@ function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // jump: s
     setTimeout(() => { el.pause?.(); el.remove(); }, fade + 50);
   }
   if (jump) for (const n of actorsEl.querySelectorAll('.stage-art')) if (!keep.has(n.dataset.id)) n.remove(); // (still fading out from before)
-  if (artSel && !keep.has(artSel)) artSel = null;
+  if (artSel && !keep.has(artSel)) setArtSel(null);
   drawArtSel();
   applyPresence(sc); // who is in the scene (editor only)
 }
@@ -5415,7 +5405,7 @@ artAnchorEl.addEventListener('pointerdown', (e) => {
   target.addEventListener('pointermove', move); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up);
 });
 function selectArt(id) { // on the stage: the explorer follows
-  artSel = id;
+  setArtSel(id);
   drawArtSel();
   if (id) selectLayer('a:' + id);
   else if (tl.sel?.startsWith('a:') || tl.multi.size) selectLayer(null);
@@ -5449,7 +5439,7 @@ function removeArt(id, sc = artShown) {
   if (!sc?.art || sc.art.find((p) => p.id === id)?.locked) return;
   sc.art = sc.art.filter((p) => p.id !== id);
   sc.layers = (sc.layers || []).filter((k) => k !== 'a:' + id);
-  if (artSel === id) { artSel = null; if (tl.sel === 'a:' + id) tl.sel = null; }
+  if (artSel === id) { setArtSel(null); if (tl.sel === 'a:' + id) tl.sel = null; }
   save();
   if (sc === artShown) { showArt(sc); renderTimeline(); renderDetail(); }
 }
@@ -5721,7 +5711,7 @@ function penTool(on = !penActive()) {
   if (pen?.mode === 'edit') endEditPoints();
   if (on && (!scene || running)) { toast(running ? 'Stop the show to draw.' : 'Select a scene first.'); on = false; }
   if (pen?.mode === 'draw' && !on) finishPen();
-  pen = on ? penFresh() : null;
+  setPen(on ? penFresh() : null);
   if (on && artSel && pen.mode === 'draw') selectArt(null);
   penShown();
 }
@@ -5781,7 +5771,7 @@ function finishPen() {
   showArt(scene);
   renderTimeline();
   selectArt(p.id);
-  if (pen?.mode === 'draw') { pen = { mode: 'edit', id: p.id, sel: null, tool: 'pen' }; penShown(); return; } // (the Pen stays on it: its points can be added to or taken away; a click off it starts the next)
+  if (pen?.mode === 'draw') { setPen({ mode: 'edit', id: p.id, sel: null, tool: 'pen' }); penShown(); return; } // (the Pen stays on it: its points can be added to or taken away; a click off it starts the next)
   drawPen();
 }
 /** From the drawing's box (widths of the box) to the stage (px) and back, as it is drawn at the playhead. */
@@ -5966,7 +5956,7 @@ function editPoints(id) {
   const p = artShown?.art?.find((q) => q.id === id), L = p && layerOf(scene, 'a:' + id);
   if (!['path', 'vector'].includes(p?.type) || !canEdit(L)) return;
   if (tl.sel !== 'a:' + id) selectLayer('a:' + id);
-  pen = { mode: 'edit', id, sel: null };
+  setPen({ mode: 'edit', id, sel: null });
   penShown();
   if (directOn() && editPoints.told) return; // (the Direct selection tool opens one after another: once is enough)
   editPoints.told = true;
@@ -5974,7 +5964,7 @@ function editPoints(id) {
 }
 function endEditPoints() {
   const p = editedPath();
-  pen = null;
+  setPen(null);
   penShown();
   if (!p) return;
   normPath(p);
@@ -5985,8 +5975,8 @@ function endEditPoints() {
 /** Draw the pen's overlay: the line so far, its points and handles (drawing), or the points of the line being edited. */
 function drawPen() {
   if (!pen) { penEl.innerHTML = ''; return; }
-  if (pen.tool === 'pen' && !running && scene && (!editedPath() || tl.sel !== 'a:' + pen.id)) { pen = penFresh(); penShown(); renderArtProps(); return; } // (the Pen: on what is selected now)
-  if (running || !scene || (pen.mode === 'edit' && (!editedPath() || tl.sel !== 'a:' + pen.id))) { const was = pen.mode; pen = null; penShown(); if (was === 'edit') renderArtProps(); return; }
+  if (pen.tool === 'pen' && !running && scene && (!editedPath() || tl.sel !== 'a:' + pen.id)) { setPen(penFresh()); penShown(); renderArtProps(); return; } // (the Pen: on what is selected now)
+  if (running || !scene || (pen.mode === 'edit' && (!editedPath() || tl.sel !== 'a:' + pen.id))) { const was = pen.mode; setPen(null); penShown(); if (was === 'edit') renderArtProps(); return; }
   const SW = stageEl.clientWidth, SH = stageEl.clientHeight, f = (v) => +v.toFixed(2);
   penEl.setAttribute('viewBox', `0 0 ${SW} ${SH}`);
   let g = '';
@@ -6040,7 +6030,7 @@ penEl.addEventListener('pointerdown', (e) => {
   if (pen.tool === 'pen' && pen.mode === 'edit') { // the Pen on a shape: a point goes, the line gets one (below), anywhere else starts a new shape
     const hit = penEditHit(e), L = layerOf(scene, 'a:' + pen.id);
     if (hit?.kind === 'pt' && !e.altKey) { if (canEdit(L)) removePoint(hit.s, hit.i); penEl.dataset.hover = ''; return; } // (Alt-click: corner or smooth, below)
-    if (!hit) { endEditPoints(); pen = penDraw(); selectArt(null); penShown(); }
+    if (!hit) { endEditPoints(); setPen(penDraw()); selectArt(null); penShown(); }
   }
   if (pen.mode === 'draw') {
     const P = pen.pts, at = stagePt(e);
@@ -6155,7 +6145,7 @@ document.addEventListener('keydown', (e) => { // the pen's keys come first while
     return;
   }
   if (pen.tool === 'pen') { // the Pen on a shape: Enter or Esc lets the shape go (the Pen stays out, to draw), P or V puts the Pen away
-    if (e.key === 'Enter' || e.key === 'Escape') { stop(); endEditPoints(); selectArt(null); pen = penDraw(); penShown(); return; }
+    if (e.key === 'Enter' || e.key === 'Escape') { stop(); endEditPoints(); selectArt(null); setPen(penDraw()); penShown(); return; }
     if ('pPvV'.includes(e.key) && e.key.length === 1) { stop(); penTool(false); return; }
   }
   if (e.key === 'Enter' || e.key === 'Escape') { stop(); endEditPoints(); }
@@ -6645,7 +6635,7 @@ function renderArtGrid() {
   filterAssets();
 }
 async function loadArt() {
-  try { const r = await fetch('/api/art'); artFiles = r.ok ? await r.json() : []; artListed = r.ok; } catch { artFiles = []; artListed = false; }
+  try { const r = await fetch('/api/art'); setArtFiles(r.ok ? await r.json() : []); setArtListed(r.ok); } catch { setArtFiles([]); setArtListed(false); }
   for (const f of artFiles) { const d = artSizes.get(f.file); if (d && !(d instanceof Promise) && !f.w) Object.assign(f, d); }
   if (artShown) showArt(artShown);
   renderArtPanel(); renderTimeline();
@@ -6890,14 +6880,14 @@ compName.addEventListener('change', () => { // renamed: its file takes the new n
 function openComposition(c, standIn = false) {
   stopAll();
   editorFlush();
-  comp = c;
+  setComp(c);
   if (!standIn) {
     remember('composition', c.id);
     try { sessionStorage.setItem(OPEN_SHOW, c.id); } catch { /* private mode */ }
     closeStart();
   }
   compName.value = c.name;
-  selectedTrack = null;
+  setSelectedTrack(null);
   syncActors();
   resetStage();
   palette.render();
@@ -7030,7 +7020,7 @@ async function saveShowAs() {
   if (!got || got.same) return;
   if (got.replace) { // the show that was there goes (to the server's trash); if it's open here, it isn't any more
     const old = compositions.find((c) => c.id === got.replace.comp.id);
-    if (old) compositions = compositions.filter((c) => c !== old);
+    if (old) setCompositions(compositions.filter((c) => c !== old));
   }
   const c = { ...structuredClone(comp), id: uid(), name: showBase(got.path), created: Date.now() };
   showPaths.set(c, got.path);
@@ -7065,7 +7055,7 @@ $('#btn-comp-menu').onclick = (e) => menuAt(e.currentTarget, [
   { label: 'Delete this composition…', icon: 'trash', danger: true, run: async () => {
     if (!(await ui.confirm(`Delete "${comp.name}" and its scenes? Its file goes to data/shows/.trash on the server.`, { title: 'Delete composition', ok: 'Delete', danger: true }))) return;
     const gone = comp, p = showPaths.get(gone);
-    compositions = compositions.filter((c) => c !== gone);
+    setCompositions(compositions.filter((c) => c !== gone));
     if (p) fetch(`/api/shows?path=${encodeURIComponent(p)}`, { method: 'DELETE' }).catch(() => {});
     remember('recent', (settings.recent || []).filter((id) => id !== gone.id));
     save(); showStart();
@@ -7294,11 +7284,11 @@ function attachAutocomplete(ta, io) {
 }
 
 // ============================================ start ============================================
-dock = initDock({
+setDock(initDock({
   root: $('#dock'), saved: settings.layout, save: (l) => remember('layout', l), menuAt,
   locked: () => document.body.classList.contains('presenting'),
   changed: () => { layoutActors(); drawArtSel(); }, // the stage may have a new size: puppets and the art selection follow it
-});
+}));
 $('#dock').classList.add('ready');
 $('#btn-layout').onclick = (e) => dock.menu(e.currentTarget);
 /**
