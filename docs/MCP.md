@@ -78,7 +78,7 @@ What you'll see in PuppetMaster: a new puppet appears in **+ Add puppet**. A sho
 |---|---|
 | `get_guide` | The rig guide (`puppet-rig`, this folder's PUPPET_PACKAGE.md), the starter puppet Pip (`starter-puppet`) and how shows work (`shows`). |
 | `get_catalog` | Every `[action]`, spot, transition and trigger. Gesture, pose and expression names are read from `puppet.js`, so they're always the real ones. |
-| `list_library` | Installed puppets, art and sounds. |
+| `list_library` | Installed puppets, art, sounds and added fonts. |
 | `list_voices` | The ElevenLabs voices on the server's account. |
 | `get_puppet` | An installed puppet's manifest, and its drawing. |
 | `check_puppet` | The server's own package check (`/api/puppets/check`), without installing. |
@@ -89,7 +89,7 @@ What you'll see in PuppetMaster: a new puppet appears in **+ Add puppet**. A sho
 | `add_scene`, `update_scene`, `delete_scene` | Scenes: name, run time, trigger, transition, order. |
 | `place_puppet`, `remove_puppet_from_scene` | When and where a puppet is in a scene, its size, how it comes in and goes. |
 | `add_clips`, `edit_clips` | Lines and actions. Every `[action]` is checked first, and nothing is saved if any is wrong. Warns when lines cut each other off or talk over each other. |
-| `upload_art` | A picture (PNG, JPEG, WebP, GIF, SVG) or video into the art library, as base64 or SVG text, through the same checks as the editor's upload. |
+| `upload_asset` | A file of your own into the library, through the same checks as the editor's upload: art (a picture or video), a sound, or a font (a file, or a Google Fonts family). As base64, or an SVG drawing as text. |
 | `add_art`, `remove_art` | A picture, video, text or chart (bar, stacked, line, pie, doughnut; flat or 3D, growing in as it comes on) in a scene; a backdrop at the back. |
 | `validate_show` | The whole show checked. |
 
