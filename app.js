@@ -1679,7 +1679,7 @@ function enterPuppet(a, show, lane, cut = false) { // cut: no fade (a scene tran
  * Resolves true when the scene finished by itself, false when stopped or skipped.
  */
 async function playScene(sc, { intro = null } = {}) { // intro: a scene transition playing; the scene waits at its start until it is over
-  const tok = (sceneTok = { alive: true, done: false, t0: performance.now() + (intro ? 1e9 : 0), sleepers: new Set(), held: new Set(), frozen: null, holds: 0, sc,
+  const tok = (sceneTok = { alive: true, done: false, t0: performance.now() + (intro ? 1e9 : 0), sleepers: new Set(), held: new Set(), frozen: null, holds: 0, sc, ahead: 0, early: 0, // ahead: click stops not reached yet; early: clicks that came before them
     now: () => (tok.frozen != null ? tok.frozen : Math.max(0, (performance.now() - tok.t0) / 1000)) });
   unfollowAll();
   const fixed = sc.duration > 0 ? +sc.duration : 0;
@@ -1715,9 +1715,12 @@ async function playScene(sc, { intro = null } = {}) { // intro: a scene transiti
   if (intro) { await intro; if (!tok.alive) return false; tok.t0 = performance.now(); } // (the clock starts once the scene is in)
   // click stops: at each the clock holds until a click or key (like a click in a PowerPoint slide)
   const stops = sceneStops(sc).filter((x) => !fixed || x.t < fixed);
+  tok.ahead = stops.filter((x) => !x.key).length;
   (async () => {
     for (const st of stops) {
       if (!(await upto(st.t))) return;
+      if (!st.key) tok.ahead--;
+      if (!st.key && tok.early > 0) { tok.early--; continue; } // clicked for it before it came: the scene doesn't stop here
       holdScene(tok, st.t);
       const hud = $('#hud-wait');
       hud.textContent = stopHint(st.key); hud.hidden = false; markStop(st.id);
@@ -1794,6 +1797,7 @@ const nextInput = () => new Promise((r) => { inputWaiter = r; });
 function sendInput(dir) {
   if (dir === 'next' && stopWaiter && sceneTok === stopWaiter.tok) { if (!stopWaiter.key) stopWaiter.go(); return; } // at a click stop (one waiting for its key ignores the rest)
   if (dir === 'next' && performance.now() - stopLeft < 500) return; // (the second click of a double click that let a stop go)
+  if (dir === 'next' && sceneTok.alive && !sceneTok.done && sceneTok.early < sceneTok.ahead) { sceneTok.early++; return; } // a click before the next click stop came: it lets that stop go, not the whole scene
   const w = inputWaiter; inputWaiter = null; w?.(dir);
 }
 
