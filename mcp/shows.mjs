@@ -280,7 +280,7 @@ export function createShows(api) {
   }
 
   /** Put art in a scene: a file from the art library, a text or a chart. backdrop: fills the stage, at the back. */
-  async function addArt(comp, sceneRef, { file, text, chart, name, x, y, w, in: tin, out: tout, backdrop, enter, exit, style = {} }) {
+  async function addArt(comp, sceneRef, { file, text, chart, name, x, y, w, opacity, in: tin, out: tout, backdrop, enter, exit, style = {} }) {
     const s = sceneOf(comp, sceneRef);
     let p;
     if ([file, text, chart].filter(Boolean).length > 1) fail('Give one of file, text or chart.');
@@ -298,6 +298,11 @@ export function createShows(api) {
     if (x !== undefined) p.x = r2(num(x, -0.5, 1.5));
     if (y !== undefined) p.y = r2(num(y, -0.5, 1.5));
     if (w !== undefined) p.w = r2(num(w, 0.01, 4));
+    if (opacity !== undefined && opacity !== null) {
+      const o = num(opacity, 0, 100);
+      if (o === undefined) fail('opacity is a percentage, 0-100 (100: solid).');
+      if (o < 100) p.opacity = r2(o);
+    }
     if (tin > 0) p.in = r2(+tin);
     if (tout > 0) p.out = r2(+tout);
     for (const [k, v] of [['in', enter], ['out', exit]]) {
@@ -346,7 +351,7 @@ export function createShows(api) {
       art: (s.art || []).map((a) => ({
         id: a.id, layer: 'a:' + a.id, ...(a.type ? { type: a.type } : { file: a.file }), ...(a.name ? { name: a.name } : {}),
         ...(a.type === 'text' ? { text: a.text } : {}),
-        ...(a.type === 'chart' ? { chart: { type: a.chart, ...(a.d3 ? { d3: true } : {}), title: a.title, labels: a.labels, series: a.series, ...(a.build != null ? { build: a.build } : {}) } } : {}), x: a.x, y: a.y, w: a.w, ...(a.in ? { in: a.in } : {}), ...(a.out != null ? { out: a.out } : {}),
+        ...(a.type === 'chart' ? { chart: { type: a.chart, ...(a.d3 ? { d3: true } : {}), title: a.title, labels: a.labels, series: a.series, ...(a.build != null ? { build: a.build } : {}) } } : {}), x: a.x, y: a.y, w: a.w, ...(a.opacity != null ? { opacity: a.opacity } : {}), ...(a.in ? { in: a.in } : {}), ...(a.out != null ? { out: a.out } : {}),
         ...(a.trans?.in ? { enter: a.trans.in } : {}), ...(a.trans?.out ? { exit: a.trans.out } : {}),
         ...(a.locked ? { locked: true } : {}),
       })),
