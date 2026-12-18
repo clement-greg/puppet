@@ -64,3 +64,8 @@
   mix-blend-mode: screen; opacity: .7;
 }
 .beam span { position: absolute; border-radius: 50%; background: #fff; box-shadow: 0 0 6px 2px rgba(160, 230, 255, .9); opacity: 0; }
+
+/* stage looks (film, old TV, light rays): a layer over the puppets and art, see stageFxInto */
+.stage-fx { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+@keyframes stagefx-roll { from { top: -25%; } to { top: 100%; } }
+@keyframes stagefx-sway { from { transform: rotate(calc(-1 * var(--sway))); } to { transform: rotate(var(--sway)); } }

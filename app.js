@@ -426,8 +426,61 @@ const XPROPS = {
   grayscale: { label: 'Greyscale', type: 'num', fx: 'grayscale', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'Drains the colour: 100 is black and white' },
   sepia: { label: 'Sepia', type: 'num', fx: 'sepia', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'An old-photo brown tint' },
   invert: { label: 'Invert', type: 'num', fx: 'invert', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'A photo negative: 100 is fully inverted, 50 is grey' },
+  boil: { label: 'Wobble', type: 'num', fx: 'boil', dflt: 3, lim: [0, 40], step: 0.5, unit: 'px', help: 'How far the lines wander: a hand-drawn look, as if each frame were traced again. 2 to 4 is subtle' + PXH },
+  boilSize: { label: 'Wiggle size', type: 'num', fx: 'boil', dflt: 30, lim: [4, 400], step: 1, unit: 'px', help: 'How long each kink in the line is: small is jittery, large is a slow wave' + PXH },
+  stickerColor: { label: 'Colour', type: 'color', fx: 'sticker', dflt: '#ffffff', help: 'The outline\'s colour' },
+  sticker: { label: 'Width', type: 'num', fx: 'sticker', dflt: 6, lim: [0, 60], step: 0.5, unit: 'px', help: 'How thick the outline round the whole shape is: a die-cut sticker look that stands out on a busy background' + PXH },
+  spotX: { label: 'X', type: 'num', fx: 'spot', dflt: 50, lim: [-50, 150], step: 0.5, unit: '%', help: 'Where the middle of the pool of light is, across this layer: 0 is its left edge, 100 its right. Keyframe it to follow a puppet' },
+  spotY: { label: 'Y', type: 'num', fx: 'spot', dflt: 45, lim: [-50, 150], step: 0.5, unit: '%', help: 'Where the middle of the pool of light is, down this layer: 0 is its top, 100 its bottom' },
+  spotSize: { label: 'Size', type: 'num', fx: 'spot', dflt: 25, lim: [1, 150], step: 0.5, unit: '%', help: 'How wide the pool of light is: its radius, as a percent of this layer\'s width' },
+  spotSoft: { label: 'Softness', type: 'num', fx: 'spot', dflt: 50, lim: [0, 100], step: 1, unit: '%', help: 'How gradual the edge of the pool is: 0 is a hard theatre spot, 100 a gentle glow' },
+  spotDark: { label: 'Darkness', type: 'num', fx: 'spot', dflt: 70, lim: [0, 100], step: 1, unit: '%', help: 'How dark it is outside the pool: 0 is no change, 100 is black. Use it on the background, so the scene goes dark round the light' },
+  spotColor: { label: 'Colour', type: 'color', fx: 'spot', dflt: '#fff4dc', help: 'The colour of the light: warm white for a stage spot, blue for moonlight' },
+  ripple: { label: 'Strength', type: 'num', fx: 'ripple', dflt: 6, lim: [0, 80], step: 0.5, unit: 'px', help: 'How far the picture wavers: a little for heat haze, more for underwater or a dream' + PXH },
+  rippleSize: { label: 'Wave size', type: 'num', fx: 'ripple', dflt: 60, lim: [5, 600], step: 1, unit: 'px', help: 'How big the swirls are: small shimmers, large rolls' + PXH },
+  rippleSpeed: { label: 'Speed', type: 'num', fx: 'ripple', dflt: 1, lim: [0.1, 6], step: 0.1, unit: '×', help: 'How fast it flows' },
+  shock: { label: 'Progress', type: 'num', fx: 'shock', dflt: 40, lim: [0, 100], step: 1, unit: '%', help: 'How far the ring has spread: keyframe it from 0 to 100 for a blast, an impact or a spell' },
+  shockX: { label: 'X', type: 'num', fx: 'shock', dflt: 50, lim: [-50, 150], step: 0.5, unit: '%', help: 'Where it starts, across this layer: 0 is its left edge, 100 its right' },
+  shockY: { label: 'Y', type: 'num', fx: 'shock', dflt: 50, lim: [-50, 150], step: 0.5, unit: '%', help: 'Where it starts, down this layer: 0 is its top, 100 its bottom' },
+  shockSize: { label: 'Reach', type: 'num', fx: 'shock', dflt: 60, lim: [5, 200], step: 1, unit: '%', help: 'How far the ring goes by 100%, as a percent of the layer\'s size' },
+  shockStrength: { label: 'Strength', type: 'num', fx: 'shock', dflt: 20, lim: [0, 120], step: 1, unit: 'px', help: 'How hard the ring bends what is under it (it fades as it spreads)' + PXH },
+  mblur: { label: 'Length', type: 'num', fx: 'mblur', dflt: 24, lim: [0, 300], step: 1, unit: 'px', help: 'How far it smears: animate it with a fast move, then back to 0' + PXH },
+  mblurAngle: { label: 'Angle', type: 'num', fx: 'mblur', dflt: 0, lim: [-360, 360], step: 1, unit: '°', help: 'Which way it smears: 0 is across, 90 up and down' },
+  toon: { label: 'Levels', type: 'num', fx: 'toon', dflt: 4, lim: [2, 12], step: 1, unit: '', help: 'How many flat steps each colour is cut into: 2 or 3 is a poster, 5 or 6 a gentle cartoon look' },
+  duo: { label: 'Amount', type: 'num', fx: 'duo', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'How far the colours are swapped for the two tones' },
+  duoDark: { label: 'Darks', type: 'color', fx: 'duo', dflt: '#1f2a5c', help: 'The colour the darks become' },
+  duoLight: { label: 'Lights', type: 'color', fx: 'duo', dflt: '#ffd98a', help: 'The colour the lights become' },
+  halftone: { label: 'Dot size', type: 'num', fx: 'halftone', dflt: 8, lim: [3, 60], step: 0.5, unit: 'px', help: 'How far apart the printed dots are' + PXH },
+  pixel: { label: 'Block size', type: 'num', fx: 'pixel', dflt: 8, lim: [2, 120], step: 1, unit: 'px', help: 'How big the pixels are. Animate it up and down for a retro-game moment' + PXH },
+  holo: { label: 'Strength', type: 'num', fx: 'holo', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'How much it looks like a flickering hologram' },
+  holoColor: { label: 'Colour', type: 'color', fx: 'holo', dflt: '#5ff2ff', help: 'The hologram\'s tint' },
+  silhouette: { label: 'Amount', type: 'num', fx: 'silhouette', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'How far it is filled in with one colour: keyframe it for a reveal, or a figure stepping out of the shadows' },
+  silColor: { label: 'Colour', type: 'color', fx: 'silhouette', dflt: '#1d1a17', help: 'The silhouette\'s colour' },
+  texture: { label: 'Strength', type: 'num', fx: 'texture', dflt: 45, lim: [0, 100], step: 1, unit: '%', help: 'How strongly the grain shows' },
+  textureSize: { label: 'Grain', type: 'num', fx: 'texture', dflt: 3, lim: [0.5, 40], step: 0.5, unit: 'px', help: 'How coarse it is: small is paper, larger is felt' + PXH },
+  bevel: { label: 'Depth', type: 'num', fx: 'bevel', dflt: 5, lim: [0, 40], step: 0.5, unit: 'px', help: 'How far in from the edges it is rounded and lit' + PXH },
+  bevelAngle: { label: 'Light from', type: 'num', fx: 'bevel', dflt: 315, lim: [-360, 360], step: 1, unit: '°', help: 'Where the light comes from: 0 is above, 90 the right, 270 the left' },
+  rim: { label: 'Width', type: 'num', fx: 'rim', dflt: 4, lim: [0, 40], step: 0.5, unit: 'px', help: 'How thick the lit edge is' + PXH },
+  rimAngle: { label: 'Light from', type: 'num', fx: 'rim', dflt: 45, lim: [-360, 360], step: 1, unit: '°', help: 'Where the light comes from: 0 is above, 90 the right, 270 the left. Keyframe it to follow a spotlight' },
+  rimColor: { label: 'Colour', type: 'color', fx: 'rim', dflt: '#fff1c2', help: 'The colour of the light' },
+  boilRate: { label: 'Rate', type: 'num', fx: 'boil', dflt: 8, lim: [1, 30], step: 1, unit: 'fps', help: 'How many times a second the lines are traced again (animators boil at about 8 to 12)' },
 };
-const FX_GROUPS = [['shadow', 'Drop shadow'], ['glow', 'Glow'], ['blur', 'Blur'], ['brightness', 'Brightness'], ['contrast', 'Contrast'], ['saturate', 'Saturation'], ['hue', 'Hue shift'], ['grayscale', 'Greyscale'], ['sepia', 'Sepia'], ['invert', 'Invert']];
+const FX_GROUPS = [['shadow', 'Drop shadow'], ['glow', 'Glow'], ['blur', 'Blur'], ['brightness', 'Brightness'], ['contrast', 'Contrast'], ['saturate', 'Saturation'], ['hue', 'Hue shift'], ['grayscale', 'Greyscale'], ['sepia', 'Sepia'], ['invert', 'Invert'], ['boil', 'Boiling line'], ['sticker', 'Sticker outline'], ['spot', 'Spotlight'],
+  ['texture', 'Felt / paper texture'], ['silhouette', 'Silhouette'], ['ripple', 'Ripple / heat haze'], ['rim', 'Rim light'], ['toon', 'Toon'], ['duo', 'Duotone'],
+  ['bevel', 'Emboss / bevel'], ['pixel', 'Pixelate'], ['halftone', 'Halftone dots'], ['holo', 'Hologram'], ['mblur', 'Motion blur'], ['shock', 'Shockwave']];
+/** What each effect does, in a line (the effect explorer shows it). */
+const FX_GROUP_HELP = {
+  shadow: 'A shadow under it, as if it stood in front of the stage', glow: 'A soft halo of light round its edge', blur: 'Out of focus',
+  brightness: 'Lighter or darker', contrast: 'Flatter or punchier', saturate: 'Greyer or more vivid colours', hue: 'Every colour turned round the colour wheel',
+  grayscale: 'Black and white', sepia: 'An old-photo brown tint', invert: 'A photo negative',
+  boil: 'Lines that wobble as if traced again every frame: a hand-drawn look', sticker: 'A solid outline round the whole shape, like a die-cut sticker',
+  spot: 'A pool of light, with the rest dimmed: best on art behind the action', texture: 'A paper or felt grain pressed into the colours: a handmade look',
+  silhouette: 'Filled in with one colour: shadow puppets, mystery reveals, backlit entrances', ripple: 'A flowing waver: heat haze, underwater, a dream',
+  rim: 'A bright edge on one side, as if lit from behind', toon: 'Colours cut into a few flat steps: a poster or cartoon look',
+  duo: 'The lights and darks swapped for two colours: night, sunset or a flashback', bevel: 'Raised edges lit from one side, like clay or carved wood',
+  pixel: 'Big square pixels: a retro game, or something censored', halftone: 'Printed dots, like a newspaper or an old comic',
+  holo: 'A flickering, scanlined projection', mblur: 'Smeared along a line, as if moving fast', shock: 'A ring of bent space spreading out: an impact, a blast, a spell',
+};
 /** Does a look property belong to this kind of art? (on: a kind, or a list of kinds) */
 const onType = (d, type) => (Array.isArray(d.on) ? d.on.includes(type) : d.on === type);
 const fxProps = (g) => Object.keys(XPROPS).filter((k) => XPROPS[k].fx === g);
@@ -471,12 +524,12 @@ function fxAt(L, t) {
 const TRANSITIONS = [['fade', 'Fade'], ['smoke', 'Puff of smoke'], ['beam', 'Transporter beam'], ['pop', 'Pop'], ['blur', 'Blur'], ['wipe', 'Wipe'],
   ['rise', 'Rise'], ['zoom', 'Zoom'], ['fly-left', 'Fly (left)'], ['fly-right', 'Fly (right)'], ['fly-top', 'Fly (top)'], ['fly-bottom', 'Fly (bottom)'],
   ['drop', 'Drop and bounce'], ['spin', 'Spin'], ['flip', 'Flip'], ['boing', 'Boing'], ['wipe-up', 'Wipe up'], ['wipe-down', 'Wipe down'], ['iris', 'Iris'],
-  ['sparkle', 'Magic sparkles'], ['glitch', 'Glitch']];
+  ['sparkle', 'Magic sparkles'], ['glitch', 'Glitch'], ['dissolve', 'Dissolve'], ['melt', 'Melt'], ['pixels', 'Pixel burst']];
 /** The transitions in groups, for the pickers. */
 const TRANS_GROUPS = [['Simple', ['fade', 'pop', 'blur', 'rise', 'zoom']], ['Moves', ['fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing']],
-  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch']]];
+  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels']]];
 const TRANS_DUR = { fade: 0.6, smoke: 0.9, beam: 1.6, pop: 0.5, blur: 0.8, wipe: 0.8, rise: 0.7, zoom: 0.6, 'fly-left': 0.8, 'fly-right': 0.8, 'fly-top': 0.8, 'fly-bottom': 0.8,
-  drop: 1.1, spin: 0.9, flip: 0.7, boing: 0.9, 'wipe-up': 0.8, 'wipe-down': 0.8, iris: 0.8, sparkle: 1.2, glitch: 0.7 };
+  drop: 1.1, spin: 0.9, flip: 0.7, boing: 0.9, 'wipe-up': 0.8, 'wipe-down': 0.8, iris: 0.8, sparkle: 1.2, glitch: 0.7, dissolve: 1.4, melt: 1.6, pixels: 1 };
 // ---- scene transitions (like a slide show's): how a scene comes in from the one before it ----
 // sc.transition = { type, dur (seconds), dir (where the new scene comes from: right, left, bottom, top) }. When the show moves on to a scene, a still
 // copy of the stage as it was (stageSnapshot) is laid over or under it, and the two are animated: the old one fades, slides or is wiped away, or the
@@ -507,6 +560,8 @@ const TRANS_HELP = {
   'wipe-up': 'Revealed from the bottom up, or wiped away from the bottom up', 'wipe-down': 'Revealed from the top down, or wiped away from the top down',
   iris: 'Opens out in a circle from its middle, or closes in to its middle', sparkle: 'Appears or vanishes in a burst of twinkling stars',
   glitch: 'Flickers in or out like a bad video signal: jumps, colour shifts and flashes',
+  dissolve: 'Burns in or away through ragged holes with a glowing ember edge',
+  melt: 'Drips down into a puddle and is gone, or drips back up into shape', pixels: 'Builds up from scattered big pixels, or breaks up into them',
 };
 /** Where a layer's Out transition ends: its Out, or the end of a scene with a set length (null: it has no known end). */
 const transEnd = (item, sc) => (item.out > 0 ? +item.out : sc?.duration > 0 ? +sc.duration : null);
@@ -559,6 +614,9 @@ function transLook(n) {
       const left = 1 - have, on = have > 0.98 || (jumpy(u, 1) + 1) / 2 < have * 1.15; // flashes on more and more often
       return { op: on ? 1 : 0.08, dx: left > 0.01 ? jumpy(u, 2) * 0.05 * left : 0, hue: left > 0.01 ? jumpy(u, 3) * 140 * left : 0, sx: 1 + (left > 0.01 ? jumpy(u, 4) * 0.12 * left : 0) };
     }
+    case 'dissolve': return { dissolve: EASES.inout(have) };
+    case 'melt': { const m = 1 - EASES.inout(have); return { melt: m, op: 1 - ramp(m, 0.6, 1), sy: 1 - 0.25 * m * m, dy: 0.05 * m }; }
+    case 'pixels': return { pixels: EASES.inout(have) };
     case 'fade': return { op: EASES.inout(have) };
     case 'pop': { const e = EASES.out(have); return { op: ramp(have, 0, 0.35), scale: Math.max(0.001, e + Math.sin(Math.PI * e) * 0.18) }; }
     case 'blur': return { op: EASES.out(have), blur: (1 - EASES.out(have)) * 40 };
@@ -583,10 +641,13 @@ function transClip(tr, f = { x0: 0, x1: 1, y0: 0, y1: 1 }, w = 1, h = 1) {
   const [l = 0, r = 0, t = 0, b = 0] = tr.wipe, fw = f.x1 - f.x0, fh = f.y1 - f.y0, pc = (v) => (v * 100).toFixed(2) + '%';
   return `inset(${t ? pc(f.y0 + t * fh) : 0} ${r ? pc(1 - f.x1 + r * fw) : 0} ${b ? pc(1 - f.y1 + b * fh) : 0} ${l ? pc(f.x0 + l * fw) : 0})`; // (an edge not wiped isn't cut: hair or a hat may stick out of the figure's box)
 }
-/** The extra CSS filter a transition adds (blur and the beam's glow). */
-function transFilter(tl) {
+/** The extra CSS filter a transition adds (blur, the beam's glow, a dissolve: el is the element it is for). */
+function transFilter(tl, el = null, kk = null) {
   if (!tl) return '';
-  const f = [], k = (stageEl.clientWidth || 1000) / 1000;
+  const f = [], k = kk ?? (stageEl.clientWidth || 1000) / 1000;
+  if (tl.dissolve !== undefined) { if (tl.dissolve < 0.005) f.push('opacity(0)'); else if (tl.dissolve < 0.995 && el) f.push(`url(#${dissolveFilter(el, tl.dissolve)})`); }
+  if (tl.pixels !== undefined) { if (tl.pixels < 0.005) f.push('opacity(0)'); else if (tl.pixels < 0.995 && el) f.push(`url(#${pixelsFilter(el, tl.pixels)})`); }
+  if (tl.melt > 0.002 && el) f.push(`url(#${meltFilter(el, tl.melt)})`);
   if (tl.blur > 0.05) f.push(`blur(${(tl.blur * k).toFixed(2)}px)`);
   if (Math.abs(tl.hue || 0) > 0.5) f.push(`hue-rotate(${tl.hue.toFixed(1)}deg) saturate(1.6)`);
   if (tl.glow > 0.01) f.push(`brightness(${(1 + 0.9 * tl.glow).toFixed(3)}) saturate(${(1 - 0.4 * tl.glow).toFixed(3)}) drop-shadow(0 0 ${(10 * k).toFixed(1)}px rgba(150, 230, 255, ${(0.95 * tl.glow).toFixed(3)}))`);
@@ -673,7 +734,7 @@ const puppetProps = (L, t) => {
     sx: sc.fx, sy: sc.fy, fx: fxAt(L, t), blend: L.item.blend || '', tr: editorLook(transLook(transNow(L.item, t))) };
 };
 /** In the editor a layer in the middle of a transition stays faintly there, so it can still be seen and picked. */
-const editorLook = (tl) => (tl && !running && tl.op !== undefined ? { ...tl, op: Math.max(0.2, tl.op) } : tl);
+const editorLook = (tl) => (!tl || running ? tl : { ...tl, ...(tl.op !== undefined ? { op: Math.max(0.2, tl.op) } : {}), ...(tl.dissolve !== undefined ? { dissolve: Math.max(0.2, tl.dissolve) } : {}), ...(tl.pixels !== undefined ? { pixels: Math.max(0.2, tl.pixels) } : {}) });
 /** Does this layer change over time by itself (keys, a transition)? */
 const moves = (item) => hasAnim(item) || !!item?.trans;
 const LIMITS = { x: [-0.25, 1.25], y: [-0.25, 1.25], rot: [-3600, 3600], opacity: [0, 100] };
@@ -1190,7 +1251,7 @@ function makeActor(cast) {
     }
     const tsx = tr.sx ?? 1, tsy = tr.sy ?? 1, trot = rot + (tr.rot || 0);
     holder.style.transform = [mv, trot ? `rotate(${trot.toFixed(2)}deg)` : '', k !== 1 ? `scale(${k.toFixed(4)})` : '', tsx !== 1 || tsy !== 1 ? `scale(${tsx.toFixed(4)}, ${tsy.toFixed(4)})` : '', sx !== 1 || sy !== 1 ? `scale(${sx.toFixed(4)}, ${sy.toFixed(4)})` : ''].filter(Boolean).join(' ');
-    holder.style.filter = [fxFilter(p.fx || {}, 100), transFilter(tr)].filter(Boolean).join(' ');
+    holder.style.filter = [fxFilter(p.fx || {}, 100, holder), transFilter(tr, holder)].filter(Boolean).join(' ');
     holder.style.mixBlendMode = p.blend || '';
     holder.style.clipPath = transClip(tr, f, holder.offsetWidth, holder.offsetHeight);
   }
@@ -3176,6 +3237,7 @@ function renderSceneTrans() {
   $('#sc-trans-opts').hidden = !x;
   $('#sc-trans-dir').hidden = !x || !transHasDir(x.type);
   if (x) { $('#sc-trans-dir').value = x.dir || 'right'; $('#sc-trans-dur').value = x.dur; }
+  renderStageFx();
 }
 $('#sc-trans-dir').onchange = (e) => { const x = sceneTrans(scene); if (!x) return; x.dir = e.target.value; save(); previewSceneTrans(scene); };
 $('#sc-trans-dur').onchange = (e) => { const x = sceneTrans(scene); if (!x) return; x.dur = +e.target.value; cleanSceneTrans(scene); save(); renderSceneTrans(); renderComposer(); };
@@ -4410,8 +4472,352 @@ function artAt(p, t) {
   return { x: pos.x, y: pos.y, w: sc.size, sx: sc.fx, sy: sc.fy, rot: valueAt(L, 'rot', t), opacity: valueAt(L, 'opacity', t), fx, look, tr: editorLook(transLook(transNow(p, t))) };
 }
 /** The CSS filter for a piece's effects and opacity (drop-shadow and glow follow its outline: a picture's, a shape's, the letters'). */
-function fxFilter(fx = {}, opacity = 100) {
-  const k = (stageEl.clientWidth || 1000) / 1000, f = [], px = (v) => +(v * k).toFixed(2) + 'px';
+// ---- SVG filters: effects that work on the pixels (a graph of filter primitives), for what the CSS filter functions can't do ----
+// A shared filter serves everything with the same look (its id spells the look out). An element's own filter has numbers that change as they
+// animate (a spotlight that moves, a dissolve), so they are changed in place rather than making a filter per value: useFilter gives an element
+// its own when it is named, else a shared one. A filter whose element has left the page is taken away. Some filters move by themselves
+// (boiling lines, ripples, a hologram's flicker, film grain): animate() runs them about 60 times a second while they are on the page.
+const SVGNS = 'http://www.w3.org/2000/svg';
+const svgFx = { defs: null, shared: new Map(), own: new WeakMap(), owned: new Set(), anims: new Map(), timer: 0, n: 0, swept: 0 };
+const BOIL_FRAMES = 3; // (animators loop three tracings)
+const R10 = { x: '-10%', y: '-10%', width: '120%', height: '120%' };
+const LUM = '0.2126 0.7152 0.0722 0 0';
+const LUM_MATRIX = `${LUM}  ${LUM}  ${LUM}  0 0 0 1 0`;
+const rgb01 = (c, dflt) => hex2(colour(c, dflt)).map((v) => v / 255);
+const fxUrl = (id) => `url(#${id})`;
+function makeFilter(id, region, inner) {
+  if (!svgFx.defs) {
+    svgFx.defs = document.createElementNS(SVGNS, 'svg');
+    svgFx.defs.setAttribute('aria-hidden', 'true');
+    svgFx.defs.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
+    document.body.appendChild(svgFx.defs);
+  }
+  const f = document.createElementNS(SVGNS, 'filter');
+  f.id = id;
+  for (const [a, v] of Object.entries({ x: '0', y: '0', width: '1', height: '1', ...region, 'color-interpolation-filters': 'sRGB' })) f.setAttribute(a, v);
+  f.innerHTML = inner;
+  svgFx.defs.appendChild(f);
+  return f;
+}
+function sharedFilter(id, region, inner) {
+  id = id.replace(/[^\w-]/g, '_');
+  if (!svgFx.shared.has(id)) svgFx.shared.set(id, makeFilter(id, region, inner));
+  fxTimer();
+  return id;
+}
+/** el's own filter of this kind: inner made once, then set(filter, vals) whenever vals change. */
+function ownFilter(el, kind, region, inner, set, vals) {
+  let m = svgFx.own.get(el);
+  if (!m) svgFx.own.set(el, (m = {}));
+  let o = m[kind];
+  if (!o || !o.f.isConnected) {
+    o = m[kind] = { id: `fx-${kind}-${++svgFx.n}`, key: '' };
+    o.f = makeFilter(o.id, region, inner);
+    svgFx.owned.add({ el, f: o.f });
+    fxTimer();
+  }
+  const key = JSON.stringify(vals);
+  if (key !== o.key) { o.key = key; o.f._v = vals; set(o.f, vals); }
+  return o.id;
+}
+/** el's own filter (its numbers animate in place), or with no el one shared by everything with these values. */
+function useFilter(el, kind, region, inner, set, vals) {
+  if (el) return ownFilter(el, kind, region, inner, set, vals);
+  const id = sharedFilter(`${kind}-${Object.values(vals).join('-')}`, region, inner), f = svgFx.shared.get(id);
+  if (!f._v) { f._v = vals; set(f, vals); }
+  return id;
+}
+/** Run fn(now) about 60 times a second while el is on the page. */
+function animate(el, fn) { svgFx.anims.set(el, fn); fxTimer(); }
+const fxTimer = () => { if (!svgFx.timer) svgFx.timer = setInterval(fxTick, 1000 / 60); };
+function fxTick() {
+  const now = performance.now();
+  for (const [el, fn] of svgFx.anims) { if (!el.isConnected) { svgFx.anims.delete(el); continue; } fn(now); }
+  if (now - svgFx.swept > 2000) { // (sweep up the filters of elements that are gone)
+    svgFx.swept = now;
+    for (const o of svgFx.owned) if (!o.el.isConnected) { o.f.remove(); svgFx.owned.delete(o); }
+    if (svgFx.shared.size > 200) for (const [id, f] of svgFx.shared) if (!document.querySelector(`[style*="#${id}"]`)) { f.remove(); svgFx.shared.delete(id); }
+  }
+  if (!svgFx.anims.size && !svgFx.owned.size) { clearInterval(svgFx.timer); svgFx.timer = 0; }
+}
+/** Boiling line: fractal noise pushes the pixels about, like a hand-drawn line traced again each frame. */
+function boilFilter(amount, size, rate) {
+  const id = sharedFilter(`boil-${amount}-${size}-${rate}`, R10,
+    `<feTurbulence type="fractalNoise" baseFrequency="${(1 / size).toFixed(4)}" numOctaves="2" seed="1" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="${(amount * 2).toFixed(2)}" xChannelSelector="R" yChannelSelector="G"/>`);
+  const f = svgFx.shared.get(id);
+  if (!svgFx.anims.has(f)) {
+    const turb = f.firstElementChild;
+    let last = -1;
+    animate(f, (now) => { const fr = Math.floor((now / 1000) * rate) % BOIL_FRAMES; if (fr !== last) { last = fr; turb.setAttribute('seed', String(fr * 17 + 1)); } });
+  }
+  return id;
+}
+/** Ripple / heat haze: like the boiling line, but the noise flows smoothly from one pattern into the next. */
+function rippleFilter(amount, size, speed) {
+  const bf = (1 / size).toFixed(4);
+  const id = sharedFilter(`ripple-${amount}-${size}-${speed}`, R10,
+    `<feTurbulence type="fractalNoise" baseFrequency="${bf}" numOctaves="2" seed="1" result="a"/>
+    <feTurbulence type="fractalNoise" baseFrequency="${bf}" numOctaves="2" seed="2" result="b"/>
+    <feComposite in="a" in2="b" operator="arithmetic" k1="0" k2="1" k3="0" k4="0" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="${(amount * 2).toFixed(2)}" xChannelSelector="R" yChannelSelector="G"/>`);
+  const f = svgFx.shared.get(id);
+  if (!svgFx.anims.has(f)) {
+    const [ta, tb] = f.querySelectorAll('feTurbulence'), mix = f.querySelector('feComposite');
+    let seg = -1;
+    animate(f, (now) => {
+      const ph = (now / 1000) * speed * 0.8, i = Math.floor(ph), u = ph - i, e = u * u * (3 - 2 * u);
+      if (i !== seg) { seg = i; ta.setAttribute('seed', String((i % 997) + 1)); tb.setAttribute('seed', String(((i + 1) % 997) + 1)); }
+      mix.setAttribute('k2', (1 - e).toFixed(3)); mix.setAttribute('k3', e.toFixed(3));
+    });
+  }
+  return id;
+}
+/** Sticker outline: the shape grown by r px, rounded, filled with a colour and laid under it. */
+function stickerFilter(color, r) {
+  return sharedFilter(`sticker-${color}-${r}`, { x: '-15%', y: '-15%', width: '130%', height: '130%' },
+    `<feMorphology in="SourceAlpha" operator="dilate" radius="${(r * 0.6).toFixed(2)}" result="d"/>
+    <feGaussianBlur in="d" stdDeviation="${(r * 0.4).toFixed(2)}" result="b"/>
+    <feComponentTransfer in="b" result="m"><feFuncA type="linear" slope="3" intercept="-0.5"/></feComponentTransfer>
+    <feFlood flood-color="${color}"/><feComposite in2="m" operator="in" result="o"/>
+    <feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge>`);
+}
+/** Spotlight on el: a pool of light at (x, y) % of it, radius size % of its width, soft 0 (hard edge) to 100, dark 0 to 100 (outside the pool). */
+function spotFilter(el, fx) {
+  const w = el.offsetWidth || 1, h = el.offsetHeight || 1;
+  const vals = { x: (fx.spotX ?? 50) / 100 * w, y: (fx.spotY ?? 45) / 100 * h, R: Math.max(1, (fx.spotSize ?? 25) / 100 * w), soft: (fx.spotSoft ?? 50) / 100, dark: (fx.spotDark ?? 70) / 100, color: colour(fx.spotColor, '#fff4dc') };
+  return ownFilter(el, 'spot', {}, `<feDiffuseLighting in="SourceAlpha" surfaceScale="0" diffuseConstant="1" result="L"><feSpotLight pointsAtZ="0"/></feDiffuseLighting>
+    <feComponentTransfer in="L" result="A"><feFuncR type="linear"/><feFuncG type="linear"/><feFuncB type="linear"/></feComponentTransfer>
+    <feComposite in="SourceGraphic" in2="A" operator="arithmetic" k1="1" k2="0" k3="0" k4="0"/>`, (f, v) => {
+    // Straight down from height z: the light is cos^(n+1) of the angle off its axis, so it is at half strength at the pool's edge (R) when z is this.
+    const n = 1 + 79 * (1 - v.soft) ** 2, c = 0.5 ** (1 / (n + 1)), z = (v.R * c) / Math.sqrt(1 - c * c), amb = 1 - v.dark;
+    f.firstElementChild.setAttribute('lighting-color', v.color);
+    const s = f.querySelector('feSpotLight');
+    for (const [a, x] of Object.entries({ x: v.x, y: v.y, z, pointsAtX: v.x, pointsAtY: v.y, specularExponent: n })) s.setAttribute(a, x.toFixed(2));
+    for (const fn of f.querySelectorAll('feComponentTransfer > *')) { fn.setAttribute('slope', (1 - amb).toFixed(3)); fn.setAttribute('intercept', amb.toFixed(3)); }
+  }, vals);
+}
+/** Felt or paper: a bumpy grain, lit from the top left, pressed into the colours. */
+function textureFilter(s, size) {
+  return useFilter(null, 'texture', {}, `<feTurbulence type="fractalNoise" numOctaves="4" seed="3" result="n"/>
+    <feColorMatrix in="n" type="luminanceToAlpha" result="h"/>
+    <feDiffuseLighting in="h" surfaceScale="3" diffuseConstant="1.2" lighting-color="#fff" result="l"><feDistantLight azimuth="225" elevation="55"/></feDiffuseLighting>
+    <feBlend in="SourceGraphic" in2="l" mode="multiply" result="b"/>
+    <feComposite in="b" in2="SourceGraphic" operator="arithmetic" k1="0" k4="0" result="m"/>
+    <feComposite in="m" in2="SourceAlpha" operator="in"/>`, (f, v) => {
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', (1 / v.size).toFixed(4));
+    const c = f.querySelectorAll('feComposite')[0];
+    c.setAttribute('k2', v.s); c.setAttribute('k3', +(1 - v.s).toFixed(3));
+  }, { s: +s.toFixed(2), size: +Math.max(0.5, size).toFixed(1) });
+}
+/** Silhouette: the shape filled with one colour, a amount of the way. */
+function silFilter(el, a, color) {
+  return useFilter(el, 'sil', {}, `<feFlood result="c"/><feComposite in="c" in2="SourceAlpha" operator="in" result="s"/>
+    <feComposite in="s" in2="SourceGraphic" operator="arithmetic" k1="0" k4="0"/>`, (f, v) => {
+    f.querySelector('feFlood').setAttribute('flood-color', v.c);
+    const c = f.querySelectorAll('feComposite')[1];
+    c.setAttribute('k2', v.a); c.setAttribute('k3', +(1 - v.a).toFixed(3));
+  }, { a: +a.toFixed(3), c: color });
+}
+/** Rim light: a bright edge on the side the light comes from (angle: 0 from above, 90 from the right). */
+function rimFilter(el, w, angle, color) {
+  return useFilter(el, 'rim', R10, `<feOffset in="SourceAlpha" result="o"/>
+    <feComposite in="SourceAlpha" in2="o" operator="out" result="e"/><feGaussianBlur in="e" result="eb"/>
+    <feComposite in="eb" in2="SourceAlpha" operator="in" result="e2"/><feFlood/><feComposite in2="e2" operator="in" result="rim"/>
+    <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="rim"/></feMerge>`, (f, v) => {
+    const a = (v.angle * Math.PI) / 180, o = f.querySelector('feOffset');
+    o.setAttribute('dx', (-Math.sin(a) * v.w).toFixed(2)); o.setAttribute('dy', (Math.cos(a) * v.w).toFixed(2));
+    f.querySelector('feGaussianBlur').setAttribute('stdDeviation', (v.w * 0.3).toFixed(2));
+    f.querySelector('feFlood').setAttribute('flood-color', v.c);
+  }, { w: +w.toFixed(2), angle: +angle.toFixed(1), c: color });
+}
+/** Toon: each colour cut down to a few flat steps. */
+function toonFilter(levels) {
+  const n = Math.max(2, Math.round(levels)), tv = Array.from({ length: n }, (_, i) => +(i / (n - 1)).toFixed(3)).join(' ');
+  return sharedFilter(`toon-${n}`, {}, `<feComponentTransfer><feFuncR type="discrete" tableValues="${tv}"/><feFuncG type="discrete" tableValues="${tv}"/><feFuncB type="discrete" tableValues="${tv}"/></feComponentTransfer>`);
+}
+/** Duotone: the lights and darks mapped onto two colours. */
+function duoFilter(el, a, dark, light) {
+  return useFilter(el, 'duo', {}, `<feColorMatrix in="SourceGraphic" type="matrix" values="${LUM_MATRIX}" result="g"/>
+    <feComponentTransfer in="g" result="d"><feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/></feComponentTransfer>
+    <feComposite in="d" in2="SourceGraphic" operator="arithmetic" k1="0" k4="0"/>`, (f, v) => {
+    const d = rgb01(v.dark, '#000000'), l = rgb01(v.light, '#ffffff');
+    [...f.querySelectorAll('feComponentTransfer > *')].forEach((fn, i) => fn.setAttribute('tableValues', `${d[i].toFixed(3)} ${l[i].toFixed(3)}`));
+    const c = f.querySelector('feComposite');
+    c.setAttribute('k2', v.a); c.setAttribute('k3', +(1 - v.a).toFixed(3));
+  }, { a: +a.toFixed(3), dark, light });
+}
+/** Emboss / bevel: the edges rounded up and lit from one side, like clay or a carved cut-out. */
+function bevelFilter(el, depth, angle) {
+  return useFilter(el, 'bevel', {}, `<feGaussianBlur in="SourceAlpha" result="b"/>
+    <feDiffuseLighting in="b" diffuseConstant="1" lighting-color="#fff" result="dl"><feDistantLight elevation="45"/></feDiffuseLighting>
+    <feComposite in="SourceGraphic" in2="dl" operator="arithmetic" k1="1.414" k2="0" k3="0" k4="0" result="sh"/>
+    <feSpecularLighting in="b" specularConstant="0.9" specularExponent="18" lighting-color="#fff" result="sp"><feDistantLight elevation="45"/></feSpecularLighting>
+    <feComposite in="sp" in2="SourceAlpha" operator="in" result="spi"/>
+    <feComposite in="sh" in2="spi" operator="arithmetic" k1="0" k2="1" k3="0.7" k4="0" result="lit"/>
+    <feComposite in="lit" in2="SourceAlpha" operator="in"/>`, (f, v) => {
+    f.querySelector('feGaussianBlur').setAttribute('stdDeviation', (v.d / 2).toFixed(2));
+    for (const l of f.querySelectorAll('feDiffuseLighting, feSpecularLighting')) l.setAttribute('surfaceScale', (v.d * 1.5).toFixed(2));
+    for (const l of f.querySelectorAll('feDistantLight')) l.setAttribute('azimuth', (v.angle - 90).toFixed(1));
+  }, { d: +Math.max(0.5, depth).toFixed(2), angle: +angle.toFixed(1) });
+}
+/** Pixelate: one colour per b × b block (a pixel picked from each block, grown to fill it). */
+function pixelFilter(b) {
+  b = Math.max(2, Math.round(b));
+  return sharedFilter(`pixel-${b}`, {}, `<feFlood x="${Math.floor(b / 2)}" y="${Math.floor(b / 2)}" width="1" height="1" flood-color="#000"/>
+    <feComposite width="${b}" height="${b}"/><feTile result="dots"/>
+    <feComposite in="SourceGraphic" in2="dots" operator="in"/><feMorphology operator="dilate" radius="${(b / 2).toFixed(1)}"/>`);
+}
+/** Halftone: printed dots on a grid of cell s px, bigger where it is darker, in its own colours on a pale paper. */
+function halftoneFilter(s) {
+  s = Math.max(3, Math.round(s));
+  const cell = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}"><radialGradient id="g" r="0.71"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient><rect width="${s}" height="${s}" fill="url(#g)"/></svg>`)}`;
+  const inv = '-0.2126 -0.7152 -0.0722 0 1';
+  return sharedFilter(`halftone-${s}`, {}, `<feImage href="${cell}" x="0" y="0" width="${s}" height="${s}" preserveAspectRatio="none" result="cell"/>
+    <feTile in="cell" result="grid"/>
+    <feColorMatrix in="SourceGraphic" type="matrix" values="${inv}  ${inv}  ${inv}  0 0 0 0 1" result="dark"/>
+    <feComposite in="dark" in2="grid" operator="arithmetic" k1="0" k2="1" k3="1" k4="-1" result="diff"/>
+    <feColorMatrix in="diff" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  6 0 0 0 0" result="m"/>
+    <feComposite in="SourceGraphic" in2="m" operator="in" result="ink"/>
+    <feFlood flood-color="#fff" result="w"/>
+    <feComposite in="SourceGraphic" in2="w" operator="arithmetic" k1="0" k2="0.3" k3="0.7" k4="0" result="pt"/>
+    <feComposite in="pt" in2="SourceAlpha" operator="in" result="paper"/>
+    <feMerge><feMergeNode in="paper"/><feMergeNode in="ink"/></feMerge>`);
+}
+/** Hologram: tinted one colour, its red and blue pulled apart, in scanlines that flicker. */
+function holoFilter(s, color) {
+  const c = rgb01(color, '#5ff2ff'), tv = (i) => `0 ${c[i].toFixed(3)} 1`;
+  const lines = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"><rect width="4" height="2" fill="#fff"/><rect y="2" width="4" height="1" fill="#fff" fill-opacity="0.2"/></svg>')}`;
+  const id = sharedFilter(`holo-${s}-${color}`, R10, `<feColorMatrix in="SourceGraphic" type="matrix" values="${LUM_MATRIX}" result="g"/>
+    <feComponentTransfer in="g" result="t"><feFuncR type="table" tableValues="${tv(0)}"/><feFuncG type="table" tableValues="${tv(1)}"/><feFuncB type="table" tableValues="${tv(2)}"/></feComponentTransfer>
+    <feOffset in="t" dx="-2" result="tl"/><feOffset in="t" dx="2" result="tr"/>
+    <feColorMatrix in="tl" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+    <feColorMatrix in="t" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="gg"/>
+    <feColorMatrix in="tr" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b"/>
+    <feBlend in="r" in2="gg" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen" result="rgb"/>
+    <feImage href="${lines}" x="0" y="0" width="4" height="3" result="cell"/><feTile in="cell" result="lines"/>
+    <feComposite in="rgb" in2="lines" operator="in" result="sl"/>
+    <feComponentTransfer in="sl" result="fl"><feFuncA type="linear" slope="0.85"/></feComponentTransfer>
+    <feComposite in="fl" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${s}" k3="${+(1 - s).toFixed(3)}" k4="0"/>`);
+  const f = svgFx.shared.get(id);
+  if (!svgFx.anims.has(f)) {
+    const a = f.querySelector('feFuncA'), [ol, or] = f.querySelectorAll('feOffset');
+    let last = 0;
+    animate(f, (now) => {
+      if (now - last < 50) return;
+      last = now;
+      const glitch = Math.random() < 0.04, d = glitch ? 3 + Math.random() * 6 : 2;
+      a.setAttribute('slope', (glitch ? 0.45 : 0.78 + Math.random() * 0.14).toFixed(3));
+      ol.setAttribute('dx', (-d).toFixed(1)); or.setAttribute('dx', d.toFixed(1));
+    });
+  }
+  return id;
+}
+/** Motion blur: copies smeared len px along a line (angle: 0 is across, 90 is up and down). */
+const MB_TAPS = 9;
+function mblurFilter(el, len, angle) {
+  let inner = '', acc = 'o0';
+  for (let i = 0; i < MB_TAPS; i++) inner += `<feOffset in="SourceGraphic" result="o${i}"/>`;
+  for (let i = 1; i < MB_TAPS; i++) { inner += `<feComposite in="${acc}" in2="o${i}" operator="arithmetic" k1="0" k2="${(i / (i + 1)).toFixed(4)}" k3="${(1 / (i + 1)).toFixed(4)}" k4="0" result="a${i}"/>`; acc = `a${i}`; }
+  inner += `<feGaussianBlur in="${acc}"/>`;
+  return useFilter(el, 'mblur', { x: '-25%', y: '-25%', width: '150%', height: '150%' }, inner, (f, v) => {
+    const a = (v.angle * Math.PI) / 180, cs = Math.cos(a), sn = -Math.sin(a);
+    f.querySelectorAll('feOffset').forEach((o, i) => { const d = (i / (MB_TAPS - 1) - 0.5) * v.len; o.setAttribute('dx', (d * cs).toFixed(2)); o.setAttribute('dy', (d * sn).toFixed(2)); });
+    f.querySelector('feGaussianBlur').setAttribute('stdDeviation', (v.len / MB_TAPS / 2).toFixed(2));
+  }, { len: +len.toFixed(1), angle: +angle.toFixed(1) });
+}
+/** A displacement map (as a data URL) of a ring of radius r px, rw px wide, round (cx, cy) (fractions of W × H), pushing outwards. */
+const shockMaps = new Map();
+function shockMap(cx, cy, r, rw, W, H) {
+  const key = [cx, cy, r, rw, W, H].map((v) => v.toFixed(2)).join(',');
+  if (shockMaps.has(key)) return shockMaps.get(key);
+  const N = 128, cv = document.createElement('canvas');
+  cv.width = cv.height = N;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(N, N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const dx = ((i + 0.5) / N) * W - cx * W, dy = ((j + 0.5) / N) * H - cy * H, d = Math.hypot(dx, dy), q = (d - r) / rw;
+    const v = Math.abs(q) < 1 ? Math.sin(Math.PI * q) * (1 - q * q) : 0, o = (j * N + i) * 4;
+    img.data[o] = 128 + 127 * v * (d ? dx / d : 0); img.data[o + 1] = 128 + 127 * v * (d ? dy / d : 0); img.data[o + 2] = 128; img.data[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const url = cv.toDataURL();
+  if (shockMaps.size > 80) shockMaps.delete(shockMaps.keys().next().value);
+  shockMaps.set(key, url);
+  return url;
+}
+/** Shockwave: a ring that bends what is under it, spreading out from (x, y) % as progress goes from 0 to 100, and fading as it goes. */
+function shockFilter(el, fx, k) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1;
+  const vals = { p: +Math.min(1, Math.max(0, (fx.shock ?? 40) / 100)).toFixed(3), x: fx.shockX ?? 50, y: fx.shockY ?? 50, size: fx.shockSize ?? 60, s: +((fx.shockStrength ?? 20) * k).toFixed(1), W, H };
+  return ownFilter(el, 'shock', {}, `<feImage preserveAspectRatio="none" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" xChannelSelector="R" yChannelSelector="G"/>`, (f, v) => {
+    const big = Math.max(v.W, v.H), R = (v.p * v.size / 100) * big, rw = Math.max(4, (0.12 * v.size / 100) * big), img = f.querySelector('feImage');
+    img.setAttribute('href', shockMap(v.x / 100, v.y / 100, R, rw, v.W, v.H));
+    for (const [a, x] of Object.entries({ x: 0, y: 0, width: v.W, height: v.H })) img.setAttribute(a, x);
+    f.querySelector('feDisplacementMap').setAttribute('scale', (v.s * 2 * (1 - v.p)).toFixed(2));
+  }, vals);
+}
+/** Dissolve on el: have (0 to 1) of it shows, broken up by ragged noise with a glowing ember edge. */
+function dissolveFilter(el, have) {
+  const w = el.offsetWidth || 1, h = el.offsetHeight || 1, E = 0.07, S = 40, t = 0.18 - E + have * (0.84 - 0.18 + E);
+  const m = (th) => `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${-S} 0 0 0 ${(S * th).toFixed(3)}`;
+  return ownFilter(el, 'dissolve', { x: '-5%', y: '-5%', width: '110%', height: '110%' }, `<feTurbulence type="fractalNoise" numOctaves="3" seed="7" result="n"/>
+    <feColorMatrix in="n" type="matrix" result="m"/><feColorMatrix in="n" type="matrix" result="m2"/>
+    <feComposite in="SourceGraphic" in2="m" operator="in" result="keep"/>
+    <feComposite in="m2" in2="m" operator="out" result="band"/><feComposite in="band" in2="SourceAlpha" operator="in" result="band2"/>
+    <feFlood flood-color="#ff7a1a"/><feComposite in2="band2" operator="in" result="ember"/><feGaussianBlur in="ember" stdDeviation="2" result="eg"/>
+    <feMerge><feMergeNode in="eg"/><feMergeNode in="ember"/><feMergeNode in="keep"/></feMerge>`, (f, v) => {
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', (6 / Math.max(v.w, v.h, 1)).toFixed(5));
+    const [a, b] = f.querySelectorAll('feColorMatrix');
+    a.setAttribute('values', m(v.t)); b.setAttribute('values', m(v.t + E));
+  }, { w, h, t: +t.toFixed(4) });
+}
+/** Melt on el: m (0 solid to 1 gone) of the way to dripping down in uneven columns. */
+function meltFilter(el, m) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1;
+  return ownFilter(el, 'melt', { x: '-5%', y: '-10%', width: '110%', height: '170%' }, `<feTurbulence type="fractalNoise" numOctaves="2" seed="4" result="n"/>
+    <feComponentTransfer in="n" result="d"><feFuncR type="linear" slope="0" intercept="0.5"/><feFuncG type="linear" slope="1.5" intercept="-0.6"/></feComponentTransfer>
+    <feDisplacementMap in="SourceGraphic" in2="d" xChannelSelector="R" yChannelSelector="G"/>`, (f, v) => {
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', `${(8 / v.W).toFixed(5)} ${(0.4 / v.H).toFixed(5)}`);
+    f.querySelector('feDisplacementMap').setAttribute('scale', (v.m * v.H * 0.9).toFixed(1));
+  }, { W, H, m: +m.toFixed(3) });
+}
+/** Pixel burst on el: have (0 to 1) of its blocks show, the blocks shrinking to nothing as it arrives. */
+function pixelsFilter(el, have) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1, big = Math.max(W, H);
+  const B = Math.max(2, Math.round((0.012 + 0.1 * (1 - have) ** 1.5) * big)), S = 30, t = 0.18 + have * (0.84 - 0.18);
+  return ownFilter(el, 'pixels', {}, `<feTurbulence type="fractalNoise" numOctaves="2" seed="9" result="n"/>
+    <feColorMatrix in="n" type="matrix" result="m"/>
+    <feComposite in="SourceGraphic" in2="m" operator="in" result="k"/>
+    <feFlood width="1" height="1" flood-color="#000"/><feComposite width="1" height="1"/><feTile result="dots"/>
+    <feComposite in="k" in2="dots" operator="in"/><feMorphology operator="dilate"/>`, (f, v) => {
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', (6 / v.big).toFixed(5));
+    f.querySelector('feColorMatrix').setAttribute('values', `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${-S} 0 0 0 ${(S * v.t).toFixed(3)}`);
+    const fl = f.querySelector('feFlood');
+    fl.setAttribute('x', Math.floor(v.B / 2)); fl.setAttribute('y', Math.floor(v.B / 2));
+    const c = f.querySelectorAll('feComposite')[1];
+    c.setAttribute('width', v.B); c.setAttribute('height', v.B);
+    f.querySelector('feMorphology').setAttribute('radius', (v.B / 2).toFixed(1));
+  }, { big, B, t: +t.toFixed(4) });
+}
+function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el: the element it is for, which some need; kk: px per px on a 1000 px stage)
+  const k = kk ?? (stageEl.clientWidth || 1000) / 1000, f = [], px = (v) => +(v * k).toFixed(2) + 'px';
+  const on = (g) => fxProps(g).some((q) => fx[q] !== undefined), v = (q) => fx[q] ?? XPROPS[q].dflt;
+  // distortions first (so the looks and outlines below follow the bent shape), then looks, then lighting and outlines, then the CSS ones
+  if (fx.boil > 0) f.push(fxUrl(boilFilter(+(fx.boil * k).toFixed(1), +((fx.boilSize ?? 30) * k).toFixed(0), Math.round(fx.boilRate ?? 8))));
+  if (on('ripple') && v('ripple') > 0) f.push(fxUrl(rippleFilter(+(v('ripple') * k).toFixed(1), +Math.max(2, v('rippleSize') * k).toFixed(0), +v('rippleSpeed').toFixed(1))));
+  if (el && on('shock')) f.push(fxUrl(shockFilter(el, fx, k)));
+  if (on('mblur') && v('mblur') > 0) f.push(fxUrl(mblurFilter(el, v('mblur') * k, v('mblurAngle'))));
+  if (on('toon')) f.push(fxUrl(toonFilter(v('toon'))));
+  if (on('pixel')) f.push(fxUrl(pixelFilter(v('pixel') * k)));
+  if (on('halftone')) f.push(fxUrl(halftoneFilter(v('halftone') * k)));
+  if (on('duo')) f.push(fxUrl(duoFilter(el, v('duo') / 100, colour(fx.duoDark, XPROPS.duoDark.dflt), colour(fx.duoLight, XPROPS.duoLight.dflt))));
+  if (on('holo')) f.push(fxUrl(holoFilter(+(v('holo') / 100).toFixed(2), colour(fx.holoColor, XPROPS.holoColor.dflt))));
+  if (on('silhouette')) f.push(fxUrl(silFilter(el, v('silhouette') / 100, colour(fx.silColor, XPROPS.silColor.dflt))));
+  if (on('texture') && v('texture') > 0) f.push(fxUrl(textureFilter(v('texture') / 100, v('textureSize') * k)));
+  if (on('bevel') && v('bevel') > 0) f.push(fxUrl(bevelFilter(el, v('bevel') * k, v('bevelAngle'))));
+  if (on('rim') && v('rim') > 0) f.push(fxUrl(rimFilter(el, v('rim') * k, v('rimAngle'), colour(fx.rimColor, XPROPS.rimColor.dflt))));
+  if (on('sticker')) { const r = +(v('sticker') * k).toFixed(1); if (r > 0) f.push(fxUrl(stickerFilter(colour(fx.stickerColor, '#ffffff'), r))); }
+  if (el && on('spot')) f.push(fxUrl(spotFilter(el, fx)));
   const rgba = (c, a) => { const [r, g, b] = hex2(colour(c, '#000000')); return `rgba(${r}, ${g}, ${b}, ${+(a / 100).toFixed(3)})`; };
   if (fx.blur > 0) f.push(`blur(${px(fx.blur)})`);
   for (const n of ['brightness', 'contrast']) if (fx[n] !== undefined) f.push(`${n}(${fx[n]}%)`);
@@ -4431,7 +4837,7 @@ function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
   Object.assign(el.style, {
     left: v.x * 100 + '%', top: v.y * 100 + '%', width: v.w * boxOf(p) * 100 + '%',
     transform: `translate(-50%, -50%)${tr.dx || tr.dy ? ` translate(${((tr.dx || 0) * stageEl.clientWidth).toFixed(2)}px, ${((tr.dy || 0) * stageEl.clientHeight).toFixed(2)}px)` : ''} rotate(${(v.rot + (tr.rot || 0)).toFixed(2)}deg)${tr.scale !== undefined ? ` scale(${tr.scale.toFixed(4)})` : ''}${(tr.sx ?? 1) !== 1 || (tr.sy ?? 1) !== 1 ? ` scale(${(tr.sx ?? 1).toFixed(4)}, ${(tr.sy ?? 1).toFixed(4)})` : ''}${(v.sx ?? 1) !== 1 || (v.sy ?? 1) !== 1 ? ` scale(${v.sx.toFixed(4)}, ${v.sy.toFixed(4)})` : ''}${p.flip ? ' scaleX(-1)' : ''}`,
-    filter: [fxFilter(v.fx, v.opacity * (tr.op ?? 1)), transFilter(tr)].filter(Boolean).join(' '),
+    filter: [fxFilter(v.fx, v.opacity * (tr.op ?? 1), el), transFilter(tr, el)].filter(Boolean).join(' '),
     clipPath: transClip(tr, undefined, el.offsetWidth, el.offsetHeight),
     mixBlendMode: p.blend || '',
   });
@@ -4440,6 +4846,7 @@ function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
 /** Put a scene's art on the stage (and stack the puppets as it says). fade: ms for art coming and going. */
 function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // jump: straight to the new scene, no glides or fades (a scene transition covers the change)
   artShown = sc;
+  applyStageFx(sc);
   syncOver(sc);
   applyOff(sc);
   if (live) { artLive.clear(); for (const p of sc?.art || []) artLive.set(p.id, !p.hidden && !(spanIn(p) > 0)); } // a scene starts: as it's set (art that comes in later waits)
@@ -5732,6 +6139,7 @@ function effectsBox(L) {
   det.innerHTML = `<summary title="Transitions in and out, drop shadow, glow, blur and colour changes. Each setting has a stopwatch, like the properties">Effects</summary>
     <div class="fx-trans"></div><div class="props fx-rows"></div>
     <div class="fx-foot"><button type="button" class="small fx-add">+ Add effect ▾</button>
+      <button type="button" class="small fx-explore" title="Try every effect and transition on this layer, live, before adding one">✨ Explore…</button>
       <label title="How it mixes with what is behind it">Blend <select class="fx-blend">${BLENDS.map(([k, l]) => `<option value="${k}"${(p.blend || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
   const rows = $('.fx-rows', det);
   const on = FX_GROUPS.filter(([g]) => fxOn(p, g));
@@ -5758,6 +6166,7 @@ function effectsBox(L) {
   }
   const fxChanged = () => { showLayerNow(L); drawArtSel(); saveSoon(); if (L.kind === 'art') renderArtProps(); else renderDetail(); renderTimeline(); };
   transRows($('.fx-trans', det), L);
+  $('.fx-explore', det).onclick = () => openEffectExplorer({ L });
   $('.fx-add', det).onclick = (e) => menuAt(e.currentTarget, FX_GROUPS.filter(([g]) => !fxOn(p, g)).map(([g, label]) => ({
     label, run: () => { if (!canEdit(L)) return; p.fx ||= {}; for (const k of fxProps(g)) p.fx[k] = XPROPS[k].dflt; fxChanged(); },
   })));
@@ -6516,3 +6925,271 @@ loadSounds();
 loadElevenVoices();
 window.theatre = { lanesFromText, clipsFromScripts, playScene, tl, valueAt, valuesAt, layerOf, setProp, sampleKeys, cleanAnim, get scene() { return scene; }, selectScene, get comp() { return comp; }, actors, run, present, stopAll, resetStage, audio,
   get compositions() { return compositions; }, openComposition, showPath: (c) => showPaths.get(c), showSavedNow: (c) => showSaved.get(c) === showKey(c) };
+
+// (var: showArt can run before this end of the file has been read)
+// ---- stage looks: effects over the whole stage, a scene's own (scene.stageFx = { prop: value }; a look is on while it has a value there) ----
+// They are drawn in a layer over the puppets and art (#stage-fx): grain, vignette, scanlines and rays as overlays, and the colour changes as
+// a backdrop filter of what is behind it. They aren't keyframed: a scene has its look, and the next scene can have another.
+var SPROPS = {
+  filmGrain: { g: 'film', label: 'Grain', dflt: 45, lim: [0, 100], help: 'Flickering film grain' },
+  filmVignette: { g: 'film', label: 'Vignette', dflt: 55, lim: [0, 100], help: 'How dark the corners go' },
+  filmFlicker: { g: 'film', label: 'Flicker', dflt: 30, lim: [0, 100], help: 'An old projector\'s unsteady light' },
+  filmTone: { g: 'film', label: 'Old tint', dflt: 25, lim: [0, 100], help: 'A warm, faded old-film colour' },
+  tvLines: { g: 'tv', label: 'Scanlines', dflt: 50, lim: [0, 100], help: 'The dark lines across an old screen' },
+  tvCurve: { g: 'tv', label: 'Rounded screen', dflt: 50, lim: [0, 100], help: 'Rounded corners and a darker edge, like a curved glass tube' },
+  tvRoll: { g: 'tv', label: 'Rolling bar', dflt: 40, lim: [0, 100], help: 'A faint bright band rolling down the screen' },
+  tvGlow: { g: 'tv', label: 'Glow', dflt: 30, lim: [0, 100], help: 'Punchier, glowing colours' },
+  rays: { g: 'rays', label: 'Strength', dflt: 55, lim: [0, 100], help: 'How bright the rays are' },
+  raysX: { g: 'rays', label: 'From X', dflt: 18, lim: [-50, 150], help: 'Where the light comes from, across the stage (it can be off the edge)' },
+  raysY: { g: 'rays', label: 'From Y', dflt: -10, lim: [-50, 150], help: 'Where the light comes from, down the stage (negative is above it)' },
+  raysCount: { g: 'rays', label: 'Rays', dflt: 14, lim: [3, 40], unit: '', help: 'How many rays there are' },
+  raysSway: { g: 'rays', label: 'Sway', dflt: 40, lim: [0, 100], help: 'How much the rays slowly swing' },
+  raysColor: { g: 'rays', label: 'Colour', type: 'color', dflt: '#fff2c8', help: 'The colour of the light' },
+};
+var STAGE_FX_GROUPS = [['film', 'Film look'], ['tv', 'Old TV'], ['rays', 'Light rays']];
+var STAGE_FX_HELP = { film: 'Grain, flicker, a vignette and a faded tint, like old film', tv: 'Scanlines, a rounded glass screen and a rolling bar, like an old television', rays: 'Beams of light spilling across the stage from a window or a lamp' };
+var stageFxProps = (g) => Object.keys(SPROPS).filter((k) => SPROPS[k].g === g);
+var stageFxOn = (fx, g) => stageFxProps(g).some((k) => fx?.[k] !== undefined);
+var sval = (fx, k) => fx?.[k] ?? SPROPS[k].dflt;
+var grainTiles = null;
+function makeGrainTiles() { // (a few tiles of noise, swapped and shifted each frame: far cheaper than drawing noise over the whole stage)
+  return Array.from({ length: 4 }, () => {
+    const N = 160, cv = document.createElement('canvas');
+    cv.width = cv.height = N;
+    const c = cv.getContext('2d'), im = c.createImageData(N, N);
+    for (let i = 0; i < N * N; i++) { const v = 128 + (Math.random() - 0.5) * 230; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255; }
+    c.putImageData(im, 0, 0);
+    return `url(${cv.toDataURL()})`;
+  });
+}
+/** Draw the stage looks fx into host (a layer over a stage w × h px). */
+function stageFxInto(host, fx, w, h) {
+  host.replaceChildren();
+  const layer = (css) => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;pointer-events:none;' + css; host.appendChild(d); return d; };
+  const v = (k) => sval(fx, k) / 100, filters = [];
+  if (stageFxOn(fx, 'film')) {
+    if (v('filmTone') > 0) filters.push(`sepia(${(v('filmTone') * 0.8).toFixed(2)}) contrast(${(1 + 0.12 * v('filmTone')).toFixed(3)})`);
+    if (v('filmVignette') > 0) layer(`background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,${(0.85 * v('filmVignette')).toFixed(3)}) 100%)`);
+    if (v('filmGrain') > 0) {
+      grainTiles ||= makeGrainTiles();
+      const g = layer(`mix-blend-mode: overlay; opacity: ${(0.6 * v('filmGrain')).toFixed(3)}; background-size: ${Math.max(60, w / 6).toFixed(0)}px`);
+      let last = 0;
+      animate(g, (now) => { if (now - last < 42) return; last = now; g.style.backgroundImage = grainTiles[(Math.random() * 4) | 0]; g.style.backgroundPosition = `${(Math.random() * 160) | 0}px ${(Math.random() * 160) | 0}px`; });
+    }
+    if (v('filmFlicker') > 0) {
+      const fl = layer('background: #000; opacity: 0'), a = v('filmFlicker');
+      let last = 0;
+      animate(fl, (now) => { if (now - last < 42) return; last = now; fl.style.opacity = (Math.random() * 0.14 * a).toFixed(3); });
+    }
+  }
+  if (stageFxOn(fx, 'tv')) {
+    if (v('tvGlow') > 0) filters.push(`saturate(${(1 + 0.6 * v('tvGlow')).toFixed(2)}) contrast(${(1 + 0.15 * v('tvGlow')).toFixed(2)}) brightness(${(1 + 0.08 * v('tvGlow')).toFixed(2)})`);
+    if (v('tvLines') > 0) { const lh = Math.max(2, h / 180); layer(`background: repeating-linear-gradient(to bottom, rgba(0,0,0,${(0.45 * v('tvLines')).toFixed(3)}) 0 ${(lh / 2).toFixed(1)}px, transparent ${(lh / 2).toFixed(1)}px ${lh.toFixed(1)}px)`); }
+    if (v('tvRoll') > 0) layer(`inset: auto 0; top: -25%; height: 22%; background: linear-gradient(to bottom, transparent, rgba(255,255,255,${(0.1 * v('tvRoll')).toFixed(3)}) 50%, transparent); animation: stagefx-roll 6s linear infinite`);
+    if (v('tvCurve') > 0) { const c = v('tvCurve'); layer(`border-radius: ${(c * 7).toFixed(1)}% / ${(c * 11).toFixed(1)}%; box-shadow: 0 0 0 ${Math.max(w, h)}px #000, inset 0 0 ${(c * w * 0.08).toFixed(0)}px rgba(0,0,0,.75)`); }
+  }
+  if (stageFxOn(fx, 'rays')) {
+    const n = Math.round(sval(fx, 'raysCount')), step = 360 / n, lit = step * 0.35, col = colour(fx.raysColor, SPROPS.raysColor.dflt);
+    const ox = (sval(fx, 'raysX') + 50) / 2, oy = (sval(fx, 'raysY') + 50) / 2; // (in the ray layer, which is twice the stage and centred on it, so it can swing)
+    const mask = `radial-gradient(circle at ${ox}% ${oy}%, #000 0, transparent 45%)`;
+    layer(`inset: -50%; background: repeating-conic-gradient(from 0deg at ${ox}% ${oy}%, ${col} 0deg ${lit.toFixed(2)}deg, transparent ${(lit * 1.6).toFixed(2)}deg ${step.toFixed(2)}deg);
+      -webkit-mask-image: ${mask}; mask-image: ${mask}; filter: blur(${(w * 0.006).toFixed(1)}px); mix-blend-mode: screen; opacity: ${(0.7 * v('rays')).toFixed(3)};
+      transform-origin: ${ox}% ${oy}%; --sway: ${(v('raysSway') * 4).toFixed(2)}deg; animation: stagefx-sway 9s ease-in-out infinite alternate`);
+  }
+  if (filters.length) { const b = layer(`backdrop-filter: ${filters.join(' ')}; -webkit-backdrop-filter: ${filters.join(' ')}`); host.prepend(b); } // (under the others)
+}
+var stageFxKey = '';
+/** Give the stage the looks of scene sc (only when they or the stage's size changed, unless force). */
+function applyStageFx(sc, force = false) {
+  if (!stageFxReady) return; // (showArt runs before this end of the file has been read: it is drawn once it has)
+  let host = $('#stage-fx');
+  if (!host) { host = Object.assign(document.createElement('div'), { id: 'stage-fx', className: 'stage-fx' }); actorsEl.after(host); }
+  const fx = sc?.stageFx || {}, w = stageEl.clientWidth, h = stageEl.clientHeight, key = `${JSON.stringify(fx)}|${Math.round(w / 40)}x${Math.round(h / 40)}`;
+  if (!force && key === stageFxKey) return;
+  stageFxKey = key;
+  stageFxInto(host, fx, w, h);
+}
+var stageFxReady = true;
+new ResizeObserver(() => applyStageFx(artShown)).observe(stageEl);
+applyStageFx(artShown);
+renderStageFx();
+/** The stage looks of the selected scene, in the Scenes panel. */
+function renderStageFx() {
+  const box = $('#sc-stagefx');
+  if (!box || !stageFxReady) return;
+  box.replaceChildren();
+  const fx = scene?.stageFx || {}, on = STAGE_FX_GROUPS.filter(([g]) => stageFxOn(fx, g));
+  const changed = () => { if (scene && scene.stageFx && !Object.keys(scene.stageFx).length) delete scene.stageFx; save(); applyStageFx(scene, true); };
+  if (!on.length) box.innerHTML = '<p class="hint">None: the stage as it is.</p>';
+  for (const [g, label] of on) {
+    const head = Object.assign(document.createElement('div'), { className: 'fx-head' });
+    head.innerHTML = '<b></b><button type="button" class="pk-reset" title="Take this look off">✕</button>';
+    $('b', head).textContent = label;
+    $('button', head).onclick = () => { for (const k of stageFxProps(g)) delete scene.stageFx[k]; changed(); renderStageFx(); };
+    box.appendChild(head);
+    for (const k of stageFxProps(g)) box.appendChild(fxControl(SPROPS[k], sval(fx, k), (x) => { scene.stageFx[k] = x; changed(); }));
+  }
+  const foot = Object.assign(document.createElement('div'), { className: 'row wrap' });
+  const add = Object.assign(document.createElement('button'), { type: 'button', className: 'small', textContent: '+ Add stage look ▾', disabled: !scene });
+  add.onclick = (e) => menuAt(e.currentTarget, STAGE_FX_GROUPS.filter(([g]) => !stageFxOn(fx, g)).map(([g, label]) => ({
+    label, run: () => { scene.stageFx ||= {}; for (const k of stageFxProps(g)) scene.stageFx[k] = SPROPS[k].dflt; changed(); renderStageFx(); },
+  })));
+  const ex = Object.assign(document.createElement('button'), { type: 'button', className: 'small', textContent: '✨ Explore effects…', title: 'Try every effect, transition and stage look on a sample' });
+  ex.onclick = () => openEffectExplorer({ tab: 'stage' });
+  foot.append(add, ex);
+  box.appendChild(foot);
+}
+/** A slider (with its number) or a colour picker for one setting: def { label, type, lim, step, unit, help }, onInput(value). */
+function fxControl(def, value, onInput) {
+  const row = Object.assign(document.createElement('label'), { className: 'fxx-ctl', title: def.help || '' });
+  row.appendChild(Object.assign(document.createElement('span'), { textContent: def.label }));
+  if (def.type === 'color') {
+    const i = Object.assign(document.createElement('input'), { type: 'color', value });
+    i.oninput = () => onInput(i.value);
+    row.appendChild(i);
+    return row;
+  }
+  const [lo, hi] = def.lim || [0, 100], step = def.step || 1;
+  const r = Object.assign(document.createElement('input'), { type: 'range', min: lo, max: hi, step, value });
+  const n = Object.assign(document.createElement('input'), { type: 'number', min: lo, max: hi, step, value, className: 'fxx-num' });
+  const set = (x) => { x = Math.min(hi, Math.max(lo, +x || 0)); r.value = n.value = x; onInput(x); };
+  r.oninput = () => set(r.value);
+  n.onchange = () => set(n.value);
+  row.append(r, n, Object.assign(document.createElement('i'), { textContent: def.unit ?? '%' }));
+  return row;
+}
+
+// ---- the effect explorer: every layer effect, transition and stage look, live on a sample, to try out and add to a layer or the scene ----
+var SAMPLE_PUPPET = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260"><ellipse cx="100" cy="250" rx="62" ry="8" fill="#000" opacity=".18"/>
+  <path d="M46 150 Q30 190 40 222" stroke="#c85f1d" stroke-width="16" stroke-linecap="round" fill="none"/><path d="M154 150 Q176 120 170 88" stroke="#c85f1d" stroke-width="16" stroke-linecap="round" fill="none"/>
+  <rect x="52" y="120" width="96" height="118" rx="34" fill="#ec7c23"/><rect x="70" y="150" width="60" height="44" rx="12" fill="#ffd28a"/>
+  <circle cx="100" cy="78" r="52" fill="#ffcf9e"/><path d="M50 70 Q60 20 100 24 Q142 20 150 70 Q130 44 100 46 Q70 44 50 70Z" fill="#5a3a22"/>
+  <circle cx="82" cy="80" r="7" fill="#2b1d12"/><circle cx="118" cy="80" r="7" fill="#2b1d12"/><circle cx="84" cy="78" r="2" fill="#fff"/><circle cx="120" cy="78" r="2" fill="#fff"/>
+  <path d="M80 102 Q100 120 120 102" stroke="#2b1d12" stroke-width="5" stroke-linecap="round" fill="none"/><circle cx="68" cy="96" r="7" fill="#f59a8a" opacity=".6"/><circle cx="132" cy="96" r="7" fill="#f59a8a" opacity=".6"/></svg>`;
+/** What the explorer shows effects on: the layer they are for, else a puppet on the stage, else a drawn sample. */
+function explorerSample(L) {
+  let n = null;
+  if (L?.kind === 'puppet') n = actors.get(L.cast.id)?.svg?.cloneNode(true);
+  else if (L?.kind === 'art') { const el = artEls.get(L.art.id); if (el?.tagName === 'IMG') n = el.cloneNode(true); }
+  if (!n) { const t = document.createElement('div'); t.innerHTML = SAMPLE_PUPPET; n = t.firstElementChild; }
+  n.removeAttribute('id');
+  n.removeAttribute('class');
+  n.style.cssText = 'width:100%;height:100%;display:block;object-fit:contain';
+  return n;
+}
+function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
+  $('dialog.fxx')?.remove();
+  const dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox fxx' });
+  dlg.innerHTML = `<div class="fxx-head"><h2>Effect explorer</h2>
+      <div class="fxx-tabs" role="tablist"><button type="button" data-tab="layer">Layer effects</button><button type="button" data-tab="trans">Transitions</button><button type="button" data-tab="stage">Stage looks</button></div>
+      <span class="spacer"></span><span class="fxx-for"></span><button type="button" class="fxx-close" title="Close (Esc)">✕</button></div>
+    <div class="fxx-body"><div class="fxx-grid"></div><aside class="fxx-detail"></aside></div>`;
+  document.body.appendChild(dlg);
+  const name = L ? layerName(L) : null, sample = explorerSample(L), grid = $('.fxx-grid', dlg), detail = $('.fxx-detail', dlg);
+  $('.fxx-for', dlg).textContent = L ? `For: ${name}` : scene ? `Stage looks go on: ${scene.name || 'this scene'}` : '';
+  let views = [], raf = 0, cur = null;
+  const close = () => { cancelAnimationFrame(raf); dlg.close(); dlg.remove(); };
+  $('.fxx-close', dlg).onclick = close;
+  dlg.addEventListener('close', () => { cancelAnimationFrame(raf); dlg.remove(); });
+  dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) close(); });
+
+  /** A little stage with the sample on it. */
+  function makeView(big) {
+    const view = Object.assign(document.createElement('div'), { className: 'fxx-view' + (big ? ' big' : '') });
+    const item = Object.assign(document.createElement('div'), { className: 'fxx-item' });
+    item.appendChild(sample.cloneNode(true));
+    const over = Object.assign(document.createElement('div'), { className: 'fxx-over' });
+    view.append(item, over);
+    return { view, item, over };
+  }
+  const kOf = (v) => (v.view.clientWidth || 200) / 400; // (the sample fills the little stage, so it is shown as if close up)
+  /** Show the effect on a view: kind layer / trans / stage, at time now (transitions loop through In, a hold, then Out). */
+  function paint(v, it, vals, now) {
+    if (it.kind === 'layer') { // (a shockwave is a moment: while it is looked at, it plays round and round)
+      const show = it.key === 'shock' && v.live ? { ...vals, shock: Math.round(((now / 1600) % 1) * 100) } : vals;
+      v.item.style.filter = fxFilter(show, 100, v.item, kOf(v));
+      return;
+    }
+    if (it.kind === 'stage') { const key = JSON.stringify(vals) + v.view.clientWidth; if (v.key !== key) { v.key = key; stageFxInto(v.over, vals, v.view.clientWidth, v.view.clientHeight); } return; }
+    const dur = vals.dur, cyc = dur * 2 + 1.6, t = v.live ? ((now / 1000) % cyc) : dur * 0.55;
+    const n = t < dur ? { type: it.key, dir: 'in', u: t / dur } : t < dur + 0.8 ? null : t < dur * 2 + 0.8 ? { type: it.key, dir: 'out', u: (t - dur - 0.8) / dur } : { type: it.key, dir: 'out', u: 1 };
+    const tl = transLook(n) || {}, W = v.view.clientWidth, H = v.view.clientHeight;
+    Object.assign(v.item.style, {
+      opacity: String(tl.op ?? 1),
+      transform: [tl.dx || tl.dy ? `translate(${((tl.dx || 0) * W).toFixed(1)}px, ${((tl.dy || 0) * H).toFixed(1)}px)` : '', tl.rot ? `rotate(${tl.rot.toFixed(1)}deg)` : '', tl.scale !== undefined ? `scale(${tl.scale.toFixed(3)})` : '', (tl.sx ?? 1) !== 1 || (tl.sy ?? 1) !== 1 ? `scale(${(tl.sx ?? 1).toFixed(3)}, ${(tl.sy ?? 1).toFixed(3)})` : ''].join(' '),
+      filter: transFilter(tl, v.item, kOf(v)),
+      clipPath: transClip(tl, undefined, v.item.offsetWidth, v.item.offsetHeight),
+    });
+  }
+  const loop = (now) => { for (const x of views) if (x.v.live || x.it.kind === 'trans') paint(x.v, x.it, x.vals, now); raf = requestAnimationFrame(loop); };
+  const defaults = (it) => (it.kind === 'layer' ? Object.fromEntries(fxProps(it.key).map((k) => [k, XPROPS[k].dflt]))
+    : it.kind === 'stage' ? Object.fromEntries(stageFxProps(it.key).map((k) => [k, SPROPS[k].dflt])) : { dur: TRANS_DUR[it.key] });
+  const items = {
+    layer: FX_GROUPS.map(([key, label]) => ({ kind: 'layer', key, label, help: FX_GROUP_HELP[key] })),
+    trans: TRANSITIONS.map(([key, label]) => ({ kind: 'trans', key, label, help: TRANS_HELP[key] })),
+    stage: STAGE_FX_GROUPS.map(([key, label]) => ({ kind: 'stage', key, label, help: STAGE_FX_HELP[key] })),
+  };
+  function showTab(t) {
+    tab = t;
+    for (const b of $$('.fxx-tabs button', dlg)) b.classList.toggle('on', b.dataset.tab === t);
+    grid.replaceChildren();
+    views = [];
+    for (const it of items[t]) {
+      const card = Object.assign(document.createElement('button'), { type: 'button', className: 'fxx-card', title: it.help || '' });
+      const v = makeView(false), vals = defaults(it);
+      card.append(v.view, Object.assign(document.createElement('span'), { textContent: it.label }));
+      card.onmouseenter = () => { v.live = true; };
+      card.onmouseleave = () => { v.live = false; paint(v, it, vals, 0); };
+      card.onclick = () => select(it, card);
+      grid.appendChild(card);
+      views.push({ v, it, vals });
+    }
+    requestAnimationFrame(() => { for (const x of views) paint(x.v, x.it, x.vals, 0); });
+    select(items[t][0], grid.firstElementChild);
+  }
+  function select(it, card) {
+    for (const c of grid.children) c.classList.toggle('on', c === card);
+    views = views.filter((x) => !x.detail);
+    const vals = defaults(it), v = makeView(true);
+    v.live = true;
+    cur = { it, vals, v };
+    detail.replaceChildren();
+    detail.append(Object.assign(document.createElement('h3'), { textContent: it.label }), v.view);
+    if (it.help) detail.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: it.help }));
+    const ctls = Object.assign(document.createElement('div'), { className: 'fxx-ctls' });
+    const repaint = () => paint(v, it, vals, performance.now());
+    if (it.kind === 'layer') for (const k of fxProps(it.key)) ctls.appendChild(fxControl(XPROPS[k], vals[k], (x) => { vals[k] = x; repaint(); }));
+    else if (it.kind === 'stage') for (const k of stageFxProps(it.key)) ctls.appendChild(fxControl(SPROPS[k], vals[k], (x) => { vals[k] = x; repaint(); }));
+    else ctls.appendChild(fxControl({ label: 'Duration', lim: [0.1, 5], step: 0.1, unit: 's', help: 'How long it takes' }, vals.dur, (x) => { vals.dur = x; }));
+    detail.appendChild(ctls);
+    const acts = Object.assign(document.createElement('div'), { className: 'row wrap fxx-acts' });
+    const btn = (label, run, primary) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label, className: primary ? 'primary' : '' }); b.onclick = run; acts.appendChild(b); };
+    const relayer = () => { showLayerNow(L); drawArtSel(); applyPresence(); saveSoon(); if (L.kind === 'art') renderArtProps(); else renderDetail(); renderTimeline(); };
+    if (it.kind === 'layer') {
+      if (L) btn(fxOn(L.item, it.key) ? `Update on ${name}` : `Add to ${name}`, () => {
+        if (!canEdit(L)) return;
+        const p = L.item;
+        p.fx ||= {};
+        for (const k of fxProps(it.key)) { p.fx[k] = vals[k]; if (p.anim) delete p.anim[k]; }
+        relayer(); toast(`${it.label}: on ${name}`); select(it, card);
+      }, true);
+    } else if (it.kind === 'trans') {
+      if (L) for (const dir of ['in', 'out']) btn(`Use as ${dir === 'in' ? 'In' : 'Out'}`, () => {
+        if (!canEdit(L)) return;
+        (L.item.trans ||= {})[dir] = { type: it.key, dur: vals.dur };
+        cleanTrans(L.item); relayer(); toast(`${name} ${dir === 'in' ? 'comes in' : 'goes'} with ${it.label}`);
+      }, dir === 'in');
+    } else if (scene) btn(stageFxOn(scene.stageFx, it.key) ? 'Update in this scene' : 'Use in this scene', () => {
+      scene.stageFx = { ...(scene.stageFx || {}), ...vals };
+      save(); applyStageFx(scene, true); renderStageFx(); toast(`${scene.name || 'This scene'}: ${it.label}`); select(it, card);
+    }, true);
+    if (!acts.children.length) acts.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: it.kind === 'stage' ? 'Select a scene to use it.' : 'Select a puppet or a piece of art, then open the explorer from its Effects, to add this to it.' }));
+    detail.appendChild(acts);
+    views.push({ v, it, vals, detail: true });
+    requestAnimationFrame(repaint);
+  }
+  for (const b of $$('.fxx-tabs button', dlg)) b.onclick = () => showTab(b.dataset.tab);
+  dlg.showModal();
+  showTab(tab);
+  raf = requestAnimationFrame(loop);
+}
