@@ -16,8 +16,9 @@ import { running } from './playback.mjs';
 import { TL_NAME_W, TL_RULER, activateLane, canEdit, clipPlays, editorFlush, fmtT, grab, isLocked, laneOf, layerName, layerOf, r1, rawIn, renderTimeline, setPlayhead, tl, tlRows } from './timeline.mjs';
 import { addClip, clipLabel, deleteClip, dropClip, propViews, propsBlock, refreshKeySel, selectClip } from './timeline-grid.mjs';
 import {
-  applyPresence, artDefaultName, artName, artSelEl, attachAutocomplete, drawArtSel, effectsBox, elevenDefault, habitsBox, layerBox, propChanged, renderArtProps, renderComposer, saveSoon, setProp, showArt, toast, valueAt, voicePicker,
+  artDefaultName, artName, artSelEl, attachAutocomplete, drawArtSel, effectsBox, elevenDefault, habitsBox, layerBox, propChanged, renderArtProps, renderComposer, saveSoon, setProp, showArt, toast, valueAt, voicePicker,
 } from '../app.js';
+import { applyPresence } from './layers.mjs';
 
 // ---- the selected layer ----
 /** Select a layer by its key ('p:<cast id>' or 'a:<art id>'): a puppet shows its script, art its properties. */
