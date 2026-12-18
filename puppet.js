@@ -1491,7 +1491,8 @@
             upRest: out(piv, elbow), b0: out(elbow, wrist) - out(piv, elbow),
           });
           // the resting pose: as drawn, or data-rest="a b" on the arm (upper arm and elbow bend, as in CUT_POSES)
-          const [ra, rb] = (g.getAttribute('data-rest') || '').trim().split(/[\s,]+/).map(Number);
+          // (no attribute: NaN for both, so the drawn pose wins; Number('') would be 0, an arm straight up)
+          const [ra, rb] = (g.getAttribute('data-rest') || '').trim().split(/[\s,]+/).filter(Boolean).map(Number);
           L.restA = Number.isFinite(ra) ? ra : L.upRest;
           L.restB = Number.isFinite(rb) ? rb : L.b0;
           const l1 = dist(piv, elbow), l2 = dist(elbow, wrist), rad = Math.PI / 180;
