@@ -1928,6 +1928,7 @@ stageFrame.addEventListener('contextmenu', (e) => { if (running?.present) { e.pr
 // ---- audio tracks ----------------------------------------------------------------------------------------------
 const audio = (() => {
   const live = new Map(); // track id → { el, gain, t }
+  const spent = new Set(); // tracks that don't loop and have played to the end of their sound: not again until the show stops
   const sceneAt = (id) => comp.scenes.findIndex((s) => s.id === id);
   function span(t) {
     let a = sceneAt(t.from), b = sceneAt(t.to);
@@ -1948,7 +1949,7 @@ const audio = (() => {
     const L = { el, g, t, level: 1 };
     live.set(t.id, L);
     ramp(L, Math.max(0.05, +t.fadeIn || 0));
-    el.onended = () => { if (live.get(t.id) === L) live.delete(t.id); };
+    el.onended = () => { if (live.get(t.id) === L) { live.delete(t.id); spent.add(t.id); } };
   }
   function ramp(L, secs) {
     const ctx = ac(), now = ctx.currentTime, to = Math.max(0, Math.min(1, L.t.volume ?? 0.6)) * L.level;
@@ -1966,21 +1967,32 @@ const audio = (() => {
     L.g.gain.linearRampToValueAtTime(0, now + Math.max(0.05, fade));
     setTimeout(() => { L.el.pause(); L.el.removeAttribute('src'); L.el.load(); }, Math.max(0.05, fade) * 1000 + 80);
   }
-  /** Scene i is starting: start the tracks that cover it, fade out the ones that ended. */
-  function enter(i) {
+  /** Should track t be playing at `time` seconds into scene i? It starts `start` s into its first scene and stops `end` s into its last
+   *  (no end: when that scene is over). */
+  function want(t, i, time) {
+    const [a, b] = span(t);
+    if (i < a || i > b) return false;
+    if (i === a && time < (+t.start || 0)) return false;
+    return !(i === b && +t.end > 0 && time >= +t.end);
+  }
+  /** Start the tracks that should be playing now, fade out the ones that should not. */
+  function sync(i, time) {
     for (const t of comp.tracks) {
-      const [a, b] = span(t), on = i >= a && i <= b;
+      const on = want(t, i, time) && !spent.has(t.id);
       if (on && !live.has(t.id)) start(t);
       else if (!on && live.has(t.id)) stop(t.id, +t.fadeOut || 1.5);
     }
     for (const id of [...live.keys()]) if (!comp.tracks.some((t) => t.id === id)) stop(id, 0.3);
   }
-  function stopAll(fade = 0.5) { for (const id of [...live.keys()]) stop(id, live.get(id).t.fadeOut ? Math.min(fade, +live.get(id).t.fadeOut) : fade); }
+  /** Scene i is starting (its clock at 0); the tick below follows its clock from there. */
+  function enter(i) { sync(i, 0); }
+  function stopAll(fade = 0.5) { spent.clear(); for (const id of [...live.keys()]) stop(id, live.get(id).t.fadeOut ? Math.min(fade, +live.get(id).t.fadeOut) : fade); }
   /** A track's settings changed while it plays. */
   function update(t) { const L = live.get(t.id); if (L) { L.t = t; L.el.loop = !!t.loop; ramp(L, 0.2); } }
   // dip tracks under dialogue
   let speaking = false;
   setInterval(() => {
+    if (running && sceneTok.alive && sceneTok.sc === comp.scenes[running.index]) sync(running.index, sceneTok.now()); // a track's start / end inside a scene
     const now = [...actors.values()].some((a) => a.puppet._speaking) && !mimeMode();
     if (now === speaking) return;
     speaking = now;
@@ -2138,8 +2150,9 @@ function renderTimeline() {
   const rows = tlRows();
   const lines = rows.flatMap((L) => [{ L }, ...(L.kind === 'puppet' && tl.open.has(L.key) ? CLIP_ROWS.map((clip) => ({ L, clip })) : []), ...(tl.open.has(L.key) ? rowProps(L).map((prop) => ({ L, prop })) : [])]); // every row of the grid: a layer, then when it is unfolded a puppet's dialog and actions, and its properties
   const el = (cls, parent = grid, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
+  const tracks = sceneTracks(sc), body = Math.max(lines.length, 1); // the show's audio tracks that play under this scene: rows under the layers
   grid.style.gridTemplateColumns = `${TL_NAME_W}px ${Math.ceil(view * pps)}px`;
-  grid.style.gridTemplateRows = `${TL_RULER}px ${lines.length ? lines.map((l) => (l.prop ? TL_PROP : l.clip ? TL_CLIP : TL_ROW) + 'px').join(' ') : TL_ROW + 'px'}`;
+  grid.style.gridTemplateRows = `${TL_RULER}px ${lines.length ? lines.map((l) => (l.prop ? TL_PROP : l.clip ? TL_CLIP : TL_ROW) + 'px').join(' ') : TL_ROW + 'px'}${tracks.map(() => ` ${TL_ROW}px`).join('')}`;
   // the ruler: ticks at a step that suits the zoom, m:ss labels, the end of the run (drag it), the playhead's handle
   const corner = el('tl-corner');
   corner.textContent = rows.length ? `${rows.length} layer${rows.length === 1 ? '' : 's'}, front to back` : '';
@@ -2240,9 +2253,10 @@ function renderTimeline() {
     tr.onclick = (e) => { if (e.target === tr) selectLayer(L.key); };
     drawBar(tr, L, item);
   });
+  tracks.forEach((t, k) => drawTrackRow(el, t, body + k + 2, tickCss));
   refreshKeySel();
   const over = el('tl-over'); // the part after the end of the run, and the playhead's line
-  over.style.gridRow = `2 / ${Math.max(lines.length, 1) + 2}`;
+  over.style.gridRow = `2 / ${body + tracks.length + 2}`;
   el('tl-shade', over).style.left = end * pps + 'px';
   el('tl-line', over).style.left = tl.t * pps + 'px';
   for (const st of sceneStops(sc)) { const ln = el('tl-stopline', over); ln.dataset.stop = st.id; ln.style.left = st.t * pps + 'px'; }
@@ -2309,6 +2323,73 @@ function barDrag(e, bar, L, item) {
   const up = () => {
     bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
     if (changed) { save(); renderTimeline(); renderComposer(); }
+  };
+  bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+}
+/** The show's audio tracks that play under scene sc. */
+function sceneTracks(sc) {
+  const i = comp.scenes.indexOf(sc);
+  return comp.tracks.filter((t) => { const [a, b] = audio.span(t); return i >= a && i <= b; });
+}
+/** Where track t plays in the scene on the timeline: [a, b] in seconds, and whether it comes in from the scene before / goes on into the next. */
+function trackSpan(t) {
+  const i = sceneIndex(), [ai, bi] = audio.span(t), { end } = tl.cur;
+  const a = i === ai ? Math.min(+t.start || 0, end) : 0;
+  const b = i === bi && +t.end > 0 ? Math.min(+t.end, end) : end;
+  return { a, b: Math.max(a, b), first: i === ai, last: i === bi };
+}
+const selectTrack = (t) => { selectedTrack = t; renderTracks(); renderTrackEdit(); focusConfig(); renderTimeline(); };
+/** A row for an audio track under the layers: its name, and a bar from where it starts to where it stops in this scene. */
+function drawTrackRow(el, t, row, tickCss) {
+  const sel = t === selectedTrack ? ' sel' : '', missing = !soundFiles.some((f) => f.file === t.file);
+  const nm = el('tl-name tl-audio' + sel), tr = el('tl-track tl-atrack' + sel);
+  nm.style.gridArea = `${row} / 1`; tr.style.gridArea = `${row} / 2`;
+  const { a, b, first, last } = trackSpan(t), [ai, bi] = audio.span(t);
+  nm.innerHTML = '<span class="tl-thumb"><b class="tl-T">♪</b></span><span class="tl-label"></span>';
+  $('.tl-label', nm).textContent = t.name;
+  if (missing) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(sound deleted)</small>');
+  else if (!first || !last) $('.tl-label', nm).insertAdjacentHTML('beforeend', ` <small>scenes ${ai + 1}–${bi + 1}</small>`);
+  nm.title = `Audio track "${t.name}": plays under scene${ai === bi ? ` ${ai + 1}` : `s ${ai + 1} to ${bi + 1}`}. Click for its settings; drag its bar's ends to set when it starts and stops.`;
+  nm.onclick = () => selectTrack(t);
+  tr.style.backgroundImage = tickCss.map((g) => `repeating-linear-gradient(90deg, ${g})`).join(', ');
+  tr.onclick = (e) => { if (e.target === tr) selectTrack(t); };
+  const { pps } = tl.cur, bar = document.createElement('div');
+  bar.className = 'tl-bar audio' + (t === selectedTrack ? ' sel' : '') + (first ? '' : ' cont-l') + (last ? '' : ' cont-r') + (missing ? ' missing' : '');
+  bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
+  bar.innerHTML = `${first ? '<i class="tl-grip l"></i>' : ''}<span class="tl-bar-label"></span>${last ? '<i class="tl-grip r"></i>' : ''}`;
+  $('.tl-bar-label', bar).textContent = `♪ ${t.name}${t.loop ? ' ⟳' : ''}`;
+  bar.title = `${t.name}: ${first ? `starts at ${fmtT(a)}` : `on from scene ${ai + 1}`}, ${last ? (+t.end > 0 ? `stops at ${fmtT(b)}` : 'plays until the scene is over') : `goes on into scene ${sceneIndex() + 2}`}`
+    + (first || last ? '\nDrag its ends to change when it starts and stops' : '') + (first && last ? ', its middle to move it' : '');
+  bar.addEventListener('pointerdown', (e) => trackDrag(e, bar, t));
+  tr.appendChild(bar);
+}
+/** Drag a track's bar: its left end is when it starts in its first scene, its right end when it stops in its last (at the scene's end: when it
+ *  is over). Its middle moves it, when it starts and stops in this scene. Snaps to 0.1 s. */
+function trackDrag(e, bar, t) {
+  if (e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  if (t !== selectedTrack) { selectedTrack = t; renderTracks(); renderTrackEdit(); bar.classList.add('sel'); }
+  const { first, last, a: a0, b: b0 } = trackSpan(t), { end, pps } = tl.cur;
+  const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : first && last ? 'move' : null;
+  if (!mode) return;
+  const x0 = e.clientX, clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  grab(bar, e);
+  let changed = false;
+  const move = (ev) => {
+    const dx = (ev.clientX - x0) / pps;
+    let a = a0, b = b0;
+    if (mode === 'l') a = clampTo(r1(a0 + dx), 0, (last ? b0 : end) - 0.1);
+    else if (mode === 'r') b = clampTo(r1(b0 + dx), (first ? a0 : 0) + 0.1, end);
+    else { const len = b0 - a0; a = clampTo(r1(a0 + dx), 0, Math.max(0, end - len)); b = a + len; }
+    changed = true;
+    if (mode !== 'r') { if (a > 0.04) t.start = r1(a); else delete t.start; }
+    if (mode !== 'l') { if (b >= end - 0.04) delete t.end; else t.end = r1(b); }
+    bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
+  };
+  const up = () => {
+    bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
+    if (changed) save();
+    renderTrackEdit(); renderTimeline();
   };
   bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
 }
@@ -3289,7 +3370,7 @@ async function deleteScene(s = scene) {
   const k = comp.scenes.indexOf(s);
   // tracks that started or ended on it move to its neighbour
   const nb = comp.scenes[k + 1] || comp.scenes[k - 1];
-  for (const t of comp.tracks) { if (t.from === s.id) t.from = nb?.id; if (t.to === s.id) t.to = (comp.scenes[k - 1] || nb)?.id; }
+  for (const t of comp.tracks) { if (t.from === s.id) { t.from = nb?.id; delete t.start; } if (t.to === s.id) { t.to = (comp.scenes[k - 1] || nb)?.id; delete t.end; } }
   comp.scenes.splice(k, 1);
   save();
   selectScene(comp.scenes[Math.min(k, comp.scenes.length - 1)] || null);
@@ -3399,7 +3480,7 @@ function renderTracks() {
     bar.innerHTML = `<span class="grip l" title="Drag: the scene it starts at"></span><span class="tb-name"></span><span class="grip r" title="Drag: the scene it ends after"></span>`;
     $('.tb-name', bar).textContent = `♪ ${t.name}${t.loop ? ' ⟳' : ''}`;
     bar.title = `${t.name}: plays from scene ${audio.span(t)[0] + 1} to scene ${audio.span(t)[1] + 1}`;
-    bar.onclick = (e) => { if (!e.target.classList.contains('grip')) { selectedTrack = t; renderTracks(); renderTrackEdit(); setConfigOpen(true); } };
+    bar.onclick = (e) => { if (!e.target.classList.contains('grip')) { selectedTrack = t; renderTracks(); renderTrackEdit(); setConfigOpen(true); renderTimeline(); } };
     for (const side of ['l', 'r']) {
       const grip = $('.grip.' + side, bar);
       grip.addEventListener('pointerdown', (e) => {
@@ -3413,7 +3494,7 @@ function renderTracks() {
           t.from = comp.scenes[a]?.id; t.to = comp.scenes[b]?.id;
           place([a, b]);
         };
-        const up = () => { grip.removeEventListener('pointermove', move); save(); renderTracks(); renderTrackEdit(); };
+        const up = () => { grip.removeEventListener('pointermove', move); save(); renderTracks(); renderTrackEdit(); renderTimeline(); };
         grip.addEventListener('pointermove', move);
         grip.addEventListener('pointerup', up, { once: true });
       });
@@ -3960,7 +4041,7 @@ function addPuppet(kind) {
 // ---- audio: the sound library and the selected track ----
 async function loadSounds() {
   try { const r = await fetch('/api/audio'); soundFiles = r.ok ? await r.json() : []; } catch { soundFiles = []; }
-  renderSoundLib(); renderTracks(); renderTrackEdit();
+  renderSoundLib(); renderTracks(); renderTrackEdit(); renderTimeline(); // (the timeline's track rows say when a sound is missing)
 }
 function renderSoundLib() {
   const ul = $('#audio-lib');
@@ -3992,7 +4073,7 @@ function addTrack(f, { quiet = false } = {}) { // quiet: leave the panels as the
   const t = { id: uid(), name: f.name, file: f.file, from: s?.id, to: comp.scenes[comp.scenes.length - 1]?.id, volume: 0.6, loop: true, fadeIn: 1, fadeOut: 2, duck: true };
   comp.tracks.push(t);
   selectedTrack = t;
-  save(); renderTracks(); renderTrackEdit(); renderSoundLib(); if (!quiet) focusConfig();
+  save(); renderTracks(); renderTrackEdit(); renderSoundLib(); renderTimeline(); if (!quiet) focusConfig();
 }
 function renderTrackEdit() {
   const box = $('#track-edit');
@@ -4008,6 +4089,8 @@ function renderTrackEdit() {
       <div class="cast-grid">
         <label>From scene <select class="t-from">${opts}</select></label>
         <label>Until the end of <select class="t-to">${opts}</select></label>
+        <label title="Seconds into its first scene. Or drag the left end of its bar in the Timeline.">Starts at (s) <input type="number" class="t-start" min="0" step="0.1"></label>
+        <label title="Seconds into its last scene; empty: when that scene is over. Or drag the right end of its bar in the Timeline.">Stops at (s) <input type="number" class="t-end" min="0" step="0.1" placeholder="scene end"></label>
         <label>Volume <input type="range" class="t-vol" min="0" max="1" step="0.05"></label>
         <label>Fade in (s) <input type="number" class="t-in" min="0" max="20" step="0.5"></label>
         <label>Fade out (s) <input type="number" class="t-out" min="0" max="20" step="0.5"></label>
@@ -4022,15 +4105,19 @@ function renderTrackEdit() {
   q('.t-from').value = comp.scenes[a]?.id; q('.t-to').value = comp.scenes[b]?.id;
   q('.t-vol').value = t.volume ?? 0.6; q('.t-in').value = t.fadeIn ?? 1; q('.t-out').value = t.fadeOut ?? 2;
   q('.t-loop').checked = !!t.loop; q('.t-duck').checked = t.duck !== false;
+  q('.t-start').value = +t.start > 0 ? +t.start : 0; q('.t-end').value = +t.end > 0 ? +t.end : '';
   const upd = () => {
     t.name = q('.t-name').value.trim() || t.name; t.file = q('.t-file').value;
     t.from = q('.t-from').value; t.to = q('.t-to').value;
     t.volume = +q('.t-vol').value; t.fadeIn = Math.max(0, +q('.t-in').value || 0); t.fadeOut = Math.max(0, +q('.t-out').value || 0);
     t.loop = q('.t-loop').checked; t.duck = q('.t-duck').checked;
-    save(); renderTracks(); renderConfigHead(); audio.update(t);
+    const st = r1(Math.max(0, +q('.t-start').value || 0)), en = r1(Math.max(0, +q('.t-end').value || 0));
+    if (st > 0) t.start = st; else delete t.start;
+    if (en > 0) t.end = en; else delete t.end;
+    save(); renderTracks(); renderConfigHead(); audio.update(t); renderTimeline();
   };
   box.querySelectorAll('input, select').forEach((el) => el.addEventListener(el.type === 'range' ? 'input' : 'change', upd));
-  q('.t-del').onclick = () => { comp.tracks = comp.tracks.filter((x) => x !== t); selectedTrack = null; save(); renderTracks(); renderTrackEdit(); renderSoundLib(); };
+  q('.t-del').onclick = () => { comp.tracks = comp.tracks.filter((x) => x !== t); selectedTrack = null; save(); renderTracks(); renderTrackEdit(); renderSoundLib(); renderTimeline(); };
 }
 $('#btn-audio-upload').onclick = () => $('#audio-file-in').click();
 $('#audio-file-in').onchange = async () => {
