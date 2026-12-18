@@ -1,52 +1,30 @@
-// How layers and scenes can look, read from app.js itself so the MCP tools never drift from the editor: the keyframable properties and
-// layer effects (XPROPS), blend modes (BLENDS), stage looks (SPROPS), shapes (SHAPES), built-in fonts (FONTS), the layer transitions'
-// usual lengths (TRANS_DUR) and the position limits (LIMITS). Each is a plain literal in app.js: it is cut out and evaluated on its own.
+// How layers and scenes can look, from shared/catalog.mjs, the same definitions the editor (app.js) uses, so the MCP tools never drift from it:
+// the keyframable properties and layer effects (XPROPS), blend modes (BLENDS), stage looks (SPROPS), shapes (SHAPES), built-in fonts (FONTS),
+// the layer transitions' usual lengths (TRANS_DUR), the position limits (LIMITS), the eases and the stage events. Here they lose their labels and help.
 
-import fs from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import { ROOT } from './catalog.mjs';
-
-const SRC = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
-
-/** The literal after `<const|var> NAME =` in app.js, evaluated (strings, templates and comments are stepped over when matching brackets). */
-function literal(name, scope = {}) {
-  const m = new RegExp(`(?:const|var|let)\\s+${name}\\s*=\\s*`).exec(SRC);
-  if (!m) throw new Error(`app.js has no ${name} (mcp/looks.mjs reads it)`);
-  let i = m.index + m[0].length, depth = 0;
-  const start = i;
-  for (; i < SRC.length; i++) {
-    const ch = SRC[i];
-    if (ch === '"' || ch === "'" || ch === '`') { const q = ch; for (i++; i < SRC.length && SRC[i] !== q; i++) if (SRC[i] === '\\') i++; continue; }
-    if (ch === '/' && SRC[i + 1] === '/') { i = SRC.indexOf('\n', i); continue; }
-    if (ch === '/' && SRC[i + 1] === '*') { i = SRC.indexOf('*/', i) + 1; continue; }
-    if (ch === '{' || ch === '[' || ch === '(') depth++;
-    else if (ch === '}' || ch === ']' || ch === ')') { depth--; if (depth === 0) { i++; break; } }
-  }
-  return vm.runInNewContext(`(${SRC.slice(start, i)})`, { ...scope });
-}
+import * as shared from '../shared/catalog.mjs';
 
 const strip = (o) => Object.fromEntries(Object.entries(o).map(([k, { help, label, step, ...d }]) => [k, d]));
 
 /** { prop: { type: 'num' | 'color' | 'pts', field?, fx?, dflt, lim?, on?, optional?, d3?, dim? } } */
-export const XPROPS = strip(literal('XPROPS', { PXH: '' }));
+export const XPROPS = strip(shared.XPROPS);
 /** { prop: { g, dflt, lim?, type? } } */
-export const SPROPS = strip(literal('SPROPS'));
-export const BLENDS = literal('BLENDS').map(([k]) => k).filter(Boolean);
-export const SHAPES = Object.fromEntries(literal('SHAPES').map(([k, , aspect]) => [k, aspect]));
-export const FONTS = literal('FONTS').map(([k]) => k);
-export const TRANS_DUR = literal('TRANS_DUR');
-export const LIMITS = literal('LIMITS');
-export const EASES = Object.keys(literal('EASES'));
-/** { type: { label, dur, props: { setting: { dflt, lim?, type? } } } } (app.js STAGE_EVENTS) */
-export const STAGE_EVENTS = Object.fromEntries(Object.entries(literal('STAGE_EVENTS')).map(([k, { label, dur, props }]) => [k, { label, dur, props: strip(props) }]));
+export const SPROPS = strip(shared.SPROPS);
+export const BLENDS = shared.BLENDS.map(([k]) => k).filter(Boolean);
+export const SHAPES = Object.fromEntries(shared.SHAPES.map(([k, , aspect]) => [k, aspect]));
+export const FONTS = shared.FONTS.map(([k]) => k);
+export const TRANS_DUR = shared.TRANS_DUR;
+export const LIMITS = shared.LIMITS;
+export const EASES = Object.keys(shared.EASES);
+/** { type: { label, dur, props: { setting: { dflt, lim?, type? } } } } (shared STAGE_EVENTS) */
+export const STAGE_EVENTS = Object.fromEntries(Object.entries(shared.STAGE_EVENTS).map(([k, { label, dur, props }]) => [k, { label, dur, props: strip(props) }]));
 
 /** Effect groups: { shadow: ['shadowColor', 'shadowAlpha', …], … } */
 export const FX_GROUPS = Object.entries(XPROPS).reduce((o, [k, d]) => { if (d.fx) (o[d.fx] ||= []).push(k); return o; }, {});
 /** Stage look groups: { film: [...], tv: [...], rays: [...] } */
 export const LOOK_GROUPS = Object.entries(SPROPS).reduce((o, [k, d]) => { (o[d.g] ||= []).push(k); return o; }, {});
 /** Does a look property belong to this kind of art? */
-export const onType = (d, type) => (Array.isArray(d.on) ? d.on.includes(type) : d.on === type);
+export const { onType } = shared;
 
 /** For get_catalog: every effect with its settings (default and range), the looks, blends, shapes and fonts. */
 export const looksCatalog = {

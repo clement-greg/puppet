@@ -112,8 +112,9 @@ Everything goes through the server's HTTP API, never its files, so its checks, s
 - `mcp/api.mjs`: the tools' way to the server's HTTP API.
 - `upload-links.mjs`: upload links (`POST /api/upload-links` makes one for a signed-in caller; `PUT /api/upload/<token>` takes the file without a sign-in, once, within 15 minutes, and passes it to `/api/art`, `/api/audio` or `/api/fonts`). Signed with `SESSION_SECRET`.
 - `mcp/shows.mjs`: reading, changing and checking shows (the format is app.js's).
-- `mcp/catalog.mjs`: the action names and the `[action]` checker. Spots, stage verbs and transitions are copied from app.js: keep them in step.
-- `mcp/looks.mjs`: effects, keyframable properties, blend modes, stage looks, shapes, fonts and limits, read out of app.js's own tables (`XPROPS`, `SPROPS`, `STAGE_EVENTS`, `BLENDS`, `SHAPES`, `FONTS`, `TRANS_DUR`, `LIMITS`, `EASES`) when the server starts, so they never drift. Keep those tables plain literals.
+- `shared/catalog.mjs`: the tables the editor and the MCP tools share (`XPROPS`, `SPROPS`, `STAGE_EVENTS`, `EVENT_TAGS`, `BLENDS`, `SHAPES`, `FONTS`, `TRANS_DUR`, `TRANSITIONS`, `SCENE_TRANS`, `SCENE_DIRS`, `STAGE_SPOTS`, `LIMITS`, `EASES`). app.js imports them and so does the MCP server, so the two never drift. Plain data only: no DOM, no editor state.
+- `mcp/catalog.mjs`: the action names and the `[action]` checker. Spots, transitions and stage events come from `shared/catalog.mjs`; the stage verbs are copied from app.js: keep them in step.
+- `mcp/looks.mjs`: effects, keyframable properties, blend modes, stage looks, shapes, fonts and limits, from `shared/catalog.mjs` with the labels and help stripped.
 - `mcp/render.mjs` + `render.html` / `render.js`: a headless browser opens `/render.html`, which poses copies of the puppet with the real `puppet.js` and freezes them, and takes a PNG.
 
 `render.html` also works by hand: `/render.html?puppet=mochi&view=face` (views: `poses`, `face`, `mouths`, `gestures`).
