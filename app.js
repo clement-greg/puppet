@@ -141,22 +141,49 @@ function openDialog({ title = '', message = '', fields = [], ok = 'OK', cancel =
     if (first && !first.multiline && !first.options) inputs[first.name].select();
   });
 }
+// menu icons: 16 × 16 line drawings in the text's colour (a danger item's is red too)
+const MENU_ICONS = Object.fromEntries(Object.entries({
+  open: '<path d="M1.5 4.5v8h11l2-5.5H4.2L2.5 12.5"/><path d="M1.5 4.5V3h4l1.5 1.5h5V7"/>',
+  saveAs: '<path d="M2.5 2.5h9l2 2v9h-11z"/><path d="M5 2.5v3.5h5V2.5"/><rect x="5" y="9" width="6" height="4.5"/>',
+  close: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  recent: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>',
+  new: '<path d="M3.5 1.5h6l3 3v10h-9z"/><path d="M9.5 1.5v3h3M8 7.5v4.5M5.75 9.75h4.5"/>',
+  duplicate: '<rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/>',
+  export: '<path d="M8 10V2M5 4.8L8 1.8l3 3M2.5 9.5v4h11v-4"/>',
+  import: '<path d="M8 2v8M5 7l3 3 3-3M2.5 9.5v4h11v-4"/>',
+  select: '<path d="M3.5 1.75v11.5l3-3 2 4.5 2-.9-2-4.4h4.25z" fill="currentColor" stroke-width="1"/>',
+  pen: '<path d="M8 1.5l5 5.5-2.5 6.5h-5L3 7z"/><circle cx="8" cy="8.5" r="1.25"/><path d="M8 1.5v5.75M5.5 13.5h5v1.5h-5z"/>',
+  play: '<path d="M4.5 2.5v11l9-5.5z" fill="currentColor"/>',
+  playFrom: '<path d="M2.5 2.5v11"/><path d="M5.5 2.5v11l8-5.5z" fill="currentColor"/>',
+  stop: '<rect x="3.5" y="3.5" width="9" height="9" rx="1" fill="currentColor"/>',
+  reset: '<path d="M2.75 8a5.25 5.25 0 1 0 1.6-3.8"/><path d="M2.5 1.75v3h3"/>',
+  puppet: '<circle cx="8" cy="5" r="3"/><path d="M3 14.5c0-3 2.2-5 5-5s5 2 5 5M8 2V.5"/>',
+  art: '<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><circle cx="5.5" cy="6.25" r="1.25"/><path d="M2 12l3.75-3.5 2.75 2.5 2-2 3.5 3.25"/>',
+  audio: '<path d="M6 12.5V3l7.5-1.5V11"/><circle cx="4.25" cy="12.5" r="1.75"/><circle cx="11.75" cy="11" r="1.75"/>',
+  text: '<path d="M3 3.5V2.5h10v1M8 2.5v11M6 13.5h4"/>',
+  chart: '<path d="M2 13.5h12M4 13.5V8M7 13.5V4M10 13.5V9.5M13 13.5V6"/>',
+  shape: '<rect x="1.75" y="1.75" width="7" height="7" rx="1"/><circle cx="10.5" cy="10.5" r="3.75"/>',
+  trash: '<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.75 6.5v4.5M9.25 6.5v4.5"/>',
+}).map(([k, d]) => [k, `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`]));
 const ui = {
   alert: (message, title = '') => openDialog({ title, message, cancel: null }),
   confirm: async (message, opts = {}) => !!(await openDialog({ message, ...opts })),
   prompt: async (title, value, opts = {}) => (await openDialog({ title, fields: [{ name: 'v', label: opts.label || '', value }], ...opts }))?.v ?? null,
 };
-/** A small menu under a button. items: [{ label, run, danger }], { label, sub: [items] } (a submenu, opened by pointing at it or clicking it), or null for a separator. */
+/** A small menu under a button. items: [{ label, run, danger, icon }], { label, sub: [items] } (a submenu, opened by pointing at it or clicking it), or null for a separator.
+ *  icon: a name from MENU_ICONS (once one item of a list has an icon, the others leave room for one, so the labels line up). */
 function menuAt(anchor, items) {
   $('.panel-menu')?.remove();
   const menu = document.createElement('ul');
   menu.className = 'panel-menu';
   const fill = (ul, list) => {
+    const icons = list.some((it) => it?.icon);
     for (const it of list) {
       if (!it) { ul.appendChild(Object.assign(document.createElement('li'), { className: 'sep' })); continue; }
       const li = document.createElement('li');
       if (it.note) { li.className = 'note'; li.textContent = it.note; ul.appendChild(li); continue; } // a line of help, not a choice
       li.textContent = it.label;
+      if (icons) li.insertAdjacentHTML('afterbegin', `<span class="mi-ico">${MENU_ICONS[it.icon] || ''}</span>`);
       if (it.danger) li.className = 'danger';
       if (it.current) li.className = 'current';
       if (it.sub) {
@@ -172,7 +199,7 @@ function menuAt(anchor, items) {
         };
         li.onmouseenter = open;
         li.onmouseleave = () => li.classList.remove('open');
-        li.onclick = (e) => { if (e.target === li) open(); };
+        li.onclick = (e) => { if (!sub.contains(e.target)) open(); };
       } else li.onclick = (e) => { e.stopPropagation(); menu.remove(); it.run(); };
       ul.appendChild(li);
     }
@@ -850,15 +877,24 @@ else if (Array.isArray(browserCopy) && !showsUnloaded) { // shows this browser h
   if (back.length) { compositions.push(...back); console.info(`[shows] ${back.length} show(s) only in this browser, saved to the server now:`, back.map((c) => c.name)); }
 }
 if (!Array.isArray(compositions)) compositions = [];
-if (!compositions.length) {
-  // first run: the saved scripts become the scenes of a first composition (the scripts themselves stay saved too)
-  const scripts = store.get('scripts') || [];
+if (!compositions.length && (store.get('scripts') || []).length) {
+  // a browser from before shows: its saved scripts become the scenes of a first composition (the scripts themselves stay saved too)
+  const scripts = store.get('scripts');
   const edgar = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, voiceFrom(scripts[0] || settings));
   const scenes = scripts.map((sc) => newScene(sc.name, sc.text, edgar.id));
-  if (!scenes.length) scenes.push(newScene('Hello', settings.text || '[wave] Hi there! My name is Edgar. [happy] Pretty cool, right?', edgar.id));
   compositions = [{ id: uid(), name: 'My first show', cast: [edgar], scenes, tracks: [], created: Date.now() }];
 }
-comp = compositions.find((c) => c.id === settings.composition) || compositions[0];
+/** A new, empty show: Edgar and one scene. */
+function blankShow(voice = voiceFrom(settings)) {
+  const ed = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, voice);
+  return { id: uid(), name: 'Untitled show', cast: [ed], scenes: [newScene('Scene 1', '', ed.id)], tracks: [], created: Date.now() };
+}
+// the show open in this tab (kept for the tab, in sessionStorage): a reload opens it again; a new tab or window, or no show open, starts at the start screen
+const OPEN_SHOW = 'puppetmaster.openShow';
+const openInTab = (() => { try { return sessionStorage.getItem(OPEN_SHOW); } catch { return null; } })();
+comp = compositions.find((c) => c.id === openInTab) || null;
+const startAtLoad = !comp;
+if (!comp) comp = blankShow(); // a stand-in under the start screen: not one of the shows, so never saved
 for (const c of compositions) { c.cast ||= []; c.scenes ||= []; c.tracks ||= []; migrateScenes(c); cleanComposition(c); clipComposition(c); }
 for (const c of compositions) if (showPaths.get(c)) showSaved.set(c, showKey(c)); // (as its file has it: written again only once it changes here)
 markSeen(compositions.filter((c) => showPaths.get(c)).map((c) => c.id));
@@ -4520,8 +4556,6 @@ function openFonts(onPick) {
   dlg.showModal();
   q.focus();
 }
-function chartMenu(anchor) { menuAt(anchor, CHART_TYPES.map(([k, label]) => ({ label, run: () => addMade('chart', k) }))); }
-function shapeMenu(anchor) { menuAt(anchor, SHAPES.map(([k, label]) => ({ label, run: () => addMade('shape', k) }))); }
 const artSizes = new Map();   // file → { w, h }: the natural size of pictures and videos the server couldn't read (found by loading them)
 /** The natural size of a piece of art (null if it won't load), so it can keep its proportions. */
 function artSize(f) {
@@ -5364,6 +5398,7 @@ function penShown() {
   penEl.toggleAttribute('hidden', !pen); // (an <svg> has no .hidden)
   document.body.classList.toggle('pen-on', pen?.mode === 'draw');
   $('#btn-pen')?.classList.toggle('on', pen?.mode === 'draw');
+  $('#tool-select')?.classList.toggle('on', pen?.mode !== 'draw');
   drawPen();
 }
 /** The line being drawn becomes a piece of art (two points at least), and the pen goes on to the next one. */
@@ -5896,7 +5931,7 @@ document.addEventListener('keydown', (e) => { // the pen's keys come first while
     if (e.key === 'Enter') { stop(); finishPen(); }
     else if (e.key === 'Escape') { stop(); if (pen.pts.length) finishPen(); else penTool(false); }
     else if (e.key === 'Backspace' || e.key === 'Delete') { stop(); pen.pts.pop(); drawPen(); }
-    else if (e.key === 'p' || e.key === 'P') { stop(); penTool(false); }
+    else if (e.key === 'p' || e.key === 'P' || e.key === 'v' || e.key === 'V') { stop(); penTool(false); }
     return;
   }
   if (e.key === 'Enter' || e.key === 'Escape') { stop(); endEditPoints(); }
@@ -6659,11 +6694,16 @@ compName.addEventListener('change', () => { // renamed: its file takes the new n
   const p = showPaths.get(comp);
   if (p && showBase(p) !== showSafe(comp.name)) { showPaths.set(comp, freeShowPath(showFolder(p), comp.name, comp)); save(); }
 });
-function openComposition(c) {
+/** Open a show to edit. standIn: an empty show that isn't one of the shows (under the start screen): not remembered, and the start screen stays. */
+function openComposition(c, standIn = false) {
   stopAll();
   editorFlush();
   comp = c;
-  remember('composition', c.id);
+  if (!standIn) {
+    remember('composition', c.id);
+    try { sessionStorage.setItem(OPEN_SHOW, c.id); } catch { /* private mode */ }
+    closeStart();
+  }
   compName.value = c.name;
   selectedTrack = null;
   syncActors();
@@ -6673,8 +6713,8 @@ function openComposition(c) {
   const want = c.scenes.find((s) => s.id === settings.scene);
   selectScene(want || c.scenes[0] || null);
   renderPuppetRows(); renderTrackEdit();
-  document.title = `${c.name} – PuppetMaster`;
-  remember('recent', [c.id, ...(settings.recent || []).filter((id) => id !== c.id)].slice(0, 6));
+  document.title = standIn ? 'PuppetMaster' : `${c.name} – PuppetMaster`;
+  if (!standIn) remember('recent', [c.id, ...(settings.recent || []).filter((id) => id !== c.id)].slice(0, 6));
   renderShowPath();
 }
 /** A show from the server, ready to open: the one already loaded if it is (it may be newer than its file), else cleaned and added. */
@@ -6813,36 +6853,98 @@ function download(data, file) {
 }
 const showHere = () => showFolder(showPaths.get(comp) || ''); // (new shows go in the folder of the one open)
 $('#btn-comp-menu').onclick = (e) => menuAt(e.currentTarget, [
-  { label: 'Open…', run: openShow },
-  { label: 'Save as…', run: saveShowAs },
+  { label: 'Open…', icon: 'open', run: openShow },
+  { label: 'Save as…', icon: 'saveAs', run: saveShowAs },
+  { label: 'Close', icon: 'close', run: showStart }, // (it stays saved: a change not written yet still is, as it is one of the shows)
   null,
-  { label: 'Recent', sub: (settings.recent || []).map((id) => compositions.find((c) => c.id === id)).filter(Boolean).slice(0, 8)
+  { label: 'Recent', icon: 'recent', sub: (settings.recent || []).map((id) => compositions.find((c) => c.id === id)).filter(Boolean).slice(0, 8)
     .map((c) => ({ label: (c === comp ? '✓ ' : '\u2003') + c.name + (showFolder(showPaths.get(c) || '') ? `  — ${showFolder(showPaths.get(c))}` : ''), current: c === comp, run: () => openComposition(c) })) },
   null,
-  { label: 'New composition', run: () => {
-    const ed = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, structuredClone(comp.cast[0]?.voice || voiceFrom(settings)));
-    const c = { id: uid(), name: 'Untitled show', cast: [ed], scenes: [newScene('Scene 1', '', ed.id)], tracks: [], created: Date.now() };
-    showPaths.set(c, freeShowPath(showHere(), c.name));
-    compositions.push(c); save(); openComposition(c); compName.focus(); compName.select();
-  } },
-  { label: 'Duplicate this composition', run: () => {
+  { label: 'New composition', icon: 'new', run: newShow },
+  { label: 'Duplicate this composition', icon: 'duplicate', run: () => {
     const c = { ...structuredClone(comp), id: uid(), name: comp.name + ' (copy)', created: Date.now() };
     showPaths.set(c, freeShowPath(showHere(), c.name));
     compositions.push(c); save(); openComposition(c);
   } },
-  { label: 'Export…', run: () => download({ edgarComposition: 1, composition: comp }, `${(comp.name || 'show').replace(/[^\w.-]+/g, '-')}.json`) },
-  { label: 'Import…', run: () => $('#comp-import').click() },
+  { label: 'Export…', icon: 'export', run: () => download({ edgarComposition: 1, composition: comp }, `${(comp.name || 'show').replace(/[^\w.-]+/g, '-')}.json`) },
+  { label: 'Import…', icon: 'import', run: () => $('#comp-import').click() },
   null,
-  { label: 'Delete this composition…', danger: true, run: async () => {
-    if (compositions.length < 2) return ui.alert('This is the only composition. Make a new one first, then delete this one.', 'Delete composition');
+  { label: 'Delete this composition…', icon: 'trash', danger: true, run: async () => {
     if (!(await ui.confirm(`Delete "${comp.name}" and its scenes? Its file goes to data/shows/.trash on the server.`, { title: 'Delete composition', ok: 'Delete', danger: true }))) return;
     const gone = comp, p = showPaths.get(gone);
     compositions = compositions.filter((c) => c !== gone);
     if (p) fetch(`/api/shows?path=${encodeURIComponent(p)}`, { method: 'DELETE' }).catch(() => {});
     remember('recent', (settings.recent || []).filter((id) => id !== gone.id));
-    save(); openComposition(compositions.find((c) => (settings.recent || []).includes(c.id)) || compositions[0]);
+    save(); showStart();
   } },
 ]);
+/** A new show (Edgar and one scene), in the folder of the one open, opened with its name ready to type. */
+function newShow() {
+  const c = blankShow(structuredClone(comp.cast[0]?.voice || voiceFrom(settings)));
+  showPaths.set(c, freeShowPath(showHere(), c.name));
+  compositions.push(c); save(); openComposition(c); compName.focus(); compName.select();
+}
+
+// ---- the start screen: pick a show to open, or start a new one (a new tab or window, and after the open show is deleted) ----
+let startEl = null;
+function showStart() {
+  // under it: an empty stand-in, so nothing there edits a show (the deleted one included)
+  openComposition(blankShow(), true);
+  try { sessionStorage.removeItem(OPEN_SHOW); } catch { /* private mode */ }
+  closeStart();
+  for (const el of [$('.topbar'), $('#toolbar'), $('#dock')]) el.inert = true;
+  startEl = document.createElement('div');
+  startEl.className = 'start-screen';
+  startEl.innerHTML = `<div class="start-card">
+      <h1><span class="brand">PuppetMaster</span></h1>
+      <div class="start-actions">
+        <button type="button" class="primary st-new">+ New show</button>
+        <button type="button" class="st-browse" title="The shows on the server, by folder">Browse folders…</button>
+        <button type="button" class="st-import" title="Open a show exported to a .json file">Import…</button>
+      </div>
+      <div class="start-head"><h2>Open a show</h2><input class="st-find" type="search" placeholder="Find a show…" spellcheck="false" autocomplete="off"></div>
+      <div class="start-list"></div>
+    </div>`;
+  document.body.appendChild(startEl);
+  const list = $('.start-list', startEl), find = $('.st-find', startEl);
+  const when = (c) => c.updated || showStamp.get(c) || c.created || 0;
+  const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+  const all = [...compositions].sort((a, b) => when(b) - when(a));
+  find.hidden = all.length < 7;
+  function render() {
+    const q = find.value.trim().toLowerCase();
+    const shown = all.filter((c) => !q || `${c.name} ${showPaths.get(c) || ''}`.toLowerCase().includes(q));
+    list.innerHTML = '';
+    for (const c of shown) {
+      const n = (c.scenes || []).length, f = showFolder(showPaths.get(c) || '');
+      const row = Object.assign(document.createElement('button'), { type: 'button', className: 'st-row' });
+      row.innerHTML = '<span class="sb-ico">🎭</span><span class="st-nm"><b></b><small></small></span><span class="sb-meta"></span>';
+      $('b', row).textContent = c.name || 'Untitled show';
+      $('small', row).textContent = f ? f.split('/').join(' / ') : '';
+      $('.sb-meta', row).textContent = `${n} scene${n === 1 ? '' : 's'} · ${fmtDate(when(c))}`;
+      row.onclick = () => openComposition(c);
+      list.appendChild(row);
+    }
+    if (!shown.length) list.insertAdjacentHTML('beforeend', `<p class="hint sb-empty">${q ? 'No show has that in its name.' : 'No shows yet. Start a new one.'}</p>`);
+  }
+  find.oninput = render;
+  find.onkeydown = (e) => { if (e.key === 'Enter') $('.st-row', list)?.click(); };
+  $('.st-new', startEl).onclick = newShow;
+  $('.st-browse', startEl).onclick = openShow;
+  $('.st-import', startEl).onclick = () => $('#comp-import').click();
+  render();
+  (find.hidden ? $('.st-row', list) || $('.st-new', startEl) : find).focus();
+}
+function closeStart() {
+  if (!startEl) return;
+  startEl.remove(); startEl = null;
+  for (const el of [$('.topbar'), $('#toolbar'), $('#dock')]) el.inert = false;
+}
+// while it is up, the editor's keys (Delete, space, F5, copy and paste…) don't reach the empty show under it
+window.addEventListener('keydown', (e) => {
+  if (!startEl || e.target.closest?.('dialog') || (e.target instanceof HTMLInputElement && startEl.contains(e.target))) return; // (its own find box, and a dialog over it, keep theirs)
+  e.stopPropagation();
+}, true);
 const importIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/json,.json', hidden: true, id: 'comp-import' });
 document.body.appendChild(importIn);
 importIn.onchange = async () => {
@@ -7005,11 +7107,110 @@ dock = initDock({
 });
 $('#dock').classList.add('ready');
 $('#btn-layout').onclick = (e) => dock.menu(e.currentTarget);
-$('#btn-add-text').onclick = () => (scene ? addMade('text') : toast('Select a scene first.'));
-$('#btn-add-shape').onclick = (e) => (scene ? shapeMenu(e.currentTarget) : toast('Select a scene first.'));
-$('#btn-add-chart').onclick = (e) => (scene ? chartMenu(e.currentTarget) : toast('Select a scene first.'));
+/**
+ * A light box to choose an asset from: a find box, then the sections' rows; clicking one runs its pick and closes it.
+ * sections: [{ title, items: [{ thumb (text or an element), name, meta, pick }], empty }]; extra: [{ label, run }] buttons by Cancel (they close it too).
+ */
+function pickAsset({ title, sections, extra = [] }) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'lightbox pick-dlg';
+  dlg.innerHTML = `<h2></h2><input class="pk-find" type="search" placeholder="Find…" spellcheck="false" autocomplete="off"><div class="pk-list"></div>
+    <div class="row lb-buttons"><span class="pk-extra"></span><span class="spacer"></span><button type="button" class="pk-cancel">Cancel</button></div>`;
+  $('h2', dlg).textContent = title;
+  const list = $('.pk-list', dlg), find = $('.pk-find', dlg);
+  const close = () => { dlg.close(); dlg.remove(); };
+  for (const sec of sections) {
+    if (sections.length > 1) list.appendChild(Object.assign(document.createElement('h3'), { className: 'pk-sec', textContent: sec.title }));
+    if (!sec.items.length) list.appendChild(Object.assign(document.createElement('p'), { className: 'hint pk-empty', textContent: sec.empty || 'Nothing here yet.' }));
+    for (const it of sec.items) {
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'pk-row' });
+      b.innerHTML = '<span class="asset-thumb"></span><span class="pk-nm"><b></b><small></small></span>';
+      const th = $('.asset-thumb', b);
+      if (typeof it.thumb === 'string') th.textContent = it.thumb; else if (it.thumb) th.appendChild(it.thumb);
+      $('b', b).textContent = it.name;
+      $('small', b).textContent = it.meta || '';
+      b.dataset.q = `${it.name} ${it.meta || ''}`.toLowerCase();
+      b.onclick = () => { close(); it.pick(); };
+      list.appendChild(b);
+    }
+  }
+  for (const x of extra) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: x.label });
+    b.onclick = () => { close(); x.run(); };
+    $('.pk-extra', dlg).appendChild(b);
+  }
+  find.hidden = $$('.pk-row', list).length < 7;
+  find.oninput = () => { const q = find.value.trim().toLowerCase(); for (const r of $$('.pk-row', list)) r.hidden = !!q && !r.dataset.q.includes(q); };
+  find.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $$('.pk-row', list).find((r) => !r.hidden)?.click(); } };
+  $('.pk-cancel', dlg).onclick = close;
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) close(); });
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  (find.hidden ? $('.pk-row', list) || $('.pk-cancel', dlg) : find).focus();
+}
+/** Insert › Puppet…: one of the cast into this scene, or a new puppet into the cast (and this scene). */
+function insertPuppet() {
+  const dot = (c) => { const i = document.createElement('i'); i.className = 'tile-dot'; i.style.background = puppetColour(c); return i; };
+  const kindThumb = (k) => {
+    const svg = k.svg instanceof Element ? new XMLSerializer().serializeToString(k.svg) : k.svg; // (Edgar's drawing is in the page)
+    const src = k.url || (svg && URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })));
+    return src ? Object.assign(document.createElement('img'), { src, alt: '' }) : '🎭'; };
+  pickAsset({
+    title: 'Insert a puppet',
+    sections: [
+      { title: 'In this show', empty: 'No puppets in this show yet: pick one below.', items: comp.cast.map((c) => ({ thumb: dot(c), name: c.name, meta: KIND_BLURB(c) + (laneOf(scene, c.id) ? ' · in this scene' : ''), pick: () => addPuppetToScene(c.id) })) },
+      { title: 'A new puppet', items: Object.entries(PUPPET_KINDS).filter(([, k]) => k.svg || k.url).map(([id, k]) => ({ thumb: kindThumb(k), name: k.label, meta: k.about, pick: () => addPuppet(id) })) },
+    ],
+    extra: [{ label: 'Import a puppet…', run: () => puppetIn.click() }],
+  });
+}
+/** Insert › Art…: a drawing, photo or video from the art library into this scene. */
+function insertArt() {
+  pickAsset({
+    title: 'Insert art',
+    sections: [{ title: 'Art', empty: 'No art yet: upload a drawing, a photo or a video.', items: artFiles.map((f) => ({
+      thumb: f.kind === 'video' ? Object.assign(document.createElement('video'), { src: f.url + '#t=0.1', muted: true, playsInline: true, preload: 'metadata' }) : Object.assign(document.createElement('img'), { src: f.url, alt: '' }),
+      name: f.name, meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()}${f.w && f.h ? ` · ${Math.round(f.w)}×${Math.round(f.h)}` : ''}`,
+      pick: () => addArt(f.file),
+    })) }],
+    extra: [{ label: 'Upload art…', run: () => $('#art-file').click() }],
+  });
+}
+/** Insert › Audio…: a sound from the library, as a track that starts at this scene. */
+function insertAudio() {
+  pickAsset({
+    title: 'Insert audio',
+    sections: [{ title: 'Audio', empty: 'No sounds yet. Upload music or sound effects (MP3, WAV, OGG, M4A).', items: soundFiles.map((f) => ({
+      thumb: '♪', name: f.name, meta: `${Math.max(1, Math.round(f.bytes / 1024))} KB · a track from this scene on`, pick: () => addTrack(f),
+    })) }],
+    extra: [{ label: 'Upload sound…', run: () => $('#audio-file-in').click() }],
+  });
+}
+const chartItems = () => CHART_TYPES.map(([k, label]) => ({ label, run: () => addMade('chart', k) }));
+const shapeItems = () => SHAPES.map(([k, label]) => ({ label, run: () => addMade('shape', k) }));
+/** Runs fn when a scene is selected (everything inserted goes into it); else says so. */
+const inScene = (fn) => (...a) => (scene ? fn(...a) : toast('Select a scene first.'));
+$('#btn-insert-menu').onclick = inScene((e) => menuAt(e.currentTarget, [
+  { label: 'Puppet…', icon: 'puppet', run: insertPuppet },
+  { label: 'Art…', icon: 'art', run: insertArt },
+  { label: 'Audio…', icon: 'audio', run: insertAudio },
+  null,
+  { label: 'Text', icon: 'text', run: () => addMade('text') },
+  { label: 'Chart', icon: 'chart', sub: chartItems() },
+  { label: 'Shape', icon: 'shape', sub: shapeItems() },
+]));
+// ---- the toolbar: its icons, the tools, insert ----
+for (const b of $$('#toolbar [data-icon]')) b.innerHTML = MENU_ICONS[b.dataset.icon] || '';
+$('#tool-select').onclick = () => penTool(false);
+$('#tb-text').onclick = inScene(() => addMade('text'));
+$('#tb-shape').onclick = inScene((e) => menuAt(e.currentTarget, shapeItems()));
+$('#tb-chart').onclick = inScene((e) => menuAt(e.currentTarget, chartItems()));
+$('#tb-puppet').onclick = inScene(insertPuppet);
+$('#tb-art').onclick = inScene(insertArt);
+$('#tb-audio').onclick = inScene(insertAudio);
 compName.value = comp.name;
-document.title = `${comp.name} – PuppetMaster`;
+document.title = startAtLoad ? 'PuppetMaster' : `${comp.name} – PuppetMaster`;
 renderShowPath();
 syncActors();
 layoutActors();
@@ -7018,6 +7219,7 @@ selectScene(comp.scenes.find((s) => s.id === settings.scene) || comp.scenes[0] |
 
 saveStatus.textContent = showsUnloaded ? 'Your shows didn\'t load from the server: reload the page (nothing here is saved)' : store.online ? 'All changes saved' : 'Server offline: saving in this browser';
 refreshCache();
+if (startAtLoad) showStart();
 loadArt().then(convertAllBackgrounds);
 loadSounds();
 loadElevenVoices();
