@@ -1881,7 +1881,7 @@ async function playScene(sc, { intro = null } = {}) { // intro: a scene transiti
     if (!tok.alive) return false;
     // never before the last time anything comes or goes
     const last = Math.max(0, ...laneList.flatMap((l) => [spanIn(l), l.out > 0 ? +l.out : 0]), ...(sc.art || []).flatMap((p) => [spanIn(p), p.out > 0 ? +p.out : 0]));
-    if (!(await upto(last))) return false;
+    if (!(await upto(Math.max(last, settleEnd(sc))))) return false;
     // let moves and effects started by its last actions finish (at most a few seconds)
     await Promise.race([Promise.allSettled([...effects]), wait(4000)]);
     return tok.alive;
@@ -2176,6 +2176,19 @@ function autoLen(sc) {
   for (const l of sc.lanes || []) if (castOf(l.who)) t = Math.max(t, spanIn(l), +l.out || 0, l.out > 0 ? 0 : laneEnd(l));
   for (const p of sc.art || []) t = Math.max(t, spanIn(p), +p.out || 0);
   return r1(t);
+}
+/** When everything in a scene that plays out by itself has finished: In transitions, a chart growing in, the last keyframe. An Auto scene
+ *  waits for these, or it would end (and its frames stop) at once when nothing is said, leaving a chart flat and a text mid-entrance. */
+function settleEnd(sc) {
+  let t = 0;
+  const items = [...(sc.lanes || []).filter((l) => castOf(l.who)), ...(sc.art || [])];
+  for (const x of items) {
+    if (x.off) continue;
+    if (x.trans?.in?.dur > 0) t = Math.max(t, spanIn(x) + +x.trans.in.dur);
+    for (const ks of Object.values(x.anim || {})) for (const k of ks || []) if (k.t > t) t = +k.t;
+    if (growsIn(x)) t = Math.max(t, spanIn(x) + (x.build ?? 1.5));
+  }
+  return t;
 }
 const runLen = (sc) => (sc.duration > 0 ? +sc.duration : Math.max(5, autoLen(sc)));
 
