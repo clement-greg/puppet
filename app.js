@@ -4030,18 +4030,65 @@ function renamePuppet(c, input) {
   save(); palette.render(); renderTimeline(); renderDetail(); renderPuppetRows(); renderComposer();
   actors.get(c.id)?.svg.setAttribute('aria-label', name);
 }
-$('#btn-cast-add').onclick = (e) => {
+$('#btn-cast-add').onclick = () => puppetPicker();
+/** A picture of a kind of puppet: its preview.png, else its drawing (an installed one as a picture, Edgar copied from the page). */
+function kindPreview(k) {
+  if (k.manifest?.preview || k.url) return Object.assign(document.createElement('img'), { src: k.manifest?.preview || k.url, alt: '', loading: 'lazy', draggable: false });
+  const svg = k.svg.cloneNode(true);
+  svg.querySelector('defs')?.remove(); // (the shared ones are in the page)
+  prefixIds(svg, 'pk-');
+  svg.removeAttribute('id'); svg.removeAttribute('width'); svg.removeAttribute('height');
+  return svg;
+}
+/** + Add puppet: a light box of the installed puppets, with pictures; click one to add it to the cast. The other ways to get a puppet are below. */
+function puppetPicker() {
   const kinds = Object.entries(PUPPET_KINDS).filter(([, k]) => k.svg);
-  menuAt(e.currentTarget, [
-    ...kinds.map(([id, k]) => ({ label: `${k.label} (${k.about})`, run: () => addPuppet(id) })),
-    null,
-    { label: 'Import a puppet… (.puppet file)', run: () => puppetIn.click() },
-    { label: 'Make a puppet from a drawing (puppet editor)…', run: () => openEditor() },
-    { label: 'Make a new puppet: guide for you and AI', run: () => open('/docs/PUPPET_PACKAGE.md', '_blank', 'noopener') },
-    { label: 'Download the starter puppet (to copy)', run: () => { location.href = '/api/puppets/starter'; } },
-    ...(kinds.some(([, k]) => !k.builtIn) ? [null, { label: 'Uninstall a puppet…', run: () => uninstallMenu(e.target) }] : []),
-  ]);
-};
+  const dlg = document.createElement('dialog');
+  dlg.className = 'lightbox puppet-picker';
+  dlg.innerHTML = `<div class="pp-head"><h2>Add a puppet</h2><input type="search" class="pp-filter" placeholder="Filter by name…" aria-label="Filter puppets"></div>
+    <div class="pp-grid" role="list"></div><p class="pp-none hint" hidden>No puppet matches.</p>
+    <div class="row pp-foot"><button type="button" class="small" data-a="import" title="Install a .puppet file">Import a puppet…</button>
+      <button type="button" class="small" data-a="editor" title="Rig a drawing in the puppet editor">Make from a drawing…</button>
+      <button type="button" class="small" data-a="guide" title="How to make a puppet package, for you and AI">Guide for you and AI</button>
+      <button type="button" class="small" data-a="starter" title="A puppet package to copy">Starter puppet</button>
+      ${kinds.some(([, k]) => !k.builtIn) ? '<button type="button" class="small" data-a="uninstall">Uninstall…</button>' : ''}
+      <span class="grow"></span><button type="button" data-a="close">Cancel</button></div>`;
+  const grid = $('.pp-grid', dlg), filter = $('.pp-filter', dlg);
+  const close = () => { if (dlg.open) dlg.close(); };
+  for (const [id, k] of kinds) {
+    const n = comp.cast.filter((c) => kindId(c) === id).length;
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'pp-card', title: k.manifest?.description || `${k.label} (${k.about})` });
+    b.setAttribute('role', 'listitem');
+    b.dataset.find = `${k.label} ${k.about}`.toLowerCase();
+    const pic = Object.assign(document.createElement('div'), { className: 'pp-pic' });
+    pic.appendChild(kindPreview(k));
+    b.append(pic, Object.assign(document.createElement('b'), { textContent: k.label }), Object.assign(document.createElement('span'), { textContent: k.about }));
+    if (n) b.appendChild(Object.assign(document.createElement('i'), { className: 'pp-in', textContent: `${n} in cast` }));
+    b.onclick = () => { close(); addPuppet(id); };
+    grid.appendChild(b);
+  }
+  filter.oninput = () => {
+    const q = filter.value.trim().toLowerCase();
+    let shown = 0;
+    for (const b of grid.children) shown += !(b.hidden = !!q && !b.dataset.find.includes(q));
+    $('.pp-none', dlg).hidden = !!shown;
+  };
+  filter.onkeydown = (e) => { if (e.key === 'Enter') [...grid.children].find((b) => !b.hidden)?.click(); };
+  const acts = {
+    import: () => puppetIn.click(),
+    editor: () => openEditor(),
+    guide: () => open('/docs/PUPPET_PACKAGE.md', '_blank', 'noopener'),
+    starter: () => { location.href = '/api/puppets/starter'; },
+    uninstall: () => uninstallMenu($('#btn-cast-add')),
+    close: () => {},
+  };
+  $('.pp-foot', dlg).onclick = (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a) { close(); acts[a](); } };
+  dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) close(); });
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  filter.focus();
+}
 
 // ---- puppet packages: import, export, uninstall (the server checks and keeps them, see puppet-package.mjs) ----
 const puppetIn = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: '.puppet,.zip,.json,.svg,.md', hidden: true });
