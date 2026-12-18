@@ -46,6 +46,7 @@ import { createBlobStore } from './blob-store.mjs';
 import { createAuth } from './auth.mjs';
 import { createOAuth } from './oauth.mjs';
 import { createMcpHttp } from './mcp/http.mjs';
+import { createUploadLinks } from './upload-links.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -72,6 +73,7 @@ if (blob.enabled) {
 
 // ---- sign-in with Google (when GOOGLE_CLIENT_ID is set): every page, file and call but the login page needs a session ----
 const auth = createAuth();
+const uploads = createUploadLinks({ secret: (process.env.SESSION_SECRET || '').trim() }); // (upload-links.mjs)
 if (auth.enabled) console.log('[auth] sign-in with Google is on');
 
 const PORT = +(process.env.PORT || 8123);
@@ -625,10 +627,15 @@ function sendPackage(res, files, id) {
 
 const appServer = http.createServer(async (req, res) => {
   try {
-    const { pathname, searchParams } = new URL(req.url, 'http://x');
+    let { pathname, searchParams } = new URL(req.url, 'http://x');
     if (await oauth.handle(req, res, pathname, searchParams)) return; // (before the gate: Claude has no cookie; authorize signs people in itself)
     if (pathname === '/mcp') return await mcpHttp(req, res);
-    if (auth.gate(req, res, pathname)) return;
+    if (pathname.startsWith('/api/upload/')) { // an upload link (upload-links.mjs): the link is the sign-in; on to the upload it was made for
+      const to = uploads.take(req, res, pathname);
+      if (!to) return;
+      req.url = to;
+      ({ pathname, searchParams } = new URL(req.url, 'http://x'));
+    } else if (auth.gate(req, res, pathname)) return;
     if (pathname.startsWith('/api/auth/') && await auth.handle(req, res, pathname, readBody, json)) return;
     if (pathname === '/login' && req.method === 'GET') { req.url = '/login.html'; return serveStatic(req, res); }
     if (pathname === '/api/tts/status') {
@@ -867,6 +874,10 @@ const appServer = http.createServer(async (req, res) => {
       saveFonts(list.filter((x) => x !== gone));
       console.log(`[fonts] removed ${family}`);
       return json(res, 200, { ok: true });
+    }
+    if (pathname === '/api/upload-links' && req.method === 'POST') { // { kind: art | sound | font, name } → { path, expires }
+      const { kind, name } = JSON.parse((await readBody(req)) || '{}');
+      return json(res, 200, uploads.make({ kind, name, who: auth.user(req, res)?.email || '' }));
     }
     if (pathname === '/api/art' && req.method === 'GET') return json(res, 200, listArt());
     if (pathname === '/api/art' && req.method === 'POST') {

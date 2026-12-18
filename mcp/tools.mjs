@@ -264,11 +264,11 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'upload_asset',
-      description: 'Add a file of your own to the theatre\'s library, through the same checks as the editor\'s upload. kind "art": a picture (PNG, JPEG, WebP, GIF, SVG) or video (MP4, WebM, MOV), for add_art (backdrop: true fills the stage). kind "sound": an MP3, WAV, OGG, M4A or AAC file. kind "font": a TTF, OTF, WOFF or WOFF2 file (Bold / Italic in its name makes it that face of the family), or google: a Google Fonts family to fetch, for a text\'s style.font. Give the file as base64 (data), or an SVG drawing as text (svg); up to about 8 MB through here. name names it (a free name is picked if it is taken). Puppets go in with install_puppet.',
+      description: 'Add a file of your own to the theatre\'s library, through the same checks as the editor\'s upload. kind "art": a picture (PNG, JPEG, WebP, GIF, SVG) or video (MP4, WebM, MOV), for add_art (backdrop: true fills the stage). kind "sound": an MP3, WAV, OGG, M4A or AAC file. kind "font": a TTF, OTF, WOFF or WOFF2 file (Bold / Italic in its name makes it that face of the family), or google: a Google Fonts family to fetch, for a text\'s style.font. A file on disk (the usual way, and the only sensible one for a picture, video or sound): give kind and name only, and you get an upload link; send the file to it with the curl command in the answer (a link is single-use and lasts 15 minutes); curl prints the added file. A small file or an SVG you wrote: give it here instead, as base64 (data) or SVG text (svg), up to about 8 MB. name names it (a free name is picked if it is taken). Puppets go in with install_puppet.',
       inputSchema: obj({
         kind: str('What it is.', { enum: ['art', 'sound', 'font'] }),
         name: str('What to call it, e.g. "beach", "crowd-cheer" or "Fancy Bold". For a google font: not needed.'),
-        data: str('The file\'s bytes, base64-encoded.'),
+        data: str('A small file\'s bytes, base64-encoded. Leave out (with svg and google) to get an upload link instead.'),
         svg: str('kind "art": an SVG drawing, as text (instead of data).'),
         google: str('kind "font": a Google Fonts family to fetch instead of a file, e.g. "Lobster".'),
       }, ['kind']),
@@ -282,8 +282,18 @@ export function createTools({ api, render = true, site = api.base }) {
           return { kind, family: f.family, faces: f.faces?.length, next: `style: { font: "${f.family}" } on a text in add_art` };
         }
         if (svg && kind !== 'art') throw new Error('svg is for kind "art"; give a sound or font file as data.');
-        if (!data === !svg) throw new Error(kind === 'art' ? 'Give the file as data (base64) or an SVG drawing as svg, one of them.' : 'Give the file as data (base64).');
+        if (data && svg) throw new Error('Give the file as data (base64) or an SVG drawing as svg, not both.');
         if (!name) throw new Error('Give it a name.');
+        if (!data && !svg) { // a file on disk: an upload link to send it to
+          const { data: link } = await api('/api/upload-links', { method: 'POST', body: { kind, name: String(name) } });
+          const url = String(site).replace(/\/+$/, '') + link.path;
+          return {
+            kind, upload_url: url, method: 'PUT', expires_in: `${Math.round(link.expires / 60)} minutes`, single_use: true,
+            send: `curl -sS --fail-with-body -T "<path to the file>" "${url}"`,
+            then: kind === 'art' ? 'curl prints the added file as JSON: use its "file" in add_art (backdrop: true to fill the stage).'
+              : kind === 'font' ? 'curl prints the font\'s family: use it as style.font on a text in add_art.' : 'curl prints the added sound file as JSON.',
+          };
+        }
         const bytes = svg ? Buffer.from(String(svg), 'utf8') : Buffer.from(String(data).replace(/^data:[^,]*,/, ''), 'base64');
         if (!bytes.length) throw new Error('That file is empty (is data base64?).');
         const route = { art: '/api/art', sound: '/api/audio', font: '/api/fonts' }[kind];
