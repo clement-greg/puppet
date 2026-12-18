@@ -328,6 +328,33 @@ export function createShows(api) {
     return { scene: s.name, removed: p.id };
   }
 
+  // ---- audio tracks: music or sound under a run of scenes ------------------------------------------------------------------
+
+  /** A track plays a sound file from the start of scene `from` to the end of scene `to` (the editor's "+ Track"). */
+  async function addTrack(comp, { file, name, from, to, volume, loop, fadeIn, fadeOut, duck }) {
+    if (!comp.scenes.length) fail('The show has no scenes yet: add_scene first.');
+    const { data: lib } = await api('/api/audio');
+    const f = lib.find((a) => a.file === file) || lib.find((a) => a.name.toLowerCase() === String(file).toLowerCase());
+    if (!f) fail(`There is no sound "${file}". In the library: ${lib.map((a) => a.file).join(', ') || 'nothing'} (upload_asset kind "sound" adds one).`);
+    const a = from == null ? comp.scenes[0] : sceneOf(comp, from);
+    const b = to == null ? comp.scenes[comp.scenes.length - 1] : sceneOf(comp, to);
+    if (comp.scenes.indexOf(b) < comp.scenes.indexOf(a)) fail('to is before from.');
+    const t = {
+      id: uid(), name: name ? String(name).slice(0, 40) : f.name, file: f.file, from: a.id, to: b.id,
+      volume: r2(num(volume, 0, 100) ?? 60) / 100, loop: loop ?? true,
+      fadeIn: r2(num(fadeIn, 0, 30) ?? 1), fadeOut: r2(num(fadeOut, 0, 30) ?? 2), duck: duck ?? true,
+    };
+    (comp.tracks ||= []).push(t);
+    return { track: t.id, name: t.name, file: t.file, scenes: `${a.name} to ${b.name}`, volume: Math.round(t.volume * 100), loop: t.loop, duck: t.duck };
+  }
+
+  function removeTrack(comp, ref) {
+    const t = (comp.tracks || []).find((x) => x.id === ref || x.name === ref || x.file === ref);
+    if (!t) fail(`The show has no track "${ref}". Tracks: ${(comp.tracks || []).map((x) => x.name).join(', ') || 'none'}.`);
+    comp.tracks = comp.tracks.filter((x) => x !== t);
+    return { removed: t.id, name: t.name };
+  }
+
   // ---- reading and checking ------------------------------------------------------------------------------------------------
 
   /** What happens in a scene, compact: for a model to read. */
@@ -365,7 +392,7 @@ export function createShows(api) {
       path, name: comp.name, id: comp.id, modified: new Date(modified).toISOString(),
       cast: comp.cast.map((c) => ({ id: c.id, name: c.name, puppet: c.kind || 'edgar', home: c.home, ...(c.voice?.elevenVoice ? { voice: c.voice.elevenVoice } : {}) })),
       scenes: scenes.map((s) => sceneSummary(comp, s, comp.scenes.indexOf(s))),
-      tracks: (comp.tracks || []).map((t) => ({ name: t.name, file: t.file, from: comp.scenes.findIndex((s) => s.id === t.from) + 1, to: comp.scenes.findIndex((s) => s.id === t.to) + 1, volume: t.volume, loop: t.loop })),
+      tracks: (comp.tracks || []).map((t) => ({ id: t.id, name: t.name, file: t.file, from: comp.scenes.findIndex((s) => s.id === t.from) + 1, to: comp.scenes.findIndex((s) => s.id === t.to) + 1, volume: Math.round((t.volume ?? 0.6) * 100), loop: t.loop, ...(t.duck === false ? { duck: false } : {}) })),
     };
   }
 
@@ -396,10 +423,11 @@ export function createShows(api) {
   async function validateShow(ref) {
     const { path, comp } = await findShow(ref);
     const puppets = await installedPuppets();
-    const { data: art } = await api('/api/art');
+    const [{ data: art }, { data: sounds }] = await Promise.all([api('/api/art'), api('/api/audio')]);
     const problems = [], warnings = [];
     for (const c of comp.cast) if (!puppets.some((p) => p.id === (c.kind || 'edgar'))) problems.push(`Cast member ${c.name} is a "${c.kind}" puppet, which is not installed (it will be drawn as Edgar).`);
     if (!comp.scenes.length) problems.push('The show has no scenes.');
+    for (const t of comp.tracks || []) if (!sounds.some((f) => f.file === t.file)) problems.push(`Track "${t.name}": sound ${t.file} is not in the sound library.`);
     comp.scenes.forEach((s, i) => {
       const at = `Scene ${i + 1} "${s.name}"`;
       for (const l of s.lanes || []) {
@@ -414,5 +442,5 @@ export function createShows(api) {
     return { path, ok: !problems.length, problems, warnings };
   }
 
-  return { listShows, findShow, sceneOf, castOf, changeShow, createShow, installedPuppets, addCast, addScene, updateScene, deleteScene, placePuppet, removePuppet, addClips, editClips, addArt, removeArt, getShow, validateShow };
+  return { listShows, findShow, sceneOf, castOf, changeShow, createShow, installedPuppets, addCast, addScene, updateScene, deleteScene, placePuppet, removePuppet, addClips, editClips, addArt, removeArt, addTrack, removeTrack, getShow, validateShow };
 }

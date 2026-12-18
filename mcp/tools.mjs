@@ -329,6 +329,25 @@ export function createTools({ api, render = true, site = api.base }) {
       run: ({ show, scene, ...a }) => S.changeShow(show, (comp) => S.addArt(comp, scene, a)),
     },
     {
+      name: 'add_track',
+      description: 'Add music or a sound under a run of scenes: a sound from the library (list_library; upload_asset kind "sound" adds one). It starts with scene from and plays until scene to ends (default: the whole show), looping unless loop: false, and dips under dialogue unless duck: false.',
+      inputSchema: obj({
+        show: SHOW, file: str('A sound library file (list_library).'), name: str('What to call the track.'),
+        from: { type: ['string', 'integer'], description: 'The scene it starts with (default the first).' }, to: { type: ['string', 'integer'], description: 'The scene it ends with (default the last).' },
+        volume: numb('0-100 (default 60).'), loop: { type: 'boolean', description: 'Loop it (default true).' },
+        fadeIn: numb('Seconds (default 1).'), fadeOut: numb('Seconds (default 2).'), duck: { type: 'boolean', description: 'Turn it down while puppets talk (default true).' },
+      }, ['show', 'file']),
+      annotations: WRITE,
+      run: ({ show, ...a }) => S.changeShow(show, (comp) => S.addTrack(comp, a)),
+    },
+    {
+      name: 'remove_track',
+      description: 'Take an audio track out of a show (by its id, name or file).',
+      inputSchema: obj({ show: SHOW, track: str('Its id, name or file.') }, ['show', 'track']),
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      run: ({ show, track }) => S.changeShow(show, (comp) => S.removeTrack(comp, track)),
+    },
+    {
       name: 'remove_art',
       description: 'Take a piece of art out of a scene (by its id, name or file).',
       inputSchema: obj({ show: SHOW, scene: SCENE, art: str('Its id, name or file.') }, ['show', 'scene', 'art']),

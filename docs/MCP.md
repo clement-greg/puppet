@@ -91,6 +91,7 @@ What you'll see in PuppetMaster: a new puppet appears in **+ Add puppet**. A sho
 | `add_clips`, `edit_clips` | Lines and actions. Every `[action]` is checked first, and nothing is saved if any is wrong. Warns when lines cut each other off or talk over each other. |
 | `upload_asset` | A file of your own into the library, through the same checks as the editor's upload: art (a picture or video), a sound, or a font (a file, or a Google Fonts family). A file on disk goes through an **upload link**: with only `kind` and `name` it answers with a single-use link (15 minutes) and a `curl -T` command to send the file to it, so the file never passes through the tool call. A small file or an SVG can also be given inline, as base64 or SVG text. |
 | `add_art`, `remove_art` | A picture, video, text or chart (bar, stacked, line, pie, doughnut; flat or 3D, growing in as it comes on) in a scene; a backdrop at the back; `opacity` 0–100. |
+| `add_track`, `remove_track` | Music or a sound from the library under a run of scenes: volume, loop, fades, quieter under dialogue. |
 | `validate_show` | The whole show checked. |
 
 Everything goes through the server's HTTP API, never its files, so its checks, storage sync and the open editor pages all stay in step. A show is saved with the time it was read: if it changed in the editor meanwhile, the tool reads it again and redoes its change, rather than overwriting yours.
