@@ -1,0 +1,706 @@
+// The stage and its puppets: putting a scene's puppets and art on the stage, where they stand and how they look at a time.
+// Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
+
+import { EASES, EVENT_TAGS, STAGE_SPOTS } from '../shared/catalog.mjs';
+import { $, seeded, wait } from './util.mjs';
+import { STAGE_MOVES } from './composition.mjs';
+import { jumpy, ramp, sampleKeys, transClip, transEnd } from './animation.mjs';
+import { artShown, comp } from './state.mjs';
+import {
+  applyPresence, artEls, fireStageEvent, fxFilter, fxReflect, laneOf, rawIn, running, sceneLayers, setArtVisible, showArt, tl, transFilter, ttsNote,
+} from '../app.js';
+
+// ============================================ the stage and its puppets ============================================
+export const stageEl = $('#stage'), stageFrame = $('#stage-frame'), actorsEl = $('#actors');
+const TEMPLATE_SVG = $('#puppet-template').content.firstElementChild;
+// the art's shared styles and gradients live once, in a hidden SVG; each puppet copy gets its own ids for the rest
+const artHolder = (() => {
+  const holder = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  holder.setAttribute('width', '0'); holder.setAttribute('height', '0');
+  holder.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+  holder.setAttribute('aria-hidden', 'true');
+  holder.appendChild(TEMPLATE_SVG.querySelector('defs').cloneNode(true));
+  document.body.prepend(holder);
+  return holder;
+})();
+
+// The puppets a cast member can be (its cast.kind). Edgar's drawing is in the page; the others are installed puppet packages, puppets/<id>/ on the
+// server (see puppet-package.mjs and docs/PUPPET_PACKAGE.md), each a manifest and a rigged drawing. A drawing with data-rig="cutout" on its <svg> is a
+// cut-out puppet (rigid parts on pivots, see puppet.js).
+export const PUPPET_KINDS = {
+  edgar: { label: 'Edgar', about: 'letter puppet', svg: TEMPLATE_SVG, builtIn: true, manifest: { id: 'edgar', name: 'Edgar', rig: 'edgar', about: 'letter puppet', description: 'The letter puppet: rubber-hose arms and legs that bend, and a big mouth.', defaults: { scale: 0.7, hue: 0 } } },
+};
+export const kindFrom = (p) => ({ label: p.name, about: p.about || `${p.rig} puppet`, url: p.url, manifest: p });
+export async function loadPuppetKind(k) {
+  try {
+    const r = await fetch(k.url, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const doc = new DOMParser().parseFromString(await r.text(), 'image/svg+xml');
+    const svg = doc.documentElement;
+    if (svg.nodeName !== 'svg') throw new Error('not an SVG');
+    svg.removeAttribute('id');
+    svg.classList.add('puppet-svg');
+    // its <style> goes to the shared holder once (each copy loses its own, like Edgar's)
+    const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    svg.querySelectorAll('style').forEach((st) => defs.appendChild(document.importNode(st, true)));
+    artHolder.appendChild(defs);
+    k.svg = document.importNode(svg, true);
+  } catch (e) { console.warn(`[puppets] couldn't load ${k.url}:`, e.message); }
+}
+export const kindId = (c) => (PUPPET_KINDS[c.kind]?.svg ? c.kind : 'edgar');
+export function prefixIds(root, p) {
+  root.querySelectorAll('style').forEach((s) => s.remove()); // shared, see above
+  const ids = new Set();
+  root.querySelectorAll('[id]').forEach((el) => { ids.add(el.id); el.id = p + el.id; });
+  const fix = (v) => v.replace(/url\(#([^)]+)\)/g, (m, id) => (ids.has(id) ? `url(#${p}${id})` : m));
+  for (const el of root.querySelectorAll('*')) {
+    for (const a of [...el.attributes]) {
+      if ((a.name === 'href' || a.name === 'xlink:href') && a.value.startsWith('#') && ids.has(a.value.slice(1))) el.setAttribute(a.name, '#' + p + a.value.slice(1));
+      else if (a.value.includes('url(#')) el.setAttribute(a.name, fix(a.value));
+    }
+  }
+}
+
+export const actors = new Map(); // cast id → actor
+export const effects = new Set(); // stage effects still running (a scene ends after they finish)
+function trackEffect(p) { const q = Promise.resolve(p).catch(() => {}); effects.add(q); q.finally(() => effects.delete(q)); return p; }
+
+let audioCtx = null;
+export const ac = () => { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); return audioCtx; };
+
+/** A puppet on the stage: the EdgarPuppet plus where it stands, and the stage directions that move it. */
+function makeActor(cast) {
+  const prefix = 'p' + cast.id + '-';
+  const kind = kindId(cast);
+  const svg = PUPPET_KINDS[kind].svg.cloneNode(true);
+  const VIEWBOX = svg.viewBox.baseVal;
+  prefixIds(svg, prefix);
+  svg.setAttribute('aria-label', cast.name);
+  const wrap = document.createElement('div');
+  wrap.className = 'actor';
+  const holder = document.createElement('div'); // between the wrapper (moves, and the poof / fade / beam effects) and the svg (presence): the rotation and opacity properties
+  holder.className = 'actor-holder';
+  holder.appendChild(svg);
+  wrap.appendChild(holder);
+  actorsEl.appendChild(wrap);
+  const puppet = EdgarPuppet.create(svg, { idPrefix: prefix });
+  const a = { cast, kind, vb: VIEWBOX, wrap, holder, svg, puppet, over: null, st: { spot: 'center', scale: 1, hidden: false, away: 0 } };
+  const st = a.st;
+  let cur = { x: 0, y: 0, s: 1 }, token = 0, figure = null, walking = false;
+  // what the properties (see Properties and keyframes) drive: pos { x, y } (where the figure's anchor point is, as fractions of the stage: its middle
+  // unless the lane moves the anchor) and scale override the spot and size the stage directions work with; rot and opacity are the holder's. null: not
+  // driven, the stage directions rule. anchor: the lane's anchor point, in fractions of the drawn figure (see anchorOf); it turns and scales about it.
+  const drive = { pos: null, scale: null, rot: 0, opacity: 100, anchor: { x: 0.5, y: 0.5 } };
+  const S = () => drive.scale ?? st.scale;
+  const clampScale = (v) => { v = parseFloat(v); return Number.isFinite(v) ? Math.min(3, Math.max(0.2, v)) : 1; };
+  const ALIASES = { top: 'topCenter', bottom: 'bottomCenter', middle: 'center', home: 'center', centre: 'center', mid: 'center',
+    upperleft: 'topLeft', upperright: 'topRight', lowerleft: 'bottomLeft', lowerright: 'bottomRight',
+    centerleft: 'left', leftcenter: 'left', centerright: 'right', rightcenter: 'right', topmiddle: 'topCenter', bottommiddle: 'bottomCenter' };
+  /** One of the nine spots (by any of its names), or a free place { x, y }: where the middle of the figure goes, as fractions of the stage. */
+  const spotName = (arg) => {
+    if (arg && typeof arg === 'object') return Number.isFinite(arg.x) && Number.isFinite(arg.y) ? { x: arg.x, y: arg.y } : null;
+    const k = String(arg || '').replace(/[-_\s]/g, '').toLowerCase();
+    return STAGE_SPOTS.find((n) => n.toLowerCase() === k) || ALIASES[k] || null;
+  };
+
+  // the drawn figure (body, limbs, shadow) as a fraction of the SVG box, so "left" puts the puppet at the edge, not its margin
+  function figureBox() {
+    if (figure) return figure;
+    let b;
+    try { b = svg.getBBox(); } catch { b = null; }
+    if (!b || !b.width) b = { x: VIEWBOX.x, y: VIEWBOX.y, width: VIEWBOX.width, height: VIEWBOX.height };
+    figure = { x0: (b.x - VIEWBOX.x) / VIEWBOX.width, x1: (b.x + b.width - VIEWBOX.x) / VIEWBOX.width, y0: (b.y - VIEWBOX.y) / VIEWBOX.height, y1: (b.y + b.height - VIEWBOX.y) / VIEWBOX.height };
+    return figure;
+  }
+  /** translate (px from the stage centre) and scale that put the figure at a spot */
+  function target(spot, s, A = drive.anchor) { // (a free place puts the anchor point there; the nine spots put the figure's edges or middle)
+    const W = wrap.clientWidth, H = wrap.clientHeight, SW = stageEl.clientWidth, SH = stageEl.clientHeight;
+    if (!W || !H) return { x: 0, y: 0, s };
+    const f = figureBox(), m = Math.max(4, Math.min(SW, SH) * 0.03);
+    const fx0 = s * (f.x0 - 0.5) * W, fx1 = s * (f.x1 - 0.5) * W, fy0 = s * (f.y0 - 0.5) * H, fy1 = s * (f.y1 - 0.5) * H;
+    if (typeof spot === 'object') return { x: spot.x * SW - SW / 2 - (fx0 + (fx1 - fx0) * A.x), y: spot.y * SH - SH / 2 - (fy0 + (fy1 - fy0) * A.y), s };
+    const col = /Left$|^left$/.test(spot) ? 'l' : /Right$|^right$/.test(spot) ? 'r' : 'c';
+    const row = /^top/.test(spot) ? 't' : /^bottom/.test(spot) ? 'b' : 'm';
+    const x = col === 'l' ? -SW / 2 + m - fx0 : col === 'r' ? SW / 2 - m - fx1 : -(fx0 + fx1) / 2;
+    const y = row === 't' ? -SH / 2 + m - fy0 : row === 'b' ? SH / 2 - m - fy1 : -(fy0 + fy1) / 2;
+    return { x, y, s };
+  }
+  function place(t, ms = 0, ease = 'cubic-bezier(.45,.05,.35,1)') {
+    if (drive.scale) t = { ...t, s: drive.scale };
+    if (drive.pos) t = target(drive.pos, t.s);
+    wrap.style.transition = ms ? `transform ${ms}ms ${ease}` : 'none';
+    wrap.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) scale(${t.s})`;
+    cur = t;
+  }
+  function freeze() { // stop a walk or resize where the puppet is on screen now
+    const tf = getComputedStyle(wrap).transform;
+    const m = new DOMMatrixReadOnly(tf === 'none' ? undefined : tf);
+    place({ x: m.e, y: m.f, s: Math.hypot(m.a, m.b) || cur.s });
+    if (walking) { walking = false; if (puppet._gesture?.name === 'march') { puppet._gesture.resolve(false); puppet._gesture = null; } }
+  }
+  const show = (on, ms = 150) => {
+    wrap.style.transition = (wrap.style.transition && wrap.style.transition !== 'none' ? wrap.style.transition + ', ' : '') + `opacity ${ms}ms ease`;
+    wrap.style.opacity = on ? '' : '0';
+    if (on) offstage(false);
+  };
+  /** The drawn figure on the stage (px), upright: its middle cx, cy, its size w, h, and its anchor point px, py (ax, ay: in fractions of the figure). */
+  function figRect(t, A = drive.anchor) {
+    const W = wrap.clientWidth, H = wrap.clientHeight, f = figureBox();
+    const at = (u, v) => ({ x: stageEl.clientWidth / 2 + t.x + (f.x0 + (f.x1 - f.x0) * u - 0.5) * W * t.s, y: stageEl.clientHeight / 2 + t.y + (f.y0 + (f.y1 - f.y0) * v - 0.5) * H * t.s });
+    const c = at(0.5, 0.5), p = at(A.x, A.y);
+    return { w: (f.x1 - f.x0) * W * t.s, h: (f.y1 - f.y0) * H * t.s, cx: c.x, cy: c.y, px: p.x, py: p.y, ax: A.x, ay: A.y };
+  }
+  function smoke(t) {
+    const cloud = document.createElement('div');
+    cloud.className = 'smoke';
+    stageEl.appendChild(cloud);
+    const { longest } = smokeCloud(cloud, figRect(t), Math.random);
+    setTimeout(() => cloud.remove(), longest + 50);
+  }
+  function beam(t, ms = 1500, dir = 'out') {
+    beamSound(ms, dir);
+    const host = document.createElement('div');
+    stageEl.appendChild(host);
+    beamColumn(host, figRect(t), ms, Math.random);
+    setTimeout(() => host.remove(), ms + 900);
+  }
+  function shimmer(dir, ms) {
+    const glow = 'brightness(1.9) saturate(.6) drop-shadow(0 0 10px rgba(150, 230, 255, .95))';
+    const frames = dir === 'out'
+      ? [{ opacity: 1, filter: 'none' }, { opacity: 1, filter: glow, offset: 0.3 }, { opacity: 0.45, offset: 0.5 }, { opacity: 0.85, offset: 0.58 }, { opacity: 0.25, offset: 0.72 }, { opacity: 0.55, offset: 0.8 }, { opacity: 0, filter: glow }]
+      : [{ opacity: 0, filter: glow }, { opacity: 0.5, offset: 0.25 }, { opacity: 0.2, offset: 0.35 }, { opacity: 0.75, offset: 0.5 }, { opacity: 0.45, offset: 0.6 }, { opacity: 1, filter: glow, offset: 0.75 }, { opacity: 1, filter: 'none' }];
+    return wrap.animate(frames, { duration: ms, easing: 'linear', fill: 'forwards' });
+  }
+
+  async function moveTo(spotArg, how = 'walk', { scale } = {}) {
+    const spot = spotName(spotArg) || (spotArg == null ? st.spot : null);
+    if (!spot) { console.warn(`[stage] ${cast.name}: unknown spot`, spotArg); return; }
+    const my = ++token;
+    st.spot = spot;
+    if (scale != null) st.scale = clampScale(scale);
+    const t = target(spot, S());
+    if (how === 'instant') { place(t); if (st.hidden) { st.hidden = false; show(true, 0); } return; }
+    if (how === 'walk' && !st.hidden && drive.pos) { place(t); return; } // keyframed position: it is where the keys say, a walk has nowhere to go
+    if (how === 'walk' && !st.hidden) {
+      const dist = Math.hypot(t.x - cur.x, t.y - cur.y);
+      const ms = Math.round(Math.min(2600, 500 + dist * 1.6 * (800 / Math.max(300, stageEl.clientHeight))));
+      if (dist > 20 && !puppet._gesture) { walking = true; puppet.gesture('march', { duration: ms }).then(() => { walking = false; }, () => {}); }
+      place(t, ms);
+      await wait(ms);
+      if (my === token && (drive.pos || drive.scale)) place(target(drive.pos || st.spot, S()));
+      return;
+    }
+    st.away++; // until it reappears, a [scale] only changes the size it comes back at
+    try { await (how === 'beam' ? beamTo(my) : swapTo(my, how)); } finally { st.away--; }
+  }
+  async function swapTo(my, how) {
+    const out = how === 'poof' ? 230 : 0, fadeMs = how === 'poof' ? 120 : 350;
+    if (!st.hidden) {
+      freeze();
+      if (how === 'poof') smoke(cur);
+      await wait(out); if (my !== token) return;
+      show(false, fadeMs); await wait(fadeMs + 60); if (my !== token) return;
+    }
+    place(target(st.spot, S()));
+    await wait(how === 'poof' ? 220 : 60); if (my !== token) return;
+    if (how === 'poof') smoke(cur);
+    await wait(how === 'poof' ? 180 : 0); if (my !== token) return;
+    st.hidden = false;
+    show(true, how === 'poof' ? 160 : 350);
+    await wait(how === 'poof' ? 220 : 360);
+  }
+  async function beamOut(my) {
+    if (st.hidden) return true;
+    freeze();
+    beam(cur, 1500);
+    await wait(250); if (my !== token) return false;
+    const an = shimmer('out', 1000);
+    await wait(1000);
+    wrap.style.transition = 'none'; wrap.style.opacity = '0'; an.cancel();
+    st.hidden = true;
+    return my === token;
+  }
+  async function beamIn(my) {
+    place(target(st.spot, S()));
+    wrap.style.opacity = '0';
+    beam(cur, 1500, 'in');
+    await wait(300); if (my !== token) return;
+    const an = shimmer('in', 1000);
+    await wait(1000);
+    wrap.style.transition = 'none'; wrap.style.opacity = ''; an.cancel();
+    st.hidden = false;
+    await wait(250);
+  }
+  async function beamTo(my) { if (!(await beamOut(my))) return; await wait(250); if (my !== token) return; await beamIn(my); }
+  async function vanish(how = 'poof') {
+    const my = ++token;
+    if (how === 'beam') { await beamOut(my); return; }
+    if (st.hidden) return;
+    freeze();
+    if (how === 'poof') { smoke(cur); await wait(230); if (my !== token) return; }
+    st.hidden = true;
+    show(false, how === 'poof' ? 120 : 350);
+    await wait(how === 'poof' ? 160 : 380);
+  }
+  function setScale(v, ms = 600) {
+    st.scale = clampScale(v);
+    if (st.hidden || st.away) return;
+    place(target(st.spot, S()), ms);
+  }
+  /** Straight to its home spot and size (or hidden, if it starts off stage). a.over: this scene's own place and size for it (the lane's). */
+  function goHome({ show = false } = {}) { // show: arrives on stage even if it starts off stage
+    ++token; st.away = 0;
+    freeze();
+    const h = cast.home || {}, o = a.over || {};
+    a.overOn = !!a.over;
+    st.spot = spotName(o.pos) || spotName(o.spot ?? h.spot) || 'center';
+    st.scale = clampScale(o.scale ?? h.scale ?? 1);
+    st.hidden = show ? false : !!h.hidden;
+    wrap.getAnimations().forEach((an) => an.cancel());
+    place(target(st.spot, S()));
+    wrap.style.transition = 'none';
+    wrap.style.opacity = st.hidden ? '0' : '';
+    offstage(st.hidden);
+  }
+  /** Starts off stage: the editor shows it as a faint, outlined ghost (CSS, only while nothing plays), so it can be found and placed. */
+  function offstage(on) {
+    wrap.classList.toggle('offstage', on);
+    wrap.title = on ? `${cast.name} starts off stage: [appear] or [beamIn] brings them on (Edit ${cast.name}… to change)` : '';
+  }
+  /** Whether it is in the scene right now: 'on', a faint 'ghost' (the editor shows it outside its in / out) or 'off'. It has
+   *  a layer of its own (the svg's opacity), apart from the wrapper's, which the poof, fade and beam effects use. */
+  let level = 'on';
+  function setPresence(lv, ms = 0) {
+    level = lv;
+    svg.style.transition = ms ? `opacity ${ms}ms ease` : 'none';
+    if (ms) void svg.getBoundingClientRect(); // so the fade starts from where it is
+    svg.style.opacity = lv === 'on' ? '' : lv === 'ghost' ? '0.28' : '0';
+    wrap.style.pointerEvents = lv === 'off' ? 'none' : '';
+  }
+  function relayout() { figure = null; if (!st.away) place(target(st.spot, S())); }
+  /** Properties at this moment (from the editor's playhead, or the scene's clock while it plays): { pos, scale, rot, opacity, fx, blend, tr }.
+   *  pos and scale only when keyframed; fx: its effects; tr: what a transition does to it now (see transLook). */
+  function setProps(p = {}) {
+    const pos = p.pos ? { x: p.pos.x, y: p.pos.y } : null, sc = p.scale > 0 ? p.scale : null, rot = +p.rot || 0, tr = p.tr || {};
+    const op = (p.opacity ?? 100) * (tr.op ?? 1), k = tr.scale ?? 1, A = p.anchor || { x: 0.5, y: 0.5 };
+    const moved = pos?.x !== drive.pos?.x || pos?.y !== drive.pos?.y || sc !== drive.scale || A.x !== drive.anchor.x || A.y !== drive.anchor.y;
+    drive.pos = pos; drive.scale = sc; drive.anchor = { x: A.x, y: A.y };
+    if (moved && !st.away && !walking) place(target(pos || st.spot, S()));
+    drive.opacity = op; holder.style.opacity = op < 100 ? String(Math.max(0, op) / 100) : '';
+    drive.rot = rot;
+    const sx = p.sx ?? 1, sy = p.sy ?? 1; // (Scale X and Y apart, or flipped: see scaleAt)
+    drive.sx = sx; drive.sy = sy;
+    const f = figureBox(); // (the pivot is the anchor point, in the drawn figure)
+    holder.style.transformOrigin = `${(f.x0 + (f.x1 - f.x0) * A.x) * 100}% ${(f.y0 + (f.y1 - f.y0) * A.y) * 100}%`;
+    let mv = '';
+    if (tr.dx || tr.dy) { // (moved in stage px; the holder sits in the scaled wrap, so in its own px)
+      const ws = wrap.getBoundingClientRect().width / (wrap.offsetWidth || 1) || 1, sr = stageEl.getBoundingClientRect(), z = stageEl.clientWidth / (sr.width || 1);
+      mv = `translate(${((tr.dx || 0) * stageEl.clientWidth / z / ws).toFixed(2)}px, ${((tr.dy || 0) * stageEl.clientHeight / z / ws).toFixed(2)}px)`;
+    }
+    const tsx = tr.sx ?? 1, tsy = tr.sy ?? 1, trot = rot + (tr.rot || 0);
+    holder.style.transform = [mv, trot ? `rotate(${trot.toFixed(2)}deg)` : '', k !== 1 ? `scale(${k.toFixed(4)})` : '', tsx !== 1 || tsy !== 1 ? `scale(${tsx.toFixed(4)}, ${tsy.toFixed(4)})` : '', sx !== 1 || sy !== 1 ? `scale(${sx.toFixed(4)}, ${sy.toFixed(4)})` : ''].filter(Boolean).join(' ');
+    holder.style.filter = [fxFilter(p.fx || {}, 100, holder), transFilter(tr, holder)].filter(Boolean).join(' ');
+    holder.style.mixBlendMode = p.blend || '';
+    holder.style.clipPath = transClip(tr, f, holder.offsetWidth, holder.offsetHeight);
+    holder.style.webkitBoxReflect = fxReflect(p.fx, null, (1 - f.y1) * holder.offsetHeight); // (mirrored at the figure's feet, not the bottom of its box)
+  }
+  /** Where the figure's anchor point is (fractions of the stage; its middle by default) at one of the spots (or a free place) and a size. */
+  function centreOf(spotArg, s, A = drive.anchor) {
+    const r = figRect(target(spotName(spotArg) || 'center', s, A), A);
+    return { x: r.px / stageEl.clientWidth, y: r.py / stageEl.clientHeight };
+  }
+  function applyLook() { svg.style.filter = cast.hue ? `hue-rotate(${cast.hue}deg)` : ''; }
+
+  // [actions] this puppet reaches in its lines
+  const holdFor = (p) => trackEffect(p);
+  puppet.on('tag', (name, arg) => {
+    const n = name.toLowerCase();
+    if (STAGE_MOVES[n]) { const p = moveTo(arg ?? 'center', STAGE_MOVES[n]); STAGE_MOVES[n] === 'walk' || STAGE_MOVES[n] === 'instant' ? trackEffect(p) : holdFor(p); }
+    else if (n === 'scale' || n === 'size') setScale(arg ?? 1);
+    else if (n === 'grow' || n === 'bigger') setScale(st.scale * (parseFloat(arg) || 1.25));
+    else if (n === 'shrink' || n === 'smaller') setScale(st.scale / (parseFloat(arg) || 1.25));
+    else if (n === 'vanish' || n === 'disappear') holdFor(vanish('poof'));
+    else if (n === 'appear' || n === 'reappear') holdFor(moveTo(arg ?? st.spot, 'poof'));
+    else if (n === 'beamout') holdFor(vanish('beam'));
+    else if (n === 'beamin') holdFor(moveTo(arg ?? st.spot, 'beam'));
+    else if (n === 'bg' || n === 'background') console.warn(`[${name}${arg ? ' ' + arg : ''}] backgrounds are art now: put the picture in the scene, send it to the back, and use [show …] / [hide …]`);
+    else if (n === 'show' || n === 'hide') setArtVisible(arg, n === 'show');
+    else if (n === 'resetscene' || n === 'reset') resetStage({ animate: true });
+    else if (EVENT_TAGS[n]) holdFor(fireStageEvent(EVENT_TAGS[n], parseFloat(arg) > 0 ? Math.min(3, Math.max(0.2, parseFloat(arg))) : 1));
+  });
+  puppet.on('tts', (e) => ttsNote(e));
+  puppet.on('error', (e) => console.warn(`[voice] ${cast.name}:`, e?.message || e));
+
+  Object.defineProperties(a, Object.getOwnPropertyDescriptors({ moveTo, vanish, setScale, goHome, setPresence, relayout, applyLook, spotName, setProps, centreOf, get drive() { return drive; }, get here() { return level === 'on'; }, get spot() { return st.spot; }, get scale() { return st.scale; }, get hidden() { return st.hidden; }, box: () => figRect(cur) }));
+  applyLook();
+  return a;
+}
+
+/** Make the stage match the cast: add new puppets, drop removed ones, refresh colours. */
+export function syncActors() {
+  for (const [id, a] of actors) if (!comp.cast.includes(a.cast)) { a.puppet.stop(); a.wrap.remove(); actors.delete(id); }
+  for (const c of comp.cast) {
+    let a = actors.get(c.id);
+    if (a && (a.cast !== c || a.kind !== kindId(c))) { a.puppet.stop(); a.wrap.remove(); actors.delete(c.id); a = null; }
+    if (!a) { a = makeActor(c); actors.set(c.id, a); layoutActors(); a.goHome(); }
+    a.cast = c; a.applyLook();
+  }
+  if (artShown) showArt(artShown); // puppets take their place in the layers
+}
+export function layoutActors() {
+  const SW = stageEl.clientWidth, SH = stageEl.clientHeight;
+  if (!SW || !SH) return;
+  const h = SH * 0.92;
+  for (const a of actors.values()) {
+    const w = h * a.vb.width / a.vb.height;
+    Object.assign(a.wrap.style, { width: w + 'px', height: h + 'px', left: (SW - w) / 2 + 'px', top: (SH - h) / 2 + 'px' });
+    a.relayout();
+  }
+}
+
+export function resetLook(a) {
+  a.puppet.resetRig();
+  a.puppet.setExpression('neutral');
+  a.puppet.setEyes('auto');
+  a.puppet.lookAt(null);
+  a.puppet.holdMouth(null);
+}
+/**
+ * Where a puppet starts in the scene it is in: the lane's own place and size where it has them (lane.x, lane.y: where the middle of
+ * the figure is, as fractions of the stage; or lane.spot, one of the nine; lane.scale), else the cast member's home.
+ */
+export const laneOver = (lane) => {
+  if (!lane) return null;
+  const o = {}, kp = sampleKeys('pos', lane.anim?.pos, 0), ks = sampleKeys('scale', lane.anim?.scale, 0); // (keyframed: where the keys put it at the start)
+  if (ks) o.scale = Math.abs(ks); else if (lane.scale) o.scale = Math.abs(+lane.scale); // (its size; a negative scale flips it, see scaleAt)
+  if (kp) o.pos = kp; else if (Number.isFinite(lane.x) && Number.isFinite(lane.y)) o.pos = { x: lane.x, y: lane.y }; else if (lane.spot) o.spot = lane.spot;
+  return Object.keys(o).length ? o : null;
+};
+
+/** { spot, scale, hidden } this puppet starts the scene it is in with (spot: a name, or { x, y }). */
+export function homeOf(a) {
+  const h = a.cast.home || {}, o = a.over || {};
+  return { spot: o.pos || a.spotName(o.spot ?? h.spot) || 'center', scale: o.scale ?? h.scale ?? 1, hidden: !!h.hidden };
+}
+export const sameSpot = (p, q) => (typeof p === 'object' && typeof q === 'object' ? Math.abs(p.x - q.x) < 0.002 && Math.abs(p.y - q.y) < 0.002 : p === q);
+/**
+ * Tell the puppets what the scene gives them (lane overrides). In the editor, a puppet whose place is overridden (or was, in the
+ * scene before) is put there; a show with no overrides is left exactly as it was.
+ */
+export function syncOver(sc, { place = false } = {}) {
+  for (const a of actors.values()) {
+    const o = laneOver(laneOf(sc, a.cast.id));
+    a.over = o;
+    if (place && !running && (o || a.overOn)) a.goHome(); // (a.overOn: it was put where a lane said, so it has to be put back)
+  }
+}
+/** Everyone home, neutral and still. animate: puppets that aren't home fade there. */
+export function resetStage({ animate = false } = {}) {
+  for (const a of actors.values()) {
+    if (!animate) a.puppet.stop();
+    resetLook(a);
+    const h = homeOf(a);
+    const atHome = sameSpot(a.spot, h.spot) && Math.abs(a.scale - h.scale) < 0.01 && a.hidden === !!h.hidden;
+    if (!animate) a.goHome();
+    else if (!atHome) trackEffect(h.hidden ? a.vanish('fade') : a.moveTo(h.spot, 'fade', { scale: h.scale }));
+  }
+  if (!animate) applyPresence();
+}
+
+/** A cloud of smoke puffs round a figure (r: { cx, cy, w, h } in px, in the host's coordinates). Returns its animations and how long they last (ms). */
+function smokeCloud(host, r, random) {
+  const fw = r.w, fh = r.h, rand = (lo, hi) => lo + random() * (hi - lo), anims = [];
+  const size = Math.min(Math.max(fw, fh * 0.75), Math.max(fh * 1.4, Math.sqrt(fw * fh))); // (a wide, short thing, a title say, gets smaller puffs along it)
+  let longest = 0;
+  for (let i = 0; i < 22; i++) {
+    const puff = document.createElement('span');
+    const d = rand(0.32, 0.55) * size;
+    const px = r.cx + rand(-0.45, 0.45) * fw, py = r.cy + rand(-0.2, 0.5) * fh;
+    Object.assign(puff.style, { width: d + 'px', height: d + 'px', left: px - d / 2 + 'px', top: py - d / 2 + 'px' });
+    host.appendChild(puff);
+    const dur = rand(900, 1400), delay = rand(0, 180), rise = rand(0.35, 0.7) * Math.max(fh, size * 0.8), drift = rand(-0.2, 0.2) * fw;
+    longest = Math.max(longest, dur + delay);
+    anims.push(puff.animate([
+      { transform: 'translate(0,0) scale(.15)', opacity: 0 },
+      { transform: `translate(${drift * 0.3}px, ${-rise * 0.2}px) scale(1)`, opacity: 0.95, offset: 0.22 },
+      { transform: `translate(${drift}px, ${-rise}px) scale(1.45)`, opacity: 0 },
+    ], { duration: dur, delay, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' }));
+  }
+  return { anims, longest };
+}
+/** Twinkling stars over and round a figure, for ms (and a little after): they swirl in, flash and fade. Returns their animations. */
+function sparkleBurst(host, r, ms, random) {
+  const rand = (lo, hi) => lo + random() * (hi - lo), anims = [], size = Math.max(10, Math.min(r.w, r.h) * 0.16), colours = ['#fff6c2', '#ffd76a', '#ffffff', '#c9f0ff', '#ffc2f0'];
+  for (let i = 0; i < 34; i++) {
+    const star = document.createElement('span');
+    const d = rand(0.35, 1) * size, ang = rand(0, Math.PI * 2), rad = rand(0.15, 0.62);
+    const ex = r.cx + Math.cos(ang) * rad * r.w, ey = r.cy + Math.sin(ang) * rad * r.h; // where it twinkles
+    Object.assign(star.style, { width: d + 'px', height: d + 'px', left: ex - d / 2 + 'px', top: ey - d / 2 + 'px', color: colours[i % colours.length] });
+    star.textContent = '✦';
+    star.style.fontSize = d + 'px';
+    host.appendChild(star);
+    const delay = rand(0, ms * 0.55), dur = rand(ms * 0.35, ms * 0.6) + 250, swirl = rand(-0.25, 0.25) * r.w, spin = rand(-180, 180);
+    anims.push(star.animate([
+      { transform: `translate(${swirl}px, ${rand(0.05, 0.2) * r.h}px) scale(0) rotate(0deg)`, opacity: 0 },
+      { transform: `translate(${swirl * 0.3}px, 0) scale(1.25) rotate(${spin * 0.5}deg)`, opacity: 1, offset: 0.35 },
+      { transform: `translate(0, ${-rand(0.03, 0.12) * r.h}px) scale(0) rotate(${spin}deg)`, opacity: 0 },
+    ], { duration: dur, delay, easing: 'ease-out', fill: 'both' }));
+  }
+  return { anims };
+}
+/** Speed lines across the stage at a figure's height, for a zip: side -1 is the left, 1 the right; going in, they rush towards the figure's place. */
+function speedLines(host, r, ms, side, dir, random) {
+  const rand = (lo, hi) => lo + random() * (hi - lo), anims = [], W = stageEl.clientWidth || 1000, go = dir === 'in' ? -side : side; // (the way they travel)
+  for (let i = 0; i < 16; i++) {
+    const ln = document.createElement('span'), lw = rand(0.12, 0.35) * W, y = r.cy + rand(-0.45, 0.45) * r.h;
+    Object.assign(ln.style, { width: lw + 'px', height: Math.max(1.5, rand(1, 3.5) * (W / 1000)) + 'px', top: y + 'px', left: (go > 0 ? -lw : W) + 'px' });
+    host.appendChild(ln);
+    const delay = dir === 'in' ? rand(0, ms * 0.5) : rand(ms * 0.25, ms * 0.7), dur = rand(220, 420);
+    anims.push(ln.animate([{ transform: 'translateX(0)', opacity: 0 }, { opacity: 0.9, offset: 0.25 }, { transform: `translateX(${go * (W + lw)}px)`, opacity: 0 }],
+      { duration: dur, delay, easing: 'linear', fill: 'both' }));
+  }
+  return { anims };
+}
+/** A transporter beam column with rising sparkles over a figure, lasting ms. Returns its animations. */
+function beamColumn(host, r, ms, random) {
+  const el = document.createElement('div');
+  el.className = 'beam';
+  const bw = r.w * 0.95, bh = r.h * 1.12, rand = (lo, hi) => lo + random() * (hi - lo);
+  Object.assign(el.style, { left: r.cx - bw / 2 + 'px', top: r.cy - bh / 2 + 'px', width: bw + 'px', height: bh + 'px' });
+  el.innerHTML = '<div class="beam-col"></div><div class="beam-scan"></div>';
+  host.appendChild(el);
+  const anims = [
+    el.animate([{ opacity: 0, transform: 'scaleX(.15)' }, { opacity: 1, transform: 'scaleX(1)', offset: 0.2 }, { opacity: 1, transform: 'scaleX(1)', offset: 0.75 }, { opacity: 0, transform: 'scaleX(.3)' }],
+      { duration: ms, easing: 'ease-in-out', fill: 'both' }),
+    el.querySelector('.beam-scan').animate([{ backgroundPosition: '0 0' }, { backgroundPosition: `0 ${-bh}px` }], { duration: ms, easing: 'linear' }),
+  ];
+  const k = Math.max(0.6, bh / 1.12 / (stageEl.clientHeight * 0.85 || 1));
+  for (let i = 0; i < 110; i++) {
+    const sp = document.createElement('span');
+    const d = rand(2, 5) * k;
+    Object.assign(sp.style, { width: d + 'px', height: d + 'px', left: rand(0.08, 0.92) * bw + 'px', top: rand(0.05, 0.98) * bh + 'px' });
+    el.appendChild(sp);
+    const dur = rand(350, 750), delay = rand(0.1, 0.8) * ms - dur / 2;
+    anims.push(sp.animate([{ opacity: 0, transform: 'translateY(0) scale(.4)' }, { opacity: 1, transform: `translateY(${-rand(6, 24)}px) scale(1.3)`, offset: 0.4 }, { opacity: 0, transform: `translateY(${-rand(26, 50)}px) scale(.5)` }],
+      { duration: dur, delay: Math.max(0, delay), easing: 'ease-out', fill: 'both' }));
+  }
+  return { anims };
+}
+/** Where a layer is drawn on the stage now: { cx, cy, w, h } in stage px, or null. */
+function layerRect(L) {
+  if (L.kind === 'puppet') { const a = actors.get(L.cast.id); return a && a.here ? a.box() : null; }
+  const el = artEls.get(L.art.id);
+  if (!el || el.hidden) return null;
+  const S = stageEl.getBoundingClientRect(), b = el.getBoundingClientRect(), k = stageEl.clientWidth / (S.width || 1);
+  return b.width ? { cx: (b.left + b.width / 2 - S.left) * k, cy: (b.top + b.height / 2 - S.top) * k, w: b.width * k, h: b.height * k } : null;
+}
+/**
+ * The smoke and beams of the transitions playing at time t in a scene, drawn on the stage. They are paused animations set to the moment, so the
+ * editor scrubs through them; while a scene plays the beam's sound starts with it. Pass no scene to clear them.
+ */
+const transFx = new Map(); // layer + which transition → { sig, host, anims }
+export function drawTransFx(sc, t = 0) {
+  const want = new Set();
+  for (const L of sc ? sceneLayers(sc) : []) {
+    const tr = L.item.trans;
+    if (!tr) continue;
+    for (const dir of ['in', 'out']) {
+      const x = tr[dir];
+      if (!x || !['smoke', 'beam', 'sparkle', 'zip-left', 'zip-right'].includes(x.type)) continue;
+      const zip = x.type.startsWith('zip');
+      const start = dir === 'in' ? rawIn(L.item) : (transEnd(L.item, sc) ?? NaN) - x.dur;
+      const at = t - start, len = x.type === 'smoke' ? 1.7 : x.type === 'sparkle' ? x.dur + 0.6 : zip ? x.dur + 0.35 : x.dur + 0.9;
+      if (!(at >= 0 && at < len)) continue;
+      const r = layerRect(L);
+      if (!r) continue;
+      const key = L.key + dir, sig = [x.type, x.dur, start, ...(zip ? [r.cy, r.h] : [r.cx, r.cy, r.w, r.h]).map((v) => Math.round(v / 3))].join(); // (a zip's figure moves: its lines keep to its height)
+      want.add(key);
+      let o = transFx.get(key);
+      if (o && o.sig !== sig) { o.host.remove(); o = null; }
+      if (!o) {
+        const host = document.createElement('div');
+        host.className = 'trans-fx' + (x.type === 'smoke' ? ' smoke' : x.type === 'sparkle' ? ' sparkle' : zip ? ' zip' : '');
+        stageEl.appendChild(host);
+        const made = x.type === 'smoke' ? smokeCloud(host, r, seeded(key + start)) : x.type === 'sparkle' ? sparkleBurst(host, r, x.dur * 1000, seeded(key + start))
+          : zip ? speedLines(host, r, x.dur * 1000, x.type === 'zip-left' ? -1 : 1, dir, seeded(key + start)) : beamColumn(host, r, x.dur * 1000, seeded(key + start));
+        made.anims.forEach((an) => an.pause());
+        o = { sig, host, anims: made.anims };
+        transFx.set(key, o);
+        if (x.type === 'beam' && (running || tl.previewing) && at < 0.2) beamSound(x.dur * 1000, dir);
+      }
+      for (const an of o.anims) an.currentTime = at * 1000;
+    }
+  }
+  for (const [k, o] of transFx) if (!want.has(k)) { o.host.remove(); transFx.delete(k); }
+}
+
+/** A still copy of what the stage shows now (or black), to lay over the stage while a transition plays. Canvases and video frames are copied as pictures. */
+export function stageSnapshot(black = false) {
+  const g = document.createElement('div');
+  g.className = 'scene-ghost';
+  g.style.background = black ? '#000' : getComputedStyle(stageEl).backgroundColor;
+  if (black) return g;
+  const c = actorsEl.cloneNode(true);
+  c.removeAttribute('id');
+  const src = actorsEl.querySelectorAll('canvas, video'), dst = c.querySelectorAll('canvas, video');
+  src.forEach((v, i) => {
+    const d = dst[i];
+    try {
+      if (v.tagName === 'CANVAS') { d.getContext('2d').drawImage(v, 0, 0); return; }
+      const cv = document.createElement('canvas');
+      cv.width = v.videoWidth || 2; cv.height = v.videoHeight || 2;
+      cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+      cv.className = d.className; cv.style.cssText = d.style.cssText;
+      d.replaceWith(cv);
+    } catch { /* (a frame that can't be copied is left blank) */ }
+  });
+  g.appendChild(c);
+  return g;
+}
+let sceneTransEnd = null; // finishes the transition playing now at once
+export function endSceneTrans() { sceneTransEnd?.(); }
+/** Play a scene transition: ghost (from stageSnapshot) is the old scene, already on the stage; the new scene is on the stage under it. Resolves when it is over. */
+export function playSceneTrans(tr, ghost) {
+  endSceneTrans();
+  const ms = tr.dur * 1000, ease = 'cubic-bezier(.45,.05,.35,1)', N = actorsEl, type = tr.type, dir = tr.dir || 'right';
+  const off = { right: '100%, 0', left: '-100%, 0', bottom: '0, 100%', top: '0, -100%' }[dir], away = { right: '-100%, 0', left: '100%, 0', bottom: '0, -100%', top: '0, 100%' }[dir];
+  const below = ['wipe', 'split', 'cover', 'shape', 'clock', 'ink'].includes(type); // the new scene comes in over the old
+  if (!stageEl.contains(ghost)) stageEl.appendChild(ghost);
+  ghost.classList.toggle('below', below);
+  if (below || ['push', 'zoom', 'whip'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
+  const anims = [], opt = { duration: ms, easing: ease, fill: 'both' }, extra = [];
+  let raf = 0;
+  if (type === 'fade') anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { ...opt, easing: 'ease-in-out' }));
+  else if (type === 'black') {
+    const blk = Object.assign(document.createElement('div'), { className: 'scene-ghost' });
+    blk.style.background = '#000';
+    stageEl.appendChild(blk); extra.push(blk);
+    anims.push(blk.animate([{ opacity: 0 }, { opacity: 1 }, { opacity: 0 }], { ...opt, easing: 'ease-in-out' }),
+      ghost.animate([{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }], opt));
+  } else if (type === 'push') anims.push(ghost.animate([{ transform: 'none' }, { transform: `translate(${away})` }], opt), N.animate([{ transform: `translate(${off})` }, { transform: 'none' }], opt));
+  else if (type === 'reveal') anims.push(ghost.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${away})`, opacity: 0.6 }], opt));
+  else if (type === 'cover') anims.push(N.animate([{ transform: `translate(${off})` }, { transform: 'none' }], opt));
+  else if (type === 'wipe') {
+    const from = { right: 'inset(0 0 0 100%)', left: 'inset(0 100% 0 0)', bottom: 'inset(100% 0 0 0)', top: 'inset(0 0 100% 0)' }[dir];
+    anims.push(N.animate([{ clipPath: from }, { clipPath: 'inset(0 0 0 0)' }], { ...opt, easing: 'ease-in-out' }));
+  } else if (type === 'split') anims.push(N.animate([{ clipPath: 'inset(0 50% 0 50%)' }, { clipPath: 'inset(0 0% 0 0%)' }], opt));
+  else if (type === 'shape') anims.push(N.animate([{ clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(75% at 50% 50%)' }], { ...opt, easing: 'ease-in' }));
+  else if (type === 'zoom') anims.push(ghost.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.35)', opacity: 0 }], opt), N.animate([{ transform: 'scale(.85)' }, { transform: 'none' }], opt));
+  else if (type === 'whip') {
+    const b = Math.max(8, stageEl.clientWidth * 0.04).toFixed(0), wopt = { ...opt, easing: 'cubic-bezier(.75,0,.25,1)' };
+    anims.push(ghost.animate([{ transform: 'none', filter: 'blur(0)' }, { transform: `translate(${away})`, filter: `blur(${b}px)` }], wopt),
+      N.animate([{ transform: `translate(${off})`, filter: `blur(${b}px)` }, { transform: 'none', filter: 'blur(0)' }], wopt));
+  } else if (type === 'page') { // the old scene, as a page, turns over its left edge, shading as it goes
+    const shade = Object.assign(document.createElement('div'), { className: 'scene-ghost' });
+    shade.style.background = 'linear-gradient(90deg, rgba(0,0,0,.05), rgba(0,0,0,.55))';
+    ghost.appendChild(shade);
+    ghost.style.transformOrigin = 'left center'; ghost.style.backfaceVisibility = 'hidden';
+    anims.push(ghost.animate([{ transform: 'perspective(2200px) rotateY(0deg)' }, { transform: 'perspective(2200px) rotateY(-100deg)' }], { ...opt, easing: 'cubic-bezier(.5,0,.6,1)' }),
+      shade.animate([{ opacity: 0 }, { opacity: 1 }], opt),
+      N.animate([{ filter: 'brightness(.55)' }, { filter: 'brightness(1)' }], opt));
+  }
+  return new Promise((done) => {
+    const finish = () => {
+      if (sceneTransEnd !== finish) return;
+      sceneTransEnd = null; cancelAnimationFrame(raf);
+      anims.forEach((an) => an.cancel());
+      ghost.remove(); extra.forEach((x) => x.remove());
+      N.style.background = ''; N.style.maskImage = N.style.webkitMaskImage = ''; N.style.filter = '';
+      done();
+    };
+    sceneTransEnd = finish;
+    if (type === 'bars') { // horizontal bars of the old scene drop out in a random order
+      const n = 28, order = [...Array(n).keys()], rand = seeded('bars' + performance.now());
+      for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+      const t0 = performance.now();
+      const step = () => {
+        const u = (performance.now() - t0) / ms;
+        if (u >= 1) { finish(); return; }
+        const W = stageEl.clientWidth, H = stageEl.clientHeight, gone = new Set(order.slice(0, Math.floor(u * n)));
+        let d = '';
+        for (let i = 0; i < n; i++) if (!gone.has(i)) d += `M0 ${(i * H) / n}H${W}V${((i + 1) * H) / n + 0.5}H0Z`;
+        ghost.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
+        raf = requestAnimationFrame(step);
+      };
+      step();
+    } else if (['clock', 'ink', 'glitch'].includes(type)) { // drawn frame by frame: a mask on the new scene, or the old one broken up
+      const t0 = performance.now(), rand = seeded(type + Math.round(t0)), W = stageEl.clientWidth, H = stageEl.clientHeight, diag = Math.hypot(W, H);
+      const blots = type === 'ink' ? Array.from({ length: 9 }, (_, i) => ({ x: i ? rand() * W : W / 2, y: i ? rand() * H : H / 2, at: i ? rand() * 0.5 : 0, span: i ? 0.45 : 0.98, r: (i ? 0.12 + rand() * 0.2 : 0.62) * diag,
+        drops: Array.from({ length: 5 }, () => ({ a: rand() * Math.PI * 2, d: 0.6 + rand() * 0.7, s: 0.05 + rand() * 0.08 })) })) : [];
+      const setMask = (m) => { N.style.maskImage = N.style.webkitMaskImage = m; };
+      const step = () => {
+        const u = (performance.now() - t0) / ms;
+        if (u >= 1) { finish(); return; }
+        if (type === 'clock') { const d = (EASES.inout(u) * 360).toFixed(2); setMask(`conic-gradient(from 0deg at 50% 50%, #000 ${d}deg, transparent ${d}deg)`); }
+        else if (type === 'ink') {
+          const g = [];
+          for (const b of blots) {
+            const e = EASES.inout(ramp(u, b.at, b.at + b.span)), R = b.r * e;
+            if (R < 1) continue;
+            g.push(`radial-gradient(circle at ${b.x.toFixed(0)}px ${b.y.toFixed(0)}px, #000 ${R.toFixed(1)}px, transparent ${(R + 2).toFixed(1)}px)`);
+            for (const dp of b.drops) { const rr = dp.s * b.r * e; g.push(`radial-gradient(circle at ${(b.x + Math.cos(dp.a) * dp.d * R).toFixed(0)}px ${(b.y + Math.sin(dp.a) * dp.d * R).toFixed(0)}px, #000 ${rr.toFixed(1)}px, transparent ${(rr + 1.5).toFixed(1)}px)`); }
+          }
+          setMask(g.length ? g.join(', ') : 'linear-gradient(transparent, transparent)');
+        } else { // glitch: the old scene jumps, splits into bands and shifts colour, more and more of it gone
+          const fr = Math.floor(u * 30), gone = EASES.in(Math.min(1, u / 0.8)), j = (s) => jumpy(fr / 30, s);
+          if ((j(9) + 1) / 2 < gone || u > 0.8) { ghost.style.opacity = '0'; } else {
+            let d = '';
+            for (let i = 0; i < 12; i++) if ((jumpy(fr / 30 + i, 5) + 1) / 2 > gone * 0.8) { const y0 = (i * H) / 12; d += `M${(j(i) * 0.06 * W).toFixed(0)} ${y0}h${W}v${H / 12 + 0.5}h${-W}Z`; }
+            Object.assign(ghost.style, { opacity: '1', clipPath: d ? `path('${d}')` : 'inset(50%)', transform: `translateX(${(j(2) * 0.04 * W).toFixed(1)}px)`, filter: `hue-rotate(${(j(3) * 160).toFixed(0)}deg) saturate(1.8)` });
+          }
+          N.style.filter = u < 0.85 && (j(4) + 1) / 2 > 0.7 ? `hue-rotate(${(j(6) * 90).toFixed(0)}deg) contrast(1.4)` : '';
+        }
+        raf = requestAnimationFrame(step);
+      };
+      step();
+    } else Promise.all(anims.map((an) => an.finished)).then(finish, finish);
+  });
+}
+
+/** Transporter sound, made on the fly: a pulsing, rising shimmer, an upward noise swish and sparkle pings. */
+function beamSound(ms, dir) {
+  try {
+    const ctx = ac(), t0 = ctx.currentTime + 0.02, dur = ms / 1000, end = t0 + dur;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0, t0);
+    out.gain.linearRampToValueAtTime(0.16, t0 + 0.25);
+    out.gain.setValueAtTime(0.16, end - 0.45);
+    out.gain.linearRampToValueAtTime(0, end);
+    const trem = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
+    trem.gain.value = 0.6; lfo.frequency.value = 21; depth.gain.value = 0.4;
+    lfo.connect(depth).connect(trem.gain);
+    trem.connect(out).connect(ctx.destination);
+    const rise = dir === 'in' ? 1.08 : 1.04, nodes = [lfo];
+    [[880, 0.22], [1318.5, 0.16], [1760, 0.11], [2637, 0.07], [3520, 0.04]].forEach(([f, g], i) => {
+      const o = ctx.createOscillator(), og = ctx.createGain();
+      o.frequency.setValueAtTime(f, t0); o.frequency.exponentialRampToValueAtTime(f * rise, end);
+      o.detune.value = i % 2 ? 6 : -6; og.gain.value = g;
+      o.connect(og).connect(trem); nodes.push(o);
+    });
+    const len = Math.ceil(ctx.sampleRate * (dur + 0.2)), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+    noise.buffer = buf; bp.type = 'bandpass'; bp.Q.value = 6;
+    bp.frequency.setValueAtTime(1200, t0); bp.frequency.exponentialRampToValueAtTime(5200, end);
+    ng.gain.value = 0.3;
+    noise.connect(bp).connect(ng).connect(out); nodes.push(noise);
+    for (let i = 0; i < 16; i++) {
+      const at = t0 + 0.15 + Math.random() * (dur - 0.4), o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 3000 + Math.random() * 3500;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.05, at + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.12);
+      o.connect(g).connect(ctx.destination); o.start(at); o.stop(at + 0.14);
+    }
+    for (const n of nodes) { n.start(t0); n.stop(end + 0.05); }
+  } catch (e) { console.warn('[stage] no transporter sound:', e.message); }
+}
+
+
+/** The wiring this part of the page needs (app.js calls it where this code used to be, so it runs in the same order). */
+export async function setupStage() {
+  try {
+    const r = await fetch('/api/puppets', { cache: 'no-cache' });
+    if (r.ok) for (const p of await r.json()) if (p.id !== 'edgar') PUPPET_KINDS[p.id] = kindFrom(p);
+  } catch (e) { console.warn('[puppets] could not list the installed puppets:', e.message); }
+  await Promise.all(Object.values(PUPPET_KINDS).filter((k) => k.url).map(loadPuppetKind));
+  new ResizeObserver(() => layoutActors()).observe(stageEl);
+}

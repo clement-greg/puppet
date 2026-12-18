@@ -9,8 +9,9 @@ import { store } from './store.mjs';
 import { ui } from './lightbox.mjs';
 import { fetchShows, freeShowPath, markSeen, overwriteOk, save, saveStatus, showBase, showFolder, showKey, showPaths, showSaved, showStamp, showsUnloaded } from './shows.mjs';
 import {
-  compName, editorFlush, layerOf, openComposition, palette, renderPuppetRows, renderTrackEdit, resetStage, running, selectLayer, selectLayers, selectScene, setPlayhead, stopAll, syncActors, tl, toast, typing,
+  compName, editorFlush, layerOf, openComposition, palette, renderPuppetRows, renderTrackEdit, running, selectLayer, selectLayers, selectScene, setPlayhead, stopAll, tl, toast, typing,
 } from '../app.js';
+import { resetStage, syncActors } from './stage.mjs';
 
 // ---- undo / redo: snapshots of the open show ----
 // Every change goes through save(), so that is where a step starts: the show as it was before is kept. Changes that come
