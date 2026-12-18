@@ -1,0 +1,496 @@
+// How layers change over time: keyframes and eases, effects, layer and scene transitions, stage events and looks, and cleaning what a show file holds.
+// Moved out of app.js: plain functions and data, no DOM and no editor state, so they can be read and tested on their own.
+
+import { BLENDS, DIR_TRANSITIONS, EASES, LIMITS, SCENE_DIRS, SCENE_TRANS_DUR, STAGE_EVENTS, TRANS_DUR, XPROPS, onType } from '../shared/catalog.mjs';
+import { colour, seeded, uid } from './util.mjs';
+
+// ---- properties and keyframes -------------------------------------------------------------------------------------------
+// A layer (a puppet's lane or a piece of art) has four properties: position (its middle, as fractions of the stage), scale, rotation (degrees)
+// and opacity (percent). Each is its static value (the fields the layer always had: art x, y, w, rot; lane x, y, spot, scale; and the new rot and
+// opacity, absent = upright / 100) until it has keyframes: item.anim[prop] = [{ t, x, y | v, ease }] sorted by t (seconds from the scene's start).
+// Before the first key it holds the first value, after the last it holds the last, between two it eases from the key the segment starts at.
+// valueAt is the one place this is worked out: playback, scrubbing, the handles and every readout ask it.
+export const PROPS = ['pos', 'scale', 'rot', 'opacity'];
+export const GLIDE = 0.6; // seconds: art that is in the scene before glides to where the next scene starts it (the .6s of the CSS transition)
+export const PROP_LABEL = { pos: 'Position', scale: 'Scale', rot: 'Rotation', opacity: 'Opacity' };
+export const EASE_LABEL = { linear: 'Linear', in: 'Ease in', out: 'Ease out', inout: 'Ease in-out', hold: 'Hold' };
+export const FX_GROUPS = [['shadow', 'Drop shadow'], ['glow', 'Glow'], ['blur', 'Blur'], ['brightness', 'Brightness'], ['contrast', 'Contrast'], ['saturate', 'Saturation'], ['hue', 'Hue shift'], ['grayscale', 'Greyscale'], ['sepia', 'Sepia'], ['invert', 'Invert'], ['boil', 'Boiling line'], ['sticker', 'Sticker outline'], ['spot', 'Spotlight'],
+  ['texture', 'Felt / paper texture'], ['silhouette', 'Silhouette'], ['ripple', 'Ripple / heat haze'], ['rim', 'Rim light'], ['toon', 'Toon'], ['duo', 'Duotone'],
+  ['bevel', 'Emboss / bevel'], ['pixel', 'Pixelate'], ['halftone', 'Halftone dots'], ['holo', 'Hologram'], ['mblur', 'Motion blur'], ['shock', 'Shockwave'],
+  ['rgb', 'RGB split'], ['overlay', 'Colour overlay'], ['reflect', 'Reflection'], ['long', 'Long shadow'], ['echo', 'Echo trail'], ['jitter', 'Jitter'], ['sketch', 'Ink sketch']];
+/** What each effect does, in a line (the effect explorer shows it). */
+export const FX_GROUP_HELP = {
+  shadow: 'A shadow under it, as if it stood in front of the stage', glow: 'A soft halo of light round its edge', blur: 'Out of focus',
+  brightness: 'Lighter or darker', contrast: 'Flatter or punchier', saturate: 'Greyer or more vivid colours', hue: 'Every colour turned round the colour wheel',
+  grayscale: 'Black and white', sepia: 'An old-photo brown tint', invert: 'A photo negative',
+  boil: 'Lines that wobble as if traced again every frame: a hand-drawn look', sticker: 'A solid outline round the whole shape, like a die-cut sticker',
+  spot: 'A pool of light, with the rest dimmed: best on art behind the action', texture: 'A paper or felt grain pressed into the colours: a handmade look',
+  silhouette: 'Filled in with one colour: shadow puppets, mystery reveals, backlit entrances', ripple: 'A flowing waver: heat haze, underwater, a dream',
+  rim: 'A bright edge on one side, as if lit from behind', toon: 'Colours cut into a few flat steps: a poster or cartoon look',
+  duo: 'The lights and darks swapped for two colours: night, sunset or a flashback', bevel: 'Raised edges lit from one side, like clay or carved wood',
+  pixel: 'Big square pixels: a retro game, or something censored', halftone: 'Printed dots, like a newspaper or an old comic',
+  holo: 'A flickering, scanlined projection', mblur: 'Smeared along a line, as if moving fast', shock: 'A ring of bent space spreading out: an impact, a blast, a spell',
+  rgb: 'Red and blue pulled apart, like a cheap lens or a glitching screen', overlay: 'Tinted with a colour or a gradient, keeping its shading',
+  reflect: 'A fading mirror image underneath: a shiny floor, ice or water', long: 'A solid shadow stretched out to one side: flat design, or a low sun',
+  echo: 'Ghost copies trailing behind: speed, a dash, a dream', jitter: 'A nervous shiver: cold, fear, rage, or a rattling machine',
+  sketch: 'Inked edges on paper, like a pencil-and-ink drawing',
+};
+export const fxProps = (g) => Object.keys(XPROPS).filter((k) => XPROPS[k].fx === g);
+export const keysOf = (item, prop) => item?.anim?.[prop] || [];
+export const isAnimated = (item, prop) => keysOf(item, prop).length > 0;
+export const hasAnim = (item) => Object.keys(item?.anim || {}).some((p) => isAnimated(item, p));
+/** Is this effect on (it has a value, or keys)? */
+export const fxOn = (item, g) => fxProps(g).some((k) => item?.fx?.[k] !== undefined || isAnimated(item, k));
+/** The properties a layer has: the four, then (art) how a text or a shape looks, then the effects that are on (any layer, puppets too). */
+export const propsFor = (L) => [...basicProps(L), ...Object.keys(XPROPS).filter((k) => { const d = XPROPS[k]; return d.dim ? false : d.on ? L.kind === 'art' && onType(d, L.art.type) && (!d.d3 || !!L.art.d3) : fxOn(L.item, d.fx); })];
+/**
+ * A layer's anchor point (item.anchor = { x, y }, fractions of its box: 0, 0 the top left, 1, 1 the bottom right; absent, the middle). Like an
+ * anchor point in a motion-graphics program: the layer's position is where its anchor sits on the stage, and it turns, scales and flips about it.
+ * It may lie outside the box (-1 to 2), so a layer can swing round a point beside it. Not keyframed.
+ */
+export const ANCHOR_LIM = [-1, 2];
+export const anchorOf = (item) => ({ x: Number.isFinite(item?.anchor?.x) ? item.anchor.x : 0.5, y: Number.isFinite(item?.anchor?.y) ? item.anchor.y : 0.5 });
+/** Keep a layer's anchor in range and rounded; the middle is no anchor at all. */
+export function cleanAnchor(item) {
+  const a = item?.anchor;
+  if (!a || typeof a !== 'object' || !Number.isFinite(+a.x) || !Number.isFinite(+a.y)) { if (item) delete item.anchor; return; }
+  const R = (v) => +Math.max(ANCHOR_LIM[0], Math.min(ANCHOR_LIM[1], +v)).toFixed(4), x = R(a.x), y = R(a.y);
+  if (x === 0.5 && y === 0.5) delete item.anchor; else item.anchor = { x, y };
+}
+/** Is a layer's scale split into X and Y (Scale Y has a value or keys)? Linked, Y is the same as X. */
+export const scaleSplit = (item) => item?.scaleY !== undefined || isAnimated(item, 'scaleY');
+/** The four properties, with Scale Y after Scale when the two are split. */
+export const basicProps = (L) => (scaleSplit(L.item) ? ['pos', 'scale', 'scaleY', 'rot', 'opacity'] : PROPS);
+/** Its rows in the timeline, unfolded: the four (and Scale Y), and any other property that has keys. */
+export const rowProps = (L) => propsFor(L).filter((k) => basicProps(L).includes(k) || isAnimated(L.item, k));
+/** A scale value kept in range with its sign (negative flips). */
+export const cleanScale = (v, [lo, hi]) => { v = Number.isFinite(+v) ? +v : 1; return roundTo((v < 0 ? -1 : 1) * clampR(Math.abs(v), [lo, hi]), 4); };
+
+// ---- transitions: effects any layer (a puppet or a piece of art) can have as it comes in and as it goes ----
+// item.trans = { in: { type, dur }, out: { type, dur } }. An In transition starts at the layer's In; an Out transition ends at its Out (or at the
+// end of a scene with a set length). Like the properties they are worked out from the scene's clock, so the editor scrubs through them and a
+// scene plays them the same every time. Puff of smoke and Transporter beam also draw on the stage around the layer (see drawTransFx).
+/** The transitions in groups, for the pickers. */
+export const TRANS_GROUPS = [['Simple', ['fade', 'pop', 'blur', 'rise', 'zoom']], ['Moves', ['fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing', 'slam', 'zip-left', 'zip-right']],
+  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris', 'ink']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels', 'neon', 'swirl', 'burn', 'shatter']]];
+
+// ---- scene transitions (like a slide show's): how a scene comes in from the one before it ----
+// sc.transition = { type, dur (seconds), dir (where the new scene comes from: right, left, bottom, top) }. When the show moves on to a scene, a still
+// copy of the stage as it was (stageSnapshot) is laid over or under it, and the two are animated: the old one fades, slides or is wiped away, or the
+// new one slides, wipes or opens in. The new scene's clock starts once its transition has finished. Presenting, the first scene comes in from black.
+export const SCENE_TRANS_ICON = { none: '⊘', fade: '◐', black: '●', push: '⇤', wipe: '▧', split: '⇹', reveal: '↤', cover: '↦', shape: '◯', bars: '☰', zoom: '⤢', clock: '◔', page: '❐', whip: '⇶', glitch: '▚', ink: '✺' };
+export const SCENE_TRANS_HELP = {
+  none: 'No transition: art that is in both scenes glides to its new place, the rest fades', fade: 'The new scene fades in over the old one',
+  black: 'The old scene fades to black, then the new one fades up', push: 'The new scene pushes the old one off the stage',
+  wipe: 'The new scene is wiped across the old one', split: 'The new scene opens out from the middle', reveal: 'The old scene slides away, uncovering the new one',
+  cover: 'The new scene slides in over the old one', shape: 'The new scene opens in a circle from the middle', bars: 'The old scene breaks up in random bars',
+  zoom: 'The old scene zooms towards you and fades as the new one settles in',
+  clock: 'The new scene sweeps round like the hand of a clock', page: 'The old scene turns over like the page of a book',
+  whip: 'A fast, blurred pan from the old scene to the new one', glitch: 'The old scene breaks up like a bad video signal',
+  ink: 'The new scene spreads over the old one in blots of ink',
+};
+export const transHasDir = (type) => DIR_TRANSITIONS.includes(type);
+
+// ---- stage events: moments that happen to the whole stage, a shake, a flash of lightning, a punch of the camera ----
+// sc.events = [{ id, t (seconds), type, dur, ...its settings }], placed on the scene's timeline (a marker on the ruler); or fired from a line by an
+// [action] of the same name ([shake], [lightning 2]: a number is × its strength). Like the properties they are worked out from the scene's clock
+// (eventLook), so the editor scrubs through them. They move the puppets and art (as a camera would), not the stage looks over them.
+/** A new stage event of a type at t, with its usual settings (times mult for its strength). */
+export function newStageEvent(type, t = 0, mult = 1) {
+  const d = STAGE_EVENTS[type], ev = { id: uid(), t: Math.round(Math.max(0, t) * 10) / 10, type, dur: d.dur };
+  for (const [k, p] of Object.entries(d.props)) ev[k] = p.dflt;
+  if (mult !== 1) for (const k of ['strength', 'amount']) if (d.props[k]) ev[k] = Math.min(d.props[k].lim[1], Math.max(d.props[k].lim[0], Math.round(ev[k] * mult)));
+  return ev;
+}
+/** A scene's stage events, checked and in time order. */
+export function cleanEvents(sc) {
+  const list = (Array.isArray(sc.events) ? sc.events : []).filter((x) => x && STAGE_EVENTS[x.type] && Number.isFinite(+x.t) && +x.t >= 0).map((x) => {
+    const d = STAGE_EVENTS[x.type], ev = { id: typeof x.id === 'string' && x.id ? x.id : uid(), t: Math.round(+x.t * 10) / 10, type: x.type,
+      dur: Math.round(Math.min(10, Math.max(0.1, +x.dur > 0 ? +x.dur : d.dur)) * 100) / 100 };
+    for (const [k, p] of Object.entries(d.props)) ev[k] = p.type === 'color' ? (/^#[0-9a-f]{6}$/i.test(x[k] || '') ? x[k] : p.dflt) : Number.isFinite(+x[k]) ? Math.min(p.lim[1], Math.max(p.lim[0], +x[k])) : p.dflt;
+    return ev;
+  }).sort((a, b) => a.t - b.t);
+  if (list.length) sc.events = list; else delete sc.events;
+  return list;
+}
+export const sceneEvents = (sc) => (Array.isArray(sc?.events) ? sc.events : []);
+/**
+ * What the stage events do at a moment: list [{ ev, at (seconds into it) }] → { dx, dy (px on a 1000 px stage), rot (degrees), scale, ox, oy (% of
+ * the stage: where it zooms towards), flash: [{ color, a }], bolts: [{ ev, a }] }, or null when none is playing.
+ */
+export function eventLook(list) {
+  let out = null;
+  for (const { ev, at } of list) {
+    if (!(at >= 0 && at < ev.dur)) continue;
+    out ||= { dx: 0, dy: 0, rot: 0, scale: 1, ox: 50, oy: 50, flash: [], bolts: [] };
+    const u = at / ev.dur, r = seeded(ev.id), p = Array.from({ length: 5 }, () => r() * Math.PI * 2);
+    if (ev.type === 'shake') {
+      const dec = (1 - u) ** 2, w = 2 * Math.PI * ev.speed * at;
+      out.dx += ev.strength * dec * (0.65 * Math.sin(w + p[0]) + 0.35 * Math.sin(w * 1.73 + p[1]));
+      out.dy += ev.strength * dec * (0.65 * Math.sin(w * 1.13 + p[2]) + 0.35 * Math.sin(w * 2.11 + p[3]));
+      out.rot += ev.strength * 0.035 * dec * Math.sin(w * 0.9 + p[4]);
+    } else if (ev.type === 'zoomPunch') {
+      const e = u < 0.18 ? EASES.out(u / 0.18) : 1 - EASES.inout((u - 0.18) / 0.82);
+      out.scale *= 1 + (ev.amount / 100) * e; out.ox = ev.x; out.oy = ev.y;
+    } else if (ev.type === 'flash') {
+      out.flash.push({ color: ev.color, a: (ev.strength / 100) * (at < 0.05 ? at / 0.05 : (1 - u) ** 1.6) });
+    } else if (ev.type === 'lightning') {
+      const a = lerpPts([[0, 0], [0.03, 1], [0.09, 0.12], [0.15, 0.95], [0.21, 0.3], [0.28, 0.8], [0.45, 0.25], [1, 0]], u);
+      out.flash.push({ color: ev.color, a: a * (ev.strength / 100) * 0.85 });
+      if (u < 0.42 && a > 0.45) out.bolts.push({ ev, a });
+    }
+  }
+  return out;
+}
+/** A scene's events playing at time t (and any fired by actions: live, [{ ev, at0 }] against now in seconds). */
+export const eventsAt = (sc, t, live = [], now = 0) => [...sceneEvents(sc).map((ev) => ({ ev, at: t - ev.t })), ...live.map((x) => ({ ev: x.ev, at: now - x.at0 }))];
+/** Events fired by [actions] while a scene plays: [{ ev, at0 (performance.now in seconds when it fired) }]. */
+export const liveEvents = [];
+/** When a scene's last stage event is over. */
+export const eventsEnd = (sc) => Math.max(0, ...sceneEvents(sc).map((ev) => ev.t + ev.dur));
+/** When a stage look is on in a scene: sc.lookTimes[g] = { in?, out?, fadeIn?, fadeOut? } in seconds. With none it is on for the whole scene.
+ *  A look that starts after 0 fades in over 1 s, and one that stops fades out over the 1 s before, unless its fades say otherwise. */
+export const LOOK_FADE = 1;
+export function lookSpan(sc, g) {
+  const o = sc?.lookTimes?.[g] || {}, a = Math.max(0, +o.in || 0), b = +o.out > a ? +o.out : null;
+  return { a, b, fi: Math.max(0, +(o.fadeIn ?? (a > 0 ? LOOK_FADE : 0)) || 0), fo: b == null ? 0 : Math.max(0, +(o.fadeOut ?? LOOK_FADE) || 0) };
+}
+/** How much of stage look g shows in scene sc at time t: 0 (off) to 1. */
+export function lookLevel(sc, g, t) {
+  const { a, b, fi, fo } = lookSpan(sc, g);
+  let k = fi > 0 ? Math.min(1, Math.max(0, (t - a) / fi)) : t >= a - 1e-6 ? 1 : 0;
+  if (b != null) k = Math.min(k, fo > 0 ? Math.min(1, Math.max(0, (b - t) / fo)) : t < b ? 1 : 0);
+  return k;
+}
+export const hasLookTimes = (sc) => !!sc?.lookTimes && Object.keys(sc.lookTimes).length > 0;
+/** A scene's look times, checked (looks that aren't on are left to the editor and the MCP, which take their times away with them). */
+export function cleanLookTimes(sc) {
+  const out = {}, num = (v, hi) => (v != null && Number.isFinite(+v) && +v >= 0 ? Math.round(Math.min(hi, +v) * 10) / 10 : null);
+  for (const [g, o] of Object.entries(sc.lookTimes && typeof sc.lookTimes === 'object' ? sc.lookTimes : {})) {
+    if (!o || typeof o !== 'object' || !/^\w+$/.test(g)) continue;
+    const x = {}, i = num(o.in, 3600), u = num(o.out, 3600), fi = num(o.fadeIn, 30), fo = num(o.fadeOut, 30);
+    if (i > 0) x.in = i;
+    if (u > (x.in || 0)) x.out = u;
+    if (fi != null) x.fadeIn = fi;
+    if (fo != null) x.fadeOut = fo;
+    if (x.in || x.out || x.fadeIn || x.fadeOut != null) out[g] = x;
+  }
+  if (Object.keys(out).length) sc.lookTimes = out; else delete sc.lookTimes;
+}
+/** Stage-look settings with keyframes: sc.lookAnim = { setting: [{ t, v (a number or '#rrggbb'), ease }] }, sorted. A setting with none has its value
+ *  in sc.stageFx all through the scene (the value there is also kept for a keyframed one: it is what is left when its stopwatch is turned off). */
+export const lookKeys = (sc, k) => sc?.lookAnim?.[k] || [];
+export const hasLookAnim = (sc) => !!sc?.lookAnim && Object.keys(sc.lookAnim).length > 0;
+export function cleanLookAnim(sc) {
+  const out = {};
+  for (const [k, ks] of Object.entries(sc.lookAnim && typeof sc.lookAnim === 'object' ? sc.lookAnim : {})) {
+    if (!/^\w+$/.test(k) || !Array.isArray(ks)) continue;
+    const byT = new Map();
+    for (const x of ks) {
+      if (!x || !Number.isFinite(+x.t) || +x.t < 0 || +x.t > 36000) continue;
+      const v = typeof x.v === 'string' ? (/^#[0-9a-f]{6}$/i.test(x.v) ? x.v : null) : x.v != null && Number.isFinite(+x.v) ? Math.round(+x.v * 100) / 100 : null;
+      if (v == null) continue;
+      const t = Math.round(+x.t * 1000) / 1000;
+      byT.set(t, { t, v, ease: EASES[x.ease] ? x.ease : 'inout' });
+    }
+    const list = [...byT.values()].sort((a, b) => a.t - b.t);
+    if (list.length) out[k] = list;
+  }
+  if (Object.keys(out).length) sc.lookAnim = out; else delete sc.lookAnim;
+}
+/** A scene's stage-look settings at time t: its stageFx, with each keyframed setting (of a look that is on) at its value then. */
+export function lookFxAt(sc, t) {
+  const fx = sc?.stageFx;
+  if (!fx || !hasLookAnim(sc)) return fx || {};
+  const out = { ...fx };
+  for (const [k, ks] of Object.entries(sc.lookAnim)) if (k in fx && ks.length) out[k] = sampleKeys(k, ks, t);
+  return out;
+}
+export const lookAnimEnd = (sc) => Math.max(0, ...Object.values(sc?.lookAnim || {}).map((ks) => ks[ks.length - 1]?.t || 0));
+/** When the last stage look that stops has stopped. */
+export const lookTimesEnd = (sc) => Math.max(0, ...Object.values(sc?.lookTimes || {}).map((o) => +o.out || 0));
+/** A scene's transition in, or null for none. */
+export const sceneTrans = (sc) => (SCENE_TRANS_DUR[sc?.transition?.type] ? sc.transition : null);
+export const TRANS_HELP = {
+  fade: 'Fades in or out', smoke: 'Pops in or out behind a cloud of smoke', beam: 'Shimmers in or out in a transporter beam, with its sound',
+  pop: 'Springs up from nothing, or shrinks away', blur: 'Comes into focus, or goes out of it', wipe: 'Revealed from the left, or wiped away to the right',
+  rise: 'Drifts up into place as it fades in, or drifts up and fades away', zoom: 'Comes in from big (as if from in front of the stage) to its size, or swells and fades away',
+  'fly-left': 'Flies in from off the left of the stage, or off to the left', 'fly-right': 'Flies in from off the right of the stage, or off to the right',
+  'fly-top': 'Flies down from above the stage, or up and away', 'fly-bottom': 'Flies up from below the stage, or down and away',
+  drop: 'Falls in from above and bounces to a stop, or hops and falls off the bottom', spin: 'Spins in from nothing, or spins away to nothing',
+  flip: 'Turns round like a card to face you, or turns away edge-on', boing: 'Springs in with a squash and stretch, or squashes down and springs away',
+  'wipe-up': 'Revealed from the bottom up, or wiped away from the bottom up', 'wipe-down': 'Revealed from the top down, or wiped away from the top down',
+  iris: 'Opens out in a circle from its middle, or closes in to its middle', sparkle: 'Appears or vanishes in a burst of twinkling stars',
+  glitch: 'Flickers in or out like a bad video signal: jumps, colour shifts and flashes',
+  dissolve: 'Burns in or away through ragged holes with a glowing ember edge',
+  melt: 'Drips down into a puddle and is gone, or drips back up into shape', pixels: 'Builds up from scattered big pixels, or breaks up into them',
+  slam: 'Slams down from in front of the stage with a squash, or lifts off and flies at you', 'zip-left': 'Zips in from the left with speed lines, or zips off to the left',
+  'zip-right': 'Zips in from the right with speed lines, or zips off to the right', neon: 'Flickers on like a neon sign warming up, or sputters out',
+  swirl: 'Spins out of a whirlpool, or is sucked down into one', burn: 'Burns away from the bottom up with a charred, glowing edge, or un-burns into place',
+  ink: 'Spreads out from its middle like an ink blot, or shrinks back into one', shatter: 'Flies together from shards, or shatters like glass and falls away',
+};
+/** Where a layer's Out transition ends: its Out, or the end of a scene with a set length (null: it has no known end). */
+export const transEnd = (item, sc) => (item.out > 0 ? +item.out : sc?.duration > 0 ? +sc.duration : null);
+export const ramp = (u, a, b) => Math.max(0, Math.min(1, (u - a) / (b - a)));
+/** Piecewise-linear [[at, value], …] at u. */
+export const lerpPts = (pts, u) => { for (let i = 1; i < pts.length; i++) if (u <= pts[i][0]) { const [a, x] = pts[i - 1], [b, y] = pts[i]; return x + (y - x) * ramp(u, a, b); } return pts[pts.length - 1][1]; };
+/** Damped bounce: 0 to 1, landing three times (a ball dropped). */
+export const bounceOut = (u) => { const n = 7.5625, d = 2.75; if (u < 1 / d) return n * u * u; if (u < 2 / d) return n * (u -= 1.5 / d) * u + 0.75; if (u < 2.5 / d) return n * (u -= 2.25 / d) * u + 0.9375; return n * (u -= 2.625 / d) * u + 0.984375; };
+/** Springy: overshoots 1 and settles. */
+export const elasticOut = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : 2 ** (-10 * u) * Math.sin((u * 10 - 0.75) * (2 * Math.PI / 3)) + 1);
+/** Noise that jumps (for the glitch): -1 to 1, the same at the same u. */
+export const jumpy = (u, salt) => { const x = Math.sin(Math.floor(u * 24) * 127.1 + salt * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+/** What a transition does to the layer at that moment: { op (times its opacity), scale (times its size), blur (px on a 1000 px stage), glow (0 to 1),
+ *  wipe: [left, right, top, bottom] (fractions cut off), dx / dy (moved, in stage widths / heights), rot (degrees more), sx / sy (squashed or turned:
+ *  times its width / height), iris (0 to 1: a circle from its middle, 1 shows it all), hue (degrees of colour shift) }. */
+export function transLook(n) {
+  if (!n) return null;
+  const u = n.u, have = n.dir === 'in' ? u : 1 - u, comes = n.dir === 'in'; // how much of it is there
+  const fly = (e) => (comes ? 1 - EASES.out(u) : EASES.in(u)) * e; // off-stage by e at the far end
+  switch (n.type) {
+    case 'rise': { const e = EASES.out(have); return { op: e, dy: (comes ? 1 : -1) * 0.08 * (1 - e) }; }
+    case 'zoom': { const e = EASES.out(have); return { op: e, scale: 1 + 1.6 * (1 - e) }; }
+    case 'fly-left': return { dx: -fly(1.25) };
+    case 'fly-right': return { dx: fly(1.25) };
+    case 'fly-top': return { dy: -fly(1.25) };
+    case 'fly-bottom': return { dy: fly(1.25) };
+    case 'drop': return comes ? { dy: -1.25 * (1 - bounceOut(u)) } : { dy: u < 0.25 ? -0.06 * Math.sin((u / 0.25) * Math.PI / 2) : -0.06 + 1.35 * ((u - 0.25) / 0.75) ** 2 };
+    case 'spin': { const e = EASES.out(have); return { op: ramp(have, 0, 0.3), scale: Math.max(0.001, e), rot: (comes ? -1 : 1) * 360 * (1 - e) }; }
+    case 'flip': { const e = EASES.inout(have); return { sx: Math.max(0.001, e), op: ramp(have, 0, 0.15) }; }
+    case 'boing': {
+      if (comes) { const s = Math.max(0.001, elasticOut(u)), w = Math.sin(u * Math.PI * 3) * (1 - u) * 0.3; return { scale: s, sx: 1 + w, sy: 1 - w }; }
+      const sq = ramp(u, 0, 0.35), go = ramp(u, 0.35, 1); // squash down, then spring up and away to nothing
+      return go > 0 ? { sx: 1 - 0.2 * Math.sin(go * Math.PI), sy: 1 + 0.4 * Math.sin(go * Math.PI), scale: Math.max(0.001, 1 - EASES.in(go)), dy: -0.15 * EASES.out(go) }
+        : { sx: 1 + 0.3 * sq, sy: 1 - 0.4 * sq };
+    }
+    case 'wipe-up': { const e = EASES.inout(u); return { wipe: comes ? [0, 0, 1 - e, 0] : [0, 0, 0, e] }; }
+    case 'wipe-down': { const e = EASES.inout(u); return { wipe: comes ? [0, 0, 0, 1 - e] : [0, 0, e, 0] }; }
+    case 'iris': return { iris: EASES.inout(have) };
+    case 'sparkle': return { op: comes ? ramp(u, 0.25, 0.6) : 1 - ramp(u, 0.3, 0.65), glow: Math.sin(Math.PI * ramp(u, 0.15, 0.85)) * 0.8 };
+    case 'glitch': {
+      const left = 1 - have, on = have > 0.98 || (jumpy(u, 1) + 1) / 2 < have * 1.15; // flashes on more and more often
+      return { op: on ? 1 : 0.08, dx: left > 0.01 ? jumpy(u, 2) * 0.05 * left : 0, hue: left > 0.01 ? jumpy(u, 3) * 140 * left : 0, sx: 1 + (left > 0.01 ? jumpy(u, 4) * 0.12 * left : 0) };
+    }
+    case 'dissolve': return { dissolve: EASES.inout(have) };
+    case 'melt': { const m = 1 - EASES.inout(have); return { melt: m, op: 1 - ramp(m, 0.6, 1), sy: 1 - 0.25 * m * m, dy: 0.05 * m }; }
+    case 'pixels': return { pixels: EASES.inout(have) };
+    case 'slam': {
+      if (comes) {
+        if (u < 0.5) { const e = EASES.in(u / 0.5); return { op: ramp(u, 0, 0.15), scale: 3.2 - 2.2 * e, blur: 10 * (1 - e) }; }
+        const d = (u - 0.5) / 0.5, w = Math.sin(d * Math.PI * 2) * (1 - d) * 0.22; // the squash at the landing, wobbling out
+        return { sx: 1 + w, sy: 1 - w };
+      }
+      if (u < 0.3) { const q = Math.sin((u / 0.3) * Math.PI / 2); return { sx: 1 + 0.14 * q, sy: 1 - 0.14 * q }; }
+      const g = EASES.in((u - 0.3) / 0.7);
+      return { scale: 1 + 2.4 * g, op: 1 - ramp(g, 0.3, 1), blur: 14 * g };
+    }
+    case 'zip-left': case 'zip-right': {
+      const s = n.type === 'zip-left' ? -1 : 1;
+      if (comes) { const f = (1 - u) ** 3; return { dx: s * 1.3 * f, sx: 1 + 0.9 * f, sy: 1 - 0.25 * f, smear: 160 * f }; }
+      if (u < 0.25) { const q = Math.sin((u / 0.25) * Math.PI / 2); return { dx: -s * 0.025 * q, sx: 1 - 0.08 * q }; } // a wind-up, then gone
+      const f = ((u - 0.25) / 0.75) ** 2;
+      return { dx: s * 1.3 * f, sx: 1 + 0.9 * Math.min(1, f * 3), sy: 1 - 0.25 * Math.min(1, f * 3), smear: 160 * Math.min(1, f * 3) };
+    }
+    case 'neon': {
+      const on = lerpPts([[0, 0], [0.08, 0], [0.1, 0.85], [0.14, 0.05], [0.3, 0.05], [0.32, 0.95], [0.38, 0.15], [0.46, 0.15], [0.5, 1], [0.56, 0.4], [0.6, 1], [1, 1]], have);
+      return { op: on, neon: on * lerpPts([[0, 1], [0.6, 1], [1, 0]], have) };
+    }
+    case 'swirl': { const e = EASES.inout(have); return { swirl: 1 - e, op: ramp(have, 0, 0.35), scale: Math.max(0.001, 0.35 + 0.65 * e), rot: (comes ? -1 : 1) * 120 * (1 - e) }; }
+    case 'burn': return { burn: comes ? EASES.inout(u) : 1 - EASES.in(u) };
+    case 'ink': return { ink: EASES.inout(have) };
+    case 'shatter': { const s = comes ? 1 - EASES.out(u) : EASES.in(u); return { shatter: s, op: 1 - ramp(s, 0.65, 1) }; }
+    case 'fade': return { op: EASES.inout(have) };
+    case 'pop': { const e = EASES.out(have); return { op: ramp(have, 0, 0.35), scale: Math.max(0.001, e + Math.sin(Math.PI * e) * 0.18) }; }
+    case 'blur': return { op: EASES.out(have), blur: (1 - EASES.out(have)) * 40 };
+    case 'wipe': { const e = EASES.inout(u); return { wipe: n.dir === 'in' ? [0, 1 - e] : [e, 0] }; }
+    case 'smoke': return { op: n.dir === 'in' ? ramp(u, 0.38, 0.58) : 1 - ramp(u, 0.22, 0.38) };
+    case 'beam': { // the column comes up, then the figure flickers (as the beam effect always did) and glows
+      const s = ramp(u, 0.15, 0.85);
+      return n.dir === 'out'
+        ? { op: lerpPts([[0, 1], [0.3, 1], [0.5, 0.45], [0.58, 0.85], [0.72, 0.25], [0.8, 0.55], [1, 0]], s), glow: lerpPts([[0, 0], [0.3, 1], [1, 1]], s) }
+        : { op: lerpPts([[0, 0], [0.25, 0.5], [0.35, 0.2], [0.5, 0.75], [0.6, 0.45], [0.75, 1], [1, 1]], s), glow: lerpPts([[0, 1], [0.75, 1], [1, 0]], s) };
+    }
+  }
+  return null;
+}
+/** The clip-path of a transition's wipe or iris, for a box whose drawn part is the fractions f = { x0, x1, y0, y1 } of it (art: all of it), w × h px. */
+export function transClip(tr, f = { x0: 0, x1: 1, y0: 0, y1: 1 }, w = 1, h = 1) {
+  if (tr.iris !== undefined) {
+    const cx = (f.x0 + f.x1) / 2 * w, cy = (f.y0 + f.y1) / 2 * h, r = tr.iris * 0.52 * Math.hypot((f.x1 - f.x0) * w, (f.y1 - f.y0) * h);
+    return `circle(${r.toFixed(2)}px at ${cx.toFixed(2)}px ${cy.toFixed(2)}px)`;
+  }
+  if (!tr.wipe) return '';
+  const [l = 0, r = 0, t = 0, b = 0] = tr.wipe, fw = f.x1 - f.x0, fh = f.y1 - f.y0, pc = (v) => (v * 100).toFixed(2) + '%';
+  return `inset(${t ? pc(f.y0 + t * fh) : 0} ${r ? pc(1 - f.x1 + r * fw) : 0} ${b ? pc(1 - f.y1 + b * fh) : 0} ${l ? pc(f.x0 + l * fw) : 0})`; // (an edge not wiped isn't cut: hair or a hat may stick out of the figure's box)
+}
+/** A saved transition checked: { type, dur } or nothing. */
+export function cleanTrans(item) {
+  const tr = item.trans;
+  if (!tr || typeof tr !== 'object') { delete item.trans; return; }
+  for (const d of Object.keys(tr)) {
+    const x = tr[d];
+    if (!['in', 'out'].includes(d) || !x || !TRANS_DUR[x.type]) { delete tr[d]; continue; }
+    tr[d] = { type: x.type, dur: roundTo(clampR(Number.isFinite(+x.dur) && +x.dur > 0 ? +x.dur : TRANS_DUR[x.type], [0.1, 10]), 2) };
+  }
+  if (!Object.keys(tr).length) delete item.trans;
+}
+/** A layer's saved effects checked (any layer). */
+export function cleanFx(p) {
+  if (p.fx && typeof p.fx === 'object') { for (const k of Object.keys(p.fx)) if (!XPROPS[k]?.fx) delete p.fx[k]; else p.fx[k] = cleanVal({ kind: 'art', item: p }, k, p.fx[k]); if (!Object.keys(p.fx).length) delete p.fx; } else delete p.fx;
+  if (p.blend && !BLENDS.some(([b]) => b === p.blend)) delete p.blend;
+  cleanTrans(p);
+}
+export const hex2 = (c) => { c = c.slice(1); if (c.length <= 4) c = [...c].map((x) => x + x).join(''); return [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16) || 0); };
+export const mixColour = (a, b, e) => { const A = hex2(a), B = hex2(b); return '#' + A.map((x, i) => Math.round(x + (B[i] - x) * e).toString(16).padStart(2, '0')).join(''); };
+export const keyVal = (prop, k) => (prop === 'pos' ? { x: k.x, y: k.y } : k.v);
+/** A drawn line's points part of the way (e, 0 to 1) from one shape to another. A missing handle is its point; shapes with a different number of
+ *  points don't morph: the first holds until the second. */
+export function morphPts(A, B, e) {
+  if (isNested(A) || isNested(B)) return isNested(A) && isNested(B) && A.length === B.length ? A.map((a, i) => morphPts(a, B[i], e)) : e < 1 ? A : B; // (a group: each sub-path)
+  if (!Array.isArray(B) || B.length !== A.length) return e < 1 ? A : B;
+  const L = (a, b) => a + (b - a) * e;
+  return A.map((p, i) => {
+    const q = B[i], o = { x: L(p.x, q.x), y: L(p.y, q.y) };
+    if (p.ix !== undefined || q.ix !== undefined) { o.ix = L(p.ix ?? p.x, q.ix ?? q.x); o.iy = L(p.iy ?? p.y, q.iy ?? q.y); }
+    if (p.ox !== undefined || q.ox !== undefined) { o.ox = L(p.ox ?? p.x, q.ox ?? q.x); o.oy = L(p.oy ?? p.y, q.oy ?? q.y); }
+    if (e < 0.5 ? p.s : q.s) o.s = 1;
+    return o;
+  });
+}
+/** A Path value checked and copied: a line's points, or a group's list of sub-paths. */
+export function cleanShape(v) { return isNested(v) ? v.map(cleanPts) : cleanPts(v); }
+/** Points checked and copied (each key has a list of its own). */
+export function cleanPts(arr) {
+  const num = (v) => Number.isFinite(+v) && Math.abs(+v) < 1e4, R = (v) => +(+v).toFixed(5);
+  return (Array.isArray(arr) ? arr : []).filter((q) => q && num(q.x) && num(q.y)).slice(0, 2000).map((q) => {
+    const o = { x: R(q.x), y: R(q.y) };
+    if (num(q.ix) && num(q.iy)) { o.ix = R(q.ix); o.iy = R(q.iy); }
+    if (num(q.ox) && num(q.oy)) { o.ox = R(q.ox); o.oy = R(q.oy); }
+    if (q.s && (o.ix !== undefined || o.ox !== undefined)) o.s = 1;
+    return o;
+  });
+}
+/** The keyed value at time t, or null with no keys. */
+export function sampleKeys(prop, keys, t) {
+  if (!keys?.length) return null;
+  const n = keys.length;
+  if (t >= keys[n - 1].t) return keyVal(prop, keys[n - 1]);
+  if (t <= keys[0].t) return keyVal(prop, keys[0]);
+  const i = keys.findIndex((k) => k.t > t) - 1, a = keys[i], b = keys[i + 1];
+  const e = (EASES[a.ease] || EASES.inout)((t - a.t) / (b.t - a.t));
+  if (typeof a.v === 'string') return mixColour(a.v, typeof b.v === 'string' ? b.v : a.v, e);
+  if (Array.isArray(a.v)) return morphPts(a.v, b.v, e);
+  return prop === 'pos' ? { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e } : a.v + (b.v - a.v) * e;
+}
+/** Does this layer change over time by itself (keys, a transition)? */
+export const moves = (item) => hasAnim(item) || !!item?.trans;
+export const limitsOf = (L, prop) => (prop === 'scale' ? (L.kind === 'art' ? [0.02, 3] : [0.2, 3]) : LIMITS[prop]);
+export const clampR = (v, [lo, hi]) => Math.max(lo, Math.min(hi, v));
+export const DP = { x: 4, y: 4, v: 4 };
+export const roundTo = (v, dp) => +v.toFixed(dp);
+/** A value in range, and rounded to what is worth saving. */
+export function cleanVal(L, prop, v) {
+  const d = XPROPS[prop];
+  if (d?.type === 'pts') return cleanShape(v);
+  if (d) return d.type === 'color' ? colour(v, d.dflt) : roundTo(clampR(Number.isFinite(+v) ? +v : d.dflt, d.lim), 2);
+  if (prop === 'pos') return { x: roundTo(clampR(v.x, LIMITS.x), 4), y: roundTo(clampR(v.y, LIMITS.y), 4) };
+  if (prop === 'scale') return cleanScale(v, limitsOf(L, prop));
+  return roundTo(clampR(v, limitsOf(L, prop)), prop === 'rot' || prop === 'opacity' ? 2 : 4);
+}
+/** A saved anim object checked and tidied (on load and import): no junk, in range, sorted by time, one key to a moment. Returns the item. */
+export function cleanAnim(item, kind) {
+  const anim = item.anim;
+  if (!anim || typeof anim !== 'object') { delete item.anim; return item; }
+  const lim = (p) => (p === 'scale' ? (kind === 'art' ? [0.02, 3] : [0.2, 3]) : LIMITS[p]);
+  for (const prop of Object.keys(anim)) {
+    if (!(PROPS.includes(prop) || (XPROPS[prop] && (kind === 'art' || XPROPS[prop].fx || XPROPS[prop].dim))) || !Array.isArray(anim[prop])) { delete anim[prop]; continue; }
+    const d = XPROPS[prop];
+    const byT = new Map();
+    for (const k of anim[prop]) {
+      const t = k?.t;
+      if (!Number.isFinite(t) || t < 0 || t > 36000) continue;
+      const ease = EASES[k.ease] ? k.ease : 'inout', T = roundTo(t, 3);
+      if (d?.type === 'color') { if (colour(k.v)) byT.set(T, { t: T, v: k.v, ease }); }
+      else if (d?.type === 'pts') { const v = cleanShape(k.v); if (ptCount(v) >= 2) byT.set(T, { t: T, v, ease }); }
+      else if (d) { if (Number.isFinite(k.v)) byT.set(T, { t: T, v: roundTo(clampR(k.v, d.lim), 2), ease }); }
+      else if (prop === 'pos') { if (Number.isFinite(k.x) && Number.isFinite(k.y)) byT.set(T, { t: T, x: roundTo(clampR(k.x, LIMITS.x), 4), y: roundTo(clampR(k.y, LIMITS.y), 4), ease }); }
+      else if (Number.isFinite(k.v)) byT.set(T, { t: T, v: prop === 'scale' ? cleanScale(k.v, lim(prop)) : roundTo(clampR(k.v, lim(prop)), 4), ease });
+    }
+    const list = [...byT.values()].sort((a, b) => a.t - b.t);
+    if (list.length) anim[prop] = list; else delete anim[prop];
+  }
+  if (!Object.keys(anim).length) delete item.anim;
+  return item;
+}
+/** A scene's click stops, checked and in time order: [{ id, t (seconds), key ('' for a click or → / Space / Enter / PageDown, or one key) }]. */
+export function cleanStops(sc) {
+  const list = (Array.isArray(sc.stops) ? sc.stops : []).filter((x) => x && Number.isFinite(+x.t) && +x.t >= 0)
+    .map((x) => ({ id: typeof x.id === 'string' && x.id ? x.id : uid(), t: Math.round(+x.t * 10) / 10, // (not r1: this runs while the page loads, before it is set up)
+      ...(typeof x.key === 'string' && x.key.length === 1 ? { key: x.key.toLowerCase() } : {}) }))
+    .sort((a, b) => a.t - b.t).filter((x, i, all) => !i || x.t > all[i - 1].t); // (one stop at a time)
+  if (list.length) sc.stops = list; else delete sc.stops;
+  return list;
+}
+export const sceneStops = (sc) => (Array.isArray(sc.stops) ? sc.stops : []);
+/** All the saved layers of a composition, checked. */
+export function cleanComposition(c) {
+  for (const s of c.scenes) {
+    cleanSceneTrans(s);
+    cleanStops(s);
+    cleanEvents(s);
+    cleanLookTimes(s);
+    cleanLookAnim(s);
+    for (const l of s.lanes || []) { if (l.off !== true) delete l.off; cleanAnim(l, 'puppet'); cleanFx(l); if (l.scaleY !== undefined && !Number.isFinite(+l.scaleY)) delete l.scaleY; if (!Number.isFinite(l.rot)) delete l.rot; if (!(l.opacity >= 0 && l.opacity < 100)) delete l.opacity; cleanAnchor(l); }
+    for (const p of s.art || []) {
+      if (p.off !== true) delete p.off;
+      cleanAnim(p, 'art'); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity; cleanAnchor(p);
+      cleanFx(p);
+      if (p.type === 'path') cleanPath(p);
+      if (p.type === 'vector') cleanVector(p);
+      if (p.type === 'chart') { // (the data as the editor expects it)
+        p.labels = (Array.isArray(p.labels) ? p.labels : []).slice(0, 40).map((l) => String(l ?? '').slice(0, 60));
+        p.series = (Array.isArray(p.series) ? p.series : []).filter((x) => x && typeof x === 'object').slice(0, 10).map((x) => ({ ...x, name: String(x.name ?? '').slice(0, 60), values: p.labels.map((_, j) => (Number.isFinite(+x.values?.[j]) ? +x.values[j] : 0)) }));
+        if (!p.series.length) p.series = [{ name: 'Series 1', values: p.labels.map(() => 0) }];
+      }
+    }
+  }
+}
+
+// ============================================ the stage and its puppets ============================================
+/** A saved scene transition checked. */
+export function cleanSceneTrans(sc) {
+  const x = sc.transition;
+  if (!x || !SCENE_TRANS_DUR[x.type]) { delete sc.transition; return; }
+  sc.transition = { type: x.type, dur: roundTo(clampR(+x.dur > 0 ? +x.dur : SCENE_TRANS_DUR[x.type], [0.1, 10]), 2), ...(transHasDir(x.type) ? { dir: SCENE_DIRS.some(([d]) => d === x.dir) ? x.dir : 'right' } : {}) };
+}
+
+// ---- shapes made from a vector layer (an SVG drawing): one layer, many shapes, like an After Effects shape layer made from an Illustrator file ----
+export function ptCount(v) { return Array.isArray(v?.[0]) ? v.reduce((n, a) => n + a.length, 0) : v?.length || 0; }
+export function isNested(v) { return Array.isArray(v?.[0]); } // (function declarations: shows are checked as the page loads, before this point)
+/** A group's shapes kept sensible (on load and import). */
+export function cleanVector(p) {
+  p.pts = (Array.isArray(p.pts) ? p.pts : []).slice(0, 5000).map(cleanPts);
+  p.cl = p.pts.map((_, i) => !!p.cl?.[i]);
+  const n = p.pts.length, num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
+  p.items = (Array.isArray(p.items) ? p.items : []).filter((it) => it && typeof it === 'object').slice(0, 5000).map((it) => {
+    const o = { subs: (Array.isArray(it.subs) ? it.subs : []).filter((i) => Number.isInteger(i) && i >= 0 && i < n) };
+    if (colour(it.fill)) o.fill = it.fill;
+    if (colour(it.stroke)) o.stroke = it.stroke;
+    o.sw = num(it.sw, 0, 100, 0);
+    if (it.fo !== undefined) o.fo = num(it.fo, 0, 1, 1);
+    if (it.so !== undefined) o.so = num(it.so, 0, 1, 1);
+    if (it.rule === 'evenodd') o.rule = 'evenodd';
+    if (['butt', 'round', 'square'].includes(it.cap)) o.cap = it.cap;
+    if (['miter', 'round', 'bevel'].includes(it.join)) o.join = it.join;
+    if (Array.isArray(it.dash) && it.dash.length && it.dash.every((v) => Number.isFinite(+v) && +v >= 0)) o.dash = it.dash.slice(0, 8).map((v) => Math.min(200, +v));
+    return o;
+  }).filter((it) => it.subs.length);
+  if (!(p.aspect > 0)) p.aspect = 0.5;
+}
+/** A drawn line's points kept sensible (on load and import). */
+export function cleanPath(p) {
+  p.pts = cleanPts(p.pts);
+  if (!(p.aspect > 0)) p.aspect = 0.5;
+  if (!Array.isArray(p.dash) || !p.dash.every((v) => Number.isFinite(+v) && +v >= 0)) delete p.dash; else p.dash = p.dash.slice(0, 8).map((v) => Math.min(200, +v));
+  if (p.closed !== true) delete p.closed;
+}

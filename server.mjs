@@ -592,7 +592,7 @@ if (process.env.LIVE_RELOAD !== '0') {
       }, 120));
     };
     fs.watch(ROOT, onChange(''));
-    fs.watch(path.join(ROOT, 'shared'), onChange('shared')); // shared/catalog.mjs: the page imports it too
+    for (const dir of ['shared', 'editor']) fs.watch(path.join(ROOT, dir), onChange(dir)); // modules the page imports
     if (fs.existsSync(path.join(ROOT, 'puppets'))) fs.watch(path.join(ROOT, 'puppets'), { recursive: true }, (evt, base) => { if (Date.now() > puppetsQuiet) onChange('puppets')(evt, base); }); // puppet drawings (not while one is being installed: the page loads it itself)
   } catch (e) { console.warn('[live] file watching unavailable:', e.message); }
   setInterval(() => { for (const c of liveClients) c.write(': ping\n\n'); }, 25000).unref();

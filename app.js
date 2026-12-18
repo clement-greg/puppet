@@ -14,15 +14,26 @@ import { chartSvg, newChart, CHART_TYPES, PALETTE } from './charts.js';
 import {
   BLENDS, DIR_TRANSITIONS, EASES, EVENT_TAGS, FONTS, LIMITS, SCENE_DIRS, SCENE_TRANS, SCENE_TRANS_DUR, SHAPES, SPROPS, STAGE_EVENTS, STAGE_SPOTS, TRANSITIONS, TRANS_DUR, XPROPS, onType,
 } from './shared/catalog.mjs';
+import {
+  colour, esc, seeded, uid, wait,
+} from './editor/util.mjs';
+import {
+  HUES, NAMES, STAGE_MOVES, clipComposition, clipHash, clipSecs, clipsFromScripts, lanesFromText, migrateScenes, newScene, slugName, voiceFrom, wordCount,
+} from './editor/composition.mjs';
+import {
+  EASE_LABEL, FX_GROUPS, FX_GROUP_HELP, GLIDE, LOOK_FADE, PROPS, PROP_LABEL, SCENE_TRANS_HELP, SCENE_TRANS_ICON, TRANS_GROUPS, TRANS_HELP, anchorOf, basicProps, clampR, cleanAnchor, cleanAnim, cleanComposition, cleanLookAnim, cleanLookTimes, cleanSceneTrans, cleanStops, cleanTrans, cleanVal, cleanVector, eventLook, eventsAt, eventsEnd, fxOn, fxProps, hasAnim, hasLookAnim, hasLookTimes, hex2, isAnimated, isNested, jumpy, keyVal, keysOf, liveEvents, lookAnimEnd, lookFxAt, lookKeys, lookLevel, lookSpan, lookTimesEnd, moves, newStageEvent, ptCount, ramp, roundTo, rowProps, sampleKeys, scaleSplit, sceneEvents, sceneStops, sceneTrans, transClip, transEnd, transHasDir, transLook,
+} from './editor/animation.mjs';
+import {
+  CAPS, DASHES, ENDS, FONT_FALLBACK, JOINS, boxOf, coverWidth, dashKind, fromSubs, growsIn, madeKind, madeLabel, pathD, pathPoly, pathSegs, pathSvg, shapeSvg, subsOf, vectorSvg,
+} from './editor/draw.mjs';
+import {
+  ART_MIME, HABITS, applyHabits, elementSubs, habitOn, unOutline,
+} from './editor/svg-paths.mjs';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ---- stage geometry and the action catalog ------------------------------------------------------------------
-const STAGE_MOVES = { move: 'walk', walk: 'walk', glide: 'walk', poof: 'poof', fade: 'fade', teleport: 'beam', beam: 'beam', transport: 'beam', jumpto: 'instant', instant: 'instant' };
 const SPOT_ARROWS = { topLeft: '↖', topCenter: '↑', topRight: '↗', left: '←', center: '●', right: '→', bottomLeft: '↙', bottomCenter: '↓', bottomRight: '↘' };
 let soundFiles = [];   // [{ name, file, url }] from the server
 let comp = null;       // the composition being edited
@@ -261,213 +272,11 @@ const settings = { ...(store.get('settings') || {}) };
 function remember(key, value) { settings[key] = value; store.patch('settings', { [key]: value }); }
 
 // ---- compositions -----------------------------------------------------------------------------------------------
-const HUES = [0, 200, 110, 285, 45, 330, 160];
-const NAMES = ['Edgar', 'Edna', 'Otto', 'Mabel', 'Ezra', 'Elsie', 'Felix'];
-const slugName = (s) => String(s || '').trim().replace(/\s+/g, '-').replace(/[^\w.-]/g, '').slice(0, 24);
-const voiceFrom = (o = {}) => ({ engine: 'elevenlabs', elevenVoice: o.elevenVoice || '', model: o.model || '', rate: +o.rate || 1 });
 const newPuppet = (name, hue = 0, home = { spot: 'center', scale: 1, hidden: false }, voice = voiceFrom(settings), kind = 'edgar') => ({ id: uid(), name, kind, hue, voice, home });
-// A scene is one lane per puppet. Every lane starts when the scene starts, so puppets can talk and act at once;
-// [after Name] in a lane waits until that puppet finishes what it is doing (to take turns).
-// A puppet is in a scene when the scene has a lane for it. lane.in / lane.out (and art.in / art.out) are seconds from the
-// scene's start (in defaults to 0, out to the end of the scene); scene.duration is the run time, absent = Auto (it lasts
-// until its scripts finish). tl: 1 marks a scene that has been through the timeline migration.
-const newScene = (name, text = '', who = null) => { const sc = { id: uid(), name, lanes: [{ id: uid(), who, text }], trigger: { type: 'click', delay: 2 }, tl: 1 }; clipsFromScripts(sc, []); return sc; };
-/** Old scenes were one text where [as Name] handed the lines to a puppet: make lanes that take turns the same way. */
-function lanesFromText(text, cast) {
-  text = String(text || '');
-  const byName = (n) => cast.find((c) => c.name.toLowerCase() === String(n).toLowerCase());
-  const segs = [];
-  let who = cast[0]?.id ?? null, last = 0;
-  const push = (t) => { if (!t.trim()) return; const prev = segs[segs.length - 1]; if (prev && prev.who === who) prev.text += t; else segs.push({ who, text: t }); };
-  for (const m of text.matchAll(/\[as[ :]+([\w.-]+)\s*\]\s*/gi)) {
-    push(text.slice(last, m.index));
-    const c = byName(m[1]);
-    if (c) who = c.id;
-    last = m.index + m[0].length;
-  }
-  push(text.slice(last));
-  if (!segs.length) return [{ id: uid(), who: cast[0]?.id ?? null, text: '' }];
-  const lanes = [];
-  segs.forEach((sg, i) => {
-    let lane = lanes.find((l) => l.who === sg.who);
-    if (!lane) lanes.push((lane = { id: uid(), who: sg.who, text: '' }));
-    const prev = segs[i - 1];
-    const wait = prev ? `[after ${cast.find((c) => c.id === prev.who)?.name}] ` : '';
-    lane.text += (lane.text && !/\s$/.test(lane.text) ? ' ' : '') + wait + sg.text.trim();
-  });
-  return lanes;
-}
-function migrateScenes(c) {
-  for (const s of c.scenes) {
-    if (!Array.isArray(s.lanes)) { s.lanes = lanesFromText(s.text, c.cast); delete s.text; }
-    for (const l of s.lanes) { l.id ||= uid(); if (!Array.isArray(l.clips)) l.text = String(l.text || ''); if (!c.cast.some((x) => x.id === l.who)) l.who = c.cast.find((x) => !s.lanes.some((o) => o.who === x.id))?.id ?? null; }
-    if (!s.tl) { // before the timeline every puppet was in every scene: give each one a (maybe empty) lane, so old shows look the same
-      s.tl = 1;
-      s.lanes = s.lanes.filter((l) => l.who || String(l.text || '').trim() || l.clips?.length);
-      for (const x of c.cast) if (!s.lanes.some((l) => l.who === x.id)) s.lanes.push({ id: uid(), who: x.id, text: '' });
-    }
-  }
-}
 
 // ---- clips: what a puppet says and does, placed on the timeline ---------------------------------------------------------
-// lane.clips = [{ id, kind: 'say' | 'act', t, text, voice?, len?, lenH? }], t in seconds from the scene's start. voice: an ElevenLabs voice id for
-// this line only (else the puppet's own voice). A dialog clip ('say') is a line: words, with
-// [actions] in it if you like; an action clip ('act') is actions only, like [wave + kick] [shrug]. While its puppet is in the scene (from its in to
-// its out) each clip starts at its time: a line cuts off the line before it if that is still talking, and actions play alongside the lines.
-// len / lenH: how long it took the last time it played all the way through, and a hash of the text it had then (so an edit makes it an estimate again).
-// Scenes from before clips had one script per puppet (lane.text) that ran from its in, with [after Name] to take turns: clipsFromScripts turns each
-// sentence into a clip, at the time it would have been spoken.
-// (These are function declarations: they run while the compositions load, before the rest of the file.)
-function textHash(str) { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0; return h; }
-function wordCount(text) { return String(text).replace(/\[[^\]]*(?:\]|$)/g, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length; }
-function pauseSecs(text) { let n = 0; for (const m of String(text).matchAll(/\[pause(?:[ :]+([\d.]+))?\s*\]/gi)) n += Math.min(10, parseFloat(m[1]) || 0.5); return n; }
-/** How long an action takes, about: a gesture its length, a walk a second or so, the rest a moment. */
-function actPartSecs(name) {
-  const n = String(name).toLowerCase(), G = EdgarPuppet.GESTURES, k = Object.keys(G).find((x) => x.toLowerCase() === n);
-  if (k) return (G[k].dur || 1000) / 1000;
-  if (STAGE_MOVES[n]) return STAGE_MOVES[n] === 'instant' ? 0.1 : 1.2;
-  return 0.2;
-}
-/** About how long a clip takes: a line ~0.38 s a word plus its pauses; actions one after another (a group, its longest). */
-function clipEstimate(c) {
-  if (c.kind !== 'act') return Math.max(0.4, pauseSecs(c.text) + wordCount(c.text) * 0.38);
-  let n = pauseSecs(c.text);
-  for (const m of String(c.text).matchAll(/\[([^\]]*)\]/g)) {
-    const parts = m[1].split('+').map((x) => x.trim().split(/[ :]+/)[0]).filter(Boolean);
-    if (parts.length && parts[0].toLowerCase() !== 'pause') n += Math.max(...parts.map(actPartSecs));
-  }
-  return Math.max(0.4, n);
-}
-/** [seconds the clip runs, is that an estimate?]: measured the last time it played, or guessed. */
-/** What a clip's measured length depends on: its text, and its own voice if it has one (another voice speaks at another pace). */
-function clipHash(c) { return textHash(c.voice ? c.text + '\u0001' + c.voice : c.text); }
-function clipSecs(c) { return c.len > 0 && c.lenH === clipHash(c) ? [c.len, false] : [clipEstimate(c), true]; }
-/** A script cut into sentences; actions between two sentences go with the one after (or, at the end, make a piece of their own). */
-function sentencesOf(text) {
-  const out = [];
-  for (const piece of String(text).split(/(?<=[.!?…]+["'”’)]*)\s+/)) {
-    const p = piece.trim();
-    if (!p) continue;
-    const last = out.length - 1;
-    if (last >= 0 && !wordCount(out[last])) out[last] += ' ' + p; else out.push(p);
-  }
-  return out;
-}
-/** Give the lanes that still have a script (lane.text) clips: one per sentence (a piece with no words: actions), each at the time it would have
- *  started when the lanes ran from their ins and took turns with [after Name] (from the words, or scaled to the length last measured). */
-function clipsFromScripts(sc, cast) {
-  const todo = (sc.lanes || []).filter((l) => !Array.isArray(l.clips));
-  if (!todo.length) return;
-  const byName = (n) => cast.find((c) => c.name.toLowerCase() === String(n).toLowerCase());
-  const st = todo.map((l) => {
-    const text = String(l.text || '');
-    const parts = splitAfter(text).map((p) => (p.after ? p : { items: sentencesOf(p.text).map((x) => ({ kind: wordCount(x) ? 'say' : 'act', text: x })) }));
-    const total = parts.flatMap((p) => p.items || []).reduce((a, it) => a + clipEstimate(it), 0);
-    const ratio = l.len > 0 && l.lenH === textHash(text) && total > 0 ? Math.min(2, Math.max(0.5, l.len / total)) : 1;
-    return { l, parts, i: 0, t: Math.max(0, +l.in || 0), ratio, wait: null, done: false, clips: [] };
-  });
-  const reached = (s) => { for (const o of st) if (o.wait === s.l.who) { o.wait = null; o.t = Math.max(o.t, s.t); } }; // s stopped: whoever waits for it goes on
-  for (let guard = 0; guard < 100000; guard++) {
-    const live = st.filter((x) => !x.done && x.wait == null);
-    if (!live.length) { // all waiting for each other: they go on together
-      const stuck = st.filter((x) => x.wait != null);
-      if (!stuck.length) break;
-      const t = Math.max(...stuck.map((x) => x.t));
-      for (const x of stuck) { x.wait = null; x.t = t; }
-      continue;
-    }
-    const s = live.reduce((a, b) => (b.t < a.t ? b : a)); // the earliest goes next
-    const p = s.parts[s.i++];
-    if (!p) { s.done = true; reached(s); continue; }
-    if (p.after) {
-      reached(s);
-      const c = byName(p.after), o = c && c.id !== s.l.who && st.find((x) => x.l.who === c.id);
-      if (o && !o.done) s.wait = o.l.who;
-      continue;
-    }
-    for (const it of p.items) { s.clips.push({ id: uid(), kind: it.kind, t: Math.round(s.t * 10) / 10, text: it.text }); s.t += clipEstimate(it) * s.ratio; }
-  }
-  for (const s of st) { s.l.clips = s.clips; delete s.l.text; delete s.l.len; delete s.l.lenH; }
-}
-/** A lane's clips, checked: junk dropped, sorted by time. */
-function cleanClips(l) {
-  l.clips = (Array.isArray(l.clips) ? l.clips : []).filter((c) => c && typeof c === 'object' && Number.isFinite(+c.t) && typeof c.text === 'string');
-  for (const c of l.clips) {
-    c.id ||= uid(); c.t = Math.max(0, Math.round(+c.t * 1000) / 1000); if (c.kind !== 'act') c.kind = 'say';
-    if (!(c.len > 0)) { delete c.len; delete c.lenH; }
-  }
-  l.clips.sort((a, b) => a.t - b.t);
-}
-/** Turn a composition's scripts into clips: after its backgrounds are converted (that reads [bg …] in the scripts), so an old show waits for that. */
-function clipComposition(c) {
-  const bg = c.scenes.some((s) => s.background || (s.lanes || []).some((l) => /\[\s*(?:bg|background)\b/i.test(l.text || '')));
-  if (!c.bgMigrated && bg) return;
-  for (const s of c.scenes) { clipsFromScripts(s, c.cast); for (const l of s.lanes || []) cleanClips(l); }
-}
 
 // ---- properties and keyframes -------------------------------------------------------------------------------------------
-// A layer (a puppet's lane or a piece of art) has four properties: position (its middle, as fractions of the stage), scale, rotation (degrees)
-// and opacity (percent). Each is its static value (the fields the layer always had: art x, y, w, rot; lane x, y, spot, scale; and the new rot and
-// opacity, absent = upright / 100) until it has keyframes: item.anim[prop] = [{ t, x, y | v, ease }] sorted by t (seconds from the scene's start).
-// Before the first key it holds the first value, after the last it holds the last, between two it eases from the key the segment starts at.
-// valueAt is the one place this is worked out: playback, scrubbing, the handles and every readout ask it.
-const PROPS = ['pos', 'scale', 'rot', 'opacity'];
-const GLIDE = 0.6; // seconds: art that is in the scene before glides to where the next scene starts it (the .6s of the CSS transition)
-const PROP_LABEL = { pos: 'Position', scale: 'Scale', rot: 'Rotation', opacity: 'Opacity' };
-const EASE_LABEL = { linear: 'Linear', in: 'Ease in', out: 'Ease out', inout: 'Ease in-out', hold: 'Hold' };
-// Art has more properties, keyframed the same way: how a text or a shape looks (its own fields), and effects (item.fx, any piece of art;
-// an effect is on while it has a value there or keys). A colour's key has v: '#rrggbb', and colours fade through RGB.
-// Lengths in px are on a 1000 px wide stage, so an effect looks the same at any size of the stage.
-const colour = (v, dflt = '') => (/^#[0-9a-f]{3,8}$/i.test(v || '') ? v : dflt);
-const FX_GROUPS = [['shadow', 'Drop shadow'], ['glow', 'Glow'], ['blur', 'Blur'], ['brightness', 'Brightness'], ['contrast', 'Contrast'], ['saturate', 'Saturation'], ['hue', 'Hue shift'], ['grayscale', 'Greyscale'], ['sepia', 'Sepia'], ['invert', 'Invert'], ['boil', 'Boiling line'], ['sticker', 'Sticker outline'], ['spot', 'Spotlight'],
-  ['texture', 'Felt / paper texture'], ['silhouette', 'Silhouette'], ['ripple', 'Ripple / heat haze'], ['rim', 'Rim light'], ['toon', 'Toon'], ['duo', 'Duotone'],
-  ['bevel', 'Emboss / bevel'], ['pixel', 'Pixelate'], ['halftone', 'Halftone dots'], ['holo', 'Hologram'], ['mblur', 'Motion blur'], ['shock', 'Shockwave'],
-  ['rgb', 'RGB split'], ['overlay', 'Colour overlay'], ['reflect', 'Reflection'], ['long', 'Long shadow'], ['echo', 'Echo trail'], ['jitter', 'Jitter'], ['sketch', 'Ink sketch']];
-/** What each effect does, in a line (the effect explorer shows it). */
-const FX_GROUP_HELP = {
-  shadow: 'A shadow under it, as if it stood in front of the stage', glow: 'A soft halo of light round its edge', blur: 'Out of focus',
-  brightness: 'Lighter or darker', contrast: 'Flatter or punchier', saturate: 'Greyer or more vivid colours', hue: 'Every colour turned round the colour wheel',
-  grayscale: 'Black and white', sepia: 'An old-photo brown tint', invert: 'A photo negative',
-  boil: 'Lines that wobble as if traced again every frame: a hand-drawn look', sticker: 'A solid outline round the whole shape, like a die-cut sticker',
-  spot: 'A pool of light, with the rest dimmed: best on art behind the action', texture: 'A paper or felt grain pressed into the colours: a handmade look',
-  silhouette: 'Filled in with one colour: shadow puppets, mystery reveals, backlit entrances', ripple: 'A flowing waver: heat haze, underwater, a dream',
-  rim: 'A bright edge on one side, as if lit from behind', toon: 'Colours cut into a few flat steps: a poster or cartoon look',
-  duo: 'The lights and darks swapped for two colours: night, sunset or a flashback', bevel: 'Raised edges lit from one side, like clay or carved wood',
-  pixel: 'Big square pixels: a retro game, or something censored', halftone: 'Printed dots, like a newspaper or an old comic',
-  holo: 'A flickering, scanlined projection', mblur: 'Smeared along a line, as if moving fast', shock: 'A ring of bent space spreading out: an impact, a blast, a spell',
-  rgb: 'Red and blue pulled apart, like a cheap lens or a glitching screen', overlay: 'Tinted with a colour or a gradient, keeping its shading',
-  reflect: 'A fading mirror image underneath: a shiny floor, ice or water', long: 'A solid shadow stretched out to one side: flat design, or a low sun',
-  echo: 'Ghost copies trailing behind: speed, a dash, a dream', jitter: 'A nervous shiver: cold, fear, rage, or a rattling machine',
-  sketch: 'Inked edges on paper, like a pencil-and-ink drawing',
-};
-const fxProps = (g) => Object.keys(XPROPS).filter((k) => XPROPS[k].fx === g);
-const keysOf = (item, prop) => item?.anim?.[prop] || [];
-const isAnimated = (item, prop) => keysOf(item, prop).length > 0;
-const hasAnim = (item) => Object.keys(item?.anim || {}).some((p) => isAnimated(item, p));
-/** Is this effect on (it has a value, or keys)? */
-const fxOn = (item, g) => fxProps(g).some((k) => item?.fx?.[k] !== undefined || isAnimated(item, k));
-/** The properties a layer has: the four, then (art) how a text or a shape looks, then the effects that are on (any layer, puppets too). */
-const propsFor = (L) => [...basicProps(L), ...Object.keys(XPROPS).filter((k) => { const d = XPROPS[k]; return d.dim ? false : d.on ? L.kind === 'art' && onType(d, L.art.type) && (!d.d3 || !!L.art.d3) : fxOn(L.item, d.fx); })];
-/**
- * A layer's anchor point (item.anchor = { x, y }, fractions of its box: 0, 0 the top left, 1, 1 the bottom right; absent, the middle). Like an
- * anchor point in a motion-graphics program: the layer's position is where its anchor sits on the stage, and it turns, scales and flips about it.
- * It may lie outside the box (-1 to 2), so a layer can swing round a point beside it. Not keyframed.
- */
-const ANCHOR_LIM = [-1, 2];
-const anchorOf = (item) => ({ x: Number.isFinite(item?.anchor?.x) ? item.anchor.x : 0.5, y: Number.isFinite(item?.anchor?.y) ? item.anchor.y : 0.5 });
-/** Keep a layer's anchor in range and rounded; the middle is no anchor at all. */
-function cleanAnchor(item) {
-  const a = item?.anchor;
-  if (!a || typeof a !== 'object' || !Number.isFinite(+a.x) || !Number.isFinite(+a.y)) { if (item) delete item.anchor; return; }
-  const R = (v) => +Math.max(ANCHOR_LIM[0], Math.min(ANCHOR_LIM[1], +v)).toFixed(4), x = R(a.x), y = R(a.y);
-  if (x === 0.5 && y === 0.5) delete item.anchor; else item.anchor = { x, y };
-}
-/** Is a layer's scale split into X and Y (Scale Y has a value or keys)? Linked, Y is the same as X. */
-const scaleSplit = (item) => item?.scaleY !== undefined || isAnimated(item, 'scaleY');
-/** The four properties, with Scale Y after Scale when the two are split. */
-const basicProps = (L) => (scaleSplit(L.item) ? ['pos', 'scale', 'scaleY', 'rot', 'opacity'] : PROPS);
-/** Its rows in the timeline, unfolded: the four (and Scale Y), and any other property that has keys. */
-const rowProps = (L) => propsFor(L).filter((k) => basicProps(L).includes(k) || isAnimated(L.item, k));
 /**
  * Its scale at time t as X and Y (signed fractions: -1 is flipped at full size). size: the size it is laid out at (positive, its place and, for art,
  * its width); fx, fy: what is left over, drawn as a CSS scale about its middle (1, 1 when it is linked and not flipped).
@@ -478,8 +287,6 @@ function scaleAt(L, t) {
   const size = L.kind === 'art' ? Math.max(Math.abs(x), Math.abs(y), 1e-4) : Math.min(3, Math.max(0.2, Math.abs(x)));
   return { x, y, size, fx: x / size, fy: y / size };
 }
-/** A scale value kept in range with its sign (negative flips). */
-const cleanScale = (v, [lo, hi]) => { v = Number.isFinite(+v) ? +v : 1; return roundTo((v < 0 ? -1 : 1) * clampR(Math.abs(v), [lo, hi]), 4); };
 /** A layer's effects at time t: { prop: value } for each effect setting that is on. */
 function fxAt(L, t) {
   const fx = {};
@@ -487,170 +294,8 @@ function fxAt(L, t) {
   return fx;
 }
 
-// ---- transitions: effects any layer (a puppet or a piece of art) can have as it comes in and as it goes ----
-// item.trans = { in: { type, dur }, out: { type, dur } }. An In transition starts at the layer's In; an Out transition ends at its Out (or at the
-// end of a scene with a set length). Like the properties they are worked out from the scene's clock, so the editor scrubs through them and a
-// scene plays them the same every time. Puff of smoke and Transporter beam also draw on the stage around the layer (see drawTransFx).
-/** The transitions in groups, for the pickers. */
-const TRANS_GROUPS = [['Simple', ['fade', 'pop', 'blur', 'rise', 'zoom']], ['Moves', ['fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing', 'slam', 'zip-left', 'zip-right']],
-  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris', 'ink']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels', 'neon', 'swirl', 'burn', 'shatter']]];
-// ---- scene transitions (like a slide show's): how a scene comes in from the one before it ----
-// sc.transition = { type, dur (seconds), dir (where the new scene comes from: right, left, bottom, top) }. When the show moves on to a scene, a still
-// copy of the stage as it was (stageSnapshot) is laid over or under it, and the two are animated: the old one fades, slides or is wiped away, or the
-// new one slides, wipes or opens in. The new scene's clock starts once its transition has finished. Presenting, the first scene comes in from black.
-const SCENE_TRANS_ICON = { none: '⊘', fade: '◐', black: '●', push: '⇤', wipe: '▧', split: '⇹', reveal: '↤', cover: '↦', shape: '◯', bars: '☰', zoom: '⤢', clock: '◔', page: '❐', whip: '⇶', glitch: '▚', ink: '✺' };
-const SCENE_TRANS_HELP = {
-  none: 'No transition: art that is in both scenes glides to its new place, the rest fades', fade: 'The new scene fades in over the old one',
-  black: 'The old scene fades to black, then the new one fades up', push: 'The new scene pushes the old one off the stage',
-  wipe: 'The new scene is wiped across the old one', split: 'The new scene opens out from the middle', reveal: 'The old scene slides away, uncovering the new one',
-  cover: 'The new scene slides in over the old one', shape: 'The new scene opens in a circle from the middle', bars: 'The old scene breaks up in random bars',
-  zoom: 'The old scene zooms towards you and fades as the new one settles in',
-  clock: 'The new scene sweeps round like the hand of a clock', page: 'The old scene turns over like the page of a book',
-  whip: 'A fast, blurred pan from the old scene to the new one', glitch: 'The old scene breaks up like a bad video signal',
-  ink: 'The new scene spreads over the old one in blots of ink',
-};
-const transHasDir = (type) => DIR_TRANSITIONS.includes(type);
 // ---- stage events: moments that happen to the whole stage, a shake, a flash of lightning, a punch of the camera ----
-// sc.events = [{ id, t (seconds), type, dur, ...its settings }], placed on the scene's timeline (a marker on the ruler); or fired from a line by an
-// [action] of the same name ([shake], [lightning 2]: a number is × its strength). Like the properties they are worked out from the scene's clock
-// (eventLook), so the editor scrubs through them. They move the puppets and art (as a camera would), not the stage looks over them.
-/** A new stage event of a type at t, with its usual settings (times mult for its strength). */
-function newStageEvent(type, t = 0, mult = 1) {
-  const d = STAGE_EVENTS[type], ev = { id: uid(), t: Math.round(Math.max(0, t) * 10) / 10, type, dur: d.dur };
-  for (const [k, p] of Object.entries(d.props)) ev[k] = p.dflt;
-  if (mult !== 1) for (const k of ['strength', 'amount']) if (d.props[k]) ev[k] = Math.min(d.props[k].lim[1], Math.max(d.props[k].lim[0], Math.round(ev[k] * mult)));
-  return ev;
-}
-/** A scene's stage events, checked and in time order. */
-function cleanEvents(sc) {
-  const list = (Array.isArray(sc.events) ? sc.events : []).filter((x) => x && STAGE_EVENTS[x.type] && Number.isFinite(+x.t) && +x.t >= 0).map((x) => {
-    const d = STAGE_EVENTS[x.type], ev = { id: typeof x.id === 'string' && x.id ? x.id : uid(), t: Math.round(+x.t * 10) / 10, type: x.type,
-      dur: Math.round(Math.min(10, Math.max(0.1, +x.dur > 0 ? +x.dur : d.dur)) * 100) / 100 };
-    for (const [k, p] of Object.entries(d.props)) ev[k] = p.type === 'color' ? (/^#[0-9a-f]{6}$/i.test(x[k] || '') ? x[k] : p.dflt) : Number.isFinite(+x[k]) ? Math.min(p.lim[1], Math.max(p.lim[0], +x[k])) : p.dflt;
-    return ev;
-  }).sort((a, b) => a.t - b.t);
-  if (list.length) sc.events = list; else delete sc.events;
-  return list;
-}
-const sceneEvents = (sc) => (Array.isArray(sc?.events) ? sc.events : []);
-/**
- * What the stage events do at a moment: list [{ ev, at (seconds into it) }] → { dx, dy (px on a 1000 px stage), rot (degrees), scale, ox, oy (% of
- * the stage: where it zooms towards), flash: [{ color, a }], bolts: [{ ev, a }] }, or null when none is playing.
- */
-function eventLook(list) {
-  let out = null;
-  for (const { ev, at } of list) {
-    if (!(at >= 0 && at < ev.dur)) continue;
-    out ||= { dx: 0, dy: 0, rot: 0, scale: 1, ox: 50, oy: 50, flash: [], bolts: [] };
-    const u = at / ev.dur, r = seeded(ev.id), p = Array.from({ length: 5 }, () => r() * Math.PI * 2);
-    if (ev.type === 'shake') {
-      const dec = (1 - u) ** 2, w = 2 * Math.PI * ev.speed * at;
-      out.dx += ev.strength * dec * (0.65 * Math.sin(w + p[0]) + 0.35 * Math.sin(w * 1.73 + p[1]));
-      out.dy += ev.strength * dec * (0.65 * Math.sin(w * 1.13 + p[2]) + 0.35 * Math.sin(w * 2.11 + p[3]));
-      out.rot += ev.strength * 0.035 * dec * Math.sin(w * 0.9 + p[4]);
-    } else if (ev.type === 'zoomPunch') {
-      const e = u < 0.18 ? EASES.out(u / 0.18) : 1 - EASES.inout((u - 0.18) / 0.82);
-      out.scale *= 1 + (ev.amount / 100) * e; out.ox = ev.x; out.oy = ev.y;
-    } else if (ev.type === 'flash') {
-      out.flash.push({ color: ev.color, a: (ev.strength / 100) * (at < 0.05 ? at / 0.05 : (1 - u) ** 1.6) });
-    } else if (ev.type === 'lightning') {
-      const a = lerpPts([[0, 0], [0.03, 1], [0.09, 0.12], [0.15, 0.95], [0.21, 0.3], [0.28, 0.8], [0.45, 0.25], [1, 0]], u);
-      out.flash.push({ color: ev.color, a: a * (ev.strength / 100) * 0.85 });
-      if (u < 0.42 && a > 0.45) out.bolts.push({ ev, a });
-    }
-  }
-  return out;
-}
-/** A scene's events playing at time t (and any fired by actions: live, [{ ev, at0 }] against now in seconds). */
-const eventsAt = (sc, t, live = [], now = 0) => [...sceneEvents(sc).map((ev) => ({ ev, at: t - ev.t })), ...live.map((x) => ({ ev: x.ev, at: now - x.at0 }))];
-/** Events fired by [actions] while a scene plays: [{ ev, at0 (performance.now in seconds when it fired) }]. */
-const liveEvents = [];
-/** When a scene's last stage event is over. */
-const eventsEnd = (sc) => Math.max(0, ...sceneEvents(sc).map((ev) => ev.t + ev.dur));
-/** When a stage look is on in a scene: sc.lookTimes[g] = { in?, out?, fadeIn?, fadeOut? } in seconds. With none it is on for the whole scene.
- *  A look that starts after 0 fades in over 1 s, and one that stops fades out over the 1 s before, unless its fades say otherwise. */
-const LOOK_FADE = 1;
-function lookSpan(sc, g) {
-  const o = sc?.lookTimes?.[g] || {}, a = Math.max(0, +o.in || 0), b = +o.out > a ? +o.out : null;
-  return { a, b, fi: Math.max(0, +(o.fadeIn ?? (a > 0 ? LOOK_FADE : 0)) || 0), fo: b == null ? 0 : Math.max(0, +(o.fadeOut ?? LOOK_FADE) || 0) };
-}
-/** How much of stage look g shows in scene sc at time t: 0 (off) to 1. */
-function lookLevel(sc, g, t) {
-  const { a, b, fi, fo } = lookSpan(sc, g);
-  let k = fi > 0 ? Math.min(1, Math.max(0, (t - a) / fi)) : t >= a - 1e-6 ? 1 : 0;
-  if (b != null) k = Math.min(k, fo > 0 ? Math.min(1, Math.max(0, (b - t) / fo)) : t < b ? 1 : 0);
-  return k;
-}
-const hasLookTimes = (sc) => !!sc?.lookTimes && Object.keys(sc.lookTimes).length > 0;
-/** A scene's look times, checked (looks that aren't on are left to the editor and the MCP, which take their times away with them). */
-function cleanLookTimes(sc) {
-  const out = {}, num = (v, hi) => (v != null && Number.isFinite(+v) && +v >= 0 ? Math.round(Math.min(hi, +v) * 10) / 10 : null);
-  for (const [g, o] of Object.entries(sc.lookTimes && typeof sc.lookTimes === 'object' ? sc.lookTimes : {})) {
-    if (!o || typeof o !== 'object' || !/^\w+$/.test(g)) continue;
-    const x = {}, i = num(o.in, 3600), u = num(o.out, 3600), fi = num(o.fadeIn, 30), fo = num(o.fadeOut, 30);
-    if (i > 0) x.in = i;
-    if (u > (x.in || 0)) x.out = u;
-    if (fi != null) x.fadeIn = fi;
-    if (fo != null) x.fadeOut = fo;
-    if (x.in || x.out || x.fadeIn || x.fadeOut != null) out[g] = x;
-  }
-  if (Object.keys(out).length) sc.lookTimes = out; else delete sc.lookTimes;
-}
-/** Stage-look settings with keyframes: sc.lookAnim = { setting: [{ t, v (a number or '#rrggbb'), ease }] }, sorted. A setting with none has its value
- *  in sc.stageFx all through the scene (the value there is also kept for a keyframed one: it is what is left when its stopwatch is turned off). */
-const lookKeys = (sc, k) => sc?.lookAnim?.[k] || [];
-const hasLookAnim = (sc) => !!sc?.lookAnim && Object.keys(sc.lookAnim).length > 0;
-function cleanLookAnim(sc) {
-  const out = {};
-  for (const [k, ks] of Object.entries(sc.lookAnim && typeof sc.lookAnim === 'object' ? sc.lookAnim : {})) {
-    if (!/^\w+$/.test(k) || !Array.isArray(ks)) continue;
-    const byT = new Map();
-    for (const x of ks) {
-      if (!x || !Number.isFinite(+x.t) || +x.t < 0 || +x.t > 36000) continue;
-      const v = typeof x.v === 'string' ? (/^#[0-9a-f]{6}$/i.test(x.v) ? x.v : null) : x.v != null && Number.isFinite(+x.v) ? Math.round(+x.v * 100) / 100 : null;
-      if (v == null) continue;
-      const t = Math.round(+x.t * 1000) / 1000;
-      byT.set(t, { t, v, ease: EASES[x.ease] ? x.ease : 'inout' });
-    }
-    const list = [...byT.values()].sort((a, b) => a.t - b.t);
-    if (list.length) out[k] = list;
-  }
-  if (Object.keys(out).length) sc.lookAnim = out; else delete sc.lookAnim;
-}
-/** A scene's stage-look settings at time t: its stageFx, with each keyframed setting (of a look that is on) at its value then. */
-function lookFxAt(sc, t) {
-  const fx = sc?.stageFx;
-  if (!fx || !hasLookAnim(sc)) return fx || {};
-  const out = { ...fx };
-  for (const [k, ks] of Object.entries(sc.lookAnim)) if (k in fx && ks.length) out[k] = sampleKeys(k, ks, t);
-  return out;
-}
-const lookAnimEnd = (sc) => Math.max(0, ...Object.values(sc?.lookAnim || {}).map((ks) => ks[ks.length - 1]?.t || 0));
-/** When the last stage look that stops has stopped. */
-const lookTimesEnd = (sc) => Math.max(0, ...Object.values(sc?.lookTimes || {}).map((o) => +o.out || 0));
-/** A scene's transition in, or null for none. */
-const sceneTrans = (sc) => (SCENE_TRANS_DUR[sc?.transition?.type] ? sc.transition : null);
 
-const TRANS_HELP = {
-  fade: 'Fades in or out', smoke: 'Pops in or out behind a cloud of smoke', beam: 'Shimmers in or out in a transporter beam, with its sound',
-  pop: 'Springs up from nothing, or shrinks away', blur: 'Comes into focus, or goes out of it', wipe: 'Revealed from the left, or wiped away to the right',
-  rise: 'Drifts up into place as it fades in, or drifts up and fades away', zoom: 'Comes in from big (as if from in front of the stage) to its size, or swells and fades away',
-  'fly-left': 'Flies in from off the left of the stage, or off to the left', 'fly-right': 'Flies in from off the right of the stage, or off to the right',
-  'fly-top': 'Flies down from above the stage, or up and away', 'fly-bottom': 'Flies up from below the stage, or down and away',
-  drop: 'Falls in from above and bounces to a stop, or hops and falls off the bottom', spin: 'Spins in from nothing, or spins away to nothing',
-  flip: 'Turns round like a card to face you, or turns away edge-on', boing: 'Springs in with a squash and stretch, or squashes down and springs away',
-  'wipe-up': 'Revealed from the bottom up, or wiped away from the bottom up', 'wipe-down': 'Revealed from the top down, or wiped away from the top down',
-  iris: 'Opens out in a circle from its middle, or closes in to its middle', sparkle: 'Appears or vanishes in a burst of twinkling stars',
-  glitch: 'Flickers in or out like a bad video signal: jumps, colour shifts and flashes',
-  dissolve: 'Burns in or away through ragged holes with a glowing ember edge',
-  melt: 'Drips down into a puddle and is gone, or drips back up into shape', pixels: 'Builds up from scattered big pixels, or breaks up into them',
-  slam: 'Slams down from in front of the stage with a squash, or lifts off and flies at you', 'zip-left': 'Zips in from the left with speed lines, or zips off to the left',
-  'zip-right': 'Zips in from the right with speed lines, or zips off to the right', neon: 'Flickers on like a neon sign warming up, or sputters out',
-  swirl: 'Spins out of a whirlpool, or is sucked down into one', burn: 'Burns away from the bottom up with a charred, glowing edge, or un-burns into place',
-  ink: 'Spreads out from its middle like an ink blot, or shrinks back into one', shatter: 'Flies together from shards, or shatters like glass and falls away',
-};
-/** Where a layer's Out transition ends: its Out, or the end of a scene with a set length (null: it has no known end). */
-const transEnd = (item, sc) => (item.out > 0 ? +item.out : sc?.duration > 0 ? +sc.duration : null);
 /** The transition playing on a layer at time t: { type, dur, dir: 'in' | 'out', start, u (0 to 1 through it) }, or null. */
 function transNow(item, t, sc = artShown) {
   const tr = item?.trans;
@@ -659,98 +304,6 @@ function transNow(item, t, sc = artShown) {
   if (tr.in && t >= a - 1e-6 && t < a + tr.in.dur) return { ...tr.in, dir: 'in', start: a, u: Math.max(0, (t - a) / tr.in.dur) };
   if (tr.out && b != null && t >= b - tr.out.dur && (t < b || running)) return { ...tr.out, dir: 'out', start: b - tr.out.dur, u: Math.min(1, (t - (b - tr.out.dur)) / tr.out.dur) }; // (while playing it stays gone after; in the editor it is a ghost there)
   return null;
-}
-const ramp = (u, a, b) => Math.max(0, Math.min(1, (u - a) / (b - a)));
-/** Piecewise-linear [[at, value], …] at u. */
-const lerpPts = (pts, u) => { for (let i = 1; i < pts.length; i++) if (u <= pts[i][0]) { const [a, x] = pts[i - 1], [b, y] = pts[i]; return x + (y - x) * ramp(u, a, b); } return pts[pts.length - 1][1]; };
-/** Damped bounce: 0 to 1, landing three times (a ball dropped). */
-const bounceOut = (u) => { const n = 7.5625, d = 2.75; if (u < 1 / d) return n * u * u; if (u < 2 / d) return n * (u -= 1.5 / d) * u + 0.75; if (u < 2.5 / d) return n * (u -= 2.25 / d) * u + 0.9375; return n * (u -= 2.625 / d) * u + 0.984375; };
-/** Springy: overshoots 1 and settles. */
-const elasticOut = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : 2 ** (-10 * u) * Math.sin((u * 10 - 0.75) * (2 * Math.PI / 3)) + 1);
-/** Noise that jumps (for the glitch): -1 to 1, the same at the same u. */
-const jumpy = (u, salt) => { const x = Math.sin(Math.floor(u * 24) * 127.1 + salt * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
-/** What a transition does to the layer at that moment: { op (times its opacity), scale (times its size), blur (px on a 1000 px stage), glow (0 to 1),
- *  wipe: [left, right, top, bottom] (fractions cut off), dx / dy (moved, in stage widths / heights), rot (degrees more), sx / sy (squashed or turned:
- *  times its width / height), iris (0 to 1: a circle from its middle, 1 shows it all), hue (degrees of colour shift) }. */
-function transLook(n) {
-  if (!n) return null;
-  const u = n.u, have = n.dir === 'in' ? u : 1 - u, comes = n.dir === 'in'; // how much of it is there
-  const fly = (e) => (comes ? 1 - EASES.out(u) : EASES.in(u)) * e; // off-stage by e at the far end
-  switch (n.type) {
-    case 'rise': { const e = EASES.out(have); return { op: e, dy: (comes ? 1 : -1) * 0.08 * (1 - e) }; }
-    case 'zoom': { const e = EASES.out(have); return { op: e, scale: 1 + 1.6 * (1 - e) }; }
-    case 'fly-left': return { dx: -fly(1.25) };
-    case 'fly-right': return { dx: fly(1.25) };
-    case 'fly-top': return { dy: -fly(1.25) };
-    case 'fly-bottom': return { dy: fly(1.25) };
-    case 'drop': return comes ? { dy: -1.25 * (1 - bounceOut(u)) } : { dy: u < 0.25 ? -0.06 * Math.sin((u / 0.25) * Math.PI / 2) : -0.06 + 1.35 * ((u - 0.25) / 0.75) ** 2 };
-    case 'spin': { const e = EASES.out(have); return { op: ramp(have, 0, 0.3), scale: Math.max(0.001, e), rot: (comes ? -1 : 1) * 360 * (1 - e) }; }
-    case 'flip': { const e = EASES.inout(have); return { sx: Math.max(0.001, e), op: ramp(have, 0, 0.15) }; }
-    case 'boing': {
-      if (comes) { const s = Math.max(0.001, elasticOut(u)), w = Math.sin(u * Math.PI * 3) * (1 - u) * 0.3; return { scale: s, sx: 1 + w, sy: 1 - w }; }
-      const sq = ramp(u, 0, 0.35), go = ramp(u, 0.35, 1); // squash down, then spring up and away to nothing
-      return go > 0 ? { sx: 1 - 0.2 * Math.sin(go * Math.PI), sy: 1 + 0.4 * Math.sin(go * Math.PI), scale: Math.max(0.001, 1 - EASES.in(go)), dy: -0.15 * EASES.out(go) }
-        : { sx: 1 + 0.3 * sq, sy: 1 - 0.4 * sq };
-    }
-    case 'wipe-up': { const e = EASES.inout(u); return { wipe: comes ? [0, 0, 1 - e, 0] : [0, 0, 0, e] }; }
-    case 'wipe-down': { const e = EASES.inout(u); return { wipe: comes ? [0, 0, 0, 1 - e] : [0, 0, e, 0] }; }
-    case 'iris': return { iris: EASES.inout(have) };
-    case 'sparkle': return { op: comes ? ramp(u, 0.25, 0.6) : 1 - ramp(u, 0.3, 0.65), glow: Math.sin(Math.PI * ramp(u, 0.15, 0.85)) * 0.8 };
-    case 'glitch': {
-      const left = 1 - have, on = have > 0.98 || (jumpy(u, 1) + 1) / 2 < have * 1.15; // flashes on more and more often
-      return { op: on ? 1 : 0.08, dx: left > 0.01 ? jumpy(u, 2) * 0.05 * left : 0, hue: left > 0.01 ? jumpy(u, 3) * 140 * left : 0, sx: 1 + (left > 0.01 ? jumpy(u, 4) * 0.12 * left : 0) };
-    }
-    case 'dissolve': return { dissolve: EASES.inout(have) };
-    case 'melt': { const m = 1 - EASES.inout(have); return { melt: m, op: 1 - ramp(m, 0.6, 1), sy: 1 - 0.25 * m * m, dy: 0.05 * m }; }
-    case 'pixels': return { pixels: EASES.inout(have) };
-    case 'slam': {
-      if (comes) {
-        if (u < 0.5) { const e = EASES.in(u / 0.5); return { op: ramp(u, 0, 0.15), scale: 3.2 - 2.2 * e, blur: 10 * (1 - e) }; }
-        const d = (u - 0.5) / 0.5, w = Math.sin(d * Math.PI * 2) * (1 - d) * 0.22; // the squash at the landing, wobbling out
-        return { sx: 1 + w, sy: 1 - w };
-      }
-      if (u < 0.3) { const q = Math.sin((u / 0.3) * Math.PI / 2); return { sx: 1 + 0.14 * q, sy: 1 - 0.14 * q }; }
-      const g = EASES.in((u - 0.3) / 0.7);
-      return { scale: 1 + 2.4 * g, op: 1 - ramp(g, 0.3, 1), blur: 14 * g };
-    }
-    case 'zip-left': case 'zip-right': {
-      const s = n.type === 'zip-left' ? -1 : 1;
-      if (comes) { const f = (1 - u) ** 3; return { dx: s * 1.3 * f, sx: 1 + 0.9 * f, sy: 1 - 0.25 * f, smear: 160 * f }; }
-      if (u < 0.25) { const q = Math.sin((u / 0.25) * Math.PI / 2); return { dx: -s * 0.025 * q, sx: 1 - 0.08 * q }; } // a wind-up, then gone
-      const f = ((u - 0.25) / 0.75) ** 2;
-      return { dx: s * 1.3 * f, sx: 1 + 0.9 * Math.min(1, f * 3), sy: 1 - 0.25 * Math.min(1, f * 3), smear: 160 * Math.min(1, f * 3) };
-    }
-    case 'neon': {
-      const on = lerpPts([[0, 0], [0.08, 0], [0.1, 0.85], [0.14, 0.05], [0.3, 0.05], [0.32, 0.95], [0.38, 0.15], [0.46, 0.15], [0.5, 1], [0.56, 0.4], [0.6, 1], [1, 1]], have);
-      return { op: on, neon: on * lerpPts([[0, 1], [0.6, 1], [1, 0]], have) };
-    }
-    case 'swirl': { const e = EASES.inout(have); return { swirl: 1 - e, op: ramp(have, 0, 0.35), scale: Math.max(0.001, 0.35 + 0.65 * e), rot: (comes ? -1 : 1) * 120 * (1 - e) }; }
-    case 'burn': return { burn: comes ? EASES.inout(u) : 1 - EASES.in(u) };
-    case 'ink': return { ink: EASES.inout(have) };
-    case 'shatter': { const s = comes ? 1 - EASES.out(u) : EASES.in(u); return { shatter: s, op: 1 - ramp(s, 0.65, 1) }; }
-    case 'fade': return { op: EASES.inout(have) };
-    case 'pop': { const e = EASES.out(have); return { op: ramp(have, 0, 0.35), scale: Math.max(0.001, e + Math.sin(Math.PI * e) * 0.18) }; }
-    case 'blur': return { op: EASES.out(have), blur: (1 - EASES.out(have)) * 40 };
-    case 'wipe': { const e = EASES.inout(u); return { wipe: n.dir === 'in' ? [0, 1 - e] : [e, 0] }; }
-    case 'smoke': return { op: n.dir === 'in' ? ramp(u, 0.38, 0.58) : 1 - ramp(u, 0.22, 0.38) };
-    case 'beam': { // the column comes up, then the figure flickers (as the beam effect always did) and glows
-      const s = ramp(u, 0.15, 0.85);
-      return n.dir === 'out'
-        ? { op: lerpPts([[0, 1], [0.3, 1], [0.5, 0.45], [0.58, 0.85], [0.72, 0.25], [0.8, 0.55], [1, 0]], s), glow: lerpPts([[0, 0], [0.3, 1], [1, 1]], s) }
-        : { op: lerpPts([[0, 0], [0.25, 0.5], [0.35, 0.2], [0.5, 0.75], [0.6, 0.45], [0.75, 1], [1, 1]], s), glow: lerpPts([[0, 1], [0.75, 1], [1, 0]], s) };
-    }
-  }
-  return null;
-}
-/** The clip-path of a transition's wipe or iris, for a box whose drawn part is the fractions f = { x0, x1, y0, y1 } of it (art: all of it), w × h px. */
-function transClip(tr, f = { x0: 0, x1: 1, y0: 0, y1: 1 }, w = 1, h = 1) {
-  if (tr.iris !== undefined) {
-    const cx = (f.x0 + f.x1) / 2 * w, cy = (f.y0 + f.y1) / 2 * h, r = tr.iris * 0.52 * Math.hypot((f.x1 - f.x0) * w, (f.y1 - f.y0) * h);
-    return `circle(${r.toFixed(2)}px at ${cx.toFixed(2)}px ${cy.toFixed(2)}px)`;
-  }
-  if (!tr.wipe) return '';
-  const [l = 0, r = 0, t = 0, b = 0] = tr.wipe, fw = f.x1 - f.x0, fh = f.y1 - f.y0, pc = (v) => (v * 100).toFixed(2) + '%';
-  return `inset(${t ? pc(f.y0 + t * fh) : 0} ${r ? pc(1 - f.x1 + r * fw) : 0} ${b ? pc(1 - f.y1 + b * fh) : 0} ${l ? pc(f.x0 + l * fw) : 0})`; // (an edge not wiped isn't cut: hair or a hat may stick out of the figure's box)
 }
 /** The extra CSS filter a transition adds (blur, the beam's glow, a dissolve: el is the element it is for). */
 function transFilter(tl, el = null, kk = null) {
@@ -768,65 +321,6 @@ function transFilter(tl, el = null, kk = null) {
   if (Math.abs(tl.hue || 0) > 0.5) f.push(`hue-rotate(${tl.hue.toFixed(1)}deg) saturate(1.6)`);
   if (tl.glow > 0.01) f.push(`brightness(${(1 + 0.9 * tl.glow).toFixed(3)}) saturate(${(1 - 0.4 * tl.glow).toFixed(3)}) drop-shadow(0 0 ${(10 * k).toFixed(1)}px rgba(150, 230, 255, ${(0.95 * tl.glow).toFixed(3)}))`);
   return f.join(' ');
-}
-/** A saved transition checked: { type, dur } or nothing. */
-function cleanTrans(item) {
-  const tr = item.trans;
-  if (!tr || typeof tr !== 'object') { delete item.trans; return; }
-  for (const d of Object.keys(tr)) {
-    const x = tr[d];
-    if (!['in', 'out'].includes(d) || !x || !TRANS_DUR[x.type]) { delete tr[d]; continue; }
-    tr[d] = { type: x.type, dur: roundTo(clampR(Number.isFinite(+x.dur) && +x.dur > 0 ? +x.dur : TRANS_DUR[x.type], [0.1, 10]), 2) };
-  }
-  if (!Object.keys(tr).length) delete item.trans;
-}
-/** A layer's saved effects checked (any layer). */
-function cleanFx(p) {
-  if (p.fx && typeof p.fx === 'object') { for (const k of Object.keys(p.fx)) if (!XPROPS[k]?.fx) delete p.fx[k]; else p.fx[k] = cleanVal({ kind: 'art', item: p }, k, p.fx[k]); if (!Object.keys(p.fx).length) delete p.fx; } else delete p.fx;
-  if (p.blend && !BLENDS.some(([b]) => b === p.blend)) delete p.blend;
-  cleanTrans(p);
-}
-const hex2 = (c) => { c = c.slice(1); if (c.length <= 4) c = [...c].map((x) => x + x).join(''); return [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16) || 0); };
-const mixColour = (a, b, e) => { const A = hex2(a), B = hex2(b); return '#' + A.map((x, i) => Math.round(x + (B[i] - x) * e).toString(16).padStart(2, '0')).join(''); };
-const keyVal = (prop, k) => (prop === 'pos' ? { x: k.x, y: k.y } : k.v);
-/** A drawn line's points part of the way (e, 0 to 1) from one shape to another. A missing handle is its point; shapes with a different number of
- *  points don't morph: the first holds until the second. */
-function morphPts(A, B, e) {
-  if (isNested(A) || isNested(B)) return isNested(A) && isNested(B) && A.length === B.length ? A.map((a, i) => morphPts(a, B[i], e)) : e < 1 ? A : B; // (a group: each sub-path)
-  if (!Array.isArray(B) || B.length !== A.length) return e < 1 ? A : B;
-  const L = (a, b) => a + (b - a) * e;
-  return A.map((p, i) => {
-    const q = B[i], o = { x: L(p.x, q.x), y: L(p.y, q.y) };
-    if (p.ix !== undefined || q.ix !== undefined) { o.ix = L(p.ix ?? p.x, q.ix ?? q.x); o.iy = L(p.iy ?? p.y, q.iy ?? q.y); }
-    if (p.ox !== undefined || q.ox !== undefined) { o.ox = L(p.ox ?? p.x, q.ox ?? q.x); o.oy = L(p.oy ?? p.y, q.oy ?? q.y); }
-    if (e < 0.5 ? p.s : q.s) o.s = 1;
-    return o;
-  });
-}
-/** A Path value checked and copied: a line's points, or a group's list of sub-paths. */
-function cleanShape(v) { return isNested(v) ? v.map(cleanPts) : cleanPts(v); }
-/** Points checked and copied (each key has a list of its own). */
-function cleanPts(arr) {
-  const num = (v) => Number.isFinite(+v) && Math.abs(+v) < 1e4, R = (v) => +(+v).toFixed(5);
-  return (Array.isArray(arr) ? arr : []).filter((q) => q && num(q.x) && num(q.y)).slice(0, 2000).map((q) => {
-    const o = { x: R(q.x), y: R(q.y) };
-    if (num(q.ix) && num(q.iy)) { o.ix = R(q.ix); o.iy = R(q.iy); }
-    if (num(q.ox) && num(q.oy)) { o.ox = R(q.ox); o.oy = R(q.oy); }
-    if (q.s && (o.ix !== undefined || o.ox !== undefined)) o.s = 1;
-    return o;
-  });
-}
-/** The keyed value at time t, or null with no keys. */
-function sampleKeys(prop, keys, t) {
-  if (!keys?.length) return null;
-  const n = keys.length;
-  if (t >= keys[n - 1].t) return keyVal(prop, keys[n - 1]);
-  if (t <= keys[0].t) return keyVal(prop, keys[0]);
-  const i = keys.findIndex((k) => k.t > t) - 1, a = keys[i], b = keys[i + 1];
-  const e = (EASES[a.ease] || EASES.inout)((t - a.t) / (b.t - a.t));
-  if (typeof a.v === 'string') return mixColour(a.v, typeof b.v === 'string' ? b.v : a.v, e);
-  if (Array.isArray(a.v)) return morphPts(a.v, b.v, e);
-  return prop === 'pos' ? { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e } : a.v + (b.v - a.v) * e;
 }
 /** The value a layer's property has when it has no keys: a puppet at a spot (or home) has no x, y of its own, so its middle is worked out from its figure. */
 function staticVal(L, prop) {
@@ -851,79 +345,6 @@ const puppetProps = (L, t) => {
 };
 /** In the editor a layer in the middle of a transition stays faintly there, so it can still be seen and picked. */
 const editorLook = (tl) => (!tl || running ? tl : { ...tl, ...(tl.op !== undefined ? { op: Math.max(0.2, tl.op) } : {}), ...(tl.dissolve !== undefined ? { dissolve: Math.max(0.2, tl.dissolve) } : {}), ...(tl.pixels !== undefined ? { pixels: Math.max(0.2, tl.pixels) } : {}) });
-/** Does this layer change over time by itself (keys, a transition)? */
-const moves = (item) => hasAnim(item) || !!item?.trans;
-const limitsOf = (L, prop) => (prop === 'scale' ? (L.kind === 'art' ? [0.02, 3] : [0.2, 3]) : LIMITS[prop]);
-const clampR = (v, [lo, hi]) => Math.max(lo, Math.min(hi, v));
-const DP = { x: 4, y: 4, v: 4 };
-const roundTo = (v, dp) => +v.toFixed(dp);
-/** A value in range, and rounded to what is worth saving. */
-function cleanVal(L, prop, v) {
-  const d = XPROPS[prop];
-  if (d?.type === 'pts') return cleanShape(v);
-  if (d) return d.type === 'color' ? colour(v, d.dflt) : roundTo(clampR(Number.isFinite(+v) ? +v : d.dflt, d.lim), 2);
-  if (prop === 'pos') return { x: roundTo(clampR(v.x, LIMITS.x), 4), y: roundTo(clampR(v.y, LIMITS.y), 4) };
-  if (prop === 'scale') return cleanScale(v, limitsOf(L, prop));
-  return roundTo(clampR(v, limitsOf(L, prop)), prop === 'rot' || prop === 'opacity' ? 2 : 4);
-}
-/** A saved anim object checked and tidied (on load and import): no junk, in range, sorted by time, one key to a moment. Returns the item. */
-function cleanAnim(item, kind) {
-  const anim = item.anim;
-  if (!anim || typeof anim !== 'object') { delete item.anim; return item; }
-  const lim = (p) => (p === 'scale' ? (kind === 'art' ? [0.02, 3] : [0.2, 3]) : LIMITS[p]);
-  for (const prop of Object.keys(anim)) {
-    if (!(PROPS.includes(prop) || (XPROPS[prop] && (kind === 'art' || XPROPS[prop].fx || XPROPS[prop].dim))) || !Array.isArray(anim[prop])) { delete anim[prop]; continue; }
-    const d = XPROPS[prop];
-    const byT = new Map();
-    for (const k of anim[prop]) {
-      const t = k?.t;
-      if (!Number.isFinite(t) || t < 0 || t > 36000) continue;
-      const ease = EASES[k.ease] ? k.ease : 'inout', T = roundTo(t, 3);
-      if (d?.type === 'color') { if (colour(k.v)) byT.set(T, { t: T, v: k.v, ease }); }
-      else if (d?.type === 'pts') { const v = cleanShape(k.v); if (ptCount(v) >= 2) byT.set(T, { t: T, v, ease }); }
-      else if (d) { if (Number.isFinite(k.v)) byT.set(T, { t: T, v: roundTo(clampR(k.v, d.lim), 2), ease }); }
-      else if (prop === 'pos') { if (Number.isFinite(k.x) && Number.isFinite(k.y)) byT.set(T, { t: T, x: roundTo(clampR(k.x, LIMITS.x), 4), y: roundTo(clampR(k.y, LIMITS.y), 4), ease }); }
-      else if (Number.isFinite(k.v)) byT.set(T, { t: T, v: prop === 'scale' ? cleanScale(k.v, lim(prop)) : roundTo(clampR(k.v, lim(prop)), 4), ease });
-    }
-    const list = [...byT.values()].sort((a, b) => a.t - b.t);
-    if (list.length) anim[prop] = list; else delete anim[prop];
-  }
-  if (!Object.keys(anim).length) delete item.anim;
-  return item;
-}
-/** A scene's click stops, checked and in time order: [{ id, t (seconds), key ('' for a click or → / Space / Enter / PageDown, or one key) }]. */
-function cleanStops(sc) {
-  const list = (Array.isArray(sc.stops) ? sc.stops : []).filter((x) => x && Number.isFinite(+x.t) && +x.t >= 0)
-    .map((x) => ({ id: typeof x.id === 'string' && x.id ? x.id : uid(), t: Math.round(+x.t * 10) / 10, // (not r1: this runs while the page loads, before it is set up)
-      ...(typeof x.key === 'string' && x.key.length === 1 ? { key: x.key.toLowerCase() } : {}) }))
-    .sort((a, b) => a.t - b.t).filter((x, i, all) => !i || x.t > all[i - 1].t); // (one stop at a time)
-  if (list.length) sc.stops = list; else delete sc.stops;
-  return list;
-}
-const sceneStops = (sc) => (Array.isArray(sc.stops) ? sc.stops : []);
-/** All the saved layers of a composition, checked. */
-function cleanComposition(c) {
-  for (const s of c.scenes) {
-    cleanSceneTrans(s);
-    cleanStops(s);
-    cleanEvents(s);
-    cleanLookTimes(s);
-    cleanLookAnim(s);
-    for (const l of s.lanes || []) { if (l.off !== true) delete l.off; cleanAnim(l, 'puppet'); cleanFx(l); if (l.scaleY !== undefined && !Number.isFinite(+l.scaleY)) delete l.scaleY; if (!Number.isFinite(l.rot)) delete l.rot; if (!(l.opacity >= 0 && l.opacity < 100)) delete l.opacity; cleanAnchor(l); }
-    for (const p of s.art || []) {
-      if (p.off !== true) delete p.off;
-      cleanAnim(p, 'art'); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity; cleanAnchor(p);
-      cleanFx(p);
-      if (p.type === 'path') cleanPath(p);
-      if (p.type === 'vector') cleanVector(p);
-      if (p.type === 'chart') { // (the data as the editor expects it)
-        p.labels = (Array.isArray(p.labels) ? p.labels : []).slice(0, 40).map((l) => String(l ?? '').slice(0, 60));
-        p.series = (Array.isArray(p.series) ? p.series : []).filter((x) => x && typeof x === 'object').slice(0, 10).map((x) => ({ ...x, name: String(x.name ?? '').slice(0, 60), values: p.labels.map((_, j) => (Number.isFinite(+x.values?.[j]) ? +x.values[j] : 0)) }));
-        if (!p.series.length) p.series = [{ name: 'Series 1', values: p.labels.map(() => 0) }];
-      }
-    }
-  }
-}
 
 // ---- shows: each composition is a file on the server, data/shows/<folders…>/<name>.json; a copy of them all stays in this browser for when the server is away ----
 const showPaths = new WeakMap(); // composition → its path on the server: 'Folder/Sub/Name' (no .json)
@@ -1630,12 +1051,6 @@ function beamColumn(host, r, ms, random) {
   }
   return { anims };
 }
-/** A random number source that gives the same numbers for the same seed, so a layer's smoke looks the same every time it is scrubbed or played. */
-function seeded(str) {
-  let h = 2166136261;
-  for (const ch of String(str)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return () => { h = (h + 0x6d2b79f5) | 0; let x = Math.imul(h ^ (h >>> 15), 1 | h); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
-}
 /** Where a layer is drawn on the stage now: { cx, cy, w, h } in stage px, or null. */
 function layerRect(L) {
   if (L.kind === 'puppet') { const a = actors.get(L.cast.id); return a && a.here ? a.box() : null; }
@@ -1684,12 +1099,6 @@ function drawTransFx(sc, t = 0) {
   for (const [k, o] of transFx) if (!want.has(k)) { o.host.remove(); transFx.delete(k); }
 }
 
-/** A saved scene transition checked. */
-function cleanSceneTrans(sc) {
-  const x = sc.transition;
-  if (!x || !SCENE_TRANS_DUR[x.type]) { delete sc.transition; return; }
-  sc.transition = { type: x.type, dur: roundTo(clampR(+x.dur > 0 ? +x.dur : SCENE_TRANS_DUR[x.type], [0.1, 10]), 2), ...(transHasDir(x.type) ? { dir: SCENE_DIRS.some(([d]) => d === x.dir) ? x.dir : 'right' } : {}) };
-}
 /** A still copy of what the stage shows now (or black), to lay over the stage while a transition plays. Canvases and video frames are copied as pictures. */
 function stageSnapshot(black = false) {
   const g = document.createElement('div');
@@ -1857,18 +1266,6 @@ let running = null;        // { present, index } while a run is going
 const artLive = new Map(); // art id → shown? while scenes play ([show …] / [hide …]); empty in the editor
 const mimeMode = () => $('#mime-mode').checked;
 
-/** A lane's text in parts: what the puppet says and does, and [after Name] waits in between. */
-function splitAfter(text) {
-  const parts = [];
-  let last = 0;
-  for (const m of String(text).matchAll(/\[after[ :]+([\w.-]+)\s*\]\s*/gi)) {
-    if (text.slice(last, m.index).trim()) parts.push({ text: text.slice(last, m.index), start: last });
-    parts.push({ after: m[1] });
-    last = m.index + m[0].length;
-  }
-  if (String(text).slice(last).trim()) parts.push({ text: String(text).slice(last), start: last });
-  return parts;
-}
 function speakAs(actor, text, opts = {}) {
   const v = actor.cast.voice || {};
   if (mimeMode()) return actor.puppet.mime(text, { rate: v.rate ?? 1, ...opts });
@@ -5067,199 +4464,7 @@ const artName = (p) => p.name || artDefaultName(p);
 /** What a piece of art is called when it has no name of its own: a text's words, the kind of shape or chart, a picture's file. */
 const artDefaultName = (p) => (madeKind(p) ? madeLabel(p) : artFile(p.file)?.name || String(p.file || 'art').replace(/\.[^.]+$/, ''));
 
-// ---- text and shapes: art the editor draws itself (no file), placed, layered and animated like any other piece ----
-// scene.art may also hold
-//   { id, type: 'text', text, font, size, color, bold?, italic?, align, outline?, bg?, name?, …the usual x, y, w, rot, in, out, anim… }
-//       size: the letters' height as a percent of the box's width, so the text grows and shrinks with the box (scale)
-//   { id, type: 'shape', shape, aspect, fill?, stroke?, strokeW, name?, … }
-//       aspect: height / width; strokeW: the line's width in hundredths of the shape's; no fill / stroke = none
-// name: what [show …] / [hide …] call it (without one: the first line of the text, or the shape's name).
-/** A text's box width, as a multiple of its scale: where its lines wrap, without changing how big the letters are (p.box, absent = 1). */
-const boxOf = (p) => (p?.type === 'text' && p.box > 0 ? Math.min(20, Math.max(0.05, +p.box)) : 1);
-const madeKind = (p) => (['text', 'shape', 'chart', 'path', 'vector'].includes(p?.type) ? p.type : null);
-/** Does a chart grow in by itself when it comes on (while the scene plays)? (Not when its Grow is keyframed: then the keys say.) */
-const growsIn = (p) => p?.type === 'chart' && (p.build ?? 1.5) > 0 && !isAnimated(p, 'grow');
-const madeLabel = (p) => (p.type === 'vector' ? 'Shapes' : p.type === 'path' ? (p.closed ? 'Drawn shape' : 'Line') : p.type === 'chart' ? p.title || `${CHART_TYPES.find(([k]) => k === p.chart)?.[1] || 'Bar'} chart` : p.type === 'text' ? String(p.text || '').split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 32) || 'Text' : SHAPES.find(([k]) => k === p.shape)?.[1] || 'Shape');
-/** A shape's drawing: an SVG as wide as its box (100 units), as tall as its aspect says. */
-function shapeSvg(p) {
-  const W = 100, H = Math.max(2, 100 * (p.aspect > 0 ? p.aspect : 0.6)), stroke = colour(p.stroke), fill = colour(p.fill);
-  const sw = stroke ? Math.min(20, Math.max(0, +p.strokeW || 0)) : 0, s = sw / 2;
-  const X = (u) => +(s + u * (W - 2 * s)).toFixed(2), Y = (v) => +(s + v * (H - 2 * s)).toFixed(2), P = (u, v) => `${X(u)} ${Y(v)}`;
-  const poly = (a) => `<polygon points="${a.map(([u, v]) => X(u) + ',' + Y(v)).join(' ')}"/>`;
-  let body;
-  switch (p.shape) {
-    case 'ellipse': body = `<ellipse cx="${W / 2}" cy="${H / 2}" rx="${W / 2 - s}" ry="${H / 2 - s}"/>`; break;
-    case 'triangle': body = poly([[0.5, 0], [1, 1], [0, 1]]); break;
-    case 'arrow': body = poly([[0, 0.3], [0.6, 0.3], [0.6, 0], [1, 0.5], [0.6, 1], [0.6, 0.7], [0, 0.7]]); break;
-    case 'star': body = poly(Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.2 : 0.5; return [0.5 + r * Math.cos(a), 0.53 + r * 1.06 * Math.sin(a)]; })); break;
-    case 'heart': body = `<path d="M${P(0.5, 0.27)} C${P(0.5, 0)} ${P(0, 0)} ${P(0, 0.32)} C${P(0, 0.62)} ${P(0.4, 0.78)} ${P(0.5, 1)} C${P(0.6, 0.78)} ${P(1, 0.62)} ${P(1, 0.32)} C${P(1, 0)} ${P(0.5, 0)} ${P(0.5, 0.27)} Z"/>`; break;
-    case 'bubble': {
-      const b = 0.76, r = Math.min(W, H * b) * 0.22, ru = r / (W - 2 * s), rv = r / (H - 2 * s);
-      body = `<path d="M${P(ru, 0)} L${P(1 - ru, 0)} Q${P(1, 0)} ${P(1, rv)} L${P(1, b - rv)} Q${P(1, b)} ${P(1 - ru, b)} L${P(0.42, b)} L${P(0.2, 1)} L${P(0.27, b)} L${P(ru, b)} Q${P(0, b)} ${P(0, b - rv)} L${P(0, rv)} Q${P(0, 0)} ${P(ru, 0)} Z"/>`;
-      break;
-    }
-    default: { const rx = p.shape === 'round' ? Math.min(W, H) * 0.18 : 0; body = `<rect x="${s}" y="${s}" width="${W - sw}" height="${H - sw}" rx="${rx}"/>`; }
-  }
-  return `<svg viewBox="0 0 ${W} ${+H.toFixed(2)}" xmlns="http://www.w3.org/2000/svg" fill="${fill || 'none'}" stroke="${stroke || 'none'}" stroke-width="${sw}" stroke-linejoin="round">${body}</svg>`;
-}
-// ---- drawn lines (the pen tool): art the editor draws from points, like a shape ----
-//   { id, type: 'path', pts: [{ x, y, ix?, iy?, ox?, oy?, s? }], closed?, aspect, stroke?, strokeW, fill?, dash?, cap?, join?, arrowS?, arrowE?,
-//     trimStart?, trimEnd?, trimOffset?, dashOffset?, …the usual x, y, w, rot, in, out, anim… }
-//   pts: the anchor points in the drawing's box, in widths of the box (x 0 to 1, y 0 to aspect); ix, iy / ox, oy: the handle into and out of a
-//   point (absent: none, a corner); s: a smooth point (dragging one handle turns the other with it). strokeW: px on a 1000 px wide stage, whatever
-//   the drawing's scale. dash: [dash, gap, …] in line widths (absent: solid). cap: butt | round | square; join: miter | round | bevel;
-//   arrowS / arrowE: what the start and the end of the (trimmed) line wear: arrow | tri | dot | bar. Trim start / end / offset: percent of its length.
-const DASHES = [['solid', 'Solid', null], ['dash', 'Dashed', [4, 2]], ['long', 'Long dash', [9, 3]], ['dot', 'Dotted', [0, 2]], ['dashdot', 'Dash-dot', [6, 2, 0, 2]]];
-const CAPS = [['round', 'Round'], ['butt', 'Flat'], ['square', 'Square']];
-const JOINS = [['round', 'Round'], ['miter', 'Sharp'], ['bevel', 'Bevel']];
-const ENDS = [['', 'None'], ['arrow', 'Arrow'], ['tri', 'Triangle'], ['dot', 'Dot'], ['bar', 'Bar']];
-const dashKind = (p) => (!Array.isArray(p.dash) || !p.dash.length ? 'solid' : DASHES.find(([, , d]) => d && d.length === p.dash.length && d.every((v, i) => v === p.dash[i]))?.[0] || 'custom');
-/** The segments of a path: [{ i, j, a, b, c, d }] (a cubic from point i to point j; b, c its handles, the anchors themselves where there are none). */
-function pathSegs(pts, closed) {
-  const out = [], n = pts?.length || 0;
-  for (let i = 0; i < n - 1 + (closed && n > 2 ? 1 : 0); i++) {
-    const j = (i + 1) % n, P = pts[i], Q = pts[j];
-    out.push({ i, j, a: [P.x, P.y], b: [P.ox ?? P.x, P.oy ?? P.y], c: [Q.ix ?? Q.x, Q.iy ?? Q.y], d: [Q.x, Q.y], line: P.ox === undefined && Q.ix === undefined });
-  }
-  return out;
-}
-const bez = (s, t) => { const u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, D = t * t * t; return [A * s.a[0] + B * s.b[0] + C * s.c[0] + D * s.d[0], A * s.a[1] + B * s.b[1] + C * s.c[1] + D * s.d[1]]; };
-/** The SVG path data, k units to a width of the box. */
-function pathD(pts, closed, k = 100) {
-  if (!pts?.length) return '';
-  const f = (v) => +(v * k).toFixed(3), segs = pathSegs(pts, closed);
-  return `M${f(pts[0].x)} ${f(pts[0].y)}` + segs.map((s) => (s.line ? ` L${f(s.d[0])} ${f(s.d[1])}` : ` C${f(s.b[0])} ${f(s.b[1])} ${f(s.c[0])} ${f(s.c[1])} ${f(s.d[0])} ${f(s.d[1])}`)).join('') + (closed && pts.length > 2 ? ' Z' : '');
-}
-/** The path as a line of short straight pieces: [{ x, y, l (length so far), seg, t }]. Lengths in widths of the box. */
-function pathPoly(pts, closed) {
-  const out = [];
-  if (!pts?.length) return out;
-  out.push({ x: pts[0].x, y: pts[0].y, l: 0, seg: 0, t: 0 });
-  pathSegs(pts, closed).forEach((s, si) => {
-    const N = s.line ? 1 : 32;
-    for (let k = 1; k <= N; k++) { const [x, y] = bez(s, k / N), q = out[out.length - 1]; out.push({ x, y, l: q.l + Math.hypot(x - q.x, y - q.y), seg: si, t: k / N }); }
-  });
-  return out;
-}
-/** Where the line is at a length along it, and which way it goes there (radians). */
-function polyAt(poly, l) {
-  let i = 1;
-  while (i < poly.length - 1 && poly[i].l < l) i++;
-  const a = poly[i - 1], b = poly[i], u = b.l > a.l ? Math.min(1, Math.max(0, (l - a.l) / (b.l - a.l))) : 0;
-  let k = i; while (k < poly.length - 1 && Math.hypot(poly[k].x - poly[k - 1].x, poly[k].y - poly[k - 1].y) < 1e-9) k++; // (a direction even at a cusp)
-  const p = poly[k - 1], q = poly[k];
-  return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, ang: Math.atan2(q.y - p.y, q.x - p.x) };
-}
-/** The visible stretches of a line of length L after trimming: [[from, to], …] in path order, and the length where the visible part starts and ends. */
-function trimSpans(L, p) {
-  let s = Math.min(100, Math.max(0, p.trimStart ?? 0)), e = Math.min(100, Math.max(0, p.trimEnd ?? 100));
-  if (s > e) [s, e] = [e, s];
-  if (e - s >= 100 - 1e-6) return { spans: [[0, L]], from: 0, to: L, full: true };
-  if (e - s <= 1e-6 || L <= 0) return { spans: [], full: false };
-  const a = ((((s + (p.trimOffset || 0)) / 100) % 1) + 1) % 1 * L, b = a + ((e - s) / 100) * L;
-  return b <= L + 1e-9 ? { spans: [[a, Math.min(L, b)]], from: a, to: Math.min(L, b) } : { spans: [[0, b - L], [a, L]], from: a, to: b - L };
-}
-/** One stroked sub-path, trimmed, dashed and with its ends: SVG markup in box units (100 to the box's width). o: { stroke, sw (units), cap, join,
- *  dash (line widths), dashOffset (line widths), trimStart, trimEnd, trimOffset, arrowS, arrowE, so (opacity) }. */
-function strokeSvg(pts, closed, o) {
-  const { stroke, sw } = o, cap = CAPS.some(([k]) => k === o.cap) ? o.cap : 'round', join = JOINS.some(([k]) => k === o.join) ? o.join : 'round';
-  if (!stroke || !(sw > 0) || !(pts?.length > 1)) return '';
-  const d = pathD(pts, closed), op = o.so < 1 ? ` stroke-opacity="${+o.so.toFixed(3)}"` : '';
-  const poly = pathPoly(pts.map((q) => ({ ...q, x: q.x * 100, y: q.y * 100, ...(q.ix !== undefined ? { ix: q.ix * 100, iy: q.iy * 100 } : {}), ...(q.ox !== undefined ? { ox: q.ox * 100, oy: q.oy * 100 } : {}) })), closed);
-  const L = poly[poly.length - 1].l, tr = trimSpans(L, o);
-  // the dashes, in units, as on stretches of the line ([from, to]), and what of them the trim leaves
-  let pat = Array.isArray(o.dash) && o.dash.length && o.dash.some((v) => v > 0) ? o.dash.map((v) => Math.max(0, +v || 0) * sw) : null;
-  if (pat && cap === 'butt') pat = pat.map((v, i) => (i % 2 === 0 && v === 0 ? sw : v)); // (a dot is a dash with no length: it needs a round or square end to show)
-  let on = tr.spans;
-  if (pat && tr.spans.length) {
-    const per = pat.reduce((a, b) => a + b, 0) * (pat.length % 2 ? 2 : 1), seq = pat.length % 2 ? [...pat, ...pat] : pat;
-    const dashes = [];
-    let x = -((((o.dashOffset || 0) * sw) % per) + per) % per;
-    for (let n = 0; x <= L && n < 20000; n++) { for (let i = 0; i < seq.length; i += 2) { dashes.push([x, x + seq[i]]); x += seq[i] + seq[i + 1]; } }
-    on = [];
-    for (const [a, b] of tr.spans) for (const [c, e] of dashes) { const lo = Math.max(a, c), hi = Math.min(b, e); if (hi > lo || (c === e && c >= a && c <= b)) on.push([lo, hi]); }
-    on.sort((m, n) => m[0] - n[0]);
-  }
-  let da = '';
-  if (!tr.full || pat) {
-    if (on.length) { const arr = []; on.forEach(([a, b], i) => arr.push(b - a, (on[i + 1]?.[0] ?? a + 2 * L + 10) - b)); da = ` stroke-dasharray="${arr.map((v) => +v.toFixed(3)).join(' ')}" stroke-dashoffset="${+(-on[0][0]).toFixed(3)}"`; }
-    else return ''; // (trimmed away)
-  }
-  let out = `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${+sw.toFixed(3)}" stroke-linecap="${cap}" stroke-linejoin="${join}"${op}${da}/>`;
-  // the ends: an arrow, a triangle, a dot or a bar where the visible part starts and ends
-  const end = (kind, at, back) => {
-    if (!kind || !ENDS.some(([k]) => k === kind)) return '';
-    const q = polyAt(poly, at), ang = q.ang + (back ? Math.PI : 0), z = sw * 3.2, c = Math.cos(ang), s = Math.sin(ang);
-    const P = (u, v) => `${+(q.x + u * c - v * s).toFixed(3)},${+(q.y + u * s + v * c).toFixed(3)}`;
-    if (kind === 'arrow') return `<polyline points="${P(-z, -z * 0.75)} ${P(0, 0)} ${P(-z, z * 0.75)}" fill="none" stroke="${stroke}" stroke-width="${+sw.toFixed(3)}" stroke-linecap="${cap}" stroke-linejoin="${join}"${op}/>`;
-    if (kind === 'tri') return `<polygon points="${P(sw * 0.6, 0)} ${P(-z * 1.1, -z * 0.6)} ${P(-z * 1.1, z * 0.6)}" fill="${stroke}" stroke="${stroke}" stroke-width="${+(sw * 0.4).toFixed(3)}" stroke-linejoin="round"${op}/>`;
-    if (kind === 'dot') return `<circle cx="${+q.x.toFixed(3)}" cy="${+q.y.toFixed(3)}" r="${+(sw * 1.6).toFixed(3)}" fill="${stroke}"${op}/>`;
-    return `<polyline points="${P(0, -z * 0.8)} ${P(0, z * 0.8)}" fill="none" stroke="${stroke}" stroke-width="${+sw.toFixed(3)}" stroke-linecap="${cap}"${op}/>`;
-  };
-  if (tr.spans.length) out += end(o.arrowS, tr.from, true) + end(o.arrowE, tr.to, false);
-  return out;
-}
-const hitW = (w) => (14 * 0.1) / Math.max(1e-4, Math.abs(w) || 1); // (14 px on a 1000 px stage, in box units)
-/** A line's drawing: an SVG as wide as its box (100 units), as tall as its aspect says. w: the box's width now, as a fraction of the stage (so the
- *  line is the same thickness at any scale); sw: the line's width in box units instead (thumbnails). */
-function pathSvg(p, { w = p.w, sw: swU, hit = true } = {}) {
-  const A = Math.max(0.001, +p.aspect || 0.5), H = 100 * A, fill = colour(p.fill), d = pathD(p.pts, p.closed);
-  const sw = swU ?? (Math.max(0, +p.strokeW || 0) * 0.1) / Math.max(1e-4, Math.abs(w) || 1);
-  let body = fill ? `<path d="${d}" fill="${fill}" stroke="none"${hit ? ' pointer-events="visibleFill"' : ''}/>` : '';
-  body += strokeSvg(p.pts, p.closed, { ...p, stroke: colour(p.stroke), sw });
-  if (hit) body += `<path d="${d}" fill="none" stroke="transparent" stroke-width="${+Math.max(sw, hitW(w)).toFixed(3)}" pointer-events="stroke"/>`; // (a line is picked by its line, not its box)
-  return `<svg viewBox="0 0 100 ${+H.toFixed(3)}" xmlns="http://www.w3.org/2000/svg" pointer-events="none">${body}</svg>`;
-}
 // ---- shapes made from a vector layer (an SVG drawing): one layer, many shapes, like an After Effects shape layer made from an Illustrator file ----
-//   { id, type: 'vector', pts: [[points], …] (one list per sub-path, as a line's pts), cl: [closed?, …], items: [{ subs: [sub-path indices], fill?,
-//     fo? (fill opacity), rule? ('evenodd'), stroke?, so?, sw (line width in box units: 100 = the box's width; it scales with the layer), cap?, join?,
-//     dash? (line widths) }, …] back to front, aspect, trimStart?, trimEnd?, trimOffset?, dashOffset?, …the usual x, y, w, rot, in, out, anim… }
-//   Its Path property (anim.pts) keys a whole set of sub-paths; trim applies to every stroked sub-path at once.
-/** A line's or a group's points as a list of sub-paths [{ pts, closed }]. v: a value of its Path property (the shape at some time). */
-const subsOf = (p, v = p.pts) => (p.type === 'vector' ? (v || []).map((pts, i) => ({ pts, closed: !!p.cl?.[i] })) : [{ pts: v || [], closed: !!p.closed }]);
-const fromSubs = (p, subs) => (p.type === 'vector' ? subs.map((s) => s.pts) : subs[0].pts);
-function ptCount(v) { return Array.isArray(v?.[0]) ? v.reduce((n, a) => n + a.length, 0) : v?.length || 0; }
-function isNested(v) { return Array.isArray(v?.[0]); } // (function declarations: shows are checked as the page loads, before this point)
-function vectorSvg(p, { w = p.w, hit = true, thumb = false } = {}) {
-  const A = Math.max(0.001, +p.aspect || 0.5), H = 100 * A, subs = subsOf(p);
-  let body = '';
-  for (const it of p.items || []) {
-    const ss = (it.subs || []).map((i) => subs[i]).filter((s) => s?.pts.length);
-    if (!ss.length) continue;
-    const d = ss.map((s) => pathD(s.pts, s.closed)).join(' '), fill = colour(it.fill), stroke = colour(it.stroke);
-    if (fill) body += `<path d="${d}" fill="${fill}" fill-rule="${it.rule === 'evenodd' ? 'evenodd' : 'nonzero'}"${it.fo < 1 ? ` fill-opacity="${+it.fo.toFixed(3)}"` : ''} stroke="none"${hit ? ' pointer-events="visibleFill"' : ''}/>`;
-    if (stroke && it.sw > 0) for (const s of ss) body += strokeSvg(s.pts, s.closed, { ...(thumb ? {} : p), stroke, sw: thumb ? Math.max(it.sw, 3) : it.sw, cap: it.cap || 'butt', join: it.join || 'miter', dash: thumb ? null : it.dash, so: it.so });
-    if (hit) body += `<path d="${d}" fill="none" stroke="transparent" stroke-width="${+Math.max(it.sw || 0, hitW(w)).toFixed(3)}" pointer-events="stroke"/>`;
-  }
-  return `<svg viewBox="0 0 100 ${+H.toFixed(3)}" xmlns="http://www.w3.org/2000/svg" pointer-events="none">${body}</svg>`;
-}
-/** A group's shapes kept sensible (on load and import). */
-function cleanVector(p) {
-  p.pts = (Array.isArray(p.pts) ? p.pts : []).slice(0, 5000).map(cleanPts);
-  p.cl = p.pts.map((_, i) => !!p.cl?.[i]);
-  const n = p.pts.length, num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
-  p.items = (Array.isArray(p.items) ? p.items : []).filter((it) => it && typeof it === 'object').slice(0, 5000).map((it) => {
-    const o = { subs: (Array.isArray(it.subs) ? it.subs : []).filter((i) => Number.isInteger(i) && i >= 0 && i < n) };
-    if (colour(it.fill)) o.fill = it.fill;
-    if (colour(it.stroke)) o.stroke = it.stroke;
-    o.sw = num(it.sw, 0, 100, 0);
-    if (it.fo !== undefined) o.fo = num(it.fo, 0, 1, 1);
-    if (it.so !== undefined) o.so = num(it.so, 0, 1, 1);
-    if (it.rule === 'evenodd') o.rule = 'evenodd';
-    if (['butt', 'round', 'square'].includes(it.cap)) o.cap = it.cap;
-    if (['miter', 'round', 'bevel'].includes(it.join)) o.join = it.join;
-    if (Array.isArray(it.dash) && it.dash.length && it.dash.every((v) => Number.isFinite(+v) && +v >= 0)) o.dash = it.dash.slice(0, 8).map((v) => Math.min(200, +v));
-    return o;
-  }).filter((it) => it.subs.length);
-  if (!(p.aspect > 0)) p.aspect = 0.5;
-}
-/** A drawn line's points kept sensible (on load and import). */
-function cleanPath(p) {
-  p.pts = cleanPts(p.pts);
-  if (!(p.aspect > 0)) p.aspect = 0.5;
-  if (!Array.isArray(p.dash) || !p.dash.every((v) => Number.isFinite(+v) && +v >= 0)) delete p.dash; else p.dash = p.dash.slice(0, 8).map((v) => Math.min(200, +v));
-  if (p.closed !== true) delete p.closed;
-}
 /** Draw a text or a shape into its element on the stage (again, after a change). */
 function drawMade(el, p) {
   const sig = p.type === 'chart' ? JSON.stringify({ ...p, anim: 0, x: 0, y: 0, w: 0, rot: 0, fx: 0, trans: 0, blend: 0, in: 0, out: 0, name: 0, locked: 0, hidden: 0 }) : JSON.stringify([p.type, p.text, p.font, p.align, p.bold, p.italic, p.shape, p.aspect, p.box, ...Object.values(XPROPS).filter((d) => onType(d, p.type)).map((d) => p[d.field])]);
@@ -5308,7 +4513,6 @@ function addMade(type, shape = 'round') {
 }
 // ---- fonts: the six built in, and the ones in fonts/ (added from Google Fonts, or uploaded). A text's font is a built-in key or 'f:<family>'.
 let fontList = []; // [{ family, source, category?, faces: [{ file, weight, style, range? }] }] from /api/fonts
-const FONT_FALLBACK = { Serif: 'Georgia, serif', Handwriting: 'cursive', Monospace: 'monospace' };
 function fontStack(key) {
   if (!key?.startsWith('f:')) return (FONTS.find(([k]) => k === key) || FONTS[0])[2];
   const fam = key.slice(2).replace(/["\\]/g, ''), f = fontList.find((x) => x.family === fam);
@@ -5446,8 +4650,6 @@ function defaultArtW(size) {
   const SW = stageEl.clientWidth || 16, SH = stageEl.clientHeight || 9;
   return +Math.min(0.25, size?.w && size?.h ? (0.5 * SH * (size.w / size.h)) / SW : 0.25).toFixed(4);
 }
-/** Width (a fraction of the stage's) that makes a picture of this proportion cover the 16:9 stage, centred and upright. */
-const coverWidth = (size) => (size ? +Math.max(1, size.w / size.h / (16 / 9)).toFixed(4) : 1);
 
 /** A scene's layers, back to front: [{ key, kind: 'art' | 'puppet', art?, cast?, item }] (item: the piece of art, or the puppet's lane) */
 function sceneLayers(sc) {
@@ -6645,105 +5847,6 @@ function restructure(p, fn) {
 /** The same change to one sub-path (s) of a Path value: fn(points) gives its new points. */
 const inSub = (p, s, fn) => (v) => { const subs = subsOf(p, v); subs[s] = { ...subs[s], pts: fn(subs[s].pts, subs[s].closed) }; return fromSubs(p, subs); };
 // ---- reading an SVG drawing into shapes (Create shapes from vector layer) ----
-/** SVG path data as sub-paths of anchor points with handles ([{ pts, closed }]): lines, cubic and quadratic curves and arcs, absolute or relative. */
-function parsePathD(d) {
-  const toks = String(d || '').match(/[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g) || [];
-  const subs = [];
-  let i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0, cur = null, lc = null, lq = null;
-  const isCmd = (t) => /^[A-Za-z]$/.test(t);
-  const num = () => { const t = toks[i++]; return t === undefined || isCmd(t) ? NaN : +t; };
-  const flag = () => { const t = toks[i]; if (t && t.length > 1 && /^[01]/.test(t)) { toks[i] = t.slice(1); return +t[0]; } i++; return +t; }; // ("a1 1 0 01 2 2": flags run together)
-  const start = (nx, ny) => { cur = { pts: [{ x: nx, y: ny }], closed: false }; subs.push(cur); x = sx = nx; y = sy = ny; };
-  const last = () => cur.pts[cur.pts.length - 1];
-  const lineTo = (nx, ny) => { if (!cur) start(x, y); cur.pts.push({ x: nx, y: ny }); x = nx; y = ny; };
-  const cubic = (x1, y1, x2, y2, nx, ny) => { if (!cur) start(x, y); Object.assign(last(), { ox: x1, oy: y1 }); cur.pts.push({ x: nx, y: ny, ix: x2, iy: y2 }); x = nx; y = ny; };
-  const quad = (qx, qy, nx, ny) => cubic(x + (2 / 3) * (qx - x), y + (2 / 3) * (qy - y), nx + (2 / 3) * (qx - nx), ny + (2 / 3) * (qy - ny), nx, ny);
-  const arc = (rx, ry, phi, fa, fs, x2, y2) => { // (the SVG spec's endpoint-to-centre conversion, then a cubic for each quarter turn at most)
-    const x1 = x, y1 = y;
-    rx = Math.abs(rx); ry = Math.abs(ry);
-    if (!rx || !ry || (x1 === x2 && y1 === y2)) { lineTo(x2, y2); return; }
-    const t = (phi * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
-    const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2, xp = c * dx + s * dy, yp = -s * dx + c * dy;
-    const lam = (xp * xp) / (rx * rx) + (yp * yp) / (ry * ry);
-    if (lam > 1) { rx *= Math.sqrt(lam); ry *= Math.sqrt(lam); }
-    const sign = fa === fs ? -1 : 1, num2 = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp, den = rx * rx * yp * yp + ry * ry * xp * xp;
-    const co = sign * Math.sqrt(Math.max(0, num2 / den)), cxp = (co * rx * yp) / ry, cyp = (-co * ry * xp) / rx;
-    const cx = c * cxp - s * cyp + (x1 + x2) / 2, cy = s * cxp + c * cyp + (y1 + y2) / 2;
-    const ang = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
-    const th1 = ang(1, 0, (xp - cxp) / rx, (yp - cyp) / ry);
-    let dth = ang((xp - cxp) / rx, (yp - cyp) / ry, (-xp - cxp) / rx, (-yp - cyp) / ry);
-    if (!fs && dth > 0) dth -= 2 * Math.PI; else if (fs && dth < 0) dth += 2 * Math.PI;
-    const n = Math.ceil(Math.abs(dth) / (Math.PI / 2) - 1e-9), step = dth / n, k = (4 / 3) * Math.tan(step / 4);
-    const P = (a) => [cx + rx * Math.cos(a) * c - ry * Math.sin(a) * s, cy + rx * Math.cos(a) * s + ry * Math.sin(a) * c];
-    const D = (a) => [-rx * Math.sin(a) * c - ry * Math.cos(a) * s, -rx * Math.sin(a) * s + ry * Math.cos(a) * c];
-    for (let j = 0; j < n; j++) {
-      const a0 = th1 + j * step, a1 = a0 + step, [p0x, p0y] = P(a0), [p1x, p1y] = P(a1), [d0x, d0y] = D(a0), [d1x, d1y] = D(a1);
-      cubic(p0x + k * d0x, p0y + k * d0y, p1x - k * d1x, p1y - k * d1y, j === n - 1 ? x2 : p1x, j === n - 1 ? y2 : p1y);
-    }
-  };
-  let guard = 0;
-  while (i < toks.length && guard++ < 1e6) {
-    if (isCmd(toks[i])) cmd = toks[i++];
-    else if (!cmd) { i++; continue; }
-    const rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase(), ox = rel ? x : 0, oy = rel ? y : 0;
-    const at = i;
-    switch (C) {
-      case 'M': { const a = num() + ox, b = num() + oy; if (Number.isFinite(a + b)) start(a, b); cmd = rel ? 'l' : 'L'; lc = lq = null; break; }
-      case 'L': { const a = num() + ox, b = num() + oy; if (Number.isFinite(a + b)) lineTo(a, b); lc = lq = null; break; }
-      case 'H': { const a = num() + ox; if (Number.isFinite(a)) lineTo(a, y); lc = lq = null; break; }
-      case 'V': { const b = num() + oy; if (Number.isFinite(b)) lineTo(x, b); lc = lq = null; break; }
-      case 'C': { const v = [num() + ox, num() + oy, num() + ox, num() + oy, num() + ox, num() + oy]; if (v.every(Number.isFinite)) { cubic(...v); lc = [v[2], v[3]]; } lq = null; break; }
-      case 'S': { const r = lc ? [2 * x - lc[0], 2 * y - lc[1]] : [x, y], v = [num() + ox, num() + oy, num() + ox, num() + oy]; if (v.every(Number.isFinite)) { cubic(r[0], r[1], ...v); lc = [v[0], v[1]]; } lq = null; break; }
-      case 'Q': { const v = [num() + ox, num() + oy, num() + ox, num() + oy]; if (v.every(Number.isFinite)) { quad(...v); lq = [v[0], v[1]]; } lc = null; break; }
-      case 'T': { const q = lq ? [2 * x - lq[0], 2 * y - lq[1]] : [x, y], v = [num() + ox, num() + oy]; if (v.every(Number.isFinite)) { quad(q[0], q[1], ...v); lq = q; } lc = null; break; }
-      case 'A': { const rx = num(), ry = num(), phi = num(), fa = flag(), fs = flag(), a = num() + ox, b = num() + oy; if ([rx, ry, phi, fa, fs, a, b].every(Number.isFinite)) arc(rx, ry, phi, fa, fs, a, b); lc = lq = null; break; }
-      case 'Z': {
-        if (cur) {
-          cur.closed = true;
-          const f = cur.pts[0], l = last();
-          if (cur.pts.length > 1 && Math.hypot(l.x - f.x, l.y - f.y) < 1e-6) { if (l.ix !== undefined) { f.ix = l.ix; f.iy = l.iy; } cur.pts.pop(); } // (the last point is the first: one point)
-        }
-        x = sx; y = sy; cur = null; cmd = ''; lc = lq = null; break;
-      }
-      default: i++;
-    }
-    if (i === at && C !== 'Z') i++; // (junk: move on)
-  }
-  return subs.filter((s) => s.pts.length > 1 || (s.pts.length === 1 && s.closed));
-}
-const KAPPA = 0.5522847498;
-/** An SVG element's outline as sub-paths, in its own units. */
-function elementSubs(el) {
-  const n = (a) => el[a]?.baseVal?.value ?? (+el.getAttribute(a) || 0);
-  const ellipse = (cx, cy, rx, ry) => {
-    const kx = rx * KAPPA, ky = ry * KAPPA;
-    return [{ closed: true, pts: [
-      { x: cx + rx, y: cy, ix: cx + rx, iy: cy - ky, ox: cx + rx, oy: cy + ky, s: 1 }, { x: cx, y: cy + ry, ix: cx + kx, iy: cy + ry, ox: cx - kx, oy: cy + ry, s: 1 },
-      { x: cx - rx, y: cy, ix: cx - rx, iy: cy + ky, ox: cx - rx, oy: cy - ky, s: 1 }, { x: cx, y: cy - ry, ix: cx - kx, iy: cy - ry, ox: cx + kx, oy: cy - ry, s: 1 }] }];
-  };
-  switch (el.localName) {
-    case 'path': return parsePathD(el.getAttribute('d'));
-    case 'circle': { const r = n('r'); return r > 0 ? ellipse(n('cx'), n('cy'), r, r) : []; }
-    case 'ellipse': { const rx = n('rx'), ry = n('ry'); return rx > 0 && ry > 0 ? ellipse(n('cx'), n('cy'), rx, ry) : []; }
-    case 'line': return [{ closed: false, pts: [{ x: n('x1'), y: n('y1') }, { x: n('x2'), y: n('y2') }] }];
-    case 'polyline': case 'polygon': {
-      const pts = [...(el.points || [])].map((q) => ({ x: q.x, y: q.y }));
-      return pts.length > 1 ? [{ closed: el.localName === 'polygon', pts }] : [];
-    }
-    case 'rect': {
-      const x = n('x'), y = n('y'), w = n('width'), h = n('height');
-      if (!(w > 0 && h > 0)) return [];
-      let rx = el.hasAttribute('rx') ? n('rx') : el.hasAttribute('ry') ? n('ry') : 0, ry = el.hasAttribute('ry') ? n('ry') : rx;
-      rx = Math.min(rx, w / 2); ry = Math.min(ry, h / 2);
-      if (!(rx > 0 && ry > 0)) return [{ closed: true, pts: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }] }];
-      const kx = rx * KAPPA, ky = ry * KAPPA;
-      return [{ closed: true, pts: [
-        { x: x + rx, y, ix: x + rx - kx, iy: y }, { x: x + w - rx, y, ox: x + w - rx + kx, oy: y }, { x: x + w, y: y + ry, ix: x + w, iy: y + ry - ky }, { x: x + w, y: y + h - ry, ox: x + w, oy: y + h - ry + ky },
-        { x: x + w - rx, y: y + h, ix: x + w - rx + kx, iy: y + h }, { x: x + rx, y: y + h, ox: x + rx - kx, oy: y + h }, { x, y: y + h - ry, ix: x, iy: y + h - ry + ky }, { x, y: y + ry, ox: x, oy: y + ry - ky }] }];
-    }
-  }
-  return [];
-}
 /** A computed CSS colour (or an SVG paint: url(#gradient) gives its first stop's colour) as { hex, alpha }, or null for none. */
 function paintOf(v, root) {
   v = String(v || '').trim();
@@ -6763,72 +5866,6 @@ function paintOf(v, root) {
   const [r, g, b, a = 1] = m[1].split(/[\s,\/]+/).filter(Boolean).map((x, i) => (i < 3 ? Math.round(parseFloat(x)) : x.endsWith('%') ? parseFloat(x) / 100 : parseFloat(x)));
   if (!(a > 0)) return null;
   return { hex: '#' + [r, g, b].map((c) => Math.max(0, Math.min(255, c || 0)).toString(16).padStart(2, '0')).join(''), alpha: a };
-}
-/** The nearest point to (x, y) on a polyline (pathPoly's samples), and how far. */
-function nearOnPoly(poly, x, y) {
-  let best = { d: Infinity, x, y };
-  for (let i = 1; i < poly.length; i++) {
-    const a = poly[i - 1], b = poly[i], dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
-    const u = L2 ? Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / L2)) : 0, px = a.x + dx * u, py = a.y + dy * u, d = Math.hypot(x - px, y - py);
-    if (d < best.d) best = { d, x: px, y: py };
-  }
-  return best;
-}
-/** Outlined strokes back into lines. A line that was turned into a filled shape (Illustrator's Outline Stroke, or an export that does it) is a closed
- *  outline round each side of where the line was: two contours, one inside the other, the same small distance apart all the way round. Each such pair
- *  in a filled shape becomes one line down the middle (the contour with fewer points, moved half way across), as wide as the band was, in its colour.
- *  shapes: readSvgShapes' (px). Returns how many lines it made. */
-function unOutline(shapes) {
-  let made = 0;
-  const out = [];
-  for (const sh of shapes) {
-    const n = sh.subs.length;
-    if (!sh.fill || sh.stroke || n < 2 || n > 200) { out.push(sh); continue; }
-    const info = sh.subs.map((sp) => {
-      if (!sp.closed || sp.pts.length < 2) return null;
-      const poly = pathPoly(sp.pts, true), xs = poly.map((q) => q.x), ys = poly.map((q) => q.y);
-      return { poly, len: poly[poly.length - 1].l, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
-    });
-    const samples = (P, k = 48) => Array.from({ length: k }, (_, i) => polyAt(P.poly, (P.len * (i + 0.5)) / k));
-    /** How far apart two contours are all the way round, if they are a band (else null). */
-    const band = (A, B) => { // (B inside A)
-      const tol = Math.max(A.x1 - A.x0, A.y1 - A.y0) * 0.1;
-      if (B.x0 < A.x0 - tol || B.x1 > A.x1 + tol || B.y0 < A.y0 - tol || B.y1 > A.y1 + tol) return null;
-      const ds = [...samples(B).map((q) => nearOnPoly(A.poly, q.x, q.y).d), ...samples(A).map((q) => nearOnPoly(B.poly, q.x, q.y).d)].sort((a, b) => a - b);
-      const med = ds[ds.length >> 1], size = Math.min(B.x1 - B.x0 || Infinity, B.y1 - B.y0 || Infinity, A.x1 - A.x0, A.y1 - A.y0);
-      if (!(med > 0) || med > size * 0.15) return null; // (a thin band, not a ring round a hole)
-      const spread = ds.filter((d) => d > med * 3 || d < med * 0.3).length; // (a corner's miter tip is further: a few may be)
-      return spread <= ds.length * 0.12 ? med : null;
-    };
-    const taken = new Set(), lines = [];
-    for (let i = 0; i < n; i++) {
-      if (!info[i] || taken.has(i)) continue;
-      for (let j = 0; j < n; j++) {
-        if (j === i || !info[j] || taken.has(j)) continue;
-        const [o, inn] = (info[i].x1 - info[i].x0) * (info[i].y1 - info[i].y0) >= (info[j].x1 - info[j].x0) * (info[j].y1 - info[j].y0) ? [i, j] : [j, i];
-        const d = band(info[o], info[inn]);
-        if (d === null) continue;
-        taken.add(i); taken.add(j);
-        const [base, other] = sh.subs[inn].pts.length <= sh.subs[o].pts.length ? [inn, o] : [o, inn]; // (the outer edge has extra points at the corners)
-        const pts = sh.subs[base].pts.map((q) => {
-          const m = nearOnPoly(info[other].poly, q.x, q.y), vx = (m.x - q.x) / 2, vy = (m.y - q.y) / 2, r = { ...q, x: q.x + vx, y: q.y + vy };
-          if (q.ix !== undefined) { r.ix = q.ix + vx; r.iy = q.iy + vy; }
-          if (q.ox !== undefined) { r.ox = q.ox + vx; r.oy = q.oy + vy; }
-          return r;
-        });
-        lines.push({ sp: { pts, closed: true }, sw: d * 2 });
-        break;
-      }
-    }
-    if (!lines.length) { out.push(sh); continue; }
-    const rest = sh.subs.filter((_, i) => !taken.has(i));
-    if (rest.length) out.push({ ...sh, subs: rest });
-    const sw = lines.reduce((a, l) => a + l.sw, 0) / lines.length;
-    out.push({ subs: lines.map((l) => l.sp), stroke: sh.fill, so: sh.fo ?? 1, sw, cap: 'butt', join: 'miter' });
-    made += lines.length;
-  }
-  shapes.splice(0, shapes.length, ...out);
-  return made;
 }
 /** Read an SVG file's shapes, in px of the drawing at its natural size (W × H). Returns { W, H, shapes: [{ subs, fill, fo, rule, stroke, so, sw, cap, join, dash }], skipped }. */
 async function readSvgShapes(f) {
@@ -7152,8 +6189,6 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (p) removeArt(p.id); else removeLayer(layerOf(scene, tl.sel)); }
   else if (e.key === 'Escape') { if (p) selectArt(null); else selectLayer(null); }
 });
-// drop a drawing from the library onto the stage
-const ART_MIME = 'application/x-edgar-art';
 stageFrame.addEventListener('dragover', (e) => { if (!running && [ART_MIME, PUPPET_MIME, 'Files'].some((m) => e.dataTransfer.types.includes(m))) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; stageFrame.classList.add('art-drop'); } });
 stageFrame.addEventListener('dragleave', (e) => { if (!stageFrame.contains(e.relatedTarget)) stageFrame.classList.remove('art-drop'); });
 stageFrame.addEventListener('drop', (e) => {
@@ -7402,20 +6437,6 @@ function pathSettings(slot, p, L) {
     redraw();
   };
   for (const k of ['cap', 'join', 'arrowS', 'arrowE']) q('mk-' + k).onchange = (e) => { if (!can()) return; if (e.target.value) p[k] = e.target.value; else delete p[k]; redraw(); };
-}
-/** Effects (any layer: a puppet or a piece of art): its In and Out transitions, + Add effect, each one's keyframed settings and ✕, and the blend mode. */
-/** How a puppet behaves while it is on stage, per puppet and per scene (saved on its lane): blinking by itself, idle motion, eyes that follow the pointer. */
-const HABITS = [
-  ['blink', 'Auto-blink', 'It blinks every few seconds by itself', true],
-  ['idle', 'Idle motion', 'It breathes, sways a little and looks about when it isn\'t doing anything else', true],
-  ['follow', 'Follow pointer', 'Its eyes follow the mouse pointer over the page', false],
-];
-const habitOn = (lane, k) => { const d = HABITS.find((h) => h[0] === k)[3]; return lane?.[k] === undefined ? d : !!lane[k]; };
-/** Give a puppet its lane's habits (no lane: the defaults). Only what changed is touched, so a [look …] in its actions isn't undone. */
-function applyHabits(a, lane) {
-  const pp = a.puppet, follow = habitOn(lane, 'follow');
-  pp.autoBlink = habitOn(lane, 'blink'); pp.idle = habitOn(lane, 'idle');
-  if (!!a._follow !== follow) { a._follow = follow; pp.followPointer(follow); }
 }
 function habitsBox(L) {
   const lane = L.item, det = document.createElement('details');
