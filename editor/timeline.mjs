@@ -15,8 +15,9 @@ import { save } from './shows.mjs';
 import { actors } from './stage.mjs';
 import { audio, keyLabel, running, sceneTok } from './playback.mjs';
 import {
-  CLIP_ROWS, KEY_EPS, STAGE_FX_GROUPS, STAGE_FX_HELP, addClip, applyPresence, applyStageFx, artFile, artName, clipDropZone, drawArtSel, drawClips, drawKeys, editPoints, evDrag, focusConfig, fxControl, hideMany, isPicked, layerMarquee, lockMany, manyBarDrag, marquee, multiLayers, multiMenu, openEffectExplorer, pickLayer, propControl, propViews, pruneMulti, puppetThumb, refreshKeySel, removeLayer, renameLayer, renderComposer, renderDetail, renderSceneHead, renderStageFx, renderTrackEdit, renderTracks, sceneLayers, selectClip, selectLayer, shapesFromVector, showArt, stageFxOn, stageFxProps, stageFxReady, sval, syncProps, timeAtX, toast,
+  KEY_EPS, STAGE_FX_GROUPS, STAGE_FX_HELP, applyPresence, applyStageFx, artFile, artName, drawArtSel, editPoints, evDrag, focusConfig, fxControl, hideMany, isPicked, layerMarquee, lockMany, manyBarDrag, multiLayers, multiMenu, openEffectExplorer, pickLayer, pruneMulti, puppetThumb, removeLayer, renameLayer, renderComposer, renderDetail, renderSceneHead, renderStageFx, renderTrackEdit, renderTracks, sceneLayers, selectLayer, shapesFromVector, showArt, stageFxOn, stageFxProps, stageFxReady, sval, toast,
 } from '../app.js';
+import { CLIP_ROWS, addClip, clipDropZone, drawClips, drawKeys, marquee, propControl, propViews, refreshKeySel, selectClip, syncProps, timeAtX } from './timeline-grid.mjs';
 
 // ---- scene editor: a timeline (the scene explorer, one bar per layer) and the details of the selected layer ----
 export const sceneIndex = () => Math.max(0, comp.scenes.indexOf(scene));
