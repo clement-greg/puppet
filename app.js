@@ -2359,7 +2359,7 @@ function renderTimeline() {
     else if (art && L.art.type === 'vector') thumb.innerHTML = vectorSvg({ ...L.art, trimStart: 0, trimEnd: 100 }, { hit: false, thumb: true });
     else if (art && L.art.type === 'path') thumb.innerHTML = pathSvg({ ...L.art, trimStart: 0, trimEnd: 100, arrowS: '', arrowE: '', dash: null }, { sw: 7, hit: false });
     else if (art) { const f = artFile(L.art.file); if (f?.kind === 'video') thumb.textContent = '▶'; else { thumb.innerHTML = '<img alt="">'; if (f) thumb.firstChild.src = f.url; } }
-    else { thumb.innerHTML = '<i></i>'; thumb.firstChild.style.background = puppetColour(L.cast); }
+    else thumb.replaceChildren(puppetThumb(L.cast));
     $('.tl-label', nm).textContent = layerName(L);
     if (art && !madeKind(L.art) && !artFile(L.art.file)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
     else if (art && L.art.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
@@ -4175,15 +4175,29 @@ function playSample(url, btn) {
   au.play().catch(() => { if (btn) btn.textContent = '▶'; });
 }
 
+/** A picture of a puppet kind's drawing (an <img>), or 🎭 when it has none. The blob URL for a drawing kept in the page is made once per kind. */
+function kindThumb(k) {
+  if (!k.url && !k.thumbSrc && k.svg) {
+    const svg = k.svg instanceof Element ? new XMLSerializer().serializeToString(k.svg) : k.svg; // (Edgar's drawing is in the page)
+    k.thumbSrc = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  }
+  const src = k.url || k.thumbSrc;
+  return src ? Object.assign(document.createElement('img'), { src, alt: '' }) : '🎭';
+}
+/** A cast member's thumbnail: its drawing in its own colour, or a dot of its colour when its kind has no drawing. */
+function puppetThumb(c) {
+  const k = PUPPET_KINDS[kindId(c)], img = k && kindThumb(k);
+  if (img instanceof Element) { if (c.hue) img.style.filter = `hue-rotate(${c.hue}deg)`; return img; }
+  const dot = document.createElement('i'); dot.className = 'tile-dot'; dot.style.background = puppetColour(c); return dot;
+}
 const KIND_BLURB = (c) => PUPPET_KINDS[kindId(c)]?.label || '';
 function renderPuppetRows() {
   const ul = $('#puppet-list');
   ul.innerHTML = '';
   for (const c of comp.cast) {
-    const dot = document.createElement('i'); dot.className = 'tile-dot'; dot.style.background = puppetColour(c);
     const inScene = scene && laneOf(scene, c.id);
     ul.appendChild(assetRow({
-      thumb: dot, name: c.name, meta: KIND_BLURB(c) + (inScene ? ' · in this scene' : ''),
+      thumb: puppetThumb(c), name: c.name, meta: KIND_BLURB(c) + (inScene ? ' · in this scene' : ''),
       title: `${c.name}: click to put it in this scene, or drag it onto the stage or the timeline (where it lands on the time line is when it comes in)`,
       drag: [PUPPET_MIME, c.id], run: () => addPuppetToScene(c.id),
       acts: [{ text: '✎', title: `Edit ${c.name}: name, colour, voice, home…`, run: () => editPuppet(c) }],
@@ -7601,15 +7615,10 @@ function pickAsset({ title, sections, extra = [] }) {
 }
 /** Insert › Puppet…: one of the cast into this scene, or a new puppet into the cast (and this scene). */
 function insertPuppet() {
-  const dot = (c) => { const i = document.createElement('i'); i.className = 'tile-dot'; i.style.background = puppetColour(c); return i; };
-  const kindThumb = (k) => {
-    const svg = k.svg instanceof Element ? new XMLSerializer().serializeToString(k.svg) : k.svg; // (Edgar's drawing is in the page)
-    const src = k.url || (svg && URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })));
-    return src ? Object.assign(document.createElement('img'), { src, alt: '' }) : '🎭'; };
   pickAsset({
     title: 'Insert a puppet',
     sections: [
-      { title: 'In this show', empty: 'No puppets in this show yet: pick one below.', items: comp.cast.map((c) => ({ thumb: dot(c), name: c.name, meta: KIND_BLURB(c) + (laneOf(scene, c.id) ? ' · in this scene' : ''), pick: () => addPuppetToScene(c.id) })) },
+      { title: 'In this show', empty: 'No puppets in this show yet: pick one below.', items: comp.cast.map((c) => ({ thumb: puppetThumb(c), name: c.name, meta: KIND_BLURB(c) + (laneOf(scene, c.id) ? ' · in this scene' : ''), pick: () => addPuppetToScene(c.id) })) },
       { title: 'A new puppet', items: Object.entries(PUPPET_KINDS).filter(([, k]) => k.svg || k.url).map(([id, k]) => ({ thumb: kindThumb(k), name: k.label, meta: k.about, pick: () => addPuppet(id) })) },
     ],
     extra: [{ label: 'Import a puppet…', run: () => puppetIn.click() }],
