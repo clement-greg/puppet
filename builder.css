@@ -378,8 +378,8 @@ body.dock-dragging .panel { pointer-events: none; }
 .tl-name.dragging { opacity: .4; }
 .tl-name.tl-empty { color: var(--muted); cursor: default; font-size: 12px; }
 .tl-grab { flex: none; color: #c8b8a6; cursor: grab; font-size: 14px; line-height: 1; }
-.tl-thumb { flex: none; width: 30px; height: 20px; display: grid; place-items: center; }
-.tl-thumb img { width: 100%; height: 100%; object-fit: contain; background: repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0 / 8px 8px; border-radius: 3px; }
+.tl-thumb { flex: none; width: 30px; height: 20px; display: grid; place-items: center; overflow: hidden; }
+.tl-thumb img { width: 30px; height: 20px; object-fit: contain; background: repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0 / 8px 8px; border-radius: 3px; }
 .tl-thumb i { width: 12px; height: 12px; border-radius: 50%; }
 .tl-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-label small { color: var(--muted); }
@@ -588,6 +588,12 @@ body.presenting .stage-frame:hover { cursor: default; }
 .tl-twirl, .tl-lock { flex: none; width: 16px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 11px; line-height: 1; cursor: pointer; }
 .tl-lock { width: 18px; font-size: 12px; opacity: .55; }
 .tl-name:hover .tl-lock, .tl-name.locked .tl-lock { opacity: 1; }
+.tl-eye { flex: none; width: 18px; padding: 0; border: 0; background: none; color: var(--muted); line-height: 0; cursor: pointer; opacity: .55; }
+.tl-name:hover .tl-eye, .tl-name.off .tl-eye { opacity: 1; }
+.tl-name.off .tl-eye { color: var(--accent, #e07a2e); }
+.tl-name.off .tl-label, .tl-name.off .tl-thumb { opacity: .4; }
+/* a layer switched off (the eye) isn't drawn, in the editor or the show */
+.stage-art.layer-off, .actor.layer-off { display: none !important; }
 .tl-twirl:hover { color: var(--ink); }
 .tl-hasanim { flex: none; color: var(--accent); font-size: 9px; font-style: normal; }
 .tl-hasanim[hidden] { display: none; }
@@ -756,6 +762,21 @@ fieldset.art-props { padding: 8px 10px; }
 .stage-made { container-type: inline-size; }
 .stage-made .st-text { white-space: pre-wrap; overflow-wrap: break-word; line-height: 1.15; box-sizing: border-box; }
 .stage-made svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* a drawn line is picked by its line (and its fill), not by the box round it */
+.stage-made[data-kind="path"] { pointer-events: none; }
+body.running .stage-art * { pointer-events: none !important; }
+/* the pen tool's overlay: the line being drawn, and the points of a line being edited */
+.pen-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 7; overflow: visible; touch-action: none; cursor: default; }
+.pen-layer[hidden], body.running .pen-layer { display: none; }
+body.pen-on .pen-layer { cursor: crosshair; }
+.pen-layer .pen-line { fill: none; stroke: #2f7de1; stroke-width: 1.25; }
+.pen-layer .pen-rubber { fill: none; stroke: #2f7de1; stroke-width: 1; stroke-dasharray: 4 3; }
+.pen-layer .pen-pt { fill: #fff; stroke: #2f7de1; stroke-width: 1.25; cursor: move; }
+.pen-layer .pen-pt.last, .pen-layer .pen-pt.sel { fill: #2f7de1; }
+.pen-layer .pen-pt.close { fill: #ffd76a; stroke: #e07a2e; stroke-width: 2; cursor: pointer; }
+.pen-layer .pen-hl { stroke: #2f7de1; stroke-width: 1; }
+.pen-layer .pen-h { fill: #2f7de1; stroke: #fff; stroke-width: 1; cursor: move; }
+#btn-pen.on { background: var(--accent, #e07a2e); color: #fff; border-color: var(--accent, #e07a2e); }
 .tl-thumb svg { width: 100%; height: 100%; }
 .tl-thumb .tl-T { font: 700 15px/1 Georgia, serif; text-shadow: 0 0 1px #0008; }
 .art-props .made-slot { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
@@ -904,3 +925,10 @@ dialog.shows-dlg { width: min(640px, 94vw); }
 .tl-stop.waiting, .tl-stopline.waiting { animation: hudpulse 1.2s ease-in-out infinite; }
 .tl-stopline { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed rgba(47, 111, 179, .8); margin-left: -1px; }
 dialog.key-ask { max-width: 340px; }
+/* shapes made from a vector layer: each shape's fill, line and width */
+.vx-list { display: flex; flex-direction: column; gap: 3px; max-height: 220px; overflow: auto; margin-top: 4px; }
+.vx-row { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.vx-n { width: 20px; color: var(--muted); text-align: right; }
+.vx-c { display: inline-flex; align-items: center; gap: 2px; }
+.vx-c input[type=color] { width: 26px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 3px; }
+.vx-sw { width: 54px; }

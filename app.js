@@ -388,9 +388,15 @@ const EASE_LABEL = { linear: 'Linear', in: 'Ease in', out: 'Ease out', inout: 'E
 const colour = (v, dflt = '') => (/^#[0-9a-f]{3,8}$/i.test(v || '') ? v : dflt);
 const PXH = ' (px on a 1000 px wide stage)';
 const XPROPS = {
-  fill: { label: 'Fill', type: 'color', field: 'fill', dflt: '#e8742f', on: 'shape', optional: true, help: 'The colour inside the shape' },
-  stroke: { label: 'Line', type: 'color', field: 'stroke', dflt: '#1d1a17', on: 'shape', optional: true, help: 'The colour of the line round the shape' },
+  fill: { label: 'Fill', type: 'color', field: 'fill', dflt: '#e8742f', on: ['shape', 'path'], optional: true, help: 'The colour inside the shape (a drawn line is filled as if its ends were joined)' },
+  stroke: { label: 'Line', type: 'color', field: 'stroke', dflt: '#1d1a17', on: ['shape', 'path'], optional: true, help: 'The colour of the line' },
   strokeW: { label: 'Line width', type: 'num', field: 'strokeW', dflt: 2, lim: [0, 20], step: 0.5, unit: '', on: 'shape', help: 'How thick the line is, in hundredths of the shape\'s width' },
+  pts: { label: 'Path', type: 'pts', field: 'pts', dflt: [], on: ['path', 'vector'], help: 'The line\'s points. Start the stopwatch, move the playhead, then edit the points (double-click the line) and a keyframe of the whole shape is set there: the points move from one shape to the next' },
+  lineW: { label: 'Line width', type: 'num', field: 'strokeW', dflt: 6, lim: [0, 200], step: 0.5, unit: 'px', on: 'path', help: 'How thick the line is' + ' (px on a 1000 px wide stage; scaling the drawing doesn\'t change it)' },
+  trimStart: { label: 'Trim start', type: 'num', field: 'trimStart', dflt: 0, lim: [0, 100], step: 0.5, unit: '%', on: ['path', 'vector'], help: 'Where the visible part of the line begins, as a percent of its length. Keyframe it (with Trim end) to make the line draw on or wipe away' },
+  trimEnd: { label: 'Trim end', type: 'num', field: 'trimEnd', dflt: 100, lim: [0, 100], step: 0.5, unit: '%', on: ['path', 'vector'], help: 'Where the visible part of the line ends, as a percent of its length. Keyframe it from 0 to 100 to draw the line on' },
+  trimOffset: { label: 'Trim offset', type: 'num', field: 'trimOffset', dflt: 0, lim: [-10000, 10000], step: 1, unit: '%', on: ['path', 'vector'], help: 'Slides the visible part along the line (100 is once along it; it wraps round). Animate it to send a dash travelling along the path' },
+  dashOffset: { label: 'Dash offset', type: 'num', field: 'dashOffset', dflt: 0, lim: [-100000, 100000], step: 0.5, unit: '', on: ['path', 'vector'], help: 'Slides the dashes along the line, in line widths. Animate it for marching ants' },
   color: { label: 'Colour', type: 'color', field: 'color', dflt: '#ffffff', on: 'text', help: 'The colour of the letters' },
   size: { label: 'Size', type: 'num', field: 'size', dflt: 12, lim: [1, 80], step: 0.5, unit: '', on: 'text', help: 'How tall the letters are, as a percent of the box\'s width (Scale makes the whole box bigger or smaller)' },
   outline: { label: 'Outline', type: 'color', field: 'outline', dflt: '#1d1a17', on: 'text', optional: true, help: 'A border round the letters, so they read on any picture' },
@@ -422,6 +428,8 @@ const XPROPS = {
   invert: { label: 'Invert', type: 'num', fx: 'invert', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'A photo negative: 100 is fully inverted, 50 is grey' },
 };
 const FX_GROUPS = [['shadow', 'Drop shadow'], ['glow', 'Glow'], ['blur', 'Blur'], ['brightness', 'Brightness'], ['contrast', 'Contrast'], ['saturate', 'Saturation'], ['hue', 'Hue shift'], ['grayscale', 'Greyscale'], ['sepia', 'Sepia'], ['invert', 'Invert']];
+/** Does a look property belong to this kind of art? (on: a kind, or a list of kinds) */
+const onType = (d, type) => (Array.isArray(d.on) ? d.on.includes(type) : d.on === type);
 const fxProps = (g) => Object.keys(XPROPS).filter((k) => XPROPS[k].fx === g);
 const BLENDS = [['', 'Normal'], ['multiply', 'Multiply'], ['screen', 'Screen'], ['overlay', 'Overlay'], ['darken', 'Darken'], ['lighten', 'Lighten'], ['color-dodge', 'Colour dodge'], ['color-burn', 'Colour burn'], ['soft-light', 'Soft light'], ['difference', 'Difference'], ['luminosity', 'Luminosity']];
 const keysOf = (item, prop) => item?.anim?.[prop] || [];
@@ -430,7 +438,7 @@ const hasAnim = (item) => Object.keys(item?.anim || {}).some((p) => isAnimated(i
 /** Is this effect on (it has a value, or keys)? */
 const fxOn = (item, g) => fxProps(g).some((k) => item?.fx?.[k] !== undefined || isAnimated(item, k));
 /** The properties a layer has: the four, then (art) how a text or a shape looks, then the effects that are on (any layer, puppets too). */
-const propsFor = (L) => [...basicProps(L), ...Object.keys(XPROPS).filter((k) => { const d = XPROPS[k]; return d.dim ? false : d.on ? L.kind === 'art' && d.on === L.art.type && (!d.d3 || !!L.art.d3) : fxOn(L.item, d.fx); })];
+const propsFor = (L) => [...basicProps(L), ...Object.keys(XPROPS).filter((k) => { const d = XPROPS[k]; return d.dim ? false : d.on ? L.kind === 'art' && onType(d, L.art.type) && (!d.d3 || !!L.art.d3) : fxOn(L.item, d.fx); })];
 /** Is a layer's scale split into X and Y (Scale Y has a value or keys)? Linked, Y is the same as X. */
 const scaleSplit = (item) => item?.scaleY !== undefined || isAnimated(item, 'scaleY');
 /** The four properties, with Scale Y after Scale when the two are split. */
@@ -604,6 +612,33 @@ function cleanFx(p) {
 const hex2 = (c) => { c = c.slice(1); if (c.length <= 4) c = [...c].map((x) => x + x).join(''); return [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16) || 0); };
 const mixColour = (a, b, e) => { const A = hex2(a), B = hex2(b); return '#' + A.map((x, i) => Math.round(x + (B[i] - x) * e).toString(16).padStart(2, '0')).join(''); };
 const keyVal = (prop, k) => (prop === 'pos' ? { x: k.x, y: k.y } : k.v);
+/** A drawn line's points part of the way (e, 0 to 1) from one shape to another. A missing handle is its point; shapes with a different number of
+ *  points don't morph: the first holds until the second. */
+function morphPts(A, B, e) {
+  if (isNested(A) || isNested(B)) return isNested(A) && isNested(B) && A.length === B.length ? A.map((a, i) => morphPts(a, B[i], e)) : e < 1 ? A : B; // (a group: each sub-path)
+  if (!Array.isArray(B) || B.length !== A.length) return e < 1 ? A : B;
+  const L = (a, b) => a + (b - a) * e;
+  return A.map((p, i) => {
+    const q = B[i], o = { x: L(p.x, q.x), y: L(p.y, q.y) };
+    if (p.ix !== undefined || q.ix !== undefined) { o.ix = L(p.ix ?? p.x, q.ix ?? q.x); o.iy = L(p.iy ?? p.y, q.iy ?? q.y); }
+    if (p.ox !== undefined || q.ox !== undefined) { o.ox = L(p.ox ?? p.x, q.ox ?? q.x); o.oy = L(p.oy ?? p.y, q.oy ?? q.y); }
+    if (e < 0.5 ? p.s : q.s) o.s = 1;
+    return o;
+  });
+}
+/** A Path value checked and copied: a line's points, or a group's list of sub-paths. */
+function cleanShape(v) { return isNested(v) ? v.map(cleanPts) : cleanPts(v); }
+/** Points checked and copied (each key has a list of its own). */
+function cleanPts(arr) {
+  const num = (v) => Number.isFinite(+v) && Math.abs(+v) < 1e4, R = (v) => +(+v).toFixed(5);
+  return (Array.isArray(arr) ? arr : []).filter((q) => q && num(q.x) && num(q.y)).slice(0, 2000).map((q) => {
+    const o = { x: R(q.x), y: R(q.y) };
+    if (num(q.ix) && num(q.iy)) { o.ix = R(q.ix); o.iy = R(q.iy); }
+    if (num(q.ox) && num(q.oy)) { o.ox = R(q.ox); o.oy = R(q.oy); }
+    if (q.s && (o.ix !== undefined || o.ox !== undefined)) o.s = 1;
+    return o;
+  });
+}
 /** The keyed value at time t, or null with no keys. */
 function sampleKeys(prop, keys, t) {
   if (!keys?.length) return null;
@@ -613,6 +648,7 @@ function sampleKeys(prop, keys, t) {
   const i = keys.findIndex((k) => k.t > t) - 1, a = keys[i], b = keys[i + 1];
   const e = (EASES[a.ease] || EASES.inout)((t - a.t) / (b.t - a.t));
   if (typeof a.v === 'string') return mixColour(a.v, typeof b.v === 'string' ? b.v : a.v, e);
+  if (Array.isArray(a.v)) return morphPts(a.v, b.v, e);
   return prop === 'pos' ? { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e } : a.v + (b.v - a.v) * e;
 }
 /** The value a layer's property has when it has no keys: a puppet at a spot (or home) has no x, y of its own, so its middle is worked out from its figure. */
@@ -648,6 +684,7 @@ const roundTo = (v, dp) => +v.toFixed(dp);
 /** A value in range, and rounded to what is worth saving. */
 function cleanVal(L, prop, v) {
   const d = XPROPS[prop];
+  if (d?.type === 'pts') return cleanShape(v);
   if (d) return d.type === 'color' ? colour(v, d.dflt) : roundTo(clampR(Number.isFinite(+v) ? +v : d.dflt, d.lim), 2);
   if (prop === 'pos') return { x: roundTo(clampR(v.x, LIMITS.x), 4), y: roundTo(clampR(v.y, LIMITS.y), 4) };
   if (prop === 'scale') return cleanScale(v, limitsOf(L, prop));
@@ -667,6 +704,7 @@ function cleanAnim(item, kind) {
       if (!Number.isFinite(t) || t < 0 || t > 36000) continue;
       const ease = EASES[k.ease] ? k.ease : 'inout', T = roundTo(t, 3);
       if (d?.type === 'color') { if (colour(k.v)) byT.set(T, { t: T, v: k.v, ease }); }
+      else if (d?.type === 'pts') { const v = cleanShape(k.v); if (ptCount(v) >= 2) byT.set(T, { t: T, v, ease }); }
       else if (d) { if (Number.isFinite(k.v)) byT.set(T, { t: T, v: roundTo(clampR(k.v, d.lim), 2), ease }); }
       else if (prop === 'pos') { if (Number.isFinite(k.x) && Number.isFinite(k.y)) byT.set(T, { t: T, x: roundTo(clampR(k.x, LIMITS.x), 4), y: roundTo(clampR(k.y, LIMITS.y), 4), ease }); }
       else if (Number.isFinite(k.v)) byT.set(T, { t: T, v: prop === 'scale' ? cleanScale(k.v, lim(prop)) : roundTo(clampR(k.v, lim(prop)), 4), ease });
@@ -692,10 +730,13 @@ function cleanComposition(c) {
   for (const s of c.scenes) {
     cleanSceneTrans(s);
     cleanStops(s);
-    for (const l of s.lanes || []) { cleanAnim(l, 'puppet'); cleanFx(l); if (l.scaleY !== undefined && !Number.isFinite(+l.scaleY)) delete l.scaleY; if (!Number.isFinite(l.rot)) delete l.rot; if (!(l.opacity >= 0 && l.opacity < 100)) delete l.opacity; }
+    for (const l of s.lanes || []) { if (l.off !== true) delete l.off; cleanAnim(l, 'puppet'); cleanFx(l); if (l.scaleY !== undefined && !Number.isFinite(+l.scaleY)) delete l.scaleY; if (!Number.isFinite(l.rot)) delete l.rot; if (!(l.opacity >= 0 && l.opacity < 100)) delete l.opacity; }
     for (const p of s.art || []) {
+      if (p.off !== true) delete p.off;
       cleanAnim(p, 'art'); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity;
       cleanFx(p);
+      if (p.type === 'path') cleanPath(p);
+      if (p.type === 'vector') cleanVector(p);
       if (p.type === 'chart') { // (the data as the editor expects it)
         p.labels = (Array.isArray(p.labels) ? p.labels : []).slice(0, 40).map((l) => String(l ?? '').slice(0, 60));
         p.series = (Array.isArray(p.series) ? p.series : []).filter((x) => x && typeof x === 'object').slice(0, 10).map((x) => ({ ...x, name: String(x.name ?? '').slice(0, 60), values: p.labels.map((_, j) => (Number.isFinite(+x.values?.[j]) ? +x.values[j] : 0)) }));
@@ -803,6 +844,34 @@ async function writeShows(keepalive = false) {
   if (!ok) { clearTimeout(saveT); saveT = setTimeout(() => { saving = saving.then(writeShows); }, 5000); }
   renderShowPath();
 }
+/** Take the server's copy of a show (x: from fetchShows) in place of this page's c. */
+function replaceShow(c, x) {
+  const i = compositions.indexOf(c), n = x.comp;
+  n.cast ||= []; n.scenes ||= []; n.tracks ||= []; migrateScenes(n); cleanComposition(n); clipComposition(n);
+  showPaths.set(n, x.path); showStamp.set(n, x.modified); showSaved.set(n, showKey(n));
+  if (i >= 0) compositions[i] = n; else compositions.push(n);
+  if (comp === c) openComposition(n);
+}
+/** Back to this page (its tab or window shown or focused again): if the open show was saved somewhere else meanwhile and nothing here is waiting to
+ *  be saved, quietly take that version, so the next change here doesn't run into it. (With changes here too, saving asks, as before.) */
+let freshening = false;
+async function freshenShow() {
+  const c = comp;
+  if (freshening || !c || running || pen || staleAsking || !store.online || showsUnloaded || document.hidden) return;
+  if (showSaved.get(c) !== showKey(c) || saveFailed) return; // (changes here not saved yet)
+  freshening = true;
+  try {
+    const x = (await fetchShows()).shows.find((y) => y.comp.id === c.id);
+    const base = showStamp.get(c) || 0;
+    if (!x || !base || !(x.modified > base + 1) || comp !== c || showSaved.get(c) !== showKey(c) || running) return;
+    if (showKey(x.comp) === showKey(c)) { showStamp.set(c, x.modified); return; } // (the same show: just its time)
+    replaceShow(c, x);
+    toast(`"${c.name}" was changed in another window or tab: this is now that version.`);
+  } catch { /* offline: saving will tell */ }
+  finally { freshening = false; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) freshenShow(); });
+window.addEventListener('focus', () => freshenShow());
 /** A show was saved in another window or tab after this one loaded it: load that version, or keep this one (which then replaces it). Asked once at a time. */
 let staleAsking = null;
 async function staleShow(c) {
@@ -813,12 +882,7 @@ async function staleShow(c) {
     if (!load) { showStamp.delete(c); save(); return; } // (no base: it overwrites)
     const x = (await fetchShows()).shows.find((y) => y.comp.id === c.id);
     if (!x) { showStamp.delete(c); save(); return; } // (gone there: this one is saved again)
-    const i = compositions.indexOf(c);
-    const n = x.comp;
-    n.cast ||= []; n.scenes ||= []; n.tracks ||= []; migrateScenes(n); cleanComposition(n); clipComposition(n);
-    showPaths.set(n, x.path); showStamp.set(n, x.modified); showSaved.set(n, showKey(n));
-    if (i >= 0) compositions[i] = n; else compositions.push(n);
-    if (comp === c) openComposition(n);
+    replaceShow(c, x);
     saveStatus.textContent = 'All changes saved';
   } catch (e) { ui.alert('The other version could not be loaded: ' + e.message, 'Changed somewhere else'); }
   finally { staleAsking = null; }
@@ -1935,6 +1999,37 @@ const layerOf = (sc, key) => sceneLayers(sc).find((x) => x.key === key) || null;
  *  changes a layer asks canEdit first (and the controls are disabled in a .locked fieldset, so a new one can't forget). */
 const isLocked = (L) => !!L?.item?.locked;
 const canEdit = (L) => !running && !!L && !L.item.locked;
+const EYE_ON = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8z"/><circle cx="8" cy="8" r="2"/></svg>', EYE_OFF = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8z" opacity=".35"/><path d="M2 2l12 12"/></svg>';
+/** A layer's visibility switch (like After Effects' eye): off, it isn't drawn at all, in the editor or the show (item.off). Its keyframes, its place in
+ *  the stack and its lines are kept; a puppet that is switched off still speaks. */
+function toggleOff(L) {
+  if (!L || running) return;
+  if (L.item.off) delete L.item.off; else L.item.off = true;
+  save(); showArt(scene); renderTimeline(); drawArtSel();
+}
+/** A layer's right-click menu (its row in the timeline, or the layer on the stage). at: the element to show it by. */
+function layerMenu(L, at) {
+  if (!L || running) return;
+  const art = L.kind === 'art' ? L.art : null, svg = art && /\.svg$/i.test(art.file || '');
+  menuAt(at, [
+    { note: layerName(L) },
+    { label: L.item.off ? 'Show layer' : 'Hide layer', run: () => toggleOff(L) },
+    { label: L.item.locked ? 'Unlock' : 'Lock', run: () => toggleLock(L) },
+    ...(art && ['path', 'vector'].includes(art.type) ? [{ label: 'Edit points', run: () => editPoints(art.id) }] : []),
+    ...(svg ? [null, { label: 'Create shapes from vector layer', run: () => shapesFromVector(art.id) }] : []),
+    null,
+    { label: 'Take out of this scene', danger: true, run: () => removeLayer(L) },
+  ]);
+}
+/** A menu at the pointer: a stand-in element to place it by. */
+function menuAtPointer(e, open) {
+  const pin = Object.assign(document.createElement('span'), { style: `position:fixed;left:${e.clientX}px;top:${e.clientY}px;width:1px;height:1px;` });
+  document.body.appendChild(pin);
+  open(pin);
+  setTimeout(() => pin.remove(), 0);
+}
+/** Switched-off puppets of a scene aren't drawn (art does it in artLook). */
+function applyOff(sc) { for (const a of actors.values()) a.wrap.classList.toggle('layer-off', !!laneOf(sc, a.cast.id)?.off); }
 function toggleLock(L) {
   if (!L || running) return;
   if (L.item.locked) delete L.item.locked; else { L.item.locked = true; for (const [k, o] of tl.keys) if (o.L.item === L.item) tl.keys.delete(k); }
@@ -2049,17 +2144,20 @@ function renderTimeline() {
       drawKeys(tr, L, prop);
       return;
     }
-    const nm = el('tl-name' + sel + (item.locked ? ' locked' : ''));
+    const nm = el('tl-name' + sel + (item.locked ? ' locked' : '') + (item.off ? ' off' : ''));
     nm.style.gridArea = `${i + 2} / 1`;
     nm.dataset.key = L.key; nm.draggable = !item.locked;
     nm.title = art ? 'Click to select; click the name again (or double-click it) to rename it. Drag to change what is in front of what.' : 'Click to select. Drag to change what is in front of what. (A puppet goes by the name its lines use.)';
-    nm.innerHTML = `<button class="tl-twirl" title="${L.kind === 'puppet' ? 'Show or hide its Dialog and Actions rows and its properties (position, scale, rotation, opacity) and their keyframes' : 'Show or hide its properties and their keyframes'}">${tl.open.has(L.key) ? '▾' : '▸'}</button><span class="tl-grab">⠿</span><button class="tl-lock" title="Lock / unlock this layer (L)">${item.locked ? '🔒' : '🔓'}</button><span class="tl-thumb"></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${hasAnim(item) ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take it out of this scene">✕</button>`;
+    nm.innerHTML = `<button class="tl-twirl" title="${L.kind === 'puppet' ? 'Show or hide its Dialog and Actions rows and its properties (position, scale, rotation, opacity) and their keyframes' : 'Show or hide its properties and their keyframes'}">${tl.open.has(L.key) ? '▾' : '▸'}</button><span class="tl-grab">⠿</span><button class="tl-eye" title="Show / hide this layer (not drawn in the editor or the show while it is off)">${item.off ? EYE_OFF : EYE_ON}</button><button class="tl-lock" title="Lock / unlock this layer (L)">${item.locked ? '🔒' : '🔓'}</button><span class="tl-thumb"></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${hasAnim(item) ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take it out of this scene">✕</button>`;
     $('.tl-twirl', nm).onclick = (e) => { e.stopPropagation(); if (tl.open.has(L.key)) tl.open.delete(L.key); else tl.open.add(L.key); renderTimeline(); };
     $('.tl-lock', nm).onclick = (e) => { e.stopPropagation(); toggleLock(L); };
+    $('.tl-eye', nm).onclick = (e) => { e.stopPropagation(); toggleOff(L); };
     const thumb = $('.tl-thumb', nm);
     if (art && L.art.type === 'text') { thumb.innerHTML = '<b class="tl-T">T</b>'; thumb.firstChild.style.color = colour(L.art.color, '#333'); }
     else if (art && L.art.type === 'chart') thumb.innerHTML = '<b class="tl-T">📊</b>';
     else if (art && L.art.type === 'shape') thumb.innerHTML = shapeSvg({ ...L.art, strokeW: Math.max(4, L.art.strokeW || 0) });
+    else if (art && L.art.type === 'vector') thumb.innerHTML = vectorSvg({ ...L.art, trimStart: 0, trimEnd: 100 }, { hit: false, thumb: true });
+    else if (art && L.art.type === 'path') thumb.innerHTML = pathSvg({ ...L.art, trimStart: 0, trimEnd: 100, arrowS: '', arrowE: '', dash: null }, { sw: 7, hit: false });
     else if (art) { const f = artFile(L.art.file); if (f?.kind === 'video') thumb.textContent = '▶'; else { thumb.innerHTML = '<img alt="">'; if (f) thumb.firstChild.src = f.url; } }
     else { thumb.innerHTML = '<i></i>'; thumb.firstChild.style.background = puppetColour(L.cast); }
     $('.tl-label', nm).textContent = layerName(L);
@@ -2067,11 +2165,12 @@ function renderTimeline() {
     else if (art && L.art.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
     else if (!art && L.cast?.home?.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts off stage</small>');
     nm.onclick = (e) => {
-      if (e.target.closest('.tl-x, .tl-twirl, .tl-lock, .tl-rename')) return;
+      if (e.target.closest('.tl-x, .tl-twirl, .tl-lock, .tl-eye, .tl-rename')) return;
       if (art && e.target.closest('.tl-label') && tl.sel === L.key && e.detail === 1) { renameLayer(L, nm); return; } // (the name of the layer already selected)
       selectLayer(L.key);
     };
     if (art) nm.ondblclick = (e) => { if (e.target.closest('.tl-label')) renameLayer(L, nm); };
+    nm.oncontextmenu = (e) => { e.preventDefault(); if (tl.sel !== L.key) selectLayer(L.key); menuAtPointer(e, (pin) => layerMenu(L, pin)); };
     $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); removeLayer(L); };
     const tr = el('tl-track' + sel + (item.locked ? ' locked' : ''));
     tr.style.gridArea = `${i + 2} / 2`;
@@ -2273,7 +2372,7 @@ function tlTick() {
 // ---- the property rows: stopwatch, readout, keyframes ----
 const propViews = new Set(); // every property control on screen (the timeline's rows and the Script panel's), kept in step by syncProps
 function syncProps() { for (const v of propViews) { if (!v.el.isConnected) propViews.delete(v); else v.sync(); } }
-const toUI = (prop, v) => (typeof v === 'string' ? [v] : prop === 'pos' ? [v.x * 100, v.y * 100] : prop === 'scale' ? [v * 100] : [v]);
+const toUI = (prop, v) => (Array.isArray(v) ? [`${ptCount(v)} points`] : typeof v === 'string' ? [v] : prop === 'pos' ? [v.x * 100, v.y * 100] : prop === 'scale' ? [v * 100] : [v]);
 const fromUI = (prop, n) => (typeof n[0] === 'string' ? n[0] : prop === 'pos' ? { x: n[0] / 100, y: n[1] / 100 } : prop === 'scale' ? n[0] / 100 : n[0]);
 const PROP_UNIT = { pos: '%', scale: '%', rot: '°', opacity: '%' };
 const PROP_HELP = {
@@ -2288,7 +2387,8 @@ for (const [k, d] of Object.entries(XPROPS)) { PROP_LABEL[k] = (d.fx && fxProps(
  * change it), ◀ ◆ ▶ (previous key, key here, next key), and with reset: ↺. The same in the timeline and in the Script panel.
  */
 function propControl(L, prop, { reset = false, label: shown } = {}) {
-  const it = L.item, n = prop === 'pos' ? 2 : 1, def = XPROPS[prop], isCol = def?.type === 'color';
+  const it = L.item, def = XPROPS[prop], isCol = def?.type === 'color', n = prop === 'pos' ? 2 : def?.type === 'pts' ? 0 : 1;
+  if (def?.type === 'pts') reset = false;
   const mk = (tag, cls, text, title = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text, title, ...(tag === 'button' ? { type: 'button' } : {}) });
   const watch = mk('button', 'pk-watch', '⏱', `Stopwatch: animate ${PROP_LABEL[prop].toLowerCase()}. On, changing the value at a time sets a keyframe there; off, the value is the same all through the scene`);
   const label = mk('span', 'pk-label', shown || (prop === 'scale' && scaleSplit(it) ? 'Scale X' : PROP_LABEL[prop]), PROP_HELP[prop]);
@@ -2299,6 +2399,7 @@ function propControl(L, prop, { reset = false, label: shown } = {}) {
     inputs.push(inp); vals.appendChild(inp);
   }
   vals.appendChild(mk('span', 'pk-unit', PROP_UNIT[prop]));
+  const count = def?.type === 'pts' ? vals.insertBefore(mk('span', 'pk-count', ''), vals.firstChild) : null;
   if (prop === 'scale') { // 🔗: Scale X and Y together, or apart (Scale Y gets a row of its own)
     const split = scaleSplit(it), link = mk('button', 'pk-link' + (split ? ' off' : ''), '🔗', split ? 'Scale X and Y are apart: click to link them again (Scale Y then follows Scale X, and its keyframes go)' : 'Scale X and Y are linked: click to set them apart, to stretch it or flip it along one axis');
     link.onclick = () => toggleScaleLink(L);
@@ -2309,6 +2410,7 @@ function propControl(L, prop, { reset = false, label: shown } = {}) {
   const rst = reset ? mk('button', 'pk-reset', '↺', `Reset ${PROP_LABEL[prop].toLowerCase()}`) : null;
   const sync = () => {
     const t = playT(), v = toUI(prop, valueAt(L, prop, t)), anim = isAnimated(it, prop), ks = keysOf(it, prop), lock = !canEdit(L);
+    if (count) count.textContent = v[0];
     inputs.forEach((inp, i) => { if (document.activeElement !== inp || isCol) inp.value = isCol ? v[i] : +v[i].toFixed(def?.step < 1 ? 1 : 1); inp.disabled = lock; });
     watch.classList.toggle('on', anim); watch.disabled = add.disabled = lock;
     add.classList.toggle('on', !!keyAt(it, prop, t));
@@ -2606,9 +2708,59 @@ function easeMenu(anchor) {
     { note: `${sel.length > 1 ? sel.length + ' keyframes' : 'Keyframe'}: how it changes after ${sel.length > 1 ? 'each' : 'it'}` },
     ...Object.keys(EASES).map((id) => ({ label: EASE_LABEL[id], current: id === same, run: () => { for (const o of sel) o.k.ease = id; saveSoon(); renderTimeline(); } })),
     null,
+    { label: `Copy${sel.length > 1 ? ` ${sel.length} keyframes` : ''}  (⌘C)`, run: () => copyKeys() },
+    { label: 'Cut  (⌘X)', run: () => copyKeys({ cut: true }) },
+    ...(keyClip ? [{ label: `Paste at the playhead  (⌘V)`, run: () => pasteKeys() }] : []),
+    null,
     { label: sel.length > 1 ? 'Delete keyframes' : 'Delete keyframe', danger: true, run: () => deleteKeys(sel) },
   ]);
 }
+// ---- copying and pasting keyframes: ⌘C / ⌘X the selected ones, ⌘V puts them at the playhead, keeping their timing (the earliest at the playhead) ----
+// Copied from one layer, they go onto the selected layer (any layer, in any scene: the properties it has; a Path shape onto another line too).
+// Copied from several, each goes back onto its own layer, where the scene has it. A keyframe already at a pasted time is replaced.
+let keyClip = null; // { from: [layer keys], items: [{ layer, prop, dt, val, ease }] }
+function copyKeys({ cut = false } = {}) {
+  const sel = selectedKeys();
+  if (!sel.length) return false;
+  const t0 = Math.min(...sel.map((o) => o.k.t));
+  keyClip = { from: [...new Set(sel.map((o) => o.L.key))], items: sel.map((o) => ({ layer: o.L.key, prop: o.prop, dt: roundTo(o.k.t - t0, 3), val: structuredClone(keyVal(o.prop, o.k)), ease: o.k.ease || 'inout' })) };
+  if (cut) deleteKeys(sel.filter((o) => canEdit(o.L)));
+  toast(`${cut ? 'Cut' : 'Copied'} ${sel.length} keyframe${sel.length > 1 ? 's' : ''}. Move the playhead (and select a layer) and press ⌘V to paste.`);
+  return true;
+}
+/** Can a layer have this property keyframed? */
+const takesProp = (L, prop) => PROPS.includes(prop) || prop === 'scaleY' || (XPROPS[prop] && (XPROPS[prop].fx || (L.kind === 'art' && onType(XPROPS[prop], L.art.type))));
+function pasteKeys() {
+  if (!keyClip || !scene) return false;
+  const one = keyClip.from.length === 1, target = one ? (tl.sel && layerOf(scene, tl.sel)) : null;
+  if (one && !target) { toast('Select a layer to paste the keyframes onto.'); return true; }
+  const pasted = new Map(), skipped = new Set();
+  tl.keys.clear();
+  for (const it of keyClip.items) {
+    const L = one ? target : layerOf(scene, it.layer);
+    if (!L || !canEdit(L)) continue;
+    if (!takesProp(L, it.prop) || (it.prop === 'pts' && isNested(it.val) !== (L.art?.type === 'vector'))) { skipped.add(PROP_LABEL[it.prop]); continue; }
+    const k = putKey(L, it.prop, tl.t + it.dt, cleanVal(L, it.prop, it.val));
+    k.ease = it.ease;
+    tl.keys.set(k, { L, prop: it.prop });
+    pasted.set(L.key, L);
+    tl.open.add(L.key);
+  }
+  for (const L of pasted.values()) { showLayerNow(L); if (L.kind === 'art' && L.art.type === 'path') rememberPenStyle(L.art); }
+  drawArtSel(); syncProps(); renderTimeline(); saveSoon();
+  renderDetail(); // (a pasted effect or a newly animated property shows in its Properties)
+  const n = tl.keys.size;
+  toast(n ? `Pasted ${n} keyframe${n > 1 ? 's' : ''} at ${fmtT(tl.t)}${skipped.size ? ` (not ${[...skipped].join(', ').toLowerCase()}: this layer doesn't have ${skipped.size > 1 ? 'them' : 'it'})` : ''}.`
+    : skipped.size ? `This layer doesn't have ${[...skipped].join(', ').toLowerCase()}.` : 'Nothing pasted: those layers aren\'t in this scene.');
+  return true;
+}
+document.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || running || typing(e) || pen) return;
+  if (!window.getSelection()?.isCollapsed) return; // (text selected on the page: the browser copies that)
+  const key = e.key.toLowerCase();
+  if ((key === 'c' || key === 'x') && tl.keys.size) { if (copyKeys({ cut: key === 'x' })) e.preventDefault(); }
+  else if (key === 'v' && keyClip) { if (pasteKeys()) e.preventDefault(); }
+});
 
 // ---- the selected layer ----
 /** Select a layer by its key ('p:<cast id>' or 'a:<art id>'): a puppet shows its script, art its properties. */
@@ -3843,6 +3995,8 @@ let artFiles = [];            // [{ name, file, kind: 'image' | 'video', url, w,
 let artListed = false;        // did the list come from the server? (an empty one from a server that is away isn't the library)
 let artShown = null;          // the scene whose art is on the stage
 let artSel = null;            // the selected piece (an id in artShown.art)
+let pen = null;               // the pen tool: { mode: 'draw', pts (stage widths), closed, hover, drag } | { mode: 'edit', id, sel (a point's index) } (see penTool)
+const penEl = $('#pen-layer'); // its overlay on the stage
 const artEls = new Map();     // art id → <img> (or <video>) on the stage
 const artSelEl = $('#art-sel'), artSizeEl = $('#art-size'), artRotEl = $('#art-rot'), artWrapEl = $('#art-wrap'); // the outline, and its two handles (laid over the stage, kept inside it)
 const artFile = (file) => artFiles.find((f) => f.file === file);
@@ -3859,7 +4013,7 @@ const artDefaultName = (p) => (madeKind(p) ? madeLabel(p) : artFile(p.file)?.nam
 // name: what [show …] / [hide …] call it (without one: the first line of the text, or the shape's name).
 /** A text's box width, as a multiple of its scale: where its lines wrap, without changing how big the letters are (p.box, absent = 1). */
 const boxOf = (p) => (p?.type === 'text' && p.box > 0 ? Math.min(20, Math.max(0.05, +p.box)) : 1);
-const madeKind = (p) => (p?.type === 'text' || p?.type === 'shape' || p?.type === 'chart' ? p.type : null);
+const madeKind = (p) => (['text', 'shape', 'chart', 'path', 'vector'].includes(p?.type) ? p.type : null);
 /** Does a chart grow in by itself when it comes on (while the scene plays)? (Not when its Grow is keyframed: then the keys say.) */
 const growsIn = (p) => p?.type === 'chart' && (p.build ?? 1.5) > 0 && !isAnimated(p, 'grow');
 const FONTS = [['sans', 'Sans', 'system-ui, -apple-system, "Segoe UI", sans-serif'], ['rounded', 'Rounded', '"Arial Rounded MT Bold", "Nunito", system-ui, sans-serif'],
@@ -3867,7 +4021,7 @@ const FONTS = [['sans', 'Sans', 'system-ui, -apple-system, "Segoe UI", sans-seri
   ['typewriter', 'Typewriter', '"American Typewriter", "Courier New", monospace'], ['poster', 'Poster', 'Impact, "Arial Black", sans-serif']];
 const SHAPES = [['rect', 'Rectangle', 0.6], ['round', 'Rounded rectangle', 0.6], ['ellipse', 'Ellipse', 0.65], ['triangle', 'Triangle', 0.87], ['star', 'Star', 0.95],
   ['heart', 'Heart', 0.9], ['arrow', 'Arrow', 0.5], ['bubble', 'Speech bubble', 0.7]];
-const madeLabel = (p) => (p.type === 'chart' ? p.title || `${CHART_TYPES.find(([k]) => k === p.chart)?.[1] || 'Bar'} chart` : p.type === 'text' ? String(p.text || '').split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 32) || 'Text' : SHAPES.find(([k]) => k === p.shape)?.[1] || 'Shape');
+const madeLabel = (p) => (p.type === 'vector' ? 'Shapes' : p.type === 'path' ? (p.closed ? 'Drawn shape' : 'Line') : p.type === 'chart' ? p.title || `${CHART_TYPES.find(([k]) => k === p.chart)?.[1] || 'Bar'} chart` : p.type === 'text' ? String(p.text || '').split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 32) || 'Text' : SHAPES.find(([k]) => k === p.shape)?.[1] || 'Shape');
 /** A shape's drawing: an SVG as wide as its box (100 units), as tall as its aspect says. */
 function shapeSvg(p) {
   const W = 100, H = Math.max(2, 100 * (p.aspect > 0 ? p.aspect : 0.6)), stroke = colour(p.stroke), fill = colour(p.fill);
@@ -3890,9 +4044,177 @@ function shapeSvg(p) {
   }
   return `<svg viewBox="0 0 ${W} ${+H.toFixed(2)}" xmlns="http://www.w3.org/2000/svg" fill="${fill || 'none'}" stroke="${stroke || 'none'}" stroke-width="${sw}" stroke-linejoin="round">${body}</svg>`;
 }
+// ---- drawn lines (the pen tool): art the editor draws from points, like a shape ----
+//   { id, type: 'path', pts: [{ x, y, ix?, iy?, ox?, oy?, s? }], closed?, aspect, stroke?, strokeW, fill?, dash?, cap?, join?, arrowS?, arrowE?,
+//     trimStart?, trimEnd?, trimOffset?, dashOffset?, …the usual x, y, w, rot, in, out, anim… }
+//   pts: the anchor points in the drawing's box, in widths of the box (x 0 to 1, y 0 to aspect); ix, iy / ox, oy: the handle into and out of a
+//   point (absent: none, a corner); s: a smooth point (dragging one handle turns the other with it). strokeW: px on a 1000 px wide stage, whatever
+//   the drawing's scale. dash: [dash, gap, …] in line widths (absent: solid). cap: butt | round | square; join: miter | round | bevel;
+//   arrowS / arrowE: what the start and the end of the (trimmed) line wear: arrow | tri | dot | bar. Trim start / end / offset: percent of its length.
+const DASHES = [['solid', 'Solid', null], ['dash', 'Dashed', [4, 2]], ['long', 'Long dash', [9, 3]], ['dot', 'Dotted', [0, 2]], ['dashdot', 'Dash-dot', [6, 2, 0, 2]]];
+const CAPS = [['round', 'Round'], ['butt', 'Flat'], ['square', 'Square']];
+const JOINS = [['round', 'Round'], ['miter', 'Sharp'], ['bevel', 'Bevel']];
+const ENDS = [['', 'None'], ['arrow', 'Arrow'], ['tri', 'Triangle'], ['dot', 'Dot'], ['bar', 'Bar']];
+const dashKind = (p) => (!Array.isArray(p.dash) || !p.dash.length ? 'solid' : DASHES.find(([, , d]) => d && d.length === p.dash.length && d.every((v, i) => v === p.dash[i]))?.[0] || 'custom');
+/** The segments of a path: [{ i, j, a, b, c, d }] (a cubic from point i to point j; b, c its handles, the anchors themselves where there are none). */
+function pathSegs(pts, closed) {
+  const out = [], n = pts?.length || 0;
+  for (let i = 0; i < n - 1 + (closed && n > 2 ? 1 : 0); i++) {
+    const j = (i + 1) % n, P = pts[i], Q = pts[j];
+    out.push({ i, j, a: [P.x, P.y], b: [P.ox ?? P.x, P.oy ?? P.y], c: [Q.ix ?? Q.x, Q.iy ?? Q.y], d: [Q.x, Q.y], line: P.ox === undefined && Q.ix === undefined });
+  }
+  return out;
+}
+const bez = (s, t) => { const u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, D = t * t * t; return [A * s.a[0] + B * s.b[0] + C * s.c[0] + D * s.d[0], A * s.a[1] + B * s.b[1] + C * s.c[1] + D * s.d[1]]; };
+/** The SVG path data, k units to a width of the box. */
+function pathD(pts, closed, k = 100) {
+  if (!pts?.length) return '';
+  const f = (v) => +(v * k).toFixed(3), segs = pathSegs(pts, closed);
+  return `M${f(pts[0].x)} ${f(pts[0].y)}` + segs.map((s) => (s.line ? ` L${f(s.d[0])} ${f(s.d[1])}` : ` C${f(s.b[0])} ${f(s.b[1])} ${f(s.c[0])} ${f(s.c[1])} ${f(s.d[0])} ${f(s.d[1])}`)).join('') + (closed && pts.length > 2 ? ' Z' : '');
+}
+/** The path as a line of short straight pieces: [{ x, y, l (length so far), seg, t }]. Lengths in widths of the box. */
+function pathPoly(pts, closed) {
+  const out = [];
+  if (!pts?.length) return out;
+  out.push({ x: pts[0].x, y: pts[0].y, l: 0, seg: 0, t: 0 });
+  pathSegs(pts, closed).forEach((s, si) => {
+    const N = s.line ? 1 : 32;
+    for (let k = 1; k <= N; k++) { const [x, y] = bez(s, k / N), q = out[out.length - 1]; out.push({ x, y, l: q.l + Math.hypot(x - q.x, y - q.y), seg: si, t: k / N }); }
+  });
+  return out;
+}
+/** Where the line is at a length along it, and which way it goes there (radians). */
+function polyAt(poly, l) {
+  let i = 1;
+  while (i < poly.length - 1 && poly[i].l < l) i++;
+  const a = poly[i - 1], b = poly[i], u = b.l > a.l ? Math.min(1, Math.max(0, (l - a.l) / (b.l - a.l))) : 0;
+  let k = i; while (k < poly.length - 1 && Math.hypot(poly[k].x - poly[k - 1].x, poly[k].y - poly[k - 1].y) < 1e-9) k++; // (a direction even at a cusp)
+  const p = poly[k - 1], q = poly[k];
+  return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, ang: Math.atan2(q.y - p.y, q.x - p.x) };
+}
+/** The visible stretches of a line of length L after trimming: [[from, to], …] in path order, and the length where the visible part starts and ends. */
+function trimSpans(L, p) {
+  let s = Math.min(100, Math.max(0, p.trimStart ?? 0)), e = Math.min(100, Math.max(0, p.trimEnd ?? 100));
+  if (s > e) [s, e] = [e, s];
+  if (e - s >= 100 - 1e-6) return { spans: [[0, L]], from: 0, to: L, full: true };
+  if (e - s <= 1e-6 || L <= 0) return { spans: [], full: false };
+  const a = ((((s + (p.trimOffset || 0)) / 100) % 1) + 1) % 1 * L, b = a + ((e - s) / 100) * L;
+  return b <= L + 1e-9 ? { spans: [[a, Math.min(L, b)]], from: a, to: Math.min(L, b) } : { spans: [[0, b - L], [a, L]], from: a, to: b - L };
+}
+/** One stroked sub-path, trimmed, dashed and with its ends: SVG markup in box units (100 to the box's width). o: { stroke, sw (units), cap, join,
+ *  dash (line widths), dashOffset (line widths), trimStart, trimEnd, trimOffset, arrowS, arrowE, so (opacity) }. */
+function strokeSvg(pts, closed, o) {
+  const { stroke, sw } = o, cap = CAPS.some(([k]) => k === o.cap) ? o.cap : 'round', join = JOINS.some(([k]) => k === o.join) ? o.join : 'round';
+  if (!stroke || !(sw > 0) || !(pts?.length > 1)) return '';
+  const d = pathD(pts, closed), op = o.so < 1 ? ` stroke-opacity="${+o.so.toFixed(3)}"` : '';
+  const poly = pathPoly(pts.map((q) => ({ ...q, x: q.x * 100, y: q.y * 100, ...(q.ix !== undefined ? { ix: q.ix * 100, iy: q.iy * 100 } : {}), ...(q.ox !== undefined ? { ox: q.ox * 100, oy: q.oy * 100 } : {}) })), closed);
+  const L = poly[poly.length - 1].l, tr = trimSpans(L, o);
+  // the dashes, in units, as on stretches of the line ([from, to]), and what of them the trim leaves
+  let pat = Array.isArray(o.dash) && o.dash.length && o.dash.some((v) => v > 0) ? o.dash.map((v) => Math.max(0, +v || 0) * sw) : null;
+  if (pat && cap === 'butt') pat = pat.map((v, i) => (i % 2 === 0 && v === 0 ? sw : v)); // (a dot is a dash with no length: it needs a round or square end to show)
+  let on = tr.spans;
+  if (pat && tr.spans.length) {
+    const per = pat.reduce((a, b) => a + b, 0) * (pat.length % 2 ? 2 : 1), seq = pat.length % 2 ? [...pat, ...pat] : pat;
+    const dashes = [];
+    let x = -((((o.dashOffset || 0) * sw) % per) + per) % per;
+    for (let n = 0; x <= L && n < 20000; n++) { for (let i = 0; i < seq.length; i += 2) { dashes.push([x, x + seq[i]]); x += seq[i] + seq[i + 1]; } }
+    on = [];
+    for (const [a, b] of tr.spans) for (const [c, e] of dashes) { const lo = Math.max(a, c), hi = Math.min(b, e); if (hi > lo || (c === e && c >= a && c <= b)) on.push([lo, hi]); }
+    on.sort((m, n) => m[0] - n[0]);
+  }
+  let da = '';
+  if (!tr.full || pat) {
+    if (on.length) { const arr = []; on.forEach(([a, b], i) => arr.push(b - a, (on[i + 1]?.[0] ?? a + 2 * L + 10) - b)); da = ` stroke-dasharray="${arr.map((v) => +v.toFixed(3)).join(' ')}" stroke-dashoffset="${+(-on[0][0]).toFixed(3)}"`; }
+    else return ''; // (trimmed away)
+  }
+  let out = `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${+sw.toFixed(3)}" stroke-linecap="${cap}" stroke-linejoin="${join}"${op}${da}/>`;
+  // the ends: an arrow, a triangle, a dot or a bar where the visible part starts and ends
+  const end = (kind, at, back) => {
+    if (!kind || !ENDS.some(([k]) => k === kind)) return '';
+    const q = polyAt(poly, at), ang = q.ang + (back ? Math.PI : 0), z = sw * 3.2, c = Math.cos(ang), s = Math.sin(ang);
+    const P = (u, v) => `${+(q.x + u * c - v * s).toFixed(3)},${+(q.y + u * s + v * c).toFixed(3)}`;
+    if (kind === 'arrow') return `<polyline points="${P(-z, -z * 0.75)} ${P(0, 0)} ${P(-z, z * 0.75)}" fill="none" stroke="${stroke}" stroke-width="${+sw.toFixed(3)}" stroke-linecap="${cap}" stroke-linejoin="${join}"${op}/>`;
+    if (kind === 'tri') return `<polygon points="${P(sw * 0.6, 0)} ${P(-z * 1.1, -z * 0.6)} ${P(-z * 1.1, z * 0.6)}" fill="${stroke}" stroke="${stroke}" stroke-width="${+(sw * 0.4).toFixed(3)}" stroke-linejoin="round"${op}/>`;
+    if (kind === 'dot') return `<circle cx="${+q.x.toFixed(3)}" cy="${+q.y.toFixed(3)}" r="${+(sw * 1.6).toFixed(3)}" fill="${stroke}"${op}/>`;
+    return `<polyline points="${P(0, -z * 0.8)} ${P(0, z * 0.8)}" fill="none" stroke="${stroke}" stroke-width="${+sw.toFixed(3)}" stroke-linecap="${cap}"${op}/>`;
+  };
+  if (tr.spans.length) out += end(o.arrowS, tr.from, true) + end(o.arrowE, tr.to, false);
+  return out;
+}
+const hitW = (w) => (14 * 0.1) / Math.max(1e-4, Math.abs(w) || 1); // (14 px on a 1000 px stage, in box units)
+/** A line's drawing: an SVG as wide as its box (100 units), as tall as its aspect says. w: the box's width now, as a fraction of the stage (so the
+ *  line is the same thickness at any scale); sw: the line's width in box units instead (thumbnails). */
+function pathSvg(p, { w = p.w, sw: swU, hit = true } = {}) {
+  const A = Math.max(0.001, +p.aspect || 0.5), H = 100 * A, fill = colour(p.fill), d = pathD(p.pts, p.closed);
+  const sw = swU ?? (Math.max(0, +p.strokeW || 0) * 0.1) / Math.max(1e-4, Math.abs(w) || 1);
+  let body = fill ? `<path d="${d}" fill="${fill}" stroke="none"${hit ? ' pointer-events="visibleFill"' : ''}/>` : '';
+  body += strokeSvg(p.pts, p.closed, { ...p, stroke: colour(p.stroke), sw });
+  if (hit) body += `<path d="${d}" fill="none" stroke="transparent" stroke-width="${+Math.max(sw, hitW(w)).toFixed(3)}" pointer-events="stroke"/>`; // (a line is picked by its line, not its box)
+  return `<svg viewBox="0 0 100 ${+H.toFixed(3)}" xmlns="http://www.w3.org/2000/svg" pointer-events="none">${body}</svg>`;
+}
+// ---- shapes made from a vector layer (an SVG drawing): one layer, many shapes, like an After Effects shape layer made from an Illustrator file ----
+//   { id, type: 'vector', pts: [[points], …] (one list per sub-path, as a line's pts), cl: [closed?, …], items: [{ subs: [sub-path indices], fill?,
+//     fo? (fill opacity), rule? ('evenodd'), stroke?, so?, sw (line width in box units: 100 = the box's width; it scales with the layer), cap?, join?,
+//     dash? (line widths) }, …] back to front, aspect, trimStart?, trimEnd?, trimOffset?, dashOffset?, …the usual x, y, w, rot, in, out, anim… }
+//   Its Path property (anim.pts) keys a whole set of sub-paths; trim applies to every stroked sub-path at once.
+/** A line's or a group's points as a list of sub-paths [{ pts, closed }]. v: a value of its Path property (the shape at some time). */
+const subsOf = (p, v = p.pts) => (p.type === 'vector' ? (v || []).map((pts, i) => ({ pts, closed: !!p.cl?.[i] })) : [{ pts: v || [], closed: !!p.closed }]);
+const fromSubs = (p, subs) => (p.type === 'vector' ? subs.map((s) => s.pts) : subs[0].pts);
+function ptCount(v) { return Array.isArray(v?.[0]) ? v.reduce((n, a) => n + a.length, 0) : v?.length || 0; }
+function isNested(v) { return Array.isArray(v?.[0]); } // (function declarations: shows are checked as the page loads, before this point)
+function vectorSvg(p, { w = p.w, hit = true, thumb = false } = {}) {
+  const A = Math.max(0.001, +p.aspect || 0.5), H = 100 * A, subs = subsOf(p);
+  let body = '';
+  for (const it of p.items || []) {
+    const ss = (it.subs || []).map((i) => subs[i]).filter((s) => s?.pts.length);
+    if (!ss.length) continue;
+    const d = ss.map((s) => pathD(s.pts, s.closed)).join(' '), fill = colour(it.fill), stroke = colour(it.stroke);
+    if (fill) body += `<path d="${d}" fill="${fill}" fill-rule="${it.rule === 'evenodd' ? 'evenodd' : 'nonzero'}"${it.fo < 1 ? ` fill-opacity="${+it.fo.toFixed(3)}"` : ''} stroke="none"${hit ? ' pointer-events="visibleFill"' : ''}/>`;
+    if (stroke && it.sw > 0) for (const s of ss) body += strokeSvg(s.pts, s.closed, { ...(thumb ? {} : p), stroke, sw: thumb ? Math.max(it.sw, 3) : it.sw, cap: it.cap || 'butt', join: it.join || 'miter', dash: thumb ? null : it.dash, so: it.so });
+    if (hit) body += `<path d="${d}" fill="none" stroke="transparent" stroke-width="${+Math.max(it.sw || 0, hitW(w)).toFixed(3)}" pointer-events="stroke"/>`;
+  }
+  return `<svg viewBox="0 0 100 ${+H.toFixed(3)}" xmlns="http://www.w3.org/2000/svg" pointer-events="none">${body}</svg>`;
+}
+/** A group's shapes kept sensible (on load and import). */
+function cleanVector(p) {
+  p.pts = (Array.isArray(p.pts) ? p.pts : []).slice(0, 5000).map(cleanPts);
+  p.cl = p.pts.map((_, i) => !!p.cl?.[i]);
+  const n = p.pts.length, num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
+  p.items = (Array.isArray(p.items) ? p.items : []).filter((it) => it && typeof it === 'object').slice(0, 5000).map((it) => {
+    const o = { subs: (Array.isArray(it.subs) ? it.subs : []).filter((i) => Number.isInteger(i) && i >= 0 && i < n) };
+    if (colour(it.fill)) o.fill = it.fill;
+    if (colour(it.stroke)) o.stroke = it.stroke;
+    o.sw = num(it.sw, 0, 100, 0);
+    if (it.fo !== undefined) o.fo = num(it.fo, 0, 1, 1);
+    if (it.so !== undefined) o.so = num(it.so, 0, 1, 1);
+    if (it.rule === 'evenodd') o.rule = 'evenodd';
+    if (['butt', 'round', 'square'].includes(it.cap)) o.cap = it.cap;
+    if (['miter', 'round', 'bevel'].includes(it.join)) o.join = it.join;
+    if (Array.isArray(it.dash) && it.dash.length && it.dash.every((v) => Number.isFinite(+v) && +v >= 0)) o.dash = it.dash.slice(0, 8).map((v) => Math.min(200, +v));
+    return o;
+  }).filter((it) => it.subs.length);
+  if (!(p.aspect > 0)) p.aspect = 0.5;
+}
+/** A drawn line's points kept sensible (on load and import). */
+function cleanPath(p) {
+  p.pts = cleanPts(p.pts);
+  if (!(p.aspect > 0)) p.aspect = 0.5;
+  if (!Array.isArray(p.dash) || !p.dash.every((v) => Number.isFinite(+v) && +v >= 0)) delete p.dash; else p.dash = p.dash.slice(0, 8).map((v) => Math.min(200, +v));
+  if (p.closed !== true) delete p.closed;
+}
 /** Draw a text or a shape into its element on the stage (again, after a change). */
 function drawMade(el, p) {
-  const sig = p.type === 'chart' ? JSON.stringify({ ...p, anim: 0, x: 0, y: 0, w: 0, rot: 0, fx: 0, trans: 0, blend: 0, in: 0, out: 0, name: 0, locked: 0, hidden: 0 }) : JSON.stringify([p.type, p.text, p.font, p.align, p.bold, p.italic, p.shape, p.aspect, p.box, ...Object.values(XPROPS).filter((d) => d.on === p.type).map((d) => p[d.field])]);
+  const sig = p.type === 'chart' ? JSON.stringify({ ...p, anim: 0, x: 0, y: 0, w: 0, rot: 0, fx: 0, trans: 0, blend: 0, in: 0, out: 0, name: 0, locked: 0, hidden: 0 }) : JSON.stringify([p.type, p.text, p.font, p.align, p.bold, p.italic, p.shape, p.aspect, p.box, ...Object.values(XPROPS).filter((d) => onType(d, p.type)).map((d) => p[d.field])]);
+  if (p.type === 'vector') {
+    const ps = JSON.stringify([p.pts, p.cl, p.items, p.aspect, p.trimStart, p.trimEnd, p.trimOffset, p.dashOffset, +(p._w ?? p.w).toFixed(4)]);
+    if (el._sig !== ps) { el._sig = ps; el.innerHTML = vectorSvg(p, { w: p._w ?? p.w }); }
+    return;
+  }
+  if (p.type === 'path') { // (its line's thickness depends on how big it is drawn)
+    const ps = JSON.stringify([p.pts, p.closed, p.aspect, p.dash, p.cap, p.join, p.arrowS, p.arrowE, +(p._w ?? p.w).toFixed(4), ...Object.values(XPROPS).filter((d) => onType(d, 'path')).map((d) => p[d.field])]);
+    if (el._sig !== ps) { el._sig = ps; el.innerHTML = pathSvg(p, { w: p._w ?? p.w }); }
+    return;
+  }
   if (el._sig === sig) return; // (unchanged: nothing to redraw, as most frames)
   el._sig = sig;
   if (p.type === 'shape') { el.innerHTML = shapeSvg(p); return; }
@@ -4082,7 +4404,7 @@ function sceneLayers(sc) {
 /** What a piece of art is like at time t: { x, y, w, rot, opacity } (see valueAt). */
 function artAt(p, t) {
   const L = { kind: 'art', art: p, item: p }, pos = valueAt(L, 'pos', t), fx = fxAt(L, t), look = {};
-  for (const [k, d] of Object.entries(XPROPS)) if (d.on === p.type) look[d.field] = isAnimated(p, k) ? valueAt(L, k, t) : p[d.field]; // (an optional colour that is off stays off)
+  for (const [k, d] of Object.entries(XPROPS)) if (onType(d, p.type)) look[d.field] = isAnimated(p, k) ? valueAt(L, k, t) : p[d.field]; // (an optional colour that is off stays off)
   if (running && growsIn(p)) look.grow = Math.min(p.grow ?? 100, (100 * Math.max(0, t - spanIn(p))) / (p.build ?? 1.5)); // (in the editor it is drawn whole, to work on)
   const sc = scaleAt(L, t); // (w: the width it is laid out at; sx, sy: Scale X and Y apart, or flipped, drawn about its middle)
   return { x: pos.x, y: pos.y, w: sc.size, sx: sc.fx, sy: sc.fy, rot: valueAt(L, 'rot', t), opacity: valueAt(L, 'opacity', t), fx, look, tr: editorLook(transLook(transNow(p, t))) };
@@ -4113,12 +4435,13 @@ function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
     clipPath: transClip(tr, undefined, el.offsetWidth, el.offsetHeight),
     mixBlendMode: p.blend || '',
   });
-  if (madeKind(p)) drawMade(el, { ...p, ...(v.look || {}) });
+  if (madeKind(p)) drawMade(el, { ...p, ...(v.look || {}), _w: v.w });
 }
 /** Put a scene's art on the stage (and stack the puppets as it says). fade: ms for art coming and going. */
 function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // jump: straight to the new scene, no glides or fades (a scene transition covers the change)
   artShown = sc;
   syncOver(sc);
+  applyOff(sc);
   if (live) { artLive.clear(); for (const p of sc?.art || []) artLive.set(p.id, !p.hidden && !(spanIn(p) > 0)); } // a scene starts: as it's set (art that comes in later waits)
   const keep = new Set();
   sceneLayers(sc).forEach((L, i) => {
@@ -4170,6 +4493,7 @@ function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // jump: s
 function artLook(el, p) {
   const live = artLive.get(p.id), gone = live === undefined && !(tl.t >= spanIn(p) - 1e-6 && (!(p.out > 0) || tl.t < p.out));
   el.classList.toggle('off', live === false);
+  el.classList.toggle('layer-off', !!p.off);
   el.classList.toggle('ghost', live === undefined && (!!p.hidden || gone));
   el.title = live !== undefined ? '' : p.hidden ? `${artName(p)}: starts hidden; [show ${artName(p)}] brings it in` : gone ? `${artName(p)}: not in the scene at this time` : '';
   if (el.tagName === 'VIDEO') videoPlays(el, live !== undefined ? live : !(p.hidden || gone));
@@ -4206,9 +4530,10 @@ function selectedPuppet() {
 /** Outline the selected piece of art or puppet, with its handles: resize at the bottom right, and turn above the top. They follow the properties at the
  *  playhead. The handles are kept inside the stage, so a piece that fills it (or spills over) can still be grabbed. */
 function drawArtSel() {
+  if (pen) drawPen();
   const SW = stageEl.clientWidth, SH = stageEl.clientHeight, p = selectedArt(), el = p && artEls.get(p.id);
   let b = null;
-  if (p && el && !el.hidden) { const v = artAt(p, playT()); b = { cx: v.x * SW, cy: v.y * SH, w: v.w * boxOf(p) * SW * Math.abs(v.sx ?? 1), h: el.offsetHeight * Math.abs(v.sy ?? 1), rot: v.rot }; }
+  if (p && el && !el.hidden && !p.off) { const v = artAt(p, playT()); b = { cx: v.x * SW, cy: v.y * SH, w: v.w * boxOf(p) * SW * Math.abs(v.sx ?? 1), h: el.offsetHeight * Math.abs(v.sy ?? 1), rot: v.rot }; }
   else if (!p) { const s = selectedPuppet(); if (s) { const bx = s.a.box(), d = s.a.drive; b = { ...bx, w: bx.w * Math.abs(d.sx ?? 1), h: bx.h * Math.abs(d.sy ?? 1), rot: d.rot }; } }
   const lock = isLocked(tl.sel && scene ? layerOf(scene, tl.sel) : null);
   artSelEl.hidden = !b; artSizeEl.hidden = artRotEl.hidden = !b || lock; artWrapEl.hidden = !b || lock || p?.type !== 'text'; artSelEl.classList.toggle('locked', lock); // (locked: the outline only, greyed, no handles)
@@ -4315,6 +4640,7 @@ function showLayerNow(L) {
 }
 /** The properties changed (a value, or keys): draw it, keep every readout in step, save soon. keys: the keyframes changed too, so the timeline is drawn again. */
 function propChanged(L, { keys = false } = {}) {
+  if (L.kind === 'art' && L.art.type === 'path') rememberPenStyle(L.art); // (the pen draws the next line like this one)
   showLayerNow(L);
   drawArtSel();
   syncProps();
@@ -4439,7 +4765,8 @@ function artDrag(e, mode) {
 /** What is under the pointer on the stage, front first: a piece of art, or a puppet (its drawn parts, not the empty box around it). */
 function stageHit(e) {
   for (const n of document.elementsFromPoint(e.clientX, e.clientY)) {
-    if (n.classList?.contains('stage-art')) return { art: n.dataset.id };
+    const art = n.closest?.('.stage-art');
+    if (art) return { art: art.dataset.id };
     const who = n !== n.ownerSVGElement && n.ownerSVGElement ? [...actors.values()].find((a) => a.svg === n.ownerSVGElement) : null;
     if (who && laneOf(scene, who.cast.id)) return { puppet: who.cast.id };
   }
@@ -4454,10 +4781,20 @@ actorsEl.addEventListener('pointerdown', (e) => {
   if (tl.sel !== key) selectLayer(key); // (the explorer, the Script panel and the outline follow)
   artDrag(e, 'move');
 });
+actorsEl.addEventListener('contextmenu', (e) => { // a layer's menu, on the stage
+  if (running) return;
+  const hit = stageHit(e);
+  if (!hit) return;
+  e.preventDefault();
+  const key = hit.art ? 'a:' + hit.art : 'p:' + hit.puppet;
+  if (tl.sel !== key) selectLayer(key);
+  menuAtPointer(e, (pin) => layerMenu(layerOf(scene, key), pin));
+});
 actorsEl.addEventListener('dblclick', (e) => { // a text: straight to its words
   if (running) return;
   const id = stageHit(e)?.art, p = id && artShown?.art?.find((q) => q.id === id);
   if (p?.type === 'text') { if (tl.sel !== 'a:' + id) selectLayer('a:' + id); setTimeout(() => $('#mk-text')?.focus(), 30); }
+  if (p?.type === 'path' || p?.type === 'vector') editPoints(id);
 });
 artSizeEl.addEventListener('pointerdown', (e) => artDrag(e, 'size'));
 /** A text's right-edge handle: the box gets wider or narrower (the lines wrap again), the letters stay the size they are, and the left edge stays put
@@ -4494,6 +4831,582 @@ function fitTextBox(p, L) {
   propChanged(L);
 }
 artRotEl.addEventListener('pointerdown', (e) => artDrag(e, 'rot'));
+// ---- the pen tool (P): click for corner points, click and drag for smooth curves, like Illustrator. Click the first point to close the
+// shape; Enter, Esc or a double-click ends an open line. Shift keeps a segment or a handle to 45°. Backspace takes the last point back.
+// Editing points (double-click a line, or Edit points in its Properties): drag a point or a handle (Alt-drag a handle to break a smooth point),
+// Alt-click a point to make it a corner or smooth, click the line to add a point, Delete takes the selected point out; Enter or Esc is done.
+const PEN_STYLE = 'puppetmaster.penStyle';
+const penStyle = () => { try { return { stroke: '#1d1a17', strokeW: 6, cap: 'round', join: 'round', ...JSON.parse(localStorage.getItem(PEN_STYLE) || '{}') }; } catch { return { stroke: '#1d1a17', strokeW: 6, cap: 'round', join: 'round' }; } };
+/** A drawn line's look becomes the pen's: the next line is drawn like it. */
+function rememberPenStyle(p) {
+  const st = { strokeW: p.strokeW, cap: p.cap, join: p.join };
+  for (const k of ['stroke', 'fill', 'dash', 'arrowS', 'arrowE']) if (p[k] !== undefined) st[k] = p[k];
+  try { localStorage.setItem(PEN_STYLE, JSON.stringify(st)); } catch { /* full */ }
+}
+/** Where the pointer is on the stage, in widths of the stage (so x and y are the same scale). */
+const stagePt = (e) => { const r = stageEl.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.width }; };
+/** b kept to a multiple of 45° from a. */
+const snap45 = (a, b) => { const d = Math.hypot(b.x - a.x, b.y - a.y), g = Math.round(Math.atan2(b.y - a.y, b.x - a.x) / (Math.PI / 4)) * (Math.PI / 4); return { x: a.x + d * Math.cos(g), y: a.y + d * Math.sin(g) }; };
+function penTool(on = !pen || pen.mode !== 'draw') {
+  if (pen?.mode === 'edit') endEditPoints();
+  if (on && (!scene || running)) { toast(running ? 'Stop the show to draw.' : 'Select a scene first.'); on = false; }
+  if (pen?.mode === 'draw' && !on) finishPen();
+  pen = on ? { mode: 'draw', pts: [], closed: false, hover: null, drag: false } : null;
+  if (on && artSel) selectArt(null);
+  penShown();
+}
+function penShown() {
+  penEl.toggleAttribute('hidden', !pen); // (an <svg> has no .hidden)
+  document.body.classList.toggle('pen-on', pen?.mode === 'draw');
+  $('#btn-pen')?.classList.toggle('on', pen?.mode === 'draw');
+  drawPen();
+}
+/** The line being drawn becomes a piece of art (two points at least), and the pen goes on to the next one. */
+function finishPen() {
+  if (pen?.mode !== 'draw') return;
+  const P = pen.pts, closed = pen.closed;
+  pen.pts = []; pen.closed = false;
+  if (P.length < 2 || !scene) { drawPen(); return; }
+  const SW = stageEl.clientWidth || 1, SH = stageEl.clientHeight || 1;
+  const p = { id: uid(), type: 'path', ...penStyle(), pts: P.map((q) => ({ ...q })), x: 0.5, y: 0.5, w: 1, aspect: SH / SW, rot: 0, flip: false };
+  if (closed) p.closed = true;
+  normPath(p);
+  scene.art = [...(scene.art || []), p];
+  placeLayer(scene, 'a:' + p.id);
+  save();
+  showArt(scene);
+  renderTimeline();
+  selectArt(p.id);
+  drawPen();
+}
+/** From the drawing's box (widths of the box) to the stage (px) and back, as it is drawn at the playhead. */
+function pathXf(p) {
+  const SW = stageEl.clientWidth || 1, SH = stageEl.clientHeight || 1, v = artAt(p, tl.t), BW = v.w * SW, A = p.aspect || 0.5;
+  const th = (v.rot * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th), sx = ((v.sx ?? 1) || 1e-3) * (p.flip ? -1 : 1), sy = (v.sy ?? 1) || 1e-3, cx = v.x * SW, cy = v.y * SH;
+  return {
+    to: (u, w) => { const dx = (u - 0.5) * BW * sx, dy = (w - A / 2) * BW * sy; return { x: cx + dx * c - dy * s, y: cy + dx * s + dy * c }; },
+    from: (X, Y) => { const ex = X - cx, ey = Y - cy; return { x: (ex * c + ey * s) / (BW * sx) + 0.5, y: (-ex * s + ey * c) / (BW * sy) + A / 2 }; },
+    move: (u, w) => { const dx = u * BW * sx, dy = w * BW * sy; return { x: (dx * c - dy * s) / SW, y: (dx * s + dy * c) / SH }; }, // (a step in the box, as a step on the stage)
+  };
+}
+/** Fit the drawing's box to its line again (after drawing or editing points), so the outline, the handles and turning are about the line itself.
+ *  Not while its place, size or turn is keyframed: then the box stays as it is, so nothing jumps. */
+function normPath(p) {
+  if (['pos', 'scale', 'scaleY', 'rot'].some((k) => isAnimated(p, k)) || !ptCount(p.pts)) return;
+  const keys = keysOf(p, 'pts');
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const v of keys.length ? keys.map((k) => k.v) : [p.pts]) for (const sp of subsOf(p, v)) for (const q of pathPoly(sp.pts, sp.closed)) { // (keyed: the box holds every shape)
+    if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y;
+  }
+  if (!Number.isFinite(x0 + x1 + y0 + y1)) return;
+  const MIN = 0.004 / (p.w || 1); // (a straight line still has a box to pick it by)
+  if (x1 - x0 < MIN) { const m = (x0 + x1) / 2; x0 = m - MIN / 2; x1 = m + MIN / 2; }
+  if (y1 - y0 < MIN) { const m = (y0 + y1) / 2; y0 = m - MIN / 2; y1 = m + MIN / 2; }
+  const nW = x1 - x0, A = p.aspect || 0.5, xf = pathXf(p), d = xf.move((x0 + x1) / 2 - 0.5, (y0 + y1) / 2 - A / 2);
+  const R = (v) => +v.toFixed(5);
+  p.x = R(p.x + d.x); p.y = R(p.y + d.y); p.w = R(p.w * nW); p.aspect = R((y1 - y0) / nW);
+  const fitPts = (pts) => pts.map((q) => {
+    const o = { x: R((q.x - x0) / nW), y: R((q.y - y0) / nW) };
+    if (q.ix !== undefined) { o.ix = R((q.ix - x0) / nW); o.iy = R((q.iy - y0) / nW); }
+    if (q.ox !== undefined) { o.ox = R((q.ox - x0) / nW); o.oy = R((q.oy - y0) / nW); }
+    if (q.s) o.s = 1;
+    return o;
+  });
+  const fit = (v) => (isNested(v) ? v.map(fitPts) : fitPts(v));
+  p.pts = fit(p.pts);
+  for (const k of keys) k.v = fit(k.v);
+  if (p.type === 'vector') for (const it of p.items || []) if (it.sw) it.sw = +(it.sw / nW).toFixed(5); // (a group's line widths are in widths of its box)
+}
+/** A point added on segment seg at t (0 to 1) along it, the curve keeping its shape. Returns a new list. */
+function splitPts(pts, closed, seg, t) {
+  const sg = pathSegs(pts, closed)[seg];
+  if (!sg) return pts;
+  const out = pts.map((q) => ({ ...q })), lerp = (a, b) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  let np;
+  if (sg.line) np = { x: sg.a[0] + (sg.d[0] - sg.a[0]) * t, y: sg.a[1] + (sg.d[1] - sg.a[1]) * t };
+  else {
+    const ab = lerp(sg.a, sg.b), bc = lerp(sg.b, sg.c), cd = lerp(sg.c, sg.d), abc = lerp(ab, bc), bcd = lerp(bc, cd), m = lerp(abc, bcd);
+    Object.assign(out[sg.i], { ox: ab[0], oy: ab[1] }); Object.assign(out[sg.j], { ix: cd[0], iy: cd[1] });
+    np = { x: m[0], y: m[1], ix: abc[0], iy: abc[1], ox: bcd[0], oy: bcd[1], s: 1 };
+  }
+  out.splice(sg.i + 1, 0, np);
+  return out;
+}
+/** Add or take out a point in every shape a line has (its own, and each Path keyframe's), so they all keep the same points to morph between. */
+function restructure(p, fn) {
+  const sig = (v) => (isNested(v) ? v.map((a) => a.length).join() : String(v.length)), n = sig(p.pts);
+  p.pts = fn(p.pts);
+  for (const k of keysOf(p, 'pts')) if (sig(k.v) === n) k.v = fn(k.v);
+}
+/** The same change to one sub-path (s) of a Path value: fn(points) gives its new points. */
+const inSub = (p, s, fn) => (v) => { const subs = subsOf(p, v); subs[s] = { ...subs[s], pts: fn(subs[s].pts, subs[s].closed) }; return fromSubs(p, subs); };
+// ---- reading an SVG drawing into shapes (Create shapes from vector layer) ----
+/** SVG path data as sub-paths of anchor points with handles ([{ pts, closed }]): lines, cubic and quadratic curves and arcs, absolute or relative. */
+function parsePathD(d) {
+  const toks = String(d || '').match(/[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g) || [];
+  const subs = [];
+  let i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0, cur = null, lc = null, lq = null;
+  const isCmd = (t) => /^[A-Za-z]$/.test(t);
+  const num = () => { const t = toks[i++]; return t === undefined || isCmd(t) ? NaN : +t; };
+  const flag = () => { const t = toks[i]; if (t && t.length > 1 && /^[01]/.test(t)) { toks[i] = t.slice(1); return +t[0]; } i++; return +t; }; // ("a1 1 0 01 2 2": flags run together)
+  const start = (nx, ny) => { cur = { pts: [{ x: nx, y: ny }], closed: false }; subs.push(cur); x = sx = nx; y = sy = ny; };
+  const last = () => cur.pts[cur.pts.length - 1];
+  const lineTo = (nx, ny) => { if (!cur) start(x, y); cur.pts.push({ x: nx, y: ny }); x = nx; y = ny; };
+  const cubic = (x1, y1, x2, y2, nx, ny) => { if (!cur) start(x, y); Object.assign(last(), { ox: x1, oy: y1 }); cur.pts.push({ x: nx, y: ny, ix: x2, iy: y2 }); x = nx; y = ny; };
+  const quad = (qx, qy, nx, ny) => cubic(x + (2 / 3) * (qx - x), y + (2 / 3) * (qy - y), nx + (2 / 3) * (qx - nx), ny + (2 / 3) * (qy - ny), nx, ny);
+  const arc = (rx, ry, phi, fa, fs, x2, y2) => { // (the SVG spec's endpoint-to-centre conversion, then a cubic for each quarter turn at most)
+    const x1 = x, y1 = y;
+    rx = Math.abs(rx); ry = Math.abs(ry);
+    if (!rx || !ry || (x1 === x2 && y1 === y2)) { lineTo(x2, y2); return; }
+    const t = (phi * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
+    const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2, xp = c * dx + s * dy, yp = -s * dx + c * dy;
+    const lam = (xp * xp) / (rx * rx) + (yp * yp) / (ry * ry);
+    if (lam > 1) { rx *= Math.sqrt(lam); ry *= Math.sqrt(lam); }
+    const sign = fa === fs ? -1 : 1, num2 = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp, den = rx * rx * yp * yp + ry * ry * xp * xp;
+    const co = sign * Math.sqrt(Math.max(0, num2 / den)), cxp = (co * rx * yp) / ry, cyp = (-co * ry * xp) / rx;
+    const cx = c * cxp - s * cyp + (x1 + x2) / 2, cy = s * cxp + c * cyp + (y1 + y2) / 2;
+    const ang = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+    const th1 = ang(1, 0, (xp - cxp) / rx, (yp - cyp) / ry);
+    let dth = ang((xp - cxp) / rx, (yp - cyp) / ry, (-xp - cxp) / rx, (-yp - cyp) / ry);
+    if (!fs && dth > 0) dth -= 2 * Math.PI; else if (fs && dth < 0) dth += 2 * Math.PI;
+    const n = Math.ceil(Math.abs(dth) / (Math.PI / 2) - 1e-9), step = dth / n, k = (4 / 3) * Math.tan(step / 4);
+    const P = (a) => [cx + rx * Math.cos(a) * c - ry * Math.sin(a) * s, cy + rx * Math.cos(a) * s + ry * Math.sin(a) * c];
+    const D = (a) => [-rx * Math.sin(a) * c - ry * Math.cos(a) * s, -rx * Math.sin(a) * s + ry * Math.cos(a) * c];
+    for (let j = 0; j < n; j++) {
+      const a0 = th1 + j * step, a1 = a0 + step, [p0x, p0y] = P(a0), [p1x, p1y] = P(a1), [d0x, d0y] = D(a0), [d1x, d1y] = D(a1);
+      cubic(p0x + k * d0x, p0y + k * d0y, p1x - k * d1x, p1y - k * d1y, j === n - 1 ? x2 : p1x, j === n - 1 ? y2 : p1y);
+    }
+  };
+  let guard = 0;
+  while (i < toks.length && guard++ < 1e6) {
+    if (isCmd(toks[i])) cmd = toks[i++];
+    else if (!cmd) { i++; continue; }
+    const rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase(), ox = rel ? x : 0, oy = rel ? y : 0;
+    const at = i;
+    switch (C) {
+      case 'M': { const a = num() + ox, b = num() + oy; if (Number.isFinite(a + b)) start(a, b); cmd = rel ? 'l' : 'L'; lc = lq = null; break; }
+      case 'L': { const a = num() + ox, b = num() + oy; if (Number.isFinite(a + b)) lineTo(a, b); lc = lq = null; break; }
+      case 'H': { const a = num() + ox; if (Number.isFinite(a)) lineTo(a, y); lc = lq = null; break; }
+      case 'V': { const b = num() + oy; if (Number.isFinite(b)) lineTo(x, b); lc = lq = null; break; }
+      case 'C': { const v = [num() + ox, num() + oy, num() + ox, num() + oy, num() + ox, num() + oy]; if (v.every(Number.isFinite)) { cubic(...v); lc = [v[2], v[3]]; } lq = null; break; }
+      case 'S': { const r = lc ? [2 * x - lc[0], 2 * y - lc[1]] : [x, y], v = [num() + ox, num() + oy, num() + ox, num() + oy]; if (v.every(Number.isFinite)) { cubic(r[0], r[1], ...v); lc = [v[0], v[1]]; } lq = null; break; }
+      case 'Q': { const v = [num() + ox, num() + oy, num() + ox, num() + oy]; if (v.every(Number.isFinite)) { quad(...v); lq = [v[0], v[1]]; } lc = null; break; }
+      case 'T': { const q = lq ? [2 * x - lq[0], 2 * y - lq[1]] : [x, y], v = [num() + ox, num() + oy]; if (v.every(Number.isFinite)) { quad(q[0], q[1], ...v); lq = q; } lc = null; break; }
+      case 'A': { const rx = num(), ry = num(), phi = num(), fa = flag(), fs = flag(), a = num() + ox, b = num() + oy; if ([rx, ry, phi, fa, fs, a, b].every(Number.isFinite)) arc(rx, ry, phi, fa, fs, a, b); lc = lq = null; break; }
+      case 'Z': {
+        if (cur) {
+          cur.closed = true;
+          const f = cur.pts[0], l = last();
+          if (cur.pts.length > 1 && Math.hypot(l.x - f.x, l.y - f.y) < 1e-6) { if (l.ix !== undefined) { f.ix = l.ix; f.iy = l.iy; } cur.pts.pop(); } // (the last point is the first: one point)
+        }
+        x = sx; y = sy; cur = null; cmd = ''; lc = lq = null; break;
+      }
+      default: i++;
+    }
+    if (i === at && C !== 'Z') i++; // (junk: move on)
+  }
+  return subs.filter((s) => s.pts.length > 1 || (s.pts.length === 1 && s.closed));
+}
+const KAPPA = 0.5522847498;
+/** An SVG element's outline as sub-paths, in its own units. */
+function elementSubs(el) {
+  const n = (a) => el[a]?.baseVal?.value ?? (+el.getAttribute(a) || 0);
+  const ellipse = (cx, cy, rx, ry) => {
+    const kx = rx * KAPPA, ky = ry * KAPPA;
+    return [{ closed: true, pts: [
+      { x: cx + rx, y: cy, ix: cx + rx, iy: cy - ky, ox: cx + rx, oy: cy + ky, s: 1 }, { x: cx, y: cy + ry, ix: cx + kx, iy: cy + ry, ox: cx - kx, oy: cy + ry, s: 1 },
+      { x: cx - rx, y: cy, ix: cx - rx, iy: cy + ky, ox: cx - rx, oy: cy - ky, s: 1 }, { x: cx, y: cy - ry, ix: cx - kx, iy: cy - ry, ox: cx + kx, oy: cy - ry, s: 1 }] }];
+  };
+  switch (el.localName) {
+    case 'path': return parsePathD(el.getAttribute('d'));
+    case 'circle': { const r = n('r'); return r > 0 ? ellipse(n('cx'), n('cy'), r, r) : []; }
+    case 'ellipse': { const rx = n('rx'), ry = n('ry'); return rx > 0 && ry > 0 ? ellipse(n('cx'), n('cy'), rx, ry) : []; }
+    case 'line': return [{ closed: false, pts: [{ x: n('x1'), y: n('y1') }, { x: n('x2'), y: n('y2') }] }];
+    case 'polyline': case 'polygon': {
+      const pts = [...(el.points || [])].map((q) => ({ x: q.x, y: q.y }));
+      return pts.length > 1 ? [{ closed: el.localName === 'polygon', pts }] : [];
+    }
+    case 'rect': {
+      const x = n('x'), y = n('y'), w = n('width'), h = n('height');
+      if (!(w > 0 && h > 0)) return [];
+      let rx = el.hasAttribute('rx') ? n('rx') : el.hasAttribute('ry') ? n('ry') : 0, ry = el.hasAttribute('ry') ? n('ry') : rx;
+      rx = Math.min(rx, w / 2); ry = Math.min(ry, h / 2);
+      if (!(rx > 0 && ry > 0)) return [{ closed: true, pts: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }] }];
+      const kx = rx * KAPPA, ky = ry * KAPPA;
+      return [{ closed: true, pts: [
+        { x: x + rx, y, ix: x + rx - kx, iy: y }, { x: x + w - rx, y, ox: x + w - rx + kx, oy: y }, { x: x + w, y: y + ry, ix: x + w, iy: y + ry - ky }, { x: x + w, y: y + h - ry, ox: x + w, oy: y + h - ry + ky },
+        { x: x + w - rx, y: y + h, ix: x + w - rx + kx, iy: y + h }, { x: x + rx, y: y + h, ox: x + rx - kx, oy: y + h }, { x, y: y + h - ry, ix: x, iy: y + h - ry + ky }, { x, y: y + ry, ox: x, oy: y + ry - ky }] }];
+    }
+  }
+  return [];
+}
+/** A computed CSS colour (or an SVG paint: url(#gradient) gives its first stop's colour) as { hex, alpha }, or null for none. */
+function paintOf(v, root) {
+  v = String(v || '').trim();
+  if (!v || v === 'none' || v === 'transparent') return null;
+  const url = v.match(/url\(\s*["']?#([^"')]+)["']?\s*\)/);
+  if (url) {
+    const g = root.querySelector('#' + CSS.escape(url[1]));
+    const ref = g?.getAttribute('href') || g?.getAttribute('xlink:href'); // (a gradient can take its stops from another)
+    const stop = g && (g.querySelector('stop') || (ref?.startsWith('#') ? root.querySelector('#' + CSS.escape(ref.slice(1)))?.querySelector('stop') : null));
+    if (!stop) return null;
+    const cs = getComputedStyle(stop), p = paintOf(cs.stopColor, root);
+    const so = parseFloat(cs.stopOpacity);
+    return p && { ...p, alpha: p.alpha * (Number.isFinite(so) ? so : 1) };
+  }
+  const m = v.match(/rgba?\(([^)]+)\)/);
+  if (!m) return null;
+  const [r, g, b, a = 1] = m[1].split(/[\s,\/]+/).filter(Boolean).map((x, i) => (i < 3 ? Math.round(parseFloat(x)) : x.endsWith('%') ? parseFloat(x) / 100 : parseFloat(x)));
+  if (!(a > 0)) return null;
+  return { hex: '#' + [r, g, b].map((c) => Math.max(0, Math.min(255, c || 0)).toString(16).padStart(2, '0')).join(''), alpha: a };
+}
+/** The nearest point to (x, y) on a polyline (pathPoly's samples), and how far. */
+function nearOnPoly(poly, x, y) {
+  let best = { d: Infinity, x, y };
+  for (let i = 1; i < poly.length; i++) {
+    const a = poly[i - 1], b = poly[i], dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+    const u = L2 ? Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / L2)) : 0, px = a.x + dx * u, py = a.y + dy * u, d = Math.hypot(x - px, y - py);
+    if (d < best.d) best = { d, x: px, y: py };
+  }
+  return best;
+}
+/** Outlined strokes back into lines. A line that was turned into a filled shape (Illustrator's Outline Stroke, or an export that does it) is a closed
+ *  outline round each side of where the line was: two contours, one inside the other, the same small distance apart all the way round. Each such pair
+ *  in a filled shape becomes one line down the middle (the contour with fewer points, moved half way across), as wide as the band was, in its colour.
+ *  shapes: readSvgShapes' (px). Returns how many lines it made. */
+function unOutline(shapes) {
+  let made = 0;
+  const out = [];
+  for (const sh of shapes) {
+    const n = sh.subs.length;
+    if (!sh.fill || sh.stroke || n < 2 || n > 200) { out.push(sh); continue; }
+    const info = sh.subs.map((sp) => {
+      if (!sp.closed || sp.pts.length < 2) return null;
+      const poly = pathPoly(sp.pts, true), xs = poly.map((q) => q.x), ys = poly.map((q) => q.y);
+      return { poly, len: poly[poly.length - 1].l, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    });
+    const samples = (P, k = 48) => Array.from({ length: k }, (_, i) => polyAt(P.poly, (P.len * (i + 0.5)) / k));
+    /** How far apart two contours are all the way round, if they are a band (else null). */
+    const band = (A, B) => { // (B inside A)
+      const tol = Math.max(A.x1 - A.x0, A.y1 - A.y0) * 0.1;
+      if (B.x0 < A.x0 - tol || B.x1 > A.x1 + tol || B.y0 < A.y0 - tol || B.y1 > A.y1 + tol) return null;
+      const ds = [...samples(B).map((q) => nearOnPoly(A.poly, q.x, q.y).d), ...samples(A).map((q) => nearOnPoly(B.poly, q.x, q.y).d)].sort((a, b) => a - b);
+      const med = ds[ds.length >> 1], size = Math.min(B.x1 - B.x0 || Infinity, B.y1 - B.y0 || Infinity, A.x1 - A.x0, A.y1 - A.y0);
+      if (!(med > 0) || med > size * 0.15) return null; // (a thin band, not a ring round a hole)
+      const spread = ds.filter((d) => d > med * 3 || d < med * 0.3).length; // (a corner's miter tip is further: a few may be)
+      return spread <= ds.length * 0.12 ? med : null;
+    };
+    const taken = new Set(), lines = [];
+    for (let i = 0; i < n; i++) {
+      if (!info[i] || taken.has(i)) continue;
+      for (let j = 0; j < n; j++) {
+        if (j === i || !info[j] || taken.has(j)) continue;
+        const [o, inn] = (info[i].x1 - info[i].x0) * (info[i].y1 - info[i].y0) >= (info[j].x1 - info[j].x0) * (info[j].y1 - info[j].y0) ? [i, j] : [j, i];
+        const d = band(info[o], info[inn]);
+        if (d === null) continue;
+        taken.add(i); taken.add(j);
+        const [base, other] = sh.subs[inn].pts.length <= sh.subs[o].pts.length ? [inn, o] : [o, inn]; // (the outer edge has extra points at the corners)
+        const pts = sh.subs[base].pts.map((q) => {
+          const m = nearOnPoly(info[other].poly, q.x, q.y), vx = (m.x - q.x) / 2, vy = (m.y - q.y) / 2, r = { ...q, x: q.x + vx, y: q.y + vy };
+          if (q.ix !== undefined) { r.ix = q.ix + vx; r.iy = q.iy + vy; }
+          if (q.ox !== undefined) { r.ox = q.ox + vx; r.oy = q.oy + vy; }
+          return r;
+        });
+        lines.push({ sp: { pts, closed: true }, sw: d * 2 });
+        break;
+      }
+    }
+    if (!lines.length) { out.push(sh); continue; }
+    const rest = sh.subs.filter((_, i) => !taken.has(i));
+    if (rest.length) out.push({ ...sh, subs: rest });
+    const sw = lines.reduce((a, l) => a + l.sw, 0) / lines.length;
+    out.push({ subs: lines.map((l) => l.sp), stroke: sh.fill, so: sh.fo ?? 1, sw, cap: 'butt', join: 'miter' });
+    made += lines.length;
+  }
+  shapes.splice(0, shapes.length, ...out);
+  return made;
+}
+/** Read an SVG file's shapes, in px of the drawing at its natural size (W × H). Returns { W, H, shapes: [{ subs, fill, fo, rule, stroke, so, sw, cap, join, dash }], skipped }. */
+async function readSvgShapes(f) {
+  const text = await (await fetch(f.url)).text();
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml'), src = doc.documentElement;
+  if (src.localName !== 'svg' || doc.querySelector('parsererror')) throw new Error('This file couldn\'t be read as an SVG drawing.');
+  for (const nd of src.querySelectorAll('script, foreignObject, iframe, audio, video')) nd.remove(); // (nothing that runs or plays; the server refuses such files anyway)
+  for (const nd of [src, ...src.querySelectorAll('*')]) for (const a of [...nd.attributes]) if (/^on/i.test(a.name) || (/href$/i.test(a.name) && !a.value.trim().startsWith('#'))) nd.removeAttribute(a.name);
+  const size = await artSize(f), vb = src.viewBox?.baseVal;
+  const W = size?.w || vb?.width || 300, H = size?.h || vb?.height || 150;
+  src.setAttribute('width', W); src.setAttribute('height', H);
+  const host = document.createElement('div'); // in a shadow root, so the drawing's own <style> can't touch the page
+  host.style.cssText = 'position:fixed;left:-200000px;top:0;pointer-events:none;';
+  const shadow = host.attachShadow({ mode: 'open' });
+  shadow.appendChild(document.importNode(src, true));
+  document.body.appendChild(host);
+  try {
+    const svg = shadow.firstElementChild, box = svg.getBoundingClientRect(), shapes = [];
+    const toRoot = new DOMMatrix().translate(-box.left, -box.top); // (the drawing as it shows, W × H px: its viewBox fitted in as the browser fits it)
+    let skipped = 0;
+    for (const el of svg.querySelectorAll('*')) {
+      if (el.closest('defs, clipPath, mask, symbol, pattern, marker, linearGradient, radialGradient, filter')) continue;
+      if (['text', 'image', 'use'].includes(el.localName)) { skipped++; continue; }
+      if (!['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon'].includes(el.localName)) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || !el.getClientRects().length) continue;
+      const f1 = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? x : 1; };
+      let op = 1;
+      for (let a = el; a && a !== svg.parentNode; a = a.parentElement) op *= f1(getComputedStyle(a).opacity);
+      if (!(op > 0)) continue;
+      const m = toRoot.multiply(el.getScreenCTM()), k = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1;
+      const X = (px, py) => ({ x: m.a * px + m.c * py + m.e, y: m.b * px + m.d * py + m.f });
+      const subs = elementSubs(el).map((sp) => ({ closed: sp.closed, pts: sp.pts.map((q) => {
+        const o = X(q.x, q.y);
+        if (q.ix !== undefined) { const h = X(q.ix, q.iy); o.ix = h.x; o.iy = h.y; }
+        if (q.ox !== undefined) { const h = X(q.ox, q.oy); o.ox = h.x; o.oy = h.y; }
+        if (q.s) o.s = 1;
+        return o;
+      }) }));
+      if (!subs.length) continue;
+      const fill = paintOf(cs.fill, svg), stroke = paintOf(cs.stroke, svg), sw = (parseFloat(cs.strokeWidth) || 0) * k;
+      const sh = { subs, rule: cs.fillRule, cap: cs.strokeLinecap, join: cs.strokeLinejoin };
+      if (fill) { sh.fill = fill.hex; sh.fo = fill.alpha * f1(cs.fillOpacity) * op; }
+      if (stroke && sw > 0) {
+        sh.stroke = stroke.hex; sh.so = stroke.alpha * f1(cs.strokeOpacity) * op; sh.sw = sw;
+        const da = cs.strokeDasharray && cs.strokeDasharray !== 'none' ? cs.strokeDasharray.split(/[\s,]+/).map(parseFloat).filter(Number.isFinite) : [];
+        if (da.some((v) => v > 0)) sh.dash = da.map((v) => +((v * k) / sw).toFixed(3));
+      }
+      if (sh.fill || sh.stroke) shapes.push(sh);
+    }
+    return { W, H, shapes, skipped };
+  } finally { host.remove(); }
+}
+/** After Effects' "Create Shapes from Vector Layer": a new layer of editable shapes, made from an SVG drawing in the scene, just in front of it, in the
+ *  same place, size, turn and timing (its transform keyframes and effects come too). The drawing itself is kept, switched off (its eye). */
+async function shapesFromVector(id) {
+  const sc = scene, orig = sc?.art?.find((q) => q.id === id), f = orig && artFile(orig.file);
+  if (!orig || !f || !/\.svg$/i.test(orig.file || '')) return toast('Pick an SVG drawing: shapes are made from vector art.');
+  if (running) return;
+  let got;
+  try { got = await readSvgShapes(f); } catch (e) { return ui.alert(e.message || 'The drawing couldn\'t be read.', 'Create shapes'); }
+  if (scene !== sc) return;
+  const relined = unOutline(got.shapes);
+  if (!got.shapes.length) return ui.alert('No shapes were found in this drawing (only text, pictures or linked parts, which can\'t become shapes).', 'Create shapes');
+  const { W, H } = got, R = (v) => +(v / W).toFixed(5), pts = [], cl = [];
+  const items = got.shapes.map((sh) => {
+    const it = { subs: [] };
+    for (const sp of sh.subs) {
+      it.subs.push(pts.length);
+      cl.push(!!sp.closed);
+      pts.push(sp.pts.map((q) => { const o = { x: R(q.x), y: R(q.y) }; if (q.ix !== undefined) { o.ix = R(q.ix); o.iy = R(q.iy); } if (q.ox !== undefined) { o.ox = R(q.ox); o.oy = R(q.oy); } if (q.s) o.s = 1; return o; }));
+    }
+    if (sh.fill) { it.fill = sh.fill; if (sh.fo < 0.999) it.fo = +sh.fo.toFixed(3); if (sh.rule === 'evenodd') it.rule = 'evenodd'; }
+    if (sh.stroke) { it.stroke = sh.stroke; it.sw = +((sh.sw / W) * 100).toFixed(4); if (sh.so < 0.999) it.so = +sh.so.toFixed(3); it.cap = sh.cap; it.join = sh.join; if (sh.dash) it.dash = sh.dash; } else it.sw = 0;
+    return it;
+  });
+  const p = { id: uid(), type: 'vector', name: `${artName(orig)} shapes`, pts, cl, items, aspect: +(H / W).toFixed(5) };
+  for (const k of ['x', 'y', 'w', 'rot', 'flip', 'opacity', 'scaleY', 'in', 'out', 'hidden', 'blend']) if (orig[k] !== undefined) p[k] = structuredClone(orig[k]);
+  for (const k of ['fx', 'trans']) if (orig[k]) p[k] = structuredClone(orig[k]);
+  if (orig.anim) { const a = {}; for (const [k, v] of Object.entries(orig.anim)) if (['pos', 'scale', 'scaleY', 'rot', 'opacity'].includes(k) || XPROPS[k]?.fx) a[k] = structuredClone(v); if (Object.keys(a).length) p.anim = a; }
+  cleanVector(p);
+  normPath(p);
+  sc.art = [...sc.art, p];
+  placeLayer(sc, 'a:' + p.id, { key: 'a:' + orig.id, before: true });
+  orig.off = true;
+  save(); showArt(sc); renderTimeline(); selectArt(p.id);
+  const n = ptCount(p.pts);
+  toast(`Made ${p.items.length} shape${p.items.length > 1 ? 's' : ''} (${n} points) from ${artName(orig)}, in front of it; the drawing is switched off (its eye).${relined ? ` ${relined} outlined stroke${relined > 1 ? 's were' : ' was'} turned back into ${relined > 1 ? 'lines' : 'a line'}.` : ''}${got.skipped ? ` ${got.skipped} part${got.skipped > 1 ? 's' : ''} (text, pictures, linked copies) couldn't become shapes.` : ''}${n > 3000 ? ' It has a lot of points: editing them may be slow.' : ''}`);
+}
+const editedPath = () => (pen?.mode === 'edit' ? artShown?.art?.find((q) => q.id === pen.id) : null);
+/** The points being edited: the shape at the playhead (kept while a drag is under way, so it can change them). */
+function workPts(p) {
+  if (!pen.busy || !pen.work) pen.work = structuredClone(valueAt({ kind: 'art', art: p, item: p }, 'pts', tl.t));
+  return pen.work;
+}
+function editPoints(id) {
+  if (pen?.mode === 'draw') penTool(false);
+  const p = artShown?.art?.find((q) => q.id === id), L = p && layerOf(scene, 'a:' + id);
+  if (!['path', 'vector'].includes(p?.type) || !canEdit(L)) return;
+  if (tl.sel !== 'a:' + id) selectLayer('a:' + id);
+  pen = { mode: 'edit', id, sel: null };
+  penShown();
+  toast('Editing points: drag a point or a handle, click the line to add one, Alt-click a point to make it a corner or smooth. Enter when done.');
+}
+function endEditPoints() {
+  const p = editedPath();
+  pen = null;
+  penShown();
+  if (!p) return;
+  normPath(p);
+  const L = layerOf(scene, 'a:' + p.id);
+  if (L) propChanged(L);
+  renderArtProps();
+}
+/** Draw the pen's overlay: the line so far, its points and handles (drawing), or the points of the line being edited. */
+function drawPen() {
+  if (!pen) { penEl.innerHTML = ''; return; }
+  if (running || !scene || (pen.mode === 'edit' && (!editedPath() || tl.sel !== 'a:' + pen.id))) { const was = pen.mode; pen = null; penShown(); if (was === 'edit') renderArtProps(); return; }
+  const SW = stageEl.clientWidth, SH = stageEl.clientHeight, f = (v) => +v.toFixed(2);
+  penEl.setAttribute('viewBox', `0 0 ${SW} ${SH}`);
+  let g = '';
+  const box = (q, cls) => `<rect class="${cls}" x="${f(q.x - 4)}" y="${f(q.y - 4)}" width="8" height="8"/>`;
+  const handle = (a, h) => `<line class="pen-hl" x1="${f(a.x)}" y1="${f(a.y)}" x2="${f(h.x)}" y2="${f(h.y)}"/><circle class="pen-h" cx="${f(h.x)}" cy="${f(h.y)}" r="3.5"/>`;
+  if (pen.mode === 'draw') {
+    const P = pen.pts, S = (q) => ({ x: q.x * SW, y: q.y * SW });
+    if (P.length) g += `<path class="pen-line" d="${pathD(P, pen.closed, SW)}"/>`;
+    if (P.length && pen.hover && !pen.drag) { // the next segment, following the pointer
+      const a = P[P.length - 1], h = pen.hover;
+      g += `<path class="pen-rubber" d="M${f(a.x * SW)} ${f(a.y * SW)} ${a.ox !== undefined ? `Q${f(a.ox * SW)} ${f(a.oy * SW)} ` : 'L'}${f(h.x * SW)} ${f(h.y * SW)}"/>`;
+    }
+    const last = P[P.length - 1];
+    if (last?.ox !== undefined) g += handle(S(last), S({ x: last.ox, y: last.oy })) + (last.ix !== undefined ? handle(S(last), S({ x: last.ix, y: last.iy })) : '');
+    P.forEach((q, i) => { g += box(S(q), 'pen-pt' + (i === P.length - 1 ? ' last' : '') + (i === 0 && P.length > 1 && pen.hover && Math.hypot(q.x - pen.hover.x, q.y - pen.hover.y) * SW < 9 ? ' close' : '')); });
+  } else {
+    const p = editedPath(), xf = pathXf(p), T = (x, y) => xf.to(x, y), subs = subsOf(p, workPts(p)), sel = pen.sel;
+    const onStage = (pts) => pts.map((q) => { const a = T(q.x, q.y), o = { x: a.x, y: a.y }; if (q.ix !== undefined) { const h = T(q.ix, q.iy); o.ix = h.x; o.iy = h.y; } if (q.ox !== undefined) { const h = T(q.ox, q.oy); o.ox = h.x; o.oy = h.y; } return o; });
+    g += `<path class="pen-line" d="${subs.map((sp) => pathD(onStage(sp.pts), sp.closed, 1)).join(' ')}"/>`;
+    // the selected point's handles, and those of its neighbours that shape the segments either side of it
+    if (sel && subs[sel.s]) {
+      const { pts, closed } = subs[sel.s], n = pts.length, nb = (d) => { const i = sel.i + d; return closed ? (i + n) % n : i >= 0 && i < n ? i : -1; };
+      pts.forEach((q, i) => {
+        if (![sel.i, nb(1), nb(-1)].includes(i)) return;
+        const a = T(q.x, q.y);
+        if (q.ix !== undefined && (i === sel.i || i === nb(1))) g += handle(a, T(q.ix, q.iy));
+        if (q.ox !== undefined && (i === sel.i || i === nb(-1))) g += handle(a, T(q.ox, q.oy));
+      });
+    }
+    subs.forEach((sp, si) => sp.pts.forEach((q, i) => { g += box(T(q.x, q.y), 'pen-pt' + (sel?.s === si && sel.i === i ? ' sel' : '') + (q.s ? ' smooth' : '')); }));
+  }
+  penEl.innerHTML = g;
+}
+penEl.addEventListener('pointermove', (e) => { if (pen?.mode === 'draw' && !pen.drag) { const h = stagePt(e), last = pen.pts[pen.pts.length - 1]; pen.hover = e.shiftKey && last ? snap45(last, h) : h; drawPen(); } });
+penEl.addEventListener('pointerleave', () => { if (pen?.mode === 'draw') { pen.hover = null; drawPen(); } });
+penEl.addEventListener('dblclick', (e) => { if (pen?.mode === 'draw') { e.preventDefault(); const P = pen.pts; if (P.length > 2 && Math.hypot(P[P.length - 1].x - P[P.length - 2].x, P[P.length - 1].y - P[P.length - 2].y) * stageEl.clientWidth < 4) P.pop(); finishPen(); } });
+penEl.addEventListener('pointerdown', (e) => {
+  if (!pen || e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  try { penEl.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
+  const drag = (move, up) => {
+    const mv = (ev) => move(ev), fin = (ev) => { pen && (pen.busy = false); penEl.removeEventListener('pointermove', mv); penEl.removeEventListener('pointerup', fin); penEl.removeEventListener('pointercancel', fin); up?.(ev); };
+    penEl.addEventListener('pointermove', mv); penEl.addEventListener('pointerup', fin); penEl.addEventListener('pointercancel', fin);
+  };
+  const SW = stageEl.clientWidth;
+  if (pen.mode === 'draw') {
+    const P = pen.pts, at = stagePt(e);
+    const closing = P.length >= 2 && Math.hypot(P[0].x - at.x, P[0].y - at.y) * SW < 9;
+    const pt = closing ? P[0] : e.shiftKey && P.length ? snap45(P[P.length - 1], at) : at;
+    if (!closing) P.push(pt);
+    pen.drag = true; pen.hover = null;
+    const x0 = e.clientX, y0 = e.clientY;
+    drag((ev) => { // dragging pulls out the point's handles: out where the pointer is, in mirrored (closing: the first point's, the other way round)
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
+      let h = stagePt(ev);
+      if (ev.shiftKey) h = snap45(pt, h);
+      const m = { x: 2 * pt.x - h.x, y: 2 * pt.y - h.y }, [o, i] = closing ? [m, h] : [h, m];
+      Object.assign(pt, { ox: o.x, oy: o.y, ix: i.x, iy: i.y, s: 1 });
+      drawPen();
+    }, () => { pen.drag = false; if (closing) { pen.closed = true; finishPen(); } else drawPen(); });
+    drawPen();
+    return;
+  }
+  // editing points (a line's, or any of a group's sub-paths)
+  const p = editedPath(), L = p && layerOf(scene, 'a:' + p.id);
+  if (!p || !canEdit(L)) return endEditPoints();
+  pen.busy = false;
+  const work = workPts(p), subs = subsOf(p, work);
+  pen.busy = true; // (until the pointer is let go: the drag changes these points)
+  const xf = pathXf(p), r = stageEl.getBoundingClientRect(), X = e.clientX - r.left, Y = e.clientY - r.top;
+  const d2 = (q) => Math.hypot(q.x - X, q.y - Y);
+  const changed = () => setProp(L, 'pts', work); // (its shape, or with the Path stopwatch on, the keyframe at the playhead)
+  const local = (ev) => xf.from(ev.clientX - r.left, ev.clientY - r.top);
+  // a handle of the selected point or its neighbours
+  const sel = pen.sel && subs[pen.sel.s] ? pen.sel : null;
+  if (sel) {
+    const { pts, closed } = subs[sel.s], n = pts.length;
+    for (const i of [sel.i, (sel.i + 1) % n, (sel.i - 1 + n) % n]) {
+      const q = pts[i];
+      if (!closed && ((i === 0 && sel.i === n - 1) || (i === n - 1 && sel.i === 0))) continue; // (an open line doesn't wrap round)
+      for (const [hx, hy, ox, oy] of [['ix', 'iy', 'ox', 'oy'], ['ox', 'oy', 'ix', 'iy']]) {
+        if (q[hx] === undefined || d2(xf.to(q[hx], q[hy])) > 7) continue;
+        if (i !== sel.i && !((hx === 'ix' && i === (sel.i + 1) % n) || (hx === 'ox' && i === (sel.i - 1 + n) % n))) continue; // (only the handles that are shown)
+        if (e.altKey) delete q.s; // (Alt: the handles go their own ways)
+        drag((ev) => {
+          const h = local(ev);
+          q[hx] = h.x; q[hy] = h.y;
+          if (q.s && q[ox] !== undefined) { const len = Math.hypot(q[ox] - q.x, q[oy] - q.y), dl = Math.hypot(h.x - q.x, h.y - q.y) || 1; q[ox] = q.x - ((h.x - q.x) / dl) * len; q[oy] = q.y - ((h.y - q.y) / dl) * len; }
+          changed();
+        });
+        return;
+      }
+    }
+  }
+  // a point: select it and drag it (its handles come with it); Alt-click makes it a corner, or smooth
+  let hit = null;
+  subs.forEach((sp, si) => sp.pts.forEach((q, i) => { const dd = d2(xf.to(q.x, q.y)); if (dd < 7 && (!hit || dd < hit.dd)) hit = { s: si, i, dd }; }));
+  if (hit) {
+    pen.sel = { s: hit.s, i: hit.i }; drawPen();
+    const { pts, closed } = subs[hit.s], n = pts.length, q = pts[hit.i], q0 = { ...q }, a = local(e);
+    let moved = false;
+    drag((ev) => {
+      const b = local(ev), dx = b.x - a.x, dy = b.y - a.y;
+      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 3) return;
+      moved = true;
+      q.x = q0.x + dx; q.y = q0.y + dy;
+      if (q0.ix !== undefined) { q.ix = q0.ix + dx; q.iy = q0.iy + dy; }
+      if (q0.ox !== undefined) { q.ox = q0.ox + dx; q.oy = q0.oy + dy; }
+      changed();
+    }, () => {
+      if (moved || !e.altKey) return;
+      if (q.ix !== undefined || q.ox !== undefined) { delete q.ix; delete q.iy; delete q.ox; delete q.oy; delete q.s; }
+      else { // smooth: handles along the line through its neighbours, a third of the way to each
+        const pv = pts[(hit.i - 1 + n) % n], nx = pts[(hit.i + 1) % n], hasP = closed || hit.i > 0, hasN = closed || hit.i < n - 1;
+        const A = hasP ? pv : q, B = hasN ? nx : q, dl = Math.hypot(B.x - A.x, B.y - A.y) || 1, ux = (B.x - A.x) / dl, uy = (B.y - A.y) / dl;
+        const li = hasP ? Math.hypot(q.x - pv.x, q.y - pv.y) / 3 : 0, lo = hasN ? Math.hypot(nx.x - q.x, nx.y - q.y) / 3 : 0;
+        if (li) { q.ix = q.x - ux * li; q.iy = q.y - uy * li; }
+        if (lo) { q.ox = q.x + ux * lo; q.oy = q.y + uy * lo; }
+        q.s = 1;
+      }
+      changed();
+    });
+    return;
+  }
+  // the line itself: a new point there (the curve keeps its shape)
+  pen.busy = false;
+  let best = null;
+  subs.forEach((sp, si) => { for (const q of pathPoly(sp.pts, sp.closed)) { const st = xf.to(q.x, q.y), dd = Math.hypot(st.x - X, st.y - Y); if (!best || dd < best.dd) best = { dd, q, si }; } });
+  if (best && best.dd < 8 && best.q.t > 0 && best.q.t < 1) { // (in every Path keyframe too, at the same place along that segment)
+    const { seg, t } = best.q, sp = subs[best.si];
+    pen.sel = { s: best.si, i: pathSegs(sp.pts, sp.closed)[seg].i + 1 };
+    restructure(p, inSub(p, best.si, (pts, closed) => splitPts(pts, closed, seg, t))); // (no new keyframe: splitting at the same place in every shape is exact in between, too)
+    propChanged(L, { keys: true });
+    return;
+  }
+  endEditPoints(); // (empty stage: done)
+});
+document.addEventListener('keydown', (e) => { // the pen's keys come first while it is out
+  if (typing(e) || e.metaKey || e.ctrlKey) return;
+  if (!pen) {
+    if ((e.key === 'p' || e.key === 'P') && !e.altKey && !running && scene && !document.body.classList.contains('presenting')) { e.preventDefault(); penTool(true); }
+    return;
+  }
+  const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  if (pen.mode === 'draw') {
+    if (e.key === 'Enter') { stop(); finishPen(); }
+    else if (e.key === 'Escape') { stop(); if (pen.pts.length) finishPen(); else penTool(false); }
+    else if (e.key === 'Backspace' || e.key === 'Delete') { stop(); pen.pts.pop(); drawPen(); }
+    else if (e.key === 'p' || e.key === 'P') { stop(); penTool(false); }
+    return;
+  }
+  if (e.key === 'Enter' || e.key === 'Escape') { stop(); endEditPoints(); }
+  else if ((e.key === 'Backspace' || e.key === 'Delete') && pen.sel !== null) {
+    stop();
+    const p = editedPath(), { s: si, i } = pen.sel, sp = p && subsOf(p)[si];
+    if (sp && sp.pts.length > 2) { // (out of every Path keyframe too)
+      const L = layerOf(scene, 'a:' + p.id);
+      restructure(p, inSub(p, si, (pts) => pts.filter((_, j) => j !== i)));
+      pen.sel = null;
+      propChanged(L, { keys: true });
+    } else if (sp) toast('A path needs two points at least.');
+  }
+}, true);
+$('#btn-pen').onclick = () => penTool();
 new ResizeObserver(() => drawArtSel()).observe(stageEl);
 document.addEventListener('keydown', (e) => {
   if (running || typing(e) || e.metaKey || e.ctrlKey) return;
@@ -4538,7 +5451,7 @@ function renderArtPanel() { renderPuppetRows(); renderArtGrid(); }
 /** Make a piece cover the whole stage: centred, upright, as large as the stage needs for its proportions. */
 async function fillStage(L) {
   if (!canEdit(L)) return;
-  const size = L.art.type === 'shape' || L.art.type === 'chart' ? { w: 1, h: L.art.aspect || 0.6 } : await artSize(artFile(L.art.file));
+  const size = ['shape', 'chart', 'path', 'vector'].includes(L.art.type) ? { w: 1, h: L.art.aspect || 0.6 } : await artSize(artFile(L.art.file));
   setProp(L, 'pos', { x: 0.5, y: 0.5 }); setProp(L, 'rot', 0); setProp(L, 'scale', coverWidth(size));
 }
 /** A text's or a shape's own settings, at the top of its Properties. They aren't keyframed: the four properties below are. */
@@ -4629,6 +5542,22 @@ function madeProps(slot, p, L) {
     <div class="mk-row"><label class="mk-col" title="The colour of the title, labels and numbers">Text <input type="color" id="mk-ink"></label>
       <label title="Its height, as a percent of its width">Height <input type="number" id="mk-aspect" min="20" max="200" step="1"> %</label></div>
     <div class="mk-row"><label title="When the scene plays, the chart grows in over this many seconds from when it comes on (0: it is there at once). Keyframing Grow, below, times it yourself instead">Grow in over <input type="number" id="mk-build" min="0" max="30" step="0.1"> s</label></div>`
+  : p.type === 'vector' ? `
+    <div class="mk-row"><button type="button" class="small" id="mk-edit" title="Move its points and handles on the stage (or double-click it)">✎ Edit points</button>
+      <button type="button" class="small" id="mk-drawon" title="Keyframe Trim end from 0 to 100 % over a second from the playhead, so every line draws itself on">✎ Draw on</button></div>
+    <div class="mk-row hint" id="mk-vinfo"></div>
+    <div class="vx-list" title="Each shape's fill, line colour and line width (lines scale with the layer)"></div>`
+  : p.type === 'path' ? `
+    <div class="mk-row"><button type="button" class="small" id="mk-edit" title="Move its points and handles on the stage (or double-click the line)">✎ Edit points</button>
+      <label class="check" title="Join the last point to the first"><input type="checkbox" id="mk-closed"${p.closed ? ' checked' : ''}> Closed</label>
+      <button type="button" class="small" id="mk-drawon" title="Keyframe Trim end from 0 to 100 % over a second from the playhead, so the line draws itself on">✎ Draw on</button></div>
+    <div class="mk-row"><label title="Solid, or a pattern of dashes or dots">Style <select id="mk-dash">${opt([...DASHES.map(([k, l]) => [k, l]), ...(dashKind(p) === 'custom' ? [['custom', 'Custom']] : [])], dashKind(p))}</select></label>
+      <span class="mk-dashlen"${dashKind(p) === 'solid' ? ' hidden' : ''}><label title="How long each dash is, in line widths (0 with round ends: dots)">Dash <input type="number" id="mk-dashA" min="0" max="200" step="0.5"></label>
+      <label title="The gap between dashes, in line widths">Gap <input type="number" id="mk-dashB" min="0" max="200" step="0.5"></label></span></div>
+    <div class="mk-row"><label title="How the ends of the line (and of each dash) are drawn">Ends <select id="mk-cap">${opt(CAPS, p.cap || 'round')}</select></label>
+      <label title="How the line turns a corner">Corners <select id="mk-join">${opt(JOINS, p.join || 'round')}</select></label></div>
+    <div class="mk-row"><label title="What the start of the line wears (it follows the trim)">Start <select id="mk-arrowS">${opt(ENDS, p.arrowS || '')}</select></label>
+      <label title="What the end of the line wears (it follows the trim: an arrow that draws itself on)">End <select id="mk-arrowE">${opt(ENDS, p.arrowE || '')}</select></label></div>`
   : `
     <div class="mk-row"><select id="mk-shape" title="Shape">${opt(SHAPES, p.shape || 'rect')}</select>
       <label title="Its height, as a percent of its width">Height <input type="number" id="mk-aspect" min="5" max="500" step="1"> %</label></div>`;
@@ -4639,8 +5568,10 @@ function madeProps(slot, p, L) {
     q('mk-box').value = Math.round(boxOf(p) * 100);
     q('mk-box').onchange = (e) => { if (!canEdit(L)) return; const b = Math.min(20, Math.max(0.05, (+e.target.value || 100) / 100)); if (Math.abs(b - 1) < 0.005) delete p.box; else p.box = b; e.target.value = Math.round(b * 100); redraw(); };
     q('mk-fit').onclick = () => { fitTextBox(p, L); q('mk-box').value = Math.round(boxOf(p) * 100); };
-  } else q('mk-aspect').value = Math.round((p.aspect || 0.6) * 100);
-  const redraw = () => { showLayerNow(L); drawArtSel(); saveSoon(); };
+  } else if (p.type === 'path') pathSettings(slot, p, L);
+  else if (p.type === 'vector') vectorSettings(slot, p, L);
+  else q('mk-aspect').value = Math.round((p.aspect || 0.6) * 100);
+  const redraw = () => { showLayerNow(L); drawArtSel(); saveSoon(); if (p.type === 'path') rememberPenStyle(p); };
   const relabel = () => { $('.art-name b', slot.closest('.art-props')).textContent = artName(p); renderTimeline(); };
   const set = (k, v) => { if (!canEdit(L)) return; if (v === '' || v === undefined) delete p[k]; else p[k] = v; redraw(); };
   for (const [id, key, read] of [['mk-text', 'text', (e) => e.value], ['mk-align', 'align', (e) => e.value], ['mk-bold', 'bold', (e) => e.checked || ''], ['mk-italic', 'italic', (e) => e.checked || ''],
@@ -4658,7 +5589,7 @@ function madeProps(slot, p, L) {
   const look = document.createElement('div');
   look.className = 'props look';
   for (const [k, d] of Object.entries(XPROPS)) {
-    if (d.on !== p.type || (d.d3 && !p.d3)) continue; // (Depth: 3D charts only)
+    if (!onType(d, p.type) || (d.d3 && !p.d3)) continue; // (Depth: 3D charts only)
     const row = document.createElement('div');
     row.className = 'prop-row';
     const els = propControl(L, k, { reset: true });
@@ -4676,6 +5607,90 @@ function madeProps(slot, p, L) {
     look.appendChild(row);
   }
   slot.appendChild(look);
+}
+/** Keyframe Trim end from 0 to 100 % over a second from the playhead: the line (or every line of a group) draws itself on. */
+function drawOn(L) {
+  if (!canEdit(L)) return;
+  const t0 = tl.t, p = L.art;
+  putKey(L, 'trimEnd', t0, 0); putKey(L, 'trimEnd', t0 + 1, 100);
+  if (!isAnimated(p, 'trimStart')) delete p.trimStart;
+  propChanged(L, { keys: true }); renderArtProps();
+  toast('Trim end keyframed from 0 to 100 % over a second: play or scrub to see it draw on. Drag the keyframes to change the timing.');
+}
+/** Take one shape out of a group, and the sub-paths only it drew (from its shape and every Path keyframe). */
+function removeShape(L, n) {
+  const p = L?.art;
+  if (!canEdit(L) || !p?.items?.[n]) return;
+  if (p.items.length < 2) return toast('This is its only shape: take the layer out of the scene instead.');
+  p.items.splice(n, 1);
+  const used = new Set(p.items.flatMap((it) => it.subs)), map = new Map();
+  p.pts.forEach((_, i) => { if (used.has(i)) map.set(i, map.size); });
+  const keep = (v) => (isNested(v) && v.length === p.cl.length ? v.filter((_, i) => used.has(i)) : v);
+  for (const k of keysOf(p, 'pts')) k.v = keep(k.v);
+  p.pts = keep(p.pts); p.cl = p.cl.filter((_, i) => used.has(i));
+  for (const it of p.items) it.subs = it.subs.map((i) => map.get(i));
+  if (pen?.mode === 'edit' && pen.id === p.id) { pen.sel = null; pen.work = null; }
+  normPath(p);
+  propChanged(L, { keys: true }); renderArtProps();
+}
+/** Show which shape a row of the list is, on the stage, while the pointer is over it. */
+function flashShape(L, n, on) {
+  const svg = artEls.get(L.art.id)?.querySelector('svg');
+  if (!svg) return;
+  svg.querySelector('.vx-flash')?.remove();
+  const it = L.art.items[n];
+  if (!on || !it) return;
+  const subs = subsOf(L.art, valueAt(L, 'pts', tl.t)), d = it.subs.map((i) => subs[i] && pathD(subs[i].pts, subs[i].closed)).filter(Boolean).join(' ');
+  svg.insertAdjacentHTML('beforeend', `<path class="vx-flash" d="${d}" fill="rgba(232,119,34,.25)" stroke="#e87722" stroke-width="2" vector-effect="non-scaling-stroke"/>`);
+}
+/** Shapes made from a vector layer: Edit points, Draw on, and each shape's fill, line colour and width (not keyframed). */
+function vectorSettings(slot, p, L) {
+  const q = (id) => $('#' + id, slot), can = () => canEdit(L);
+  const redraw = () => { showLayerNow(L); saveSoon(); renderTimeline(); };
+  q('mk-edit').onclick = () => editPoints(p.id);
+  q('mk-drawon').onclick = () => drawOn(L);
+  q('mk-vinfo').textContent = `${p.items.length} shape${p.items.length === 1 ? '' : 's'} · ${ptCount(p.pts)} points. Trim, Path keyframes and Draw on work on every line at once.`;
+  const list = $('.vx-list', slot), MAX = 60;
+  p.items.slice(0, MAX).forEach((it, n) => {
+    const row = document.createElement('div');
+    row.className = 'vx-row';
+    row.innerHTML = `<span class="vx-n">${n + 1}</span>
+      <label class="vx-c" title="Fill: tick for a fill, untick for none"><input type="checkbox" class="vx-fon"${it.fill ? ' checked' : ''}><input type="color" class="vx-fill"></label>
+      <label class="vx-c" title="Line: tick for a line, untick for none"><input type="checkbox" class="vx-son"${it.stroke ? ' checked' : ''}><input type="color" class="vx-stroke"></label>
+      <input type="number" class="vx-sw" min="0" max="100" step="0.1" title="Line width, as a percent of the layer's width (it scales with the layer)">
+      <button type="button" class="vx-x" title="Delete this shape (its points too, in every Path keyframe)">✕</button>`;
+    const fill = $('.vx-fill', row), stroke = $('.vx-stroke', row), sw = $('.vx-sw', row);
+    fill.value = colour(it.fill, '#888888'); stroke.value = colour(it.stroke, '#1d1a17'); sw.value = +(it.sw || 0).toFixed(2);
+    $('.vx-fon', row).onchange = (e) => { if (!can()) return; if (e.target.checked) it.fill = fill.value; else delete it.fill; redraw(); };
+    $('.vx-son', row).onchange = (e) => { if (!can()) return; if (e.target.checked) { it.stroke = stroke.value; if (!(it.sw > 0)) { it.sw = 0.5; sw.value = 0.5; } } else delete it.stroke; redraw(); };
+    fill.oninput = () => { if (!can()) return; it.fill = fill.value; $('.vx-fon', row).checked = true; redraw(); };
+    stroke.oninput = () => { if (!can()) return; it.stroke = stroke.value; $('.vx-son', row).checked = true; redraw(); };
+    sw.oninput = () => { if (!can()) return; it.sw = Math.min(100, Math.max(0, +sw.value || 0)); redraw(); };
+    $('.vx-x', row).onclick = () => removeShape(L, n);
+    row.onpointerenter = () => flashShape(L, n, true); row.onpointerleave = () => flashShape(L, n, false);
+    list.appendChild(row);
+  });
+  if (p.items.length > MAX) list.insertAdjacentHTML('beforeend', `<div class="hint">…and ${p.items.length - MAX} more</div>`);
+}
+/** A drawn line's own settings: its points, closed or open, its dashes, ends, corners and arrowheads. What is set here is what the pen draws next. */
+function pathSettings(slot, p, L) {
+  const q = (id) => $('#' + id, slot);
+  const redraw = () => { showLayerNow(L); drawArtSel(); saveSoon(); rememberPenStyle(p); };
+  const can = () => canEdit(L);
+  q('mk-edit').onclick = () => editPoints(p.id);
+  q('mk-closed').onchange = (e) => { if (!can()) return; if (e.target.checked) p.closed = true; else delete p.closed; normPath(p); redraw(); $('.art-name b', slot.closest('.art-props')).textContent = artName(p); renderTimeline(); };
+  q('mk-drawon').onclick = () => drawOn(L);
+  const dashFields = () => { const d = p.dash || []; q('mk-dashA').value = d[0] ?? 4; q('mk-dashB').value = d[1] ?? 2; $('.mk-dashlen', slot).hidden = !p.dash; };
+  dashFields();
+  q('mk-dash').onchange = (e) => { if (!can()) return; const d = DASHES.find(([k]) => k === e.target.value)?.[2]; if (d) p.dash = [...d]; else if (e.target.value === 'solid') delete p.dash; dashFields(); redraw(); };
+  for (const [id, i] of [['mk-dashA', 0], ['mk-dashB', 1]]) q(id).oninput = (e) => {
+    if (!can() || !p.dash) return;
+    const v = Math.min(200, Math.max(0, +e.target.value || 0));
+    p.dash[i] = v; if (p.dash.length === 4 && i === 1) p.dash[3] = v; // (dash-dot: both gaps)
+    q('mk-dash').value = dashKind(p) === 'custom' ? q('mk-dash').value : dashKind(p);
+    redraw();
+  };
+  for (const k of ['cap', 'join', 'arrowS', 'arrowE']) q('mk-' + k).onchange = (e) => { if (!can()) return; if (e.target.value) p[k] = e.target.value; else delete p[k]; redraw(); };
 }
 /** Effects (any layer: a puppet or a piece of art): its In and Out transitions, + Add effect, each one's keyframed settings and ✕, and the blend mode. */
 /** How a puppet behaves while it is on stage, per puppet and per scene (saved on its lane): blinking by itself, idle motion, eyes that follow the pointer. */
@@ -4814,12 +5829,14 @@ function renderArtProps() {
     <div class="span3">
       <button type="button" id="art-front">To front</button><button type="button" id="art-back">To back</button>
       <button type="button" id="art-fill" title="Cover the whole stage, centred and upright, like a backdrop (To back puts it behind everything)">Fill stage</button>
-      <button type="button" id="art-copy" title="Put this piece, where it is, into every scene that doesn't have it">Copy to all scenes</button></div>`;
+      <button type="button" id="art-copy" title="Put this piece, where it is, into every scene that doesn't have it">Copy to all scenes</button>
+      <button type="button" id="art-shapes" title="Like After Effects' Create Shapes from Vector Layer: a new layer of editable shapes from this drawing, in front of it (this one is switched off, untouched). Then edit and animate its points, trim its lines, recolour it" hidden>Create shapes</button></div>`;
   $('.art-name b', box).textContent = artName(p);
   $('.lock-note', box).hidden = !lock;
   $('.art-props-slot', box).appendChild(propsBox(L));
   $('.art-props-slot', box).appendChild(effectsBox(L));
   if (madeKind(p)) madeProps($('.made-slot', box), p, L); else $('.made-slot', box).remove();
+  if (/\.svg$/i.test(p.file || '')) { $('#art-shapes').hidden = false; $('#art-shapes').onclick = () => shapesFromVector(p.id); }
   if (p.type === 'text' || p.type === 'chart') { $('#art-flip').closest('label').hidden = true; $('#art-fill').hidden = p.type === 'text'; }
   $('#art-flip').checked = !!p.flip;
   $('#tl-in').value = spanIn(p); $('#tl-out').value = p.out > 0 ? +p.out : '';
@@ -5498,4 +6515,4 @@ loadArt().then(convertAllBackgrounds);
 loadSounds();
 loadElevenVoices();
 window.theatre = { lanesFromText, clipsFromScripts, playScene, tl, valueAt, valuesAt, layerOf, setProp, sampleKeys, cleanAnim, get scene() { return scene; }, selectScene, get comp() { return comp; }, actors, run, present, stopAll, resetStage, audio,
-  get compositions() { return compositions; }, showPath: (c) => showPaths.get(c), showSavedNow: (c) => showSaved.get(c) === showKey(c) };
+  get compositions() { return compositions; }, openComposition, showPath: (c) => showPaths.get(c), showSavedNow: (c) => showSaved.get(c) === showKey(c) };
