@@ -20,3 +20,9 @@ export function seeded(str) {
   for (const ch of String(str)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
   return () => { h = (h + 0x6d2b79f5) | 0; let x = Math.imul(h ^ (h >>> 15), 1 | h); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
 }
+
+// ---- the page ----
+/** The first element that matches (in root, or the page). */
+export const $ = (s, root = document) => root.querySelector(s);
+/** Every element that matches, as an array. */
+export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
