@@ -11,13 +11,13 @@
 import { createHandler } from './protocol.mjs';
 import { createApi } from './api.mjs';
 import { createTools } from './tools.mjs';
-import { canRender } from './render.mjs';
+import { canRender, installChromium } from './render.mjs';
 
 const MAX_BODY = 12 * 1024 * 1024; // (a puppet's drawing can be up to 10 MB)
 
 export function createMcpHttp({ auth, oauth, port, readRaw }) { // port(): the loopback port the tools call the API on
-  const render = canRender();
-  console.log(`[mcp] /mcp is on${auth.enabled ? ' (OAuth)' : ' (no sign-in)'}; render_puppet ${render ? 'on' : 'off: no browser to draw with (see PUPPET_CHROME)'}`);
+  const installing = installChromium(); // (on Azure App Service only: in the background; see render.mjs)
+  console.log(`[mcp] /mcp is on${auth.enabled ? ' (OAuth)' : ' (no sign-in)'}; render_puppet ${canRender() ? 'on' : installing ? 'on once chromium is installed' : 'off: no browser to draw with (see PUPPET_CHROME)'}`);
   const json = (res, status, obj, headers = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
 
   /** A page in a browser on another site may not use it (DNS rebinding, cross-site posts). Claude's servers send no Origin. */
@@ -44,7 +44,7 @@ export function createMcpHttp({ auth, oauth, port, readRaw }) { // port(): the l
       base: `http://127.0.0.1:${port()}`,
       headers: auth.enabled ? { 'X-Puppet-Internal': auth.internalKey, 'X-Puppet-As': who.email } : {},
     });
-    const handleMsg = createHandler(createTools({ api, render, site: oauth.base(req) })); // (not the internal address the tools call)
+    const handleMsg = createHandler(createTools({ api, render: canRender(), site: oauth.base(req) })); // (not the internal address the tools call)
     const one = async (m) => {
       if (m?.method === 'tools/call') console.log(`[mcp] ${who.email} → ${m.params?.name}`);
       return handleMsg(m);
