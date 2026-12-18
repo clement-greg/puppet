@@ -1,7 +1,7 @@
 // Pictures of a puppet, for a model to look at: a headless Chrome (or Edge, or Chromium) opens /render.html on the PuppetMaster
 // server, draws a grid of posed copies (renderSheet in render.js) and this takes a PNG of it. Spoken to over the DevTools protocol
 // with Node's own WebSocket, so nothing to install. The browser starts on the first picture and stops after a few idle minutes.
-// On Azure App Service (Linux) there is no browser: installChromium() puts Debian's chromium in when the server starts (see below).
+// On Azure App Service (Linux) there is no browser: installChromium() fetches Chrome for Testing's headless shell when the server starts (see below).
 //
 // PUPPET_CHROME  the browser to use, if it isn't in the usual place
 // PUPPET_RENDER  0: no pictures, whatever is installed (and nothing is installed)
@@ -18,9 +18,24 @@ const CANDIDATES = {
   win32: [`${process.env.PROGRAMFILES}\\Google\\Chrome\\Application\\chrome.exe`, `${process.env['PROGRAMFILES(X86)']}\\Google\\Chrome\\Application\\chrome.exe`, `${process.env.LOCALAPPDATA}\\Google\\Chrome\\Application\\chrome.exe`, `${process.env['PROGRAMFILES(X86)']}\\Microsoft\\Edge\\Application\\msedge.exe`],
 };
 
+/** A file that only says "install the snap" (Ubuntu's chromium-browser and chromium packages): there, but it can't draw. */
+function isSnapStub(p) {
+  try {
+    const fd = fs.openSync(p, 'r');
+    const head = Buffer.alloc(4096);
+    const n = fs.readSync(fd, head, 0, head.length, 0);
+    fs.closeSync(fd);
+    const text = head.toString('latin1', 0, n);
+    return text.startsWith('#!') && /\bsnap\b/.test(text);
+  } catch { return false; }
+}
+
+let installed = null; // the browser installChromium() put in, once it has checked that it runs
+
 function findBrowser() {
   if (process.env.PUPPET_CHROME) return process.env.PUPPET_CHROME;
-  const hit = (CANDIDATES[process.platform] || []).find((p) => p && fs.existsSync(p));
+  if (installed) return installed;
+  const hit = (CANDIDATES[process.platform] || []).find((p) => p && fs.existsSync(p) && !isSnapStub(p));
   if (!hit) throw new Error('No Chrome, Edge or Chromium was found to draw the puppet. Install one, or set PUPPET_CHROME to its program.');
   return hit;
 }
@@ -31,32 +46,90 @@ export function canRender() {
   try { findBrowser(); return true; } catch { return false; }
 }
 
-// ---- Azure App Service (Linux): install chromium when the server starts ----
-// The app's container is rebuilt from the Node image on every restart (only /home lasts), so the package goes in each time the server
-// starts, in the background: render_puppet appears once it is there (canRender is asked on every request). The downloaded packages are
-// kept in /home, so after the first time only the package lists are fetched. Needs the container's root user, which App Service gives.
+// ---- Azure App Service (Linux): install a browser when the server starts ----
+// The app's image has no browser, and its distribution's chromium package can't be used: on Ubuntu it is only a stub for the snap,
+// and snaps don't run in a container. So this fetches Chrome for Testing's headless shell (Google's build for automation, a zip)
+// into /home, which lasts across restarts, and apt-gets only the libraries it needs, which don't: the container is rebuilt from the
+// image on every restart. All in the background: render_puppet appears once the browser is there and starts (canRender is asked on
+// every request). Needs the container's root user, which App Service gives.
 const onAppService = () => process.platform === 'linux' && !!process.env.WEBSITE_SITE_NAME && process.getuid?.() === 0;
+const CFT = 'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json';
+const HOME = '/home/.puppet-chrome'; // <version>/chrome-headless-shell-linux64/chrome-headless-shell
+const APT_CACHE = '/home/.puppet-apt-cache';
+// what chrome-headless-shell links against (Debian names: on Ubuntu 24.04 apt picks the ...t64 package that provides each)
+const LIBS = ['libnss3', 'libnspr4', 'libdbus-1-3', 'libatk1.0-0', 'libatk-bridge2.0-0', 'libcups2', 'libdrm2', 'libxkbcommon0',
+  'libxcomposite1', 'libxdamage1', 'libxfixes3', 'libxrandr2', 'libgbm1', 'libasound2', 'libpango-1.0-0', 'libcairo2', 'libexpat1',
+  'fonts-dejavu-core', 'fontconfig', 'unzip', 'ca-certificates'];
+
+/** Run a shell command; resolves to its stdout, or rejects with the end of its stderr. */
+function sh(script, env = {}) {
+  return new Promise((resolve, reject) => {
+    const p = spawn('sh', ['-c', script], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
+    let out = '', err = '';
+    p.stdout.on('data', (d) => { out = (out + d).slice(-20000); });
+    p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
+    p.on('error', reject);
+    p.on('exit', (code) => code === 0 ? resolve(out) : reject(new Error(`code ${code}: ${err.trim().split('\n').slice(-5).join(' | ')}`)));
+  });
+}
+const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+
+/** The headless shell kept in /home from an earlier start, if any (the newest). */
+function keptShell() {
+  try {
+    const versions = fs.readdirSync(HOME).filter((v) => /^\d+(\.\d+)+$/.test(v))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    for (const v of versions) {
+      const exe = path.join(HOME, v, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
+      if (fs.existsSync(exe)) return exe;
+    }
+  } catch { /* none yet */ }
+  return null;
+}
+
+async function fetchShell() {
+  const res = await fetch(CFT);
+  if (!res.ok) throw new Error(`${CFT}: ${res.status}`);
+  const stable = (await res.json()).channels?.Stable;
+  const url = stable?.downloads?.['chrome-headless-shell']?.find((d) => d.platform === 'linux64')?.url;
+  if (!url) throw new Error('Chrome for Testing lists no linux64 headless shell.');
+  const dir = path.join(HOME, stable.version);
+  const zip = path.join(HOME, `${stable.version}.zip`);
+  fs.mkdirSync(HOME, { recursive: true });
+  const dl = await fetch(url);
+  if (!dl.ok) throw new Error(`${url}: ${dl.status}`);
+  fs.writeFileSync(zip, Buffer.from(await dl.arrayBuffer()));
+  fs.rmSync(dir, { recursive: true, force: true });
+  await sh(`unzip -q ${q(zip)} -d ${q(dir)}`);
+  fs.rmSync(zip, { force: true });
+  for (const v of fs.readdirSync(HOME)) if (v !== stable.version) fs.rmSync(path.join(HOME, v), { recursive: true, force: true }); // older ones
+  return path.join(dir, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
+}
+
 let installing = null;
 export function installChromium() {
   if (installing || process.env.PUPPET_RENDER === '0' || !onAppService() || canRender()) return installing;
-  const cache = '/home/.puppet-apt-cache';
-  fs.mkdirSync(path.join(cache, 'partial'), { recursive: true });
   const t0 = Date.now();
-  console.log('[render] installing chromium (App Service has no browser); render_puppet will appear when it is done');
-  const script = `apt-get update -qq && apt-get install -y -qq --no-install-recommends -o Dir::Cache::Archives=${cache} chromium fonts-dejavu-core`;
-  installing = new Promise((resolve) => {
-    const p = spawn('sh', ['-c', script], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive' } });
-    let err = '';
-    p.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
-    p.on('error', (e) => { console.error('[render] could not install chromium:', e.message); resolve(false); });
-    p.on('exit', (code) => {
-      const ok = code === 0 && canRender();
-      if (ok) console.log(`[render] chromium is ready (${Math.round((Date.now() - t0) / 1000)} s): render_puppet is on`);
-      else console.error(`[render] installing chromium failed (code ${code}): ${err.trim().split('\n').slice(-5).join(' | ')}`);
-      resolve(ok);
-    });
-  });
+  console.log('[render] installing a browser (App Service has none); render_puppet will appear when it is done');
+  installing = (async () => {
+    fs.mkdirSync(path.join(APT_CACHE, 'partial'), { recursive: true });
+    await sh(`apt-get update -qq && apt-get install -y -qq --no-install-recommends -o Dir::Cache::Archives=${APT_CACHE} ${LIBS.join(' ')}`,
+      { DEBIAN_FRONTEND: 'noninteractive' });
+    const exe = keptShell() || await fetchShell();
+    const missing = (await sh(`ldd ${q(exe)} || true`)).split('\n').filter((l) => /not found/.test(l)).map((l) => l.trim().split(' ')[0]);
+    if (missing.length) throw new Error(`the headless shell needs libraries that aren't there: ${missing.join(', ')}`);
+    installed = exe;
+    try { await renderCheck(); } catch (e) { installed = null; throw new Error(`the headless shell does not start: ${e.message}`); }
+    console.log(`[render] the browser is ready (${Math.round((Date.now() - t0) / 1000)} s): render_puppet is on`);
+    return true;
+  })().catch((e) => { installed = null; console.error(`[render] installing a browser failed: ${e.message}`); return false; });
   return installing;
+}
+
+/** Start the browser once and stop it: proof that it runs here. */
+async function renderCheck() {
+  const b = await start();
+  try { await b.send('Browser.getVersion'); } finally { browser = b; stop(); }
 }
 
 let browser = null; // { proc, ws, send(method, params, sessionId), dir }
@@ -66,7 +139,7 @@ let idleTimer = null;
 async function start() {
   const exe = findBrowser();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'puppet-render-'));
-  const flags = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio', '--disable-extensions', '--disable-gpu'];
+  const flags = [/chrome-headless-shell$/.test(exe) ? '--headless' : '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio', '--disable-extensions', '--disable-gpu'];
   // in a container: as root Chromium won't start without --no-sandbox, and /dev/shm is tiny. (It only ever opens this server's own pages.)
   if (process.platform === 'linux') flags.push('--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []));
   const proc = spawn(exe, [...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
