@@ -26,6 +26,32 @@ export function createAuth() {
   }
   const mac = (s) => crypto.createHmac('sha256', secret).update(s).digest();
 
+  // ---- the MCP endpoint's tools call this server's own API over 127.0.0.1, as the person who signed in to Claude: with this key ----
+  const internalKey = crypto.randomBytes(32).toString('hex'); // (new each start; never leaves this process but to its own headless browser)
+  const loopback = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+  function internalUser(req) {
+    const k = String(req.headers['x-puppet-internal'] || '');
+    if (!k || k.length !== internalKey.length || !loopback(req) || !crypto.timingSafeEqual(Buffer.from(k), Buffer.from(internalKey))) return null;
+    const email = String(req.headers['x-puppet-as'] || '').toLowerCase();
+    return email && mayEnter(email) ? { email, name: '', internal: true } : null;
+  }
+
+  // ---- signed tokens for OAuth (see oauth.mjs): base64url(JSON).base64url(HMAC of kind + body); exp in seconds, if any ----
+  function sign(kind, obj) {
+    const body = b64u(JSON.stringify(obj));
+    return `${body}.${b64u(crypto.createHmac('sha256', secret).update(kind + '\0' + body).digest())}`;
+  }
+  function verify(kind, token) {
+    const [body, sig] = String(token || '').split('.');
+    if (!body || !sig || !secret) return null;
+    const want = crypto.createHmac('sha256', secret).update(kind + '\0' + body).digest(), got = fromB64u(sig);
+    if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+    try {
+      const o = JSON.parse(fromB64u(body));
+      return o.exp && o.exp < Date.now() / 1000 ? null : o;
+    } catch { return null; }
+  }
+
   // ---- Google's signing keys, kept as long as Google says they may be ----
   let keys = null, keysUntil = 0;
   async function googleKey(kid) {
@@ -82,6 +108,8 @@ export function createAuth() {
   /** The signed-in person for a request (renewing their cookie when due), or null. Always someone when sign-in is off. */
   function user(req, res) {
     if (!enabled) return { email: '', name: '', local: true };
+    const inside = internalUser(req);
+    if (inside) return inside;
     const s = read(cookies(req)[COOKIE]);
     if (s && s.iat < Date.now() / 1000 - RENEW_AFTER) res.setHeader('Set-Cookie', cookieFor(req, issue({ email: s.email, name: s.name, picture: s.picture }), MAX_AGE));
     return s;
@@ -131,5 +159,5 @@ export function createAuth() {
     return true;
   }
 
-  return { enabled, gate, handle, user };
+  return { enabled, gate, handle, user, mayEnter, secure, sign, verify, internalKey };
 }

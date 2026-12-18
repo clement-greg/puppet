@@ -56,9 +56,10 @@ export const MAKE_PUPPET = (description) => `Make a new puppet for PuppetMaster:
 Work like this:
 1. Read the guides "puppet-rig" and "starter-puppet" (get_guide) if you haven't. Pip is a working rig: copy its structure.
 2. Design the character front-on, standing, arms hanging at its sides, in flat vector shapes. Pick a unique lower-case id.
+   If I gave you a picture of the character, match it: its proportions, colours, clothes and face. Redraw it as flat shapes (don't embed the picture), turn it to face front if it doesn't, and put its arms down at its sides.
 3. Write puppet.json and puppet.svg, following the rig exactly: every required id, the nesting, the data- pivots on the joints, all twelve mouth frames (all but mouth-rest hidden), data-unit = viewBox height ÷ 483.
 4. check_puppet, and fix every problem. Read the warnings.
-5. render_puppet with your svg (view "poses", then "mouths" and "face") and LOOK at the pictures: joints that come apart, hands pointing the wrong way, parts swinging through the head, mouths in the wrong place or a different size. Fix the drawing and render again until it looks right.
+5. render_puppet with your svg (view "poses", then "mouths" and "face") and LOOK at the pictures: joints that come apart, hands pointing the wrong way, parts swinging through the head, mouths in the wrong place or a different size. If I gave you a picture, compare the render with it side by side. Fix the drawing and render again until it looks right.
 6. install_puppet. Then tell me its id, and that it is in + Add puppet in the Assets panel.`;
 
 export const WRITE_SHOW = (idea) => `Write a puppet show in PuppetMaster: ${idea || '(ask me what the show is about)'}

@@ -28,6 +28,8 @@
 // POST /api/puppets/export     JSON { manifest, svg? } → a .puppet file: an installed puppet (by manifest.id) with the manifest's fields changed, or a drawing sent along (Edgar)
 // GET  /api/puppets/<id>/export → its .puppet file    GET /api/puppets/starter → the starter puppet (docs/puppet-starter)    DELETE /api/puppets/<id>
 //   Every synthesized line is kept in .tts-cache/, so replays cost no credits.
+// POST /mcp            the MCP endpoint, for Claude (mcp/http.mjs; the tools are mcp/tools.mjs). With sign-in on it needs an OAuth token:
+//                      /.well-known/oauth-*, /oauth/register, /oauth/authorize, /oauth/token (oauth.mjs). See docs/MCP.md.
 //
 // Uses ElevenLabs' /with-timestamps endpoint: along with the mp3 it returns the
 // start/end time of every character, which drives frame-accurate lip sync.
@@ -42,6 +44,8 @@ import { fileURLToPath } from 'node:url';
 import { unzip, checkPackage, createLibrary, packFiles } from './puppet-package.mjs';
 import { createBlobStore } from './blob-store.mjs';
 import { createAuth } from './auth.mjs';
+import { createOAuth } from './oauth.mjs';
+import { createMcpHttp } from './mcp/http.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -71,6 +75,12 @@ const auth = createAuth();
 if (auth.enabled) console.log('[auth] sign-in with Google is on');
 
 const PORT = +(process.env.PORT || 8123);
+// ---- the MCP endpoint (/mcp) and, with sign-in on, OAuth for it ----
+const oauth = createOAuth({ auth, readBody });
+// The tools behind /mcp call this server's own API on a loopback-only listener of their own (opened below, beside the main one),
+// so they work whatever PORT is (on Windows App Service it is a named pipe, not a port).
+let internalPort = 0;
+const mcpHttp = createMcpHttp({ auth, oauth, port: () => internalPort, readRaw });
 const API_KEY = (process.env.ELEVENLABS_API_KEY || '').trim();
 const VOICE = (process.env.ELEVENLABS_VOICE || '').trim();
 const MODEL_OVERRIDE = (process.env.ELEVENLABS_MODEL || '').trim();
@@ -613,9 +623,11 @@ function sendPackage(res, files, id) {
   res.end(zipped);
 }
 
-http.createServer(async (req, res) => {
+const appServer = http.createServer(async (req, res) => {
   try {
     const { pathname, searchParams } = new URL(req.url, 'http://x');
+    if (await oauth.handle(req, res, pathname, searchParams)) return; // (before the gate: Claude has no cookie; authorize signs people in itself)
+    if (pathname === '/mcp') return await mcpHttp(req, res);
     if (auth.gate(req, res, pathname)) return;
     if (pathname.startsWith('/api/auth/') && await auth.handle(req, res, pathname, readBody, json)) return;
     if (pathname === '/login' && req.method === 'GET') { req.url = '/login.html'; return serveStatic(req, res); }
@@ -927,7 +939,10 @@ http.createServer(async (req, res) => {
   } catch (e) {
     json(res, e.status && e.status < 600 ? e.status : 500, { error: e.message });
   }
-}).listen(PORT, () => {
+});
+appServer.listen(PORT, () => {
   const v = parseVoice(VOICE);
   console.log(`PuppetMaster on http://localhost:${PORT}  ·  ElevenLabs ${API_KEY && v.voiceId ? `ready (voice ${v.voiceId})` : 'not configured (see .env.example)'}`);
 });
+// the loopback listener for the MCP tools' own calls (see internalPort above): the same handler, on 127.0.0.1 only
+http.createServer((req, res) => appServer.emit('request', req, res)).listen(0, '127.0.0.1', function () { internalPort = this.address().port; });

@@ -1,10 +1,40 @@
 # Making puppets and shows with Claude (the MCP server)
 
-`mcp/server.mjs` is a [Model Context Protocol](https://modelcontextprotocol.io) server. With it, Claude (in Claude Code, Claude Desktop or any MCP client) can make new puppets and write shows in your theatre: it reads the rig guide, draws and checks a puppet, **looks at pictures of it** to see what's wrong, installs it, and writes shows scene by scene, with every `[action]` checked.
+PuppetMaster is a [Model Context Protocol](https://modelcontextprotocol.io) server. With it, Claude (claude.ai, Claude Desktop, Claude Code or any MCP client) can make new puppets and write shows in your theatre: it reads the rig guide, draws and checks a puppet, **looks at pictures of it** to see what's wrong, installs it, and writes shows scene by scene, with every `[action]` checked. Give Claude a picture of a character and it will redraw it as a puppet.
 
-It runs on your computer and talks to a running PuppetMaster server, so start that first (`node server.mjs`). Like the rest of the project it needs no `npm install` (Node 22 or later, for its built-in WebSocket). Pictures of puppets need Chrome, Edge or Chromium installed; it runs one headless, out of sight.
+There are two ways in, with the same tools:
 
-## Setting it up
+- **The deployed site** (`https://<your site>/mcp`): add it to Claude as a connector; you sign in with your Google account, as for the site. Nothing to install. See *Connecting to the site*.
+- **On your computer** (`mcp/server.mjs`, over stdio): for Claude Code or Claude Desktop with a PuppetMaster server running locally. See *Running it on your computer*.
+
+Like the rest of the project it needs no `npm install` (Node 22 or later, for its built-in WebSocket). Pictures of puppets need Chrome, Edge or Chromium on the machine the server runs on; it runs one headless, out of sight. Without one, `render_puppet` is left out and everything else works.
+
+## Connecting to the site
+
+**claude.ai** (and Claude Desktop, which shares its connectors): **Settings → Connectors → Add custom connector**, name it PuppetMaster and give the URL `https://<your site>/mcp`. Claude opens a window: sign in with Google if you aren't already, and **Allow**. Then turn the connector on in a chat (the tools menu in the message box).
+
+**Claude Code:**
+
+```bash
+claude mcp add --transport http puppetmaster https://<your site>/mcp
+```
+
+then `/mcp` in Claude Code to sign in.
+
+Anyone who may sign in to the site (`ALLOWED_EMAILS`) may connect, and can do through Claude what they can do in the site. Taking someone off `ALLOWED_EMAILS` shuts them out at once.
+
+**What the server needs** (the site's settings; see `.env.example`):
+
+| | |
+|---|---|
+| `GOOGLE_CLIENT_ID` | Sign-in on. Then `/mcp` needs OAuth. Without it `/mcp` is open, like the rest of the site. |
+| `SESSION_SECRET` | **Required for connectors.** It signs the OAuth client ids and tokens (nothing else is stored). Unset, everyone has to reconnect after each restart, and with more than one instance, tokens from one are refused by the others. Changing it disconnects everyone. |
+| `PUBLIC_URL` | Only if the site is reached by an address other than its Host header (a proxy): `https://puppets.example.com`. |
+| `PUPPET_CHROME` | The browser to draw puppets with, if there is one and it isn't in the usual place. `PUPPET_RENDER=0` turns pictures off. |
+
+How it works: `/mcp` speaks the Streamable HTTP transport (one JSON-RPC message per POST, answered with JSON; no sessions). Without a token it answers 401 with `WWW-Authenticate: Bearer resource_metadata=…`, which tells Claude where to sign in. `oauth.mjs` is the authorization server: metadata (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`), dynamic client registration (`/oauth/register`, public clients with PKCE S256), `/oauth/authorize` (the site's login page, then an Allow page) and `/oauth/token` (authorization code and refresh token). Access tokens last an hour, refresh tokens 30 days. The tools then call the site's own API on a loopback listener, as the person who signed in, with a key that never leaves the server.
+
+## Running it on your computer
 
 **Claude Code, in this folder:** nothing to do. `.mcp.json` names the server, and Claude Code asks once whether to use it. From anywhere else:
 
@@ -64,8 +94,10 @@ Everything goes through the server's HTTP API, never its files, so its checks, s
 
 ## How it is built
 
-- `mcp/protocol.mjs`: MCP over stdio (newline-delimited JSON-RPC): tools, resources, prompts.
-- `mcp/server.mjs`: the tools, resources (the guides and catalog) and prompts.
+- `mcp/protocol.mjs`: MCP messages (tools, resources, prompts), and the stdio transport.
+- `mcp/tools.mjs`: the tools, resources (the guides and catalog) and prompts, for both ways in.
+- `mcp/server.mjs`: the stdio server. `mcp/http.mjs`: the `/mcp` endpoint in `server.mjs`. `oauth.mjs`: OAuth for it.
+- `mcp/api.mjs`: the tools' way to the server's HTTP API.
 - `mcp/shows.mjs`: reading, changing and checking shows (the format is app.js's).
 - `mcp/catalog.mjs`: the action names and the `[action]` checker. Spots, stage verbs and transitions are copied from app.js: keep them in step.
 - `mcp/render.mjs` + `render.html` / `render.js`: a headless browser opens `/render.html`, which poses copies of the puppet with the real `puppet.js` and freezes them, and takes a PNG.
