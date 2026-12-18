@@ -6829,6 +6829,7 @@ const showHere = () => showFolder(showPaths.get(comp) || ''); // (new shows go i
 $('#btn-comp-menu').onclick = (e) => menuAt(e.currentTarget, [
   { label: 'Open…', run: openShow },
   { label: 'Save as…', run: saveShowAs },
+  { label: 'Close', run: showStart }, // (it stays saved: a change not written yet still is, as it is one of the shows)
   null,
   { label: 'Recent', sub: (settings.recent || []).map((id) => compositions.find((c) => c.id === id)).filter(Boolean).slice(0, 8)
     .map((c) => ({ label: (c === comp ? '✓ ' : '\u2003') + c.name + (showFolder(showPaths.get(c) || '') ? `  — ${showFolder(showPaths.get(c))}` : ''), current: c === comp, run: () => openComposition(c) })) },
