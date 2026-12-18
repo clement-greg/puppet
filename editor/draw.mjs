@@ -1,0 +1,179 @@
+// Drawing the art the editor makes itself: text boxes, shapes, drawn lines and vector shapes, as SVG.
+// Moved out of app.js: plain functions and data, no DOM and no editor state, so they can be read and tested on their own.
+
+import { isAnimated } from './animation.mjs';
+import { CHART_TYPES } from '../charts.js';
+import { SHAPES } from '../shared/catalog.mjs';
+import { colour } from './util.mjs';
+
+// ---- text and shapes: art the editor draws itself (no file), placed, layered and animated like any other piece ----
+// scene.art may also hold
+//   { id, type: 'text', text, font, size, color, bold?, italic?, align, outline?, bg?, name?, …the usual x, y, w, rot, in, out, anim… }
+//       size: the letters' height as a percent of the box's width, so the text grows and shrinks with the box (scale)
+//   { id, type: 'shape', shape, aspect, fill?, stroke?, strokeW, name?, … }
+//       aspect: height / width; strokeW: the line's width in hundredths of the shape's; no fill / stroke = none
+// name: what [show …] / [hide …] call it (without one: the first line of the text, or the shape's name).
+/** A text's box width, as a multiple of its scale: where its lines wrap, without changing how big the letters are (p.box, absent = 1). */
+export const boxOf = (p) => (p?.type === 'text' && p.box > 0 ? Math.min(20, Math.max(0.05, +p.box)) : 1);
+export const madeKind = (p) => (['text', 'shape', 'chart', 'path', 'vector'].includes(p?.type) ? p.type : null);
+/** Does a chart grow in by itself when it comes on (while the scene plays)? (Not when its Grow is keyframed: then the keys say.) */
+export const growsIn = (p) => p?.type === 'chart' && (p.build ?? 1.5) > 0 && !isAnimated(p, 'grow');
+export const madeLabel = (p) => (p.type === 'vector' ? 'Shapes' : p.type === 'path' ? (p.closed ? 'Drawn shape' : 'Line') : p.type === 'chart' ? p.title || `${CHART_TYPES.find(([k]) => k === p.chart)?.[1] || 'Bar'} chart` : p.type === 'text' ? String(p.text || '').split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 32) || 'Text' : SHAPES.find(([k]) => k === p.shape)?.[1] || 'Shape');
+/** A shape's drawing: an SVG as wide as its box (100 units), as tall as its aspect says. */
+export function shapeSvg(p) {
+  const W = 100, H = Math.max(2, 100 * (p.aspect > 0 ? p.aspect : 0.6)), stroke = colour(p.stroke), fill = colour(p.fill);
+  const sw = stroke ? Math.min(20, Math.max(0, +p.strokeW || 0)) : 0, s = sw / 2;
+  const X = (u) => +(s + u * (W - 2 * s)).toFixed(2), Y = (v) => +(s + v * (H - 2 * s)).toFixed(2), P = (u, v) => `${X(u)} ${Y(v)}`;
+  const poly = (a) => `<polygon points="${a.map(([u, v]) => X(u) + ',' + Y(v)).join(' ')}"/>`;
+  let body;
+  switch (p.shape) {
+    case 'ellipse': body = `<ellipse cx="${W / 2}" cy="${H / 2}" rx="${W / 2 - s}" ry="${H / 2 - s}"/>`; break;
+    case 'triangle': body = poly([[0.5, 0], [1, 1], [0, 1]]); break;
+    case 'arrow': body = poly([[0, 0.3], [0.6, 0.3], [0.6, 0], [1, 0.5], [0.6, 1], [0.6, 0.7], [0, 0.7]]); break;
+    case 'star': body = poly(Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.2 : 0.5; return [0.5 + r * Math.cos(a), 0.53 + r * 1.06 * Math.sin(a)]; })); break;
+    case 'heart': body = `<path d="M${P(0.5, 0.27)} C${P(0.5, 0)} ${P(0, 0)} ${P(0, 0.32)} C${P(0, 0.62)} ${P(0.4, 0.78)} ${P(0.5, 1)} C${P(0.6, 0.78)} ${P(1, 0.62)} ${P(1, 0.32)} C${P(1, 0)} ${P(0.5, 0)} ${P(0.5, 0.27)} Z"/>`; break;
+    case 'bubble': {
+      const b = 0.76, r = Math.min(W, H * b) * 0.22, ru = r / (W - 2 * s), rv = r / (H - 2 * s);
+      body = `<path d="M${P(ru, 0)} L${P(1 - ru, 0)} Q${P(1, 0)} ${P(1, rv)} L${P(1, b - rv)} Q${P(1, b)} ${P(1 - ru, b)} L${P(0.42, b)} L${P(0.2, 1)} L${P(0.27, b)} L${P(ru, b)} Q${P(0, b)} ${P(0, b - rv)} L${P(0, rv)} Q${P(0, 0)} ${P(ru, 0)} Z"/>`;
+      break;
+    }
+    default: { const rx = p.shape === 'round' ? Math.min(W, H) * 0.18 : 0; body = `<rect x="${s}" y="${s}" width="${W - sw}" height="${H - sw}" rx="${rx}"/>`; }
+  }
+  return `<svg viewBox="0 0 ${W} ${+H.toFixed(2)}" xmlns="http://www.w3.org/2000/svg" fill="${fill || 'none'}" stroke="${stroke || 'none'}" stroke-width="${sw}" stroke-linejoin="round">${body}</svg>`;
+}
+
+// ---- drawn lines (the pen tool): art the editor draws from points, like a shape ----
+//   { id, type: 'path', pts: [{ x, y, ix?, iy?, ox?, oy?, s? }], closed?, aspect, stroke?, strokeW, fill?, dash?, cap?, join?, arrowS?, arrowE?,
+//     trimStart?, trimEnd?, trimOffset?, dashOffset?, …the usual x, y, w, rot, in, out, anim… }
+//   pts: the anchor points in the drawing's box, in widths of the box (x 0 to 1, y 0 to aspect); ix, iy / ox, oy: the handle into and out of a
+//   point (absent: none, a corner); s: a smooth point (dragging one handle turns the other with it). strokeW: px on a 1000 px wide stage, whatever
+//   the drawing's scale. dash: [dash, gap, …] in line widths (absent: solid). cap: butt | round | square; join: miter | round | bevel;
+//   arrowS / arrowE: what the start and the end of the (trimmed) line wear: arrow | tri | dot | bar. Trim start / end / offset: percent of its length.
+export const DASHES = [['solid', 'Solid', null], ['dash', 'Dashed', [4, 2]], ['long', 'Long dash', [9, 3]], ['dot', 'Dotted', [0, 2]], ['dashdot', 'Dash-dot', [6, 2, 0, 2]]];
+export const CAPS = [['round', 'Round'], ['butt', 'Flat'], ['square', 'Square']];
+export const JOINS = [['round', 'Round'], ['miter', 'Sharp'], ['bevel', 'Bevel']];
+export const ENDS = [['', 'None'], ['arrow', 'Arrow'], ['tri', 'Triangle'], ['dot', 'Dot'], ['bar', 'Bar']];
+export const dashKind = (p) => (!Array.isArray(p.dash) || !p.dash.length ? 'solid' : DASHES.find(([, , d]) => d && d.length === p.dash.length && d.every((v, i) => v === p.dash[i]))?.[0] || 'custom');
+/** The segments of a path: [{ i, j, a, b, c, d }] (a cubic from point i to point j; b, c its handles, the anchors themselves where there are none). */
+export function pathSegs(pts, closed) {
+  const out = [], n = pts?.length || 0;
+  for (let i = 0; i < n - 1 + (closed && n > 2 ? 1 : 0); i++) {
+    const j = (i + 1) % n, P = pts[i], Q = pts[j];
+    out.push({ i, j, a: [P.x, P.y], b: [P.ox ?? P.x, P.oy ?? P.y], c: [Q.ix ?? Q.x, Q.iy ?? Q.y], d: [Q.x, Q.y], line: P.ox === undefined && Q.ix === undefined });
+  }
+  return out;
+}
+export const bez = (s, t) => { const u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, D = t * t * t; return [A * s.a[0] + B * s.b[0] + C * s.c[0] + D * s.d[0], A * s.a[1] + B * s.b[1] + C * s.c[1] + D * s.d[1]]; };
+/** The SVG path data, k units to a width of the box. */
+export function pathD(pts, closed, k = 100) {
+  if (!pts?.length) return '';
+  const f = (v) => +(v * k).toFixed(3), segs = pathSegs(pts, closed);
+  return `M${f(pts[0].x)} ${f(pts[0].y)}` + segs.map((s) => (s.line ? ` L${f(s.d[0])} ${f(s.d[1])}` : ` C${f(s.b[0])} ${f(s.b[1])} ${f(s.c[0])} ${f(s.c[1])} ${f(s.d[0])} ${f(s.d[1])}`)).join('') + (closed && pts.length > 2 ? ' Z' : '');
+}
+/** The path as a line of short straight pieces: [{ x, y, l (length so far), seg, t }]. Lengths in widths of the box. */
+export function pathPoly(pts, closed) {
+  const out = [];
+  if (!pts?.length) return out;
+  out.push({ x: pts[0].x, y: pts[0].y, l: 0, seg: 0, t: 0 });
+  pathSegs(pts, closed).forEach((s, si) => {
+    const N = s.line ? 1 : 32;
+    for (let k = 1; k <= N; k++) { const [x, y] = bez(s, k / N), q = out[out.length - 1]; out.push({ x, y, l: q.l + Math.hypot(x - q.x, y - q.y), seg: si, t: k / N }); }
+  });
+  return out;
+}
+/** Where the line is at a length along it, and which way it goes there (radians). */
+export function polyAt(poly, l) {
+  let i = 1;
+  while (i < poly.length - 1 && poly[i].l < l) i++;
+  const a = poly[i - 1], b = poly[i], u = b.l > a.l ? Math.min(1, Math.max(0, (l - a.l) / (b.l - a.l))) : 0;
+  let k = i; while (k < poly.length - 1 && Math.hypot(poly[k].x - poly[k - 1].x, poly[k].y - poly[k - 1].y) < 1e-9) k++; // (a direction even at a cusp)
+  const p = poly[k - 1], q = poly[k];
+  return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, ang: Math.atan2(q.y - p.y, q.x - p.x) };
+}
+/** The visible stretches of a line of length L after trimming: [[from, to], …] in path order, and the length where the visible part starts and ends. */
+export function trimSpans(L, p) {
+  let s = Math.min(100, Math.max(0, p.trimStart ?? 0)), e = Math.min(100, Math.max(0, p.trimEnd ?? 100));
+  if (s > e) [s, e] = [e, s];
+  if (e - s >= 100 - 1e-6) return { spans: [[0, L]], from: 0, to: L, full: true };
+  if (e - s <= 1e-6 || L <= 0) return { spans: [], full: false };
+  const a = ((((s + (p.trimOffset || 0)) / 100) % 1) + 1) % 1 * L, b = a + ((e - s) / 100) * L;
+  return b <= L + 1e-9 ? { spans: [[a, Math.min(L, b)]], from: a, to: Math.min(L, b) } : { spans: [[0, b - L], [a, L]], from: a, to: b - L };
+}
+/** One stroked sub-path, trimmed, dashed and with its ends: SVG markup in box units (100 to the box's width). o: { stroke, sw (units), cap, join,
+ *  dash (line widths), dashOffset (line widths), trimStart, trimEnd, trimOffset, arrowS, arrowE, so (opacity) }. */
+export function strokeSvg(pts, closed, o) {
+  const { stroke, sw } = o, cap = CAPS.some(([k]) => k === o.cap) ? o.cap : 'round', join = JOINS.some(([k]) => k === o.join) ? o.join : 'round';
+  if (!stroke || !(sw > 0) || !(pts?.length > 1)) return '';
+  const d = pathD(pts, closed), op = o.so < 1 ? ` stroke-opacity="${+o.so.toFixed(3)}"` : '';
+  const poly = pathPoly(pts.map((q) => ({ ...q, x: q.x * 100, y: q.y * 100, ...(q.ix !== undefined ? { ix: q.ix * 100, iy: q.iy * 100 } : {}), ...(q.ox !== undefined ? { ox: q.ox * 100, oy: q.oy * 100 } : {}) })), closed);
+  const L = poly[poly.length - 1].l, tr = trimSpans(L, o);
+  // the dashes, in units, as on stretches of the line ([from, to]), and what of them the trim leaves
+  let pat = Array.isArray(o.dash) && o.dash.length && o.dash.some((v) => v > 0) ? o.dash.map((v) => Math.max(0, +v || 0) * sw) : null;
+  if (pat && cap === 'butt') pat = pat.map((v, i) => (i % 2 === 0 && v === 0 ? sw : v)); // (a dot is a dash with no length: it needs a round or square end to show)
+  let on = tr.spans;
+  if (pat && tr.spans.length) {
+    const per = pat.reduce((a, b) => a + b, 0) * (pat.length % 2 ? 2 : 1), seq = pat.length % 2 ? [...pat, ...pat] : pat;
+    const dashes = [];
+    let x = -((((o.dashOffset || 0) * sw) % per) + per) % per;
+    for (let n = 0; x <= L && n < 20000; n++) { for (let i = 0; i < seq.length; i += 2) { dashes.push([x, x + seq[i]]); x += seq[i] + seq[i + 1]; } }
+    on = [];
+    for (const [a, b] of tr.spans) for (const [c, e] of dashes) { const lo = Math.max(a, c), hi = Math.min(b, e); if (hi > lo || (c === e && c >= a && c <= b)) on.push([lo, hi]); }
+    on.sort((m, n) => m[0] - n[0]);
+  }
+  let da = '';
+  if (!tr.full || pat) {
+    if (on.length) { const arr = []; on.forEach(([a, b], i) => arr.push(b - a, (on[i + 1]?.[0] ?? a + 2 * L + 10) - b)); da = ` stroke-dasharray="${arr.map((v) => +v.toFixed(3)).join(' ')}" stroke-dashoffset="${+(-on[0][0]).toFixed(3)}"`; }
+    else return ''; // (trimmed away)
+  }
+  let out = `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${+sw.toFixed(3)}" stroke-linecap="${cap}" stroke-linejoin="${join}"${op}${da}/>`;
+  // the ends: an arrow, a triangle, a dot or a bar where the visible part starts and ends
+  const end = (kind, at, back) => {
+    if (!kind || !ENDS.some(([k]) => k === kind)) return '';
+    const q = polyAt(poly, at), ang = q.ang + (back ? Math.PI : 0), z = sw * 3.2, c = Math.cos(ang), s = Math.sin(ang);
+    const P = (u, v) => `${+(q.x + u * c - v * s).toFixed(3)},${+(q.y + u * s + v * c).toFixed(3)}`;
+    if (kind === 'arrow') return `<polyline points="${P(-z, -z * 0.75)} ${P(0, 0)} ${P(-z, z * 0.75)}" fill="none" stroke="${stroke}" stroke-width="${+sw.toFixed(3)}" stroke-linecap="${cap}" stroke-linejoin="${join}"${op}/>`;
+    if (kind === 'tri') return `<polygon points="${P(sw * 0.6, 0)} ${P(-z * 1.1, -z * 0.6)} ${P(-z * 1.1, z * 0.6)}" fill="${stroke}" stroke="${stroke}" stroke-width="${+(sw * 0.4).toFixed(3)}" stroke-linejoin="round"${op}/>`;
+    if (kind === 'dot') return `<circle cx="${+q.x.toFixed(3)}" cy="${+q.y.toFixed(3)}" r="${+(sw * 1.6).toFixed(3)}" fill="${stroke}"${op}/>`;
+    return `<polyline points="${P(0, -z * 0.8)} ${P(0, z * 0.8)}" fill="none" stroke="${stroke}" stroke-width="${+sw.toFixed(3)}" stroke-linecap="${cap}"${op}/>`;
+  };
+  if (tr.spans.length) out += end(o.arrowS, tr.from, true) + end(o.arrowE, tr.to, false);
+  return out;
+}
+export const hitW = (w) => (14 * 0.1) / Math.max(1e-4, Math.abs(w) || 1); // (14 px on a 1000 px stage, in box units)
+/** A line's drawing: an SVG as wide as its box (100 units), as tall as its aspect says. w: the box's width now, as a fraction of the stage (so the
+ *  line is the same thickness at any scale); sw: the line's width in box units instead (thumbnails). */
+export function pathSvg(p, { w = p.w, sw: swU, hit = true } = {}) {
+  const A = Math.max(0.001, +p.aspect || 0.5), H = 100 * A, fill = colour(p.fill), d = pathD(p.pts, p.closed);
+  const sw = swU ?? (Math.max(0, +p.strokeW || 0) * 0.1) / Math.max(1e-4, Math.abs(w) || 1);
+  let body = fill ? `<path d="${d}" fill="${fill}" stroke="none"${hit ? ' pointer-events="visibleFill"' : ''}/>` : '';
+  body += strokeSvg(p.pts, p.closed, { ...p, stroke: colour(p.stroke), sw });
+  if (hit) body += `<path d="${d}" fill="none" stroke="transparent" stroke-width="${+Math.max(sw, hitW(w)).toFixed(3)}" pointer-events="stroke"/>`; // (a line is picked by its line, not its box)
+  return `<svg viewBox="0 0 100 ${+H.toFixed(3)}" xmlns="http://www.w3.org/2000/svg" pointer-events="none">${body}</svg>`;
+}
+
+// ---- shapes made from a vector layer (an SVG drawing): one layer, many shapes, like an After Effects shape layer made from an Illustrator file ----
+//   { id, type: 'vector', pts: [[points], …] (one list per sub-path, as a line's pts), cl: [closed?, …], items: [{ subs: [sub-path indices], fill?,
+//     fo? (fill opacity), rule? ('evenodd'), stroke?, so?, sw (line width in box units: 100 = the box's width; it scales with the layer), cap?, join?,
+//     dash? (line widths) }, …] back to front, aspect, trimStart?, trimEnd?, trimOffset?, dashOffset?, …the usual x, y, w, rot, in, out, anim… }
+//   Its Path property (anim.pts) keys a whole set of sub-paths; trim applies to every stroked sub-path at once.
+/** A line's or a group's points as a list of sub-paths [{ pts, closed }]. v: a value of its Path property (the shape at some time). */
+export const subsOf = (p, v = p.pts) => (p.type === 'vector' ? (v || []).map((pts, i) => ({ pts, closed: !!p.cl?.[i] })) : [{ pts: v || [], closed: !!p.closed }]);
+export const fromSubs = (p, subs) => (p.type === 'vector' ? subs.map((s) => s.pts) : subs[0].pts);
+export function vectorSvg(p, { w = p.w, hit = true, thumb = false } = {}) {
+  const A = Math.max(0.001, +p.aspect || 0.5), H = 100 * A, subs = subsOf(p);
+  let body = '';
+  for (const it of p.items || []) {
+    const ss = (it.subs || []).map((i) => subs[i]).filter((s) => s?.pts.length);
+    if (!ss.length) continue;
+    const d = ss.map((s) => pathD(s.pts, s.closed)).join(' '), fill = colour(it.fill), stroke = colour(it.stroke);
+    if (fill) body += `<path d="${d}" fill="${fill}" fill-rule="${it.rule === 'evenodd' ? 'evenodd' : 'nonzero'}"${it.fo < 1 ? ` fill-opacity="${+it.fo.toFixed(3)}"` : ''} stroke="none"${hit ? ' pointer-events="visibleFill"' : ''}/>`;
+    if (stroke && it.sw > 0) for (const s of ss) body += strokeSvg(s.pts, s.closed, { ...(thumb ? {} : p), stroke, sw: thumb ? Math.max(it.sw, 3) : it.sw, cap: it.cap || 'butt', join: it.join || 'miter', dash: thumb ? null : it.dash, so: it.so });
+    if (hit) body += `<path d="${d}" fill="none" stroke="transparent" stroke-width="${+Math.max(it.sw || 0, hitW(w)).toFixed(3)}" pointer-events="stroke"/>`;
+  }
+  return `<svg viewBox="0 0 100 ${+H.toFixed(3)}" xmlns="http://www.w3.org/2000/svg" pointer-events="none">${body}</svg>`;
+}
+
+// ---- fonts: the six built in, and the ones in fonts/ (added from Google Fonts, or uploaded). A text's font is a built-in key or 'f:<family>'.
+export const FONT_FALLBACK = { Serif: 'Georgia, serif', Handwriting: 'cursive', Monospace: 'monospace' };
+/** Width (a fraction of the stage's) that makes a picture of this proportion cover the 16:9 stage, centred and upright. */
+export const coverWidth = (size) => (size ? +Math.max(1, size.w / size.h / (16 / 9)).toFixed(4) : 1);

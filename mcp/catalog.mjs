@@ -1,11 +1,12 @@
 // What a clip's [actions] can be, and the other names a show uses (spots, transitions), with a checker for a clip's text.
 // The puppet's own lists (gestures, poses, expressions, mouth frames) are read from puppet.js itself, so they never drift.
-// The stage verbs, spots and transitions are copied from app.js (ACTION, STAGE_SPOTS, TRANSITIONS, SCENE_TRANS): keep them in step.
+// The spots, transitions and stage events come from shared/catalog.mjs (the editor's own). The stage verbs are copied from app.js's ACTION: keep them in step.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { STAGE_SPOTS, TRANSITIONS, SCENE_TRANS, SCENE_DIRS, DIR_TRANSITIONS as DIRS, STAGE_EVENTS, EVENT_TAGS } from '../shared/catalog.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -16,7 +17,7 @@ const P = (() => {
   return window.EdgarPuppet;
 })();
 
-export const SPOTS = ['topLeft', 'topCenter', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottomCenter', 'bottomRight'];
+export const SPOTS = [...STAGE_SPOTS];
 const SPOT_ALIASES = ['top', 'bottom', 'middle', 'home', 'centre', 'mid', 'upperLeft', 'upperRight', 'lowerLeft', 'lowerRight', 'centerLeft', 'leftCenter', 'centerRight', 'rightCenter', 'topMiddle', 'bottomMiddle'];
 const GESTURES = Object.keys(P.GESTURES), POSES = Object.keys(P.POSES), EXPRESSIONS = Object.keys(P.EXPRESSIONS);
 const EYES = ['open', 'half', 'closed', 'blink', 'wink'];
@@ -25,15 +26,15 @@ const MOUTHS = [...P.FRAMES.map((f) => 'mouth' + f[0].toUpperCase() + f.slice(1)
 const MOVES = ['move', 'walk', 'glide', 'poof', 'fade', 'teleport', 'beam', 'transport', 'jumpTo', 'instant']; // + a spot
 const APPEAR = ['appear', 'reappear', 'beamIn']; // + a spot, or none (where it was)
 const STAGE_OTHER = ['vanish', 'disappear', 'beamOut', 'grow', 'bigger', 'shrink', 'smaller', 'resetScene', 'reset'];
-const EVENTS = ['shake', 'lightning', 'flash', 'zoomPunch', 'punch']; // + a number, 0.2..3 (× its strength), optional (app.js EVENT_TAGS)
+// + a number, 0.2..3 (× its strength), optional: each event's own name, then its other [action] names (shake, lightning, flash, zoomPunch, punch)
+const EVENTS = [...Object.keys(STAGE_EVENTS), ...Object.keys(EVENT_TAGS).filter((k) => !Object.keys(STAGE_EVENTS).some((t) => t.toLowerCase() === k))];
 const SIZE = ['scale', 'size']; // + a number, 0.2..3
 const ART = ['show', 'hide']; // + an art name in the scene
 
-export const LAYER_TRANSITIONS = ['fade', 'smoke', 'beam', 'pop', 'blur', 'wipe', 'rise', 'zoom', 'fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing', 'wipe-up', 'wipe-down', 'iris', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels',
-  'slam', 'zip-left', 'zip-right', 'neon', 'swirl', 'burn', 'ink', 'shatter'];
-export const SCENE_TRANSITIONS = ['none', 'fade', 'black', 'push', 'wipe', 'split', 'reveal', 'cover', 'shape', 'bars', 'zoom', 'clock', 'page', 'whip', 'glitch', 'ink'];
-export const SCENE_TRANSITION_DIRS = ['right', 'left', 'bottom', 'top']; // push, wipe, reveal, cover, whip
-export const DIR_TRANSITIONS = ['push', 'wipe', 'reveal', 'cover', 'whip'];
+export const LAYER_TRANSITIONS = TRANSITIONS.map(([k]) => k);
+export const SCENE_TRANSITIONS = SCENE_TRANS.map(([k]) => k);
+export const SCENE_TRANSITION_DIRS = SCENE_DIRS.map(([k]) => k); // push, wipe, reveal, cover, whip
+export const DIR_TRANSITIONS = [...DIRS];
 export const TRIGGERS = ['click', 'auto', 'delay'];
 export const CHART_TYPES = ['bar', 'stacked', 'line', 'pie', 'doughnut']; // (charts.js's CHART_TYPES)
 export const FRAMES = P.FRAMES;

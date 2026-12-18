@@ -598,7 +598,7 @@ if (process.env.LIVE_RELOAD !== '0') {
   try {
     const onChange = (dir) => (_evt, base) => {
       const name = base && (dir ? `${dir}/${base}` : base);
-      if (!name || !/\.(html|js|css|svg)$/i.test(name) || base.startsWith('.')) return;
+      if (!name || !/\.(html|m?js|css|svg)$/i.test(name) || base.startsWith('.')) return;
       clearTimeout(timers.get(name)); // editors fire several events per save
       timers.set(name, setTimeout(() => {
         timers.delete(name);
@@ -608,6 +608,7 @@ if (process.env.LIVE_RELOAD !== '0') {
       }, 120));
     };
     fs.watch(ROOT, onChange(''));
+    for (const dir of ['shared', 'editor']) fs.watch(path.join(ROOT, dir), onChange(dir)); // modules the page imports
     if (fs.existsSync(path.join(ROOT, 'puppets'))) fs.watch(path.join(ROOT, 'puppets'), { recursive: true }, (evt, base) => { if (Date.now() > puppetsQuiet) onChange('puppets')(evt, base); }); // puppet drawings (not while one is being installed: the page loads it itself)
   } catch (e) { console.warn('[live] file watching unavailable:', e.message); }
   setInterval(() => { for (const c of liveClients) c.write(': ping\n\n'); }, 25000).unref();
