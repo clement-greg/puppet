@@ -15,8 +15,9 @@ import { AUDIO_MIME, addPuppetToScene, selectScene } from './layers.mjs';
 import { assetEmpty, assetRow, filterAssets, focusConfig, renderConfigHead, renderTracks, showAssets, toast } from './scenes-panel.mjs';
 import { loadElevenVoices, playSample, renderPuppetRows, voiceName } from './voices.mjs';
 import {
-  loadArt, newPuppet,
+  newPuppet,
 } from '../app.js';
+import { loadArt } from './svg-import.mjs';
 import { addArt } from './svg-filters.mjs';
 import { artFile, artSize, sceneLayers } from './art.mjs';
 

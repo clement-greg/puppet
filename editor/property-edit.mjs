@@ -16,8 +16,9 @@ import { selectLayer } from './timeline-select.mjs';
 import { artAt, artEls, artFile, artRotEl, artSizeEl, artWrapEl, defaultArtW } from './art.mjs';
 import { drawArtSel, placeArt, selectedArt, selectedPuppet } from './svg-filters.mjs';
 import {
-  editPoints, puppetProps, staticVal, valueAt, valuesAt,
+  puppetProps, staticVal, valueAt, valuesAt,
 } from '../app.js';
+import { editPoints } from './svg-import.mjs';
 import { directEdit, directOn, rememberPenStyle } from './pen.mjs';
 
 // ---- editing a property: a static value, or (once it has keyframes) a keyframe at the playhead ----

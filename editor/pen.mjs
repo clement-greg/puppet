@@ -15,8 +15,9 @@ import { artAt, penEl } from './art.mjs';
 import { selectArt, selectedArt, showArt } from './svg-filters.mjs';
 import { propChanged } from './property-edit.mjs';
 import {
-  drawPen, editPoints, editedPath, endEditPoints, pv, pvReady, workPts,
+  pv, pvReady,
 } from '../app.js';
+import { drawPen, editPoints, editedPath, endEditPoints, workPts } from './svg-import.mjs';
 
 // ---- the pen tool (P): click for corner points, click and drag for smooth curves, like Illustrator. Click the first point to close the
 // shape; Enter, Esc or a double-click ends an open line. Shift keeps a segment or a handle to 45°. Backspace takes the last point back.
