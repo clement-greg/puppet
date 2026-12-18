@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "karen",
+  "name": "Karen",
+  "rig": "cutout",
+  "about": "office worker with a cyborg eye",
+  "description": "A blonde office worker in a coral top with a name tag, cropped jeans and brown flats. One of her eyes is a red-glowing cyborg implant in a metal housing. Brisk, sure of herself, and quick to ask for the manager.",
+  "author": "",
+  "license": "",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 1,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Crisp, assertive and a little clipped, with a faint electronic edge."
+    }
+  }
+}
