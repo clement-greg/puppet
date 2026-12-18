@@ -14,9 +14,7 @@ import { toast } from './scenes-panel.mjs';
 import { artAt, penEl } from './art.mjs';
 import { selectArt, selectedArt, showArt } from './svg-filters.mjs';
 import { propChanged } from './property-edit.mjs';
-import {
-  pv, pvReady,
-} from '../app.js';
+import { pv, pvReady } from './preview-zoom.mjs';
 import { drawPen, editPoints, editedPath, endEditPoints, workPts } from './svg-import.mjs';
 
 // ---- the pen tool (P): click for corner points, click and drag for smooth curves, like Illustrator. Click the first point to close the
