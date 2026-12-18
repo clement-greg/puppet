@@ -9,6 +9,7 @@ import { catalog } from './catalog.mjs';
 import { guides, MAKE_PUPPET, WRITE_SHOW } from './guides.mjs';
 import { renderSheet } from './render.mjs';
 import { createShows } from './shows.mjs';
+import { looksCatalog, SHAPES, FONTS } from './looks.mjs';
 import { svgProblem } from '../puppet-package.mjs';
 import { createHash } from 'node:crypto';
 
@@ -22,6 +23,17 @@ const READ = { readOnlyHint: true, openWorldHint: false };
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const manifestArg = { type: ['object', 'string'], description: 'puppet.json: the manifest, as an object or JSON text.' };
 const svgArg = str('puppet.svg: the whole rigged drawing, as SVG text.');
+const DESTROY = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
+const TRANS = { type: ['string', 'object', 'null'], description: 'A layer transition (get_catalog): a type like "fade", or { type, dur (seconds) }; null or "none" takes it off.' };
+/** Settings any layer has (update_layer; add_art takes them too). */
+const LAYER_PROPS = {
+  rot: numb('Rotation, degrees.'), opacity: numb('0-100 (100: solid).'), scale_y: { type: ['number', 'null'], description: 'Height apart from width, % (-300 to 300; negative flips it upside down); null links it to the width again.' },
+  blend: str('Blend mode: normal, multiply, screen, overlay, darken, lighten, color-dodge, color-burn, soft-light, difference, luminosity.'),
+  effects: { type: 'object', description: 'Layer effects: { group: true (its defaults) | false (off) | { setting: value } }, e.g. { shadow: true, glow: { glowColor: "#ffcc00", glow: 30 } }. Groups and settings: get_catalog looks.effects.' },
+  visible: { type: 'boolean', description: 'false switches the layer off (the editor\'s eye): not drawn at all; a puppet that is off still speaks.' },
+  locked: { type: 'boolean', description: 'Lock (true) or unlock (false) the layer. Locked layers can\'t be changed until unlocked.' },
+  order: { type: ['string', 'integer'], description: 'Its place in the stack: front, back, forward, backward, or a position (1 = the very back).' },
+};
 
 /** A manifest and drawing as the server's check / install want them. */
 const pkg = ({ manifest, svg, readme }) => ({ manifest: typeof manifest === 'string' ? manifest : JSON.stringify(manifest), svg, ...(readme ? { readme } : {}) });
@@ -51,10 +63,10 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'get_catalog',
-      description: 'Every [action] a clip can use (gestures, poses, expressions, eyes, mouths, stage moves and their spots, art, pauses), the layer and scene transitions, and the scene triggers.',
+      description: 'Every [action] a clip can use (gestures, poses, expressions, eyes, mouths, stage moves and their spots, art, pauses), the layer and scene transitions, the scene triggers, and looks: layer effects and their settings, blend modes, stage looks, keyframable properties, shapes and fonts.',
       inputSchema: obj({}),
       annotations: READ,
-      run: () => catalog,
+      run: () => ({ ...catalog, looks: looksCatalog }),
     },
     {
       name: 'list_library',
@@ -77,6 +89,28 @@ export function createTools({ api, render = true, site = api.base }) {
       inputSchema: obj({}),
       annotations: READ,
       run: async () => (await api('/api/voices')).data.map(({ preview, ...v }) => v),
+    },
+    {
+      name: 'search_voice_library',
+      description: 'Search ElevenLabs\' shared voice library (thousands of voices, not yet on the account), to find a voice for a character. add_voice puts one on the account so it can be used. 20 a page.',
+      inputSchema: obj({
+        search: str('Words to look for (name, description).'), gender: str('male, female or neutral.'), age: str('young, middle_aged or old.'), accent: str('e.g. british, american, australian.'),
+        language: str('e.g. en, es, fr.'), use_cases: str('e.g. characters_animation, narrative_story, conversational.'), category: str('e.g. professional, high_quality.'), sort: str('e.g. trending, created_date, usage_character_count_1y.'), page: { type: 'integer', description: '0 = the first.' },
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      run: async (a) => {
+        const q = new URLSearchParams();
+        for (const [k, v] of Object.entries(a)) if (v !== undefined && v !== '') q.set(k, String(v));
+        const { data } = await api(`/api/voice-library?${q}`);
+        return { hasMore: data.hasMore, voices: data.voices.map(({ preview, ...v }) => v) };
+      },
+    },
+    {
+      name: 'add_voice',
+      description: 'Add a voice from ElevenLabs\' shared library (search_voice_library) to the server\'s account, so a cast member can use it. It takes one of the account\'s voice slots. Returns the voice id to use.',
+      inputSchema: obj({ owner_id: str('The voice\'s ownerId (from search_voice_library).'), voice_id: str('Its id.'), name: str('What to call it on the account.') }, ['owner_id', 'voice_id']),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      run: async ({ owner_id, voice_id, name }) => (await api('/api/voices/add', { method: 'POST', body: { ownerId: owner_id, voiceId: voice_id, name } })).data,
     },
 
     // ---- puppets -----------------------------------------------------------------------------------------------------------
@@ -114,6 +148,20 @@ export function createTools({ api, render = true, site = api.base }) {
         if (status === 409) throw new Error(`${data.error} Pass replace: true to replace it, or give the new one another id.`);
         if (status === 422) throw new Error(`${data.error}\n- ${data.problems.join('\n- ')}`);
         return { installed: data.puppet.id, name: data.puppet.name, warnings: data.warnings };
+      },
+    },
+    {
+      name: 'uninstall_puppet',
+      description: 'Uninstall a puppet from the theatre. Refused while any show\'s cast uses it (update_cast_member to change them, or remove_cast_member).',
+      inputSchema: obj({ id: str('The puppet\'s id.') }, ['id']),
+      annotations: DESTROY,
+      run: async ({ id }) => {
+        if (id === 'edgar') throw new Error('Edgar is built in and can\'t be uninstalled.');
+        if (!(await S.installedPuppets()).some((p) => p.id === id)) throw new Error(`There is no puppet "${id}".`);
+        const uses = await S.usesOf({ puppet: id });
+        if (uses.length) throw new Error(`${id} is in the cast of ${uses.map((u) => `${u.path} (${u.cast.map((c) => c.name).join(', ')})`).join('; ')}. Change or remove those cast members first.`);
+        await api(`/api/puppets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        return { uninstalled: id };
       },
     },
     {
@@ -183,6 +231,34 @@ export function createTools({ api, render = true, site = api.base }) {
       run: (a) => S.createShow(a),
     },
     {
+      name: 'move_show',
+      description: 'Rename a show, or move it to another folder: give its new path ("New name" or "Folder/New name"; folders are made as needed). It stays the same show, so an open editor follows it.',
+      inputSchema: obj({ show: SHOW, to: str('Its new path.') }, ['show', 'to']),
+      annotations: WRITE,
+      run: ({ show, to }) => S.moveShow(show, to),
+    },
+    {
+      name: 'duplicate_show',
+      description: 'Copy a show (a new show with its own id): to a path you give, or "<name> (copy)" next to it.',
+      inputSchema: obj({ show: SHOW, to: str('Where to save the copy (default: "<path> (copy)").') }, ['show']),
+      annotations: WRITE,
+      run: ({ show, to }) => S.duplicateShow(show, to),
+    },
+    {
+      name: 'delete_show',
+      description: 'Delete a show. Its file goes to the server\'s trash (data/shows/.trash), where it can be got back by hand. The last show can\'t be deleted.',
+      inputSchema: obj({ show: SHOW }, ['show']),
+      annotations: DESTROY,
+      run: ({ show }) => S.deleteShow(show),
+    },
+    {
+      name: 'create_folder',
+      description: 'Make a folder for shows (and any folders on the way to it), e.g. "Christmas/2026".',
+      inputSchema: obj({ path: str('The folder\'s path.') }, ['path']),
+      annotations: WRITE,
+      run: ({ path }) => S.createFolder(path),
+    },
+    {
       name: 'add_cast_member',
       description: 'Add a puppet to a show\'s cast. It is in no scene until you place it (place_puppet or add_clips).',
       inputSchema: obj({ show: SHOW, puppet: str('An installed puppet\'s id.'), name: str('Its name in this show.'), spot: str('Its home spot.'), scale: numb('0.2-3'), hue: numb('degrees'), voice: str('An ElevenLabs voice id.') }, ['show', 'puppet']),
@@ -191,6 +267,28 @@ export function createTools({ api, render = true, site = api.base }) {
         const puppets = await S.installedPuppets();
         return S.changeShow(show, (comp) => ({ warnings: S.addCast(comp, c, puppets), cast: comp.cast.map((x) => x.name) }));
       },
+    },
+    {
+      name: 'update_cast_member',
+      description: 'Change a cast member: its name (every [after Name] / [as Name] in the show follows), the puppet it is drawn as, its colour (hue), ElevenLabs voice and model, and its home: spot, size and whether it starts off stage.',
+      inputSchema: obj({
+        show: SHOW, member: str('The cast member\'s name or id.'), name: str('A new name (letters, digits, _ . -; spaces become -).'),
+        puppet: str('An installed puppet\'s id to draw it as.'), hue: numb('A colour turn, degrees (0-359).'), voice: { type: ['string', 'null'], description: 'An ElevenLabs voice id (list_voices); null for the default.' },
+        model: str('The voice model: "" (default), eleven_turbo_v2_5, eleven_flash_v2_5 or eleven_multilingual_v2.'),
+        spot: str('Its home spot.'), scale: numb('Its home size, 0.2-3.'), starts_hidden: { type: 'boolean', description: 'It starts each scene off stage (until [appear] brings it in).' },
+      }, ['show', 'member']),
+      annotations: WRITE,
+      run: async ({ show, ...a }) => {
+        const puppets = a.puppet !== undefined ? await S.installedPuppets() : [];
+        return S.changeShow(show, (comp) => S.updateCast(comp, a, puppets));
+      },
+    },
+    {
+      name: 'remove_cast_member',
+      description: 'Take a cast member out of the show, with its layer and clips in every scene. Says which other clips still name it in [after] / [as].',
+      inputSchema: obj({ show: SHOW, member: str('The cast member\'s name or id.') }, ['show', 'member']),
+      annotations: DESTROY,
+      run: ({ show, member }) => S.changeShow(show, (comp) => S.removeCast(comp, member)),
     },
     {
       name: 'add_scene',
@@ -207,10 +305,13 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'update_scene',
-      description: 'Change a scene\'s name, run time, trigger or transition, or move it (move_to: its new position).',
+      description: 'Change a scene\'s name, run time, trigger or transition (transition_to_all: give every scene the same), its stage looks (film, old TV, light rays over the whole stage), its click stops (where it waits for the presenter), or move it (move_to: its new position).',
       inputSchema: obj({
         show: SHOW, scene: SCENE, name: str('A new name.'), duration: { type: ['number', 'string', 'null'], description: 'Seconds, or "auto".' },
         trigger: { type: ['string', 'object'] }, transition: { type: ['string', 'object', 'null'], description: 'A type, { type, dur, dir }, or "none".' },
+        transition_to_all: { type: 'boolean', description: 'Give every scene this scene\'s transition (after changing it).' },
+        looks: { type: ['object', 'null'], description: 'Stage looks: { film | tv | rays: true (its defaults) | false (off) | { setting: value } }; null takes them all off. Settings: get_catalog looks.stageLooks.' },
+        click_stops: { type: ['array', 'null'], description: 'Where the scene stops and waits for a click: [{ t (seconds), key? (one key that moves on, instead of a click / → / Space / Enter / PageDown) }] or numbers. Replaces them all; [] or null for none.', items: { type: ['object', 'number'] } },
         move_to: { type: 'integer', description: 'Its new position (1 = first).' },
       }, ['show', 'scene']),
       annotations: WRITE,
@@ -222,6 +323,13 @@ export function createTools({ api, render = true, site = api.base }) {
       inputSchema: obj({ show: SHOW, scene: SCENE }, ['show', 'scene']),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       run: ({ show, scene }) => S.changeShow(show, (comp) => S.deleteScene(comp, scene)),
+    },
+    {
+      name: 'duplicate_scene',
+      description: 'Copy a scene, right after it, with everything in it. Art keeps its ids, so a piece in both scenes glides from one to the next.',
+      inputSchema: obj({ show: SHOW, scene: SCENE, name: str('The copy\'s name (default "<name> (copy)").') }, ['show', 'scene']),
+      annotations: WRITE,
+      run: ({ show, scene, name }) => S.changeShow(show, (comp) => S.duplicateScene(comp, scene, { name })),
     },
     {
       name: 'place_puppet',
@@ -304,12 +412,64 @@ export function createTools({ api, render = true, site = api.base }) {
       },
     },
     {
+      name: 'delete_asset',
+      description: 'Delete a file from the library. kind "art": a picture or video, which is taken out of every scene of every show first (as the editor does; refused if it is locked anywhere). kind "sound": tracks that use it stay, silent. kind "font": texts in it fall back to a built-in font.',
+      inputSchema: obj({ kind: str('What it is.', { enum: ['art', 'sound', 'font'] }), file: str('The art or sound file (list_library), or the font\'s family.') }, ['kind', 'file']),
+      annotations: DESTROY,
+      run: async ({ kind, file }) => {
+        if (kind === 'art') {
+          const { data: lib } = await api('/api/art');
+          if (!lib.some((a) => a.file === file)) throw new Error(`There is no art "${file}" (list_library gives the files).`);
+          return S.deleteArtFile(file);
+        }
+        if (kind === 'sound') {
+          const { data: lib } = await api('/api/audio');
+          if (!lib.some((a) => a.file === file)) throw new Error(`There is no sound "${file}".`);
+          const uses = await S.usesOf({ sound: file });
+          await api(`/api/audio/${encodeURIComponent(file)}`, { method: 'DELETE' });
+          return { deleted: file, ...(uses.length ? { warning: `Tracks in ${uses.map((u) => u.path).join(', ')} used it and are now silent: remove_track or update_track them.` } : {}) };
+        }
+        if (kind === 'font') {
+          const { data: lib } = await api('/api/fonts');
+          const f = lib.find((x) => x.family === file) || lib.find((x) => x.family.toLowerCase() === String(file).toLowerCase());
+          if (!f) throw new Error(`There is no added font "${file}". Added: ${lib.map((x) => x.family).join(', ') || 'none'} (the built-in ones can't be deleted).`);
+          await api(`/api/fonts/${encodeURIComponent(f.family)}`, { method: 'DELETE' });
+          return { deleted: f.family };
+        }
+        throw new Error('kind must be art, sound or font.');
+      },
+    },
+    {
+      name: 'search_google_fonts',
+      description: 'Search Google Fonts, to find a family for upload_asset kind "font" (google). 40 a page.',
+      inputSchema: obj({ search: str('Words in the family\'s name.'), category: str('serif, sans-serif, display, handwriting or monospace.'), page: { type: 'integer', description: '0 = the first.' } }),
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      run: async ({ search, category, page }) => {
+        const q = new URLSearchParams();
+        if (search) q.set('search', search); if (category) q.set('category', category); if (page) q.set('page', String(page));
+        return (await api(`/api/fonts/google?${q}`)).data;
+      },
+    },
+    {
       name: 'add_art',
-      description: 'Put art in a scene: a picture or video from the art library (file), a text, or a chart (bar, stacked, line, pie, doughnut; flat or 3D) that grows in as it comes on: bars rise one after another, a line draws itself, a pie sweeps round. backdrop: true makes it fill the stage at the back. x, y: its middle as fractions of the stage; w: its width as a fraction of it. opacity: how solid it is, 0-100 (default 100; e.g. 25 for a faint backdrop). in / out: when it is there (seconds). name: what [show name] / [hide name] call it.',
+      description: 'Put art in a scene: a picture or video from the art library (file), a text, a shape (rect, round, ellipse, triangle, star, heart, arrow, bubble), a drawn line or outline (path: points on the stage, straight or curved, that can draw itself on), or a chart (bar, stacked, line, pie, doughnut; flat or 3D) that grows in as it comes on. backdrop: true makes it fill the stage at the back. x, y: its middle as fractions of the stage; w: its width as a fraction of it. opacity: how solid it is, 0-100. in / out: when it is there (seconds). name: what [show name] / [hide name] call it; hidden: it waits for [show name]. Also takes any layer setting (rot, blend, effects, order…); update_layer changes it afterwards.',
       inputSchema: obj({
         show: SHOW, scene: SCENE, file: str('An art library file (list_library).'), text: str('A text to show instead of a file.'), name: str('Its name for [show] / [hide].'),
         backdrop: { type: 'boolean' }, x: numb('0-1'), y: numb('0-1'), w: numb('width, a fraction of the stage'), opacity: numb('How solid it is, 0-100 (default 100: solid).'), in: numb('seconds'), out: numb('seconds'),
         enter: { type: ['string', 'object'], description: 'A layer transition as it comes in.' }, exit: { type: ['string', 'object'], description: 'A layer transition as it goes.' },
+        flip: { type: 'boolean', description: 'Mirror it left to right.' }, hidden: { type: 'boolean', description: 'It starts hidden: [show name] in a clip brings it in.' },
+        shape: obj({
+          shape: str('Which shape.', { enum: Object.keys(SHAPES) }), aspect: numb('Height ÷ width (default: the shape\'s own).'),
+          fill: { type: ['string', 'null'], description: '#rrggbb, or null for none.' }, stroke: { type: ['string', 'null'], description: 'The outline, #rrggbb, or null for none.' }, stroke_width: numb('Outline width, hundredths of the shape\'s width (0-20, default 2).'),
+        }, ['shape'], { description: 'A shape instead of a file.' }),
+        path: obj({
+          points: { type: 'array', minItems: 2, description: 'The line\'s points on the stage, in order: { x, y } (fractions of the stage, 0,0 top left), with optional in / out: { x, y } Bezier handles for a curve, smooth: true.', items: { type: 'object' } },
+          closed: { type: 'boolean', description: 'Join the end to the start (an outline that can be filled).' }, stroke: { type: ['string', 'null'], description: 'Line colour (default #1d1a17), null for none.' }, fill: { type: ['string', 'null'], description: 'Fill colour, null for none.' },
+          line_width: numb('px on a 1000 px wide stage (default 6).'), dash: { type: ['string', 'array'], description: 'solid, dash, long, dot, dashdot, or [dash, gap, …] in line widths.' },
+          cap: str('round, butt or square.'), join: str('round, miter or bevel.'), arrow_start: str('arrow, tri, dot, bar or none.'), arrow_end: str('arrow, tri, dot, bar or none.'),
+          draw_on: numb('Seconds to draw itself on, from when it comes in (keyframes its trim end 0 → 100).'),
+        }, ['points'], { description: 'A drawn line or outline instead of a file.' }),
+        ...LAYER_PROPS,
         chart: obj({
           type: str('bar (default), stacked, line, pie or doughnut.', { enum: ['bar', 'stacked', 'line', 'pie', 'doughnut'] }),
           d3: { type: 'boolean', description: 'Draw it in 3D, with depth.' }, depth: numb('3D depth, % (100 = the usual, 0-400).'),
@@ -323,10 +483,55 @@ export function createTools({ api, render = true, site = api.base }) {
           ink: str('Text colour, #rrggbb.'), border: str('A border colour, #rrggbb.'), borderW: numb('Border width, hundredths of the chart\'s width.'),
           round: numb('How rounded the bar ends are, 0-100.'), aspect: numb('Height / width (default 0.62; pie 0.7).'),
         }, ['labels', 'series'], { description: 'A chart instead of a file or text.' }),
-        style: obj({ font: str('rounded, serif, mono or an added font\'s family'), size: numb('letter height, % of the box width'), color: str('#rrggbb'), outline: { type: ['string', 'null'] }, bg: str('#rrggbb box behind'), bold: { type: 'boolean' }, align: str('left, center or right') }, [], { description: 'For a text.' }),
+        style: obj({
+          font: str(`${FONTS.join(', ')}, or an added font's family (list_library fonts)`), size: numb('letter height, % of the box width (1-80)'), color: str('#rrggbb'), outline: { type: ['string', 'null'], description: '#rrggbb, or null for none' },
+          bg: { type: ['string', 'null'], description: '#rrggbb box behind, or null' }, bold: { type: 'boolean' }, italic: { type: 'boolean' }, align: str('left, center or right'),
+          spacing: numb('Room between letters, % of their size (-20 to 150).'), reveal: numb('How much of the text shows, 0-100 (keyframe it to type it out).'), box: numb('Where lines wrap, as a multiple of the width (0.05-20, default 1).'),
+        }, [], { description: 'For a text.' }),
       }, ['show', 'scene']),
       annotations: WRITE,
       run: ({ show, scene, ...a }) => S.changeShow(show, (comp) => S.addArt(comp, scene, a)),
+    },
+    {
+      name: 'update_layer',
+      description: 'Change a layer that is already in a scene: a puppet (by its name) or a piece of art (by its id, name or file; get_show lists them). '
+        + 'Any layer: x, y, rot, opacity, scale_y, in / out, enter / exit transitions, blend, effects, visible, locked, order. '
+        + 'A puppet also: spot, scale, reset_home, and its habits blink / idle / follow. Art also: w, flip, hidden, name, and look (its own type\'s settings) or chart (a chart\'s data and style, merged with what it has). '
+        + 'look for a text: text, font, size, color, bold, italic, align, outline, bg, box, spacing, reveal. A shape: shape, aspect, fill, stroke, stroke_width. A path: points (redraws it), closed, stroke, fill, line_width, dash, cap, join, arrow_start, arrow_end, trim_start, trim_end, trim_offset, dash_offset. A picture or video: file (swap it for another). '
+        + 'A locked layer is refused unless you pass locked: false. Returns the layer as it now is.',
+      inputSchema: obj({
+        show: SHOW, scene: SCENE, layer: str('A puppet\'s name, or a piece of art\'s id, name or file.'),
+        x: numb('Its middle, 0-1 across the stage.'), y: numb('Its middle, 0-1 down the stage.'), in: { type: ['number', 'null'], description: 'When it comes in (seconds).' }, out: { type: ['number', 'null'], description: 'When it goes (seconds); null: the end of the scene.' },
+        enter: TRANS, exit: TRANS, ...LAYER_PROPS,
+        spot: { type: ['string', 'null'], description: 'Puppet: one of the nine spots.' }, scale: { type: ['number', 'null'], description: 'Puppet: its size, 0.2-3; null: its home size.' },
+        reset_home: { type: 'boolean', description: 'Puppet: back to its home spot and size (clears its place, size and their keyframes).' },
+        blink: { type: 'boolean', description: 'Puppet: blinks by itself (default true).' }, idle: { type: 'boolean', description: 'Puppet: breathes and sways when idle (default true).' }, follow: { type: 'boolean', description: 'Puppet: its eyes follow the mouse pointer (default false).' },
+        w: numb('Art: its width, a fraction of the stage.'), flip: { type: 'boolean', description: 'Art: mirrored left to right.' }, hidden: { type: 'boolean', description: 'Art: starts hidden until [show name].' }, name: { type: ['string', 'null'], description: 'Art: its name for [show] / [hide].' },
+        look: { type: 'object', description: 'Art: its own type\'s settings (see above).' },
+        chart: { type: 'object', description: 'A chart: any of add_art\'s chart settings (type, d3, depth, title, labels, series, colors, values, legend, build, bg, bgAlpha, ink, border, borderW, round, aspect), merged with what it has.' },
+      }, ['show', 'scene', 'layer']),
+      annotations: WRITE,
+      run: ({ show, scene, ...a }) => S.changeShow(show, (comp) => S.updateLayer(comp, scene, a)),
+    },
+    {
+      name: 'set_keyframes',
+      description: 'Animate a layer\'s property over the scene with keyframes: it eases from each key to the next, holds the first value before the first key and the last after. '
+        + 'prop: pos (keys { t, x, y }), scale, scale_y as scaleY (%), rot (degrees), opacity (0-100) on any layer; any effect setting (e.g. glow, blur, shadowX; get_catalog looks.effects) on any layer; and on art its type\'s look props (get_catalog looks.keyframes: text color/size/spacing/reveal, shape fill/stroke, path trimStart/trimEnd/lineW, chart grow…). '
+        + 'mode replace (default) sets these keys only; merge adds them to the keys there (a key within 0.04 s of another replaces it); clear removes them all (the property keeps its first key\'s value).',
+      inputSchema: obj({
+        show: SHOW, scene: SCENE, layer: str('A puppet\'s name, or a piece of art\'s id, name or file.'), prop: str('The property.'),
+        keys: { type: 'array', items: obj({ t: numb('Seconds from the scene\'s start.'), value: { type: ['number', 'string'], description: 'The value (a #rrggbb colour for a colour property).' }, x: numb('pos: 0-1 across.'), y: numb('pos: 0-1 down.'), ease: str('linear, in, out, inout (default) or hold.') }, ['t']) },
+        mode: str('replace, merge or clear.', { enum: ['replace', 'merge', 'clear'] }),
+      }, ['show', 'scene', 'layer', 'prop']),
+      annotations: WRITE,
+      run: ({ show, scene, ...a }) => S.changeShow(show, (comp) => S.setKeyframes(comp, scene, a)),
+    },
+    {
+      name: 'copy_art',
+      description: 'Put a piece of art in other scenes too (the editor\'s "Copy to all scenes"): the same piece (same id), at the same place in the stack, for the whole of each scene, so it stays put or glides between them. to: "all" (default) or a list of scenes.',
+      inputSchema: obj({ show: SHOW, scene: SCENE, art: str('Its id, name or file.'), to: { type: ['string', 'array'], description: '"all", or scenes (numbers, names or ids).', items: { type: ['string', 'integer'] } } }, ['show', 'scene', 'art']),
+      annotations: WRITE,
+      run: ({ show, scene, art, to }) => S.changeShow(show, (comp) => S.copyArt(comp, scene, { art, to })),
     },
     {
       name: 'add_track',
@@ -339,6 +544,18 @@ export function createTools({ api, render = true, site = api.base }) {
       }, ['show', 'file']),
       annotations: WRITE,
       run: ({ show, ...a }) => S.changeShow(show, (comp) => S.addTrack(comp, a)),
+    },
+    {
+      name: 'update_track',
+      description: 'Change an audio track: name, sound file, the scenes it runs from / to and the seconds into them it starts / ends, volume, loop, fades, ducking under dialogue.',
+      inputSchema: obj({
+        show: SHOW, track: str('Its id, name or file.'), name: str('A new name.'), file: str('Another sound from the library.'),
+        from: { type: ['string', 'integer'], description: 'The scene it starts with (changing it clears start).' }, to: { type: ['string', 'integer'], description: 'The scene it ends with (changing it clears end).' },
+        start: { type: ['number', 'null'], description: 'Seconds into its first scene when it starts; 0 or null: the scene\'s start.' }, end: { type: ['number', 'null'], description: 'Seconds into its last scene when it stops; 0 or null: when that scene is over.' },
+        volume: numb('0-100.'), loop: { type: 'boolean' }, fadeIn: numb('Seconds.'), fadeOut: numb('Seconds.'), duck: { type: 'boolean', description: 'Turn it down while puppets talk.' },
+      }, ['show', 'track']),
+      annotations: WRITE,
+      run: ({ show, ...a }) => S.changeShow(show, (comp) => S.updateTrack(comp, a)),
     },
     {
       name: 'remove_track',

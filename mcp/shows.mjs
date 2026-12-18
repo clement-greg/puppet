@@ -4,8 +4,15 @@
 // An open editor page takes the new version when it is next focused (freshenShow in app.js).
 
 import { SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
+import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GROUPS, LOOK_GROUPS, onType } from './looks.mjs';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+/** A cast member's name as the editor makes it (app.js slugName): spaces become -, only letters, digits, _ . - are kept, at most 24. */
+export const slugName = (s) => String(s || '').trim().replace(/\s+/g, '-').replace(/[^\w.-]/g, '').slice(0, 24);
+const STAGE_H = 9 / 16; // the stage's height, in widths of it
+const DASHES = { solid: null, dash: [4, 2], long: [9, 3], dot: [0, 2], dashdot: [6, 2, 0, 2] };
+const CAPS = ['round', 'butt', 'square'], JOINS = ['round', 'miter', 'bevel'], ENDS = ['arrow', 'tri', 'dot', 'bar'];
+const isColour = (v) => /^#[0-9a-f]{3,8}$/i.test(v || '');
 
 /** The show functions, working through api (see api.mjs). */
 export function createShows(api) {
@@ -97,8 +104,9 @@ export function createShows(api) {
     const kind = puppets.find((p) => p.id === puppet || p.name.toLowerCase() === String(puppet).toLowerCase());
     if (!kind) fail(`There is no puppet "${puppet}". Installed: ${puppets.map((p) => p.id).join(', ')}`);
     const warnings = [];
-    const nm = String(name || kind.name).trim().slice(0, 40);
-    if (!/^[\p{L}\p{N} .'-]+$/u.test(nm)) fail(`"${nm}" is not a name a puppet can have (letters, digits, spaces, . ' -).`);
+    const asked = String(name || kind.name).trim(), nm = slugName(asked);
+    if (!nm) fail(`"${asked}" is not a name a puppet can have (letters, digits, _ . -).`);
+    if (nm !== asked) warnings.push(`Named ${nm}: cast names have no spaces or other signs, so [after ${nm}] can name them.`);
     if (comp.cast.some((c) => c.name.toLowerCase() === nm.toLowerCase())) fail(`The cast already has a ${nm}. Give this one another name.`);
     const used = new Set(comp.cast.map((c) => c.home?.spot));
     const where = spot && SPOTS.includes(spot) ? spot : ['right', 'left', 'bottomRight', 'bottomLeft', 'topRight', 'topLeft'].find((s) => !used.has(s)) || 'center';
@@ -143,12 +151,14 @@ export function createShows(api) {
     return { scene: i + 1, id: s.id, name: s.name };
   }
 
-  function updateScene(comp, ref, { name, duration, trigger, transition, move_to }) {
+  function updateScene(comp, ref, { name, duration, trigger, transition, transition_to_all, looks, click_stops, move_to }) {
     const s = sceneOf(comp, ref);
     if (name) s.name = String(name).slice(0, 80);
     setTrigger(s, trigger); setTransition(s, transition); setDuration(s, duration);
+    setLooks(s, looks); setStops(s, click_stops);
+    if (transition_to_all) for (const x of comp.scenes) { if (s.transition) x.transition = { ...s.transition }; else delete x.transition; }
     if (move_to) { comp.scenes.splice(comp.scenes.indexOf(s), 1); comp.scenes.splice(Math.max(0, Math.min(comp.scenes.length, +move_to - 1)), 0, s); }
-    return { scene: comp.scenes.indexOf(s) + 1, id: s.id, name: s.name };
+    return { scene: comp.scenes.indexOf(s) + 1, id: s.id, name: s.name, ...(s.stageFx ? { looks: s.stageFx } : {}), ...(s.stops ? { clickStops: s.stops.map((x) => (x.key ? { t: x.t, key: x.key } : x.t)) } : {}), ...(transition_to_all ? { transitionToAll: comp.scenes.length } : {}) };
   }
 
   function deleteScene(comp, ref) {
@@ -177,7 +187,7 @@ export function createShows(api) {
     if (tin !== undefined) { if (tin === null || +tin <= 0) delete l.in; else l.in = r2(num(tin, 0, 3600)); }
     if (tout !== undefined) { if (tout === null) delete l.out; else l.out = r2(num(tout, 0, 3600)); }
     if (spot !== undefined) { if (spot && !SPOTS.includes(spot)) fail(`spot must be one of ${SPOTS.join(', ')}`); delete l.x; delete l.y; if (spot) l.spot = spot; else delete l.spot; }
-    if (x !== undefined || y !== undefined) { delete l.spot; l.x = r2(num(x ?? l.x ?? 0.5, -0.5, 1.5)); l.y = r2(num(y ?? l.y ?? 0.6, -0.5, 1.5)); }
+    if (x !== undefined || y !== undefined) { delete l.spot; l.x = r2(num(x ?? l.x ?? 0.5, ...LIMITS.x)); l.y = r2(num(y ?? l.y ?? 0.6, ...LIMITS.y)); }
     if (scale !== undefined) { if (scale === null) delete l.scale; else l.scale = r2(num(scale, 0.2, 3)); }
     for (const [k, v] of [['in', enter], ['out', exit]]) {
       if (v === undefined) continue;
@@ -279,11 +289,95 @@ export function createShows(api) {
     return p;
   }
 
-  /** Put art in a scene: a file from the art library, a text or a chart. backdrop: fills the stage, at the back. */
-  async function addArt(comp, sceneRef, { file, text, chart, name, x, y, w, opacity, in: tin, out: tout, backdrop, enter, exit, style = {} }) {
+  /** A text's font as the editor keeps it: a built-in key, or 'f:<family>' for an added font. */
+  async function fontKey(font) {
+    if (font == null || font === '') return undefined;
+    const f = String(font);
+    if (FONTS.includes(f)) return f;
+    const fam = f.replace(/^f:/, '');
+    const { data: list } = await api('/api/fonts');
+    const hit = list.find((x) => x.family === fam) || list.find((x) => x.family.toLowerCase() === fam.toLowerCase());
+    if (!hit) fail(`There is no font "${f}". Built in: ${FONTS.join(', ')}; added: ${list.map((x) => x.family).join(', ') || 'none'} (upload_asset kind "font" adds one).`);
+    return 'f:' + hit.family;
+  }
+
+  /** A drawn line's points, given on the stage ([{ x, y, in?: { x, y }, out?: { x, y }, smooth? }] in fractions of the stage), as the
+   *  editor keeps them (app.js normPath): a box fitted to the line (x, y its middle, w its width, aspect), the points in widths of that box. */
+  function fitPath(points) {
+    if (!Array.isArray(points) || points.length < 2) fail('A path needs at least two points: [{ x, y }, …] in fractions of the stage.');
+    const U = (q, what) => { if (!q || !Number.isFinite(+q.x) || !Number.isFinite(+q.y)) fail(`${what} needs x and y (fractions of the stage).`); return { x: +q.x, y: +q.y * STAGE_H }; };
+    const pts = points.map((q, i) => ({ a: U(q, `Point ${i + 1}`), i: q.in ? U(q.in, `Point ${i + 1}'s in handle`) : null, o: q.out ? U(q.out, `Point ${i + 1}'s out handle`) : null, s: !!q.smooth }));
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    const take = ([x, y]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
+    for (let k = 0; k < pts.length; k++) {
+      const P = pts[k], Q = pts[k + 1];
+      take([P.a.x, P.a.y]);
+      if (!Q) break;
+      const b = P.o || P.a, c = Q.i || Q.a; // (the curve, sampled: its box, not its handles')
+      for (let j = 1; j < 16; j++) { const t = j / 16, u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, D = t * t * t; take([A * P.a.x + B * b.x + C * c.x + D * Q.a.x, A * P.a.y + B * b.y + C * c.y + D * Q.a.y]); }
+    }
+    const MIN = 0.004;
+    if (x1 - x0 < MIN) { const m = (x0 + x1) / 2; x0 = m - MIN / 2; x1 = m + MIN / 2; }
+    if (y1 - y0 < MIN) { const m = (y0 + y1) / 2; y0 = m - MIN / 2; y1 = m + MIN / 2; }
+    const nW = x1 - x0, R = (v) => +v.toFixed(5), F = (q) => ({ x: R((q.x - x0) / nW), y: R((q.y - y0) / nW) });
+    return {
+      x: R((x0 + x1) / 2), y: R((y0 + y1) / 2 / STAGE_H), w: R(nW), aspect: R((y1 - y0) / nW),
+      pts: pts.map((P) => { const o = F(P.a); if (P.i) { const h = F(P.i); o.ix = h.x; o.iy = h.y; } if (P.o) { const h = F(P.o); o.ox = h.x; o.oy = h.y; } if (P.s) o.s = 1; return o; }),
+    };
+  }
+
+  /** The look of a piece of art of its own type (text, shape, path, chart, a file): the fields update_layer's look and add_art set. */
+  async function applyLook(p, look = {}) {
+    const colourOrNone = (k, v, field = k) => { if (v === undefined) return; if (v === null || v === 'none' || v === false) delete p[field]; else { if (!isColour(v)) fail(`${k} must be a #rrggbb colour, or null for none.`); p[field] = v; } };
+    const colourReq = (k, v, field = k) => { if (v === undefined) return; if (!isColour(v)) fail(`${k} must be a #rrggbb colour.`); p[field] = v; };
+    const n = (k, v, field = k) => { if (v === undefined || v === null) return; const d = XPROPS[k]; const x = num(v, ...d.lim); if (x === undefined) fail(`${k} is a number, ${d.lim[0]} to ${d.lim[1]}.`); p[field] = r2(x); };
+    const known = { text: ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'bg', 'box', 'spacing', 'reveal'],
+      shape: ['shape', 'aspect', 'fill', 'stroke', 'stroke_width'], path: ['points', 'closed', 'stroke', 'fill', 'line_width', 'dash', 'cap', 'join', 'arrow_start', 'arrow_end', 'trim_start', 'trim_end', 'trim_offset', 'dash_offset'],
+      vector: ['trim_start', 'trim_end', 'trim_offset', 'dash_offset'], file: ['file'] };
+    const type = p.type || 'file';
+    if (type === 'chart') fail('A chart\'s look is changed with chart: { … }, not look.');
+    const bad = Object.keys(look).filter((k) => look[k] !== undefined && !known[type]?.includes(k));
+    if (bad.length) fail(`A ${type === 'file' ? 'picture or video' : type} has no ${bad.join(', ')}. It takes: ${known[type].join(', ')}.`);
+    if (type === 'text') {
+      if (look.text !== undefined) { if (!String(look.text).trim()) fail('A text needs some words.'); p.text = String(look.text); }
+      if (look.font !== undefined) p.font = (await fontKey(look.font)) ?? 'rounded';
+      n('size', look.size); colourReq('color', look.color); colourOrNone('outline', look.outline); colourOrNone('bg', look.bg); n('spacing', look.spacing); n('reveal', look.reveal);
+      if (look.spacing === 0) delete p.spacing;
+      if (look.reveal >= 100) delete p.reveal;
+      for (const k of ['bold', 'italic']) if (look[k] !== undefined) { if (look[k]) p[k] = true; else if (k === 'italic') delete p[k]; else p[k] = false; }
+      if (look.align !== undefined) { if (!['left', 'center', 'right'].includes(look.align)) fail('align is left, center or right.'); p.align = look.align; }
+      if (look.box !== undefined) { if (look.box === null || +look.box === 1) delete p.box; else { const b = num(look.box, 0.05, 20); if (b === undefined) fail('box is a number, 0.05-20.'); p.box = r2(b); } }
+    } else if (type === 'shape') {
+      if (look.shape !== undefined) { if (!(look.shape in SHAPES)) fail(`shape is one of ${Object.keys(SHAPES).join(', ')}.`); p.shape = look.shape; if (look.aspect === undefined) p.aspect = SHAPES[look.shape]; }
+      if (look.aspect !== undefined) { const a = num(look.aspect, 0.05, 5); if (a === undefined) fail('aspect is height ÷ width, 0.05-5.'); p.aspect = r2(a); }
+      colourOrNone('fill', look.fill); colourOrNone('stroke', look.stroke); n('strokeW', look.stroke_width);
+    } else if (type === 'path' || type === 'vector') {
+      if (look.points !== undefined) Object.assign(p, fitPath(look.points));
+      if (look.closed !== undefined) { if (look.closed) p.closed = true; else delete p.closed; }
+      colourOrNone('stroke', look.stroke); colourOrNone('fill', look.fill); n('lineW', look.line_width, 'strokeW');
+      if (look.dash !== undefined) {
+        if (look.dash === null || look.dash === 'solid') delete p.dash;
+        else if (Array.isArray(look.dash)) { if (!look.dash.every((v) => Number.isFinite(+v) && +v >= 0)) fail('dash is [dash, gap, …] in line widths.'); p.dash = look.dash.slice(0, 8).map((v) => Math.min(200, +v)); }
+        else if (DASHES[look.dash]) p.dash = DASHES[look.dash];
+        else fail(`dash is one of ${Object.keys(DASHES).join(', ')}, or [dash, gap, …] in line widths.`);
+      }
+      if (look.cap !== undefined) { if (!CAPS.includes(look.cap)) fail(`cap is one of ${CAPS.join(', ')}.`); p.cap = look.cap; }
+      if (look.join !== undefined) { if (!JOINS.includes(look.join)) fail(`join is one of ${JOINS.join(', ')}.`); p.join = look.join; }
+      for (const [k, f] of [['arrow_start', 'arrowS'], ['arrow_end', 'arrowE']]) if (look[k] !== undefined) { if (!look[k] || look[k] === 'none') delete p[f]; else { if (!ENDS.includes(look[k])) fail(`${k} is one of ${ENDS.join(', ')} or none.`); p[f] = look[k]; } }
+      n('trimStart', look.trim_start); n('trimEnd', look.trim_end); n('trimOffset', look.trim_offset); n('dashOffset', look.dash_offset);
+    } else if (look.file !== undefined) {
+      const { data: lib } = await api('/api/art');
+      const f = lib.find((a) => a.file === look.file) || lib.find((a) => a.name.toLowerCase() === String(look.file).toLowerCase());
+      if (!f) fail(`There is no art "${look.file}". In the library: ${lib.map((a) => a.file).join(', ') || 'nothing'}`);
+      p.file = f.file;
+    }
+  }
+
+  /** Put art in a scene: a file from the art library, a text, a shape, a drawn path or a chart. backdrop: fills the stage, at the back. */
+  async function addArt(comp, sceneRef, { file, text, chart, shape, path, name, x, y, w, opacity, in: tin, out: tout, backdrop, enter, exit, style = {}, ...rest }) {
     const s = sceneOf(comp, sceneRef);
     let p;
-    if ([file, text, chart].filter(Boolean).length > 1) fail('Give one of file, text or chart.');
+    if ([file, text, chart, shape, path].filter(Boolean).length > 1) fail('Give one of file, text, shape, path or chart.');
     if (chart) p = makeChart(chart);
     else if (file) {
       const { data: lib } = await api('/api/art');
@@ -291,12 +385,25 @@ export function createShows(api) {
       if (!f) fail(`There is no art "${file}". In the library: ${lib.map((a) => a.file).join(', ') || 'nothing'}`);
       p = { id: uid(), file: f.file, x: 0.5, y: 0.5, w: backdrop ? 1 : 0.3, rot: 0, flip: false };
     } else if (text) {
-      p = { id: uid(), type: 'text', text: String(text), font: style.font || 'rounded', size: num(style.size, 1, 80) ?? 12, color: style.color || '#ffffff', bold: style.bold ?? true, align: style.align || 'center', outline: style.outline ?? '#1d1a17', x: 0.5, y: 0.2, w: 0.5, rot: 0, flip: false };
-      if (style.bg) p.bg = style.bg;
-    } else fail('Give a file from the art library (list_library), a text or a chart.');
+      p = { id: uid(), type: 'text', text: String(text), font: 'rounded', size: 12, color: '#ffffff', bold: true, align: 'center', outline: '#1d1a17', x: 0.5, y: 0.2, w: 0.5, rot: 0, flip: false };
+      await applyLook(p, style);
+    } else if (shape) {
+      const k = typeof shape === 'string' ? { shape } : shape;
+      const sh = k.shape || 'round';
+      if (!(sh in SHAPES)) fail(`shape is one of ${Object.keys(SHAPES).join(', ')}.`);
+      p = { id: uid(), type: 'shape', shape: sh, aspect: SHAPES[sh], fill: sh === 'bubble' ? '#ffffff' : '#e8742f', stroke: '#1d1a17', strokeW: 2, x: 0.5, y: 0.5, w: 0.22, rot: 0, flip: false };
+      await applyLook(p, { ...k, shape: undefined });
+    } else if (path) {
+      p = { id: uid(), type: 'path', stroke: '#1d1a17', strokeW: 6, cap: 'round', join: 'round', rot: 0, flip: false };
+      const { draw_on, ...look } = path;
+      await applyLook(p, look);
+      if (!p.pts) fail('A path needs points: [{ x, y }, …] in fractions of the stage.');
+      if (draw_on > 0) (p.anim ||= {}).trimEnd = [{ t: r2(+tin > 0 ? +tin : 0), v: 0, ease: 'inout' }, { t: r2((+tin > 0 ? +tin : 0) + +draw_on), v: 100, ease: 'inout' }];
+    } else fail('Give a file from the art library (list_library), a text, a shape, a path or a chart.');
     if (name) p.name = String(name).slice(0, 40);
-    if (x !== undefined) p.x = r2(num(x, -0.5, 1.5));
-    if (y !== undefined) p.y = r2(num(y, -0.5, 1.5));
+    if (path && (x !== undefined || y !== undefined || w !== undefined)) fail('A path is placed by its points; leave out x, y and w (move it afterwards with update_layer).');
+    if (x !== undefined) p.x = r2(num(x, ...LIMITS.x));
+    if (y !== undefined) p.y = r2(num(y, ...LIMITS.y));
     if (w !== undefined) p.w = r2(num(w, 0.01, 4));
     if (opacity !== undefined && opacity !== null) {
       const o = num(opacity, 0, 100);
@@ -305,16 +412,13 @@ export function createShows(api) {
     }
     if (tin > 0) p.in = r2(+tin);
     if (tout > 0) p.out = r2(+tout);
-    for (const [k, v] of [['in', enter], ['out', exit]]) {
-      if (!v || v === 'none') continue;
-      const type = typeof v === 'string' ? v : v.type;
-      if (!LAYER_TRANSITIONS.includes(type)) fail(`enter / exit must be one of ${LAYER_TRANSITIONS.join(', ')}`);
-      (p.trans ||= {})[k] = { type, dur: num(v.dur, 0.1, 10) ?? 0.8 };
-    }
+    setTrans(p, enter, exit);
     s.art = [...(s.art || []), p];
     // the layer order: a backdrop at the very back, anything else in front
     const order = (s.layers || []).filter((k) => k !== 'a:' + p.id);
     s.layers = backdrop ? ['a:' + p.id, ...order] : [...order, 'a:' + p.id];
+    const L = { kind: 'art', item: p, key: 'a:' + p.id };
+    applyCommon(comp, s, L, rest);
     return { scene: s.name, art: p.id, name: p.name || artNamesOf({ art: [p] })[0], at: { x: p.x, y: p.y, w: p.w } };
   }
 
@@ -326,6 +430,318 @@ export function createShows(api) {
     s.art = s.art.filter((a) => a !== p);
     s.layers = (s.layers || []).filter((k) => k !== 'a:' + p.id);
     return { scene: s.name, removed: p.id };
+  }
+
+  // ---- any layer (a puppet's lane or a piece of art): find it, change it, order it, keyframe it ------------------------------
+
+  /** A layer in a scene: a cast member's name or id (its lane), or a piece of art's id, name or file. */
+  function layerOf(comp, s, ref) {
+    const r = String(ref ?? '').trim(), lr = r.toLowerCase();
+    if (!r) fail('Which layer? A puppet\'s name, or a piece of art\'s id, name or file (get_show lists them).');
+    const c = comp.cast.find((x) => x.id === r || x.name.toLowerCase() === lr);
+    if (c) {
+      const l = s.lanes.find((x) => x.who === c.id);
+      if (!l) fail(`${c.name} is not in the scene "${s.name}". Put them in it with place_puppet.`);
+      return { kind: 'puppet', item: l, cast: c, key: 'p:' + c.id, label: c.name };
+    }
+    const k = r.replace(/^[ap]:/, '');
+    const arts = s.art || [];
+    const hits = [arts.find((a) => a.id === k)].filter(Boolean);
+    if (!hits.length) hits.push(...arts.filter((a) => (a.name || '').toLowerCase() === lr || a.file === r || artNamesOf({ art: [a] })[0]?.toLowerCase() === lr));
+    if (hits.length > 1) fail(`More than one piece of art in "${s.name}" is called "${r}": give its id (${hits.map((a) => a.id).join(', ')}).`);
+    if (!hits.length) fail(`Scene "${s.name}" has no layer "${r}". Puppets: ${s.lanes.map((l) => comp.cast.find((x) => x.id === l.who)?.name).filter(Boolean).join(', ') || 'none'}; art: ${arts.map((a) => `${a.id} (${artNamesOf({ art: [a] })[0] || a.type})`).join(', ') || 'none'}.`);
+    return { kind: 'art', item: hits[0], key: 'a:' + hits[0].id, label: artNamesOf({ art: [hits[0]] })[0] || hits[0].id };
+  }
+
+  /** The scene's layers back to front, as the editor draws them (app.js sceneLayers): scene.layers first, then any it doesn't name. */
+  function layerKeys(comp, s) {
+    const known = [...s.lanes.filter((l) => comp.cast.some((c) => c.id === l.who)).map((l) => 'p:' + l.who), ...(s.art || []).map((a) => 'a:' + a.id)];
+    const order = (s.layers || []).filter((k, i, all) => known.includes(k) && all.indexOf(k) === i);
+    for (const k of known) if (!order.includes(k)) order.push(k);
+    return order;
+  }
+
+  /** enter / exit: a layer transition ({ type, dur } or a type), or null / "none" to take it off. */
+  function setTrans(item, enter, exit) {
+    for (const [k, v] of [['in', enter], ['out', exit]]) {
+      if (v === undefined) continue;
+      item.trans ||= {};
+      if (!v || v === 'none') delete item.trans[k];
+      else {
+        const type = typeof v === 'string' ? v : v.type;
+        if (!LAYER_TRANSITIONS.includes(type)) fail(`enter / exit must be one of ${LAYER_TRANSITIONS.join(', ')}`);
+        item.trans[k] = { type, dur: r2(num(v.dur, 0.1, 10) ?? TRANS_DUR[type] ?? 0.8) };
+      }
+      if (!Object.keys(item.trans).length) delete item.trans;
+    }
+  }
+
+  /** effects: { group: true (its defaults) | false / null (off) | { setting: value } (on, with those settings) }. */
+  function setEffects(item, effects) {
+    if (effects == null) return;
+    if (typeof effects !== 'object' || Array.isArray(effects)) fail('effects is { group: true | false | { setting: value } }, e.g. { shadow: true, glow: { glowColor: "#ff0" } }.');
+    for (const [g, v] of Object.entries(effects)) {
+      const keys = FX_GROUPS[g];
+      if (!keys) fail(`There is no effect "${g}". Effects: ${Object.keys(FX_GROUPS).join(', ')}.`);
+      if (!v) { for (const k of keys) { delete item.fx?.[k]; delete item.anim?.[k]; } continue; }
+      item.fx ||= {};
+      for (const k of keys) if (item.fx[k] === undefined && !item.anim?.[k]?.length) item.fx[k] = XPROPS[k].dflt;
+      if (typeof v === 'object') for (const [k, x] of Object.entries(v)) {
+        if (!keys.includes(k)) fail(`The ${g} effect has no "${k}". Its settings: ${keys.join(', ')}.`);
+        item.fx[k] = propValue(k, x);
+      }
+    }
+    if (item.fx && !Object.keys(item.fx).length) delete item.fx;
+    if (item.anim && !Object.keys(item.anim).length) delete item.anim;
+  }
+
+  /** A value for an XPROPS property, checked: a colour, or a number in its range. */
+  function propValue(k, v) {
+    const d = XPROPS[k];
+    if (d.type === 'color') { if (!isColour(v)) fail(`${k} must be a #rrggbb colour.`); return v; }
+    const x = num(v, ...d.lim);
+    if (x === undefined) fail(`${k} is a number, ${d.lim[0]} to ${d.lim[1]}.`);
+    return r2(x);
+  }
+
+  /** Move a layer: "front", "back", "forward" / "backward" (one step), or a position (1 = the very back). */
+  function setOrder(comp, s, key, order) {
+    const keys = layerKeys(comp, s), i = keys.indexOf(key);
+    keys.splice(i, 1);
+    let j;
+    if (order === 'front') j = keys.length; else if (order === 'back') j = 0;
+    else if (order === 'forward') j = Math.min(keys.length, i + 1); else if (order === 'backward') j = Math.max(0, i - 1);
+    else if (Number.isInteger(+order) && +order >= 1) j = Math.min(keys.length, +order - 1);
+    else fail('order is front, back, forward, backward, or a position (1 = the very back).');
+    keys.splice(j, 0, key);
+    s.layers = keys;
+  }
+
+  const HABITS = { blink: true, idle: true, follow: false };
+
+  /** The settings every layer has, and the ones only puppets or only art have. Used by update_layer, and add_art for the extras. */
+  function applyCommon(comp, s, L, a) {
+    const it = L.item, art = L.kind === 'art';
+    const only = (what, keys) => { const bad = keys.filter((k) => a[k] !== undefined); if (bad.length) fail(`${bad.join(', ')}: only for ${what}.`); };
+    if (art) only('puppets (art uses w, hidden and look)', ['spot', 'scale', 'reset_home', 'blink', 'idle', 'follow']);
+    else only('art', ['w', 'flip', 'hidden', 'name', 'look', 'chart']);
+    if (a.reset_home) { for (const k of ['x', 'y', 'spot', 'scale']) delete it[k]; delete it.anim?.pos; delete it.anim?.scale; }
+    if (a.spot !== undefined) { if (a.spot && !SPOTS.includes(a.spot)) fail(`spot must be one of ${SPOTS.join(', ')}`); delete it.x; delete it.y; if (a.spot) it.spot = a.spot; else delete it.spot; }
+    if (a.x !== undefined || a.y !== undefined) {
+      if (!art) delete it.spot;
+      it.x = r2(num(a.x ?? it.x ?? 0.5, ...LIMITS.x)); it.y = r2(num(a.y ?? it.y ?? (art ? 0.5 : 0.6), ...LIMITS.y));
+    }
+    if (a.w !== undefined) { const v = num(a.w, 0.01, 4); if (v === undefined) fail('w is the width as a fraction of the stage.'); it.w = r2(v); }
+    if (a.scale !== undefined) { if (a.scale === null) delete it.scale; else it.scale = r2(num(a.scale, 0.2, 3)); }
+    if (a.scale_y !== undefined) { if (a.scale_y === null) { delete it.scaleY; delete it.anim?.scaleY; } else { const v = num(a.scale_y, -300, 300); if (v === undefined) fail('scale_y is a percentage, -300 to 300.'); it.scaleY = r2(v); } }
+    if (a.rot !== undefined) { const v = num(a.rot ?? 0, ...LIMITS.rot); if (v === undefined) fail('rot is degrees.'); if (v || art) it.rot = r2(v); else delete it.rot; }
+    if (a.opacity !== undefined) { const o = num(a.opacity ?? 100, 0, 100); if (o === undefined) fail('opacity is a percentage, 0-100.'); if (o < 100) it.opacity = r2(o); else delete it.opacity; }
+    if (a.flip !== undefined) it.flip = !!a.flip;
+    if (a.in !== undefined) { if (a.in === null || +a.in <= 0) delete it.in; else it.in = r2(num(a.in, 0, 3600)); }
+    if (a.out !== undefined) { if (a.out === null) delete it.out; else it.out = r2(num(a.out, 0, 3600)); }
+    if (it.in != null && it.out != null && it.out <= it.in) fail('out must be after in.');
+    setTrans(it, a.enter, a.exit);
+    if (a.blend !== undefined) { if (!a.blend || a.blend === 'normal') delete it.blend; else { if (!BLENDS.includes(a.blend)) fail(`blend is normal or one of ${BLENDS.join(', ')}.`); it.blend = a.blend; } }
+    setEffects(it, a.effects);
+    if (a.hidden !== undefined) { if (a.hidden) it.hidden = true; else delete it.hidden; }
+    if (a.visible !== undefined) { if (a.visible) delete it.off; else it.off = true; }
+    if (a.name !== undefined) { if (a.name) it.name = String(a.name).slice(0, 40); else delete it.name; }
+    for (const k of Object.keys(HABITS)) if (a[k] !== undefined) { if (!!a[k] === HABITS[k]) delete it[k]; else it[k] = !!a[k]; }
+    if (a.order !== undefined) setOrder(comp, s, L.key, a.order);
+    if (a.locked !== undefined) { if (a.locked) it.locked = true; else delete it.locked; }
+  }
+
+  /** Change a layer after it is placed: everything the editor's layer panel can change. */
+  async function updateLayer(comp, sceneRef, { layer, look, chart, ...a }) {
+    const s = sceneOf(comp, sceneRef), L = layerOf(comp, s, layer), it = L.item;
+    const asked = Object.keys(a).filter((k) => a[k] !== undefined).concat(look ? ['look'] : [], chart ? ['chart'] : []);
+    if (!asked.length) fail('Nothing to change: give a setting (get_show shows the layer as it is).');
+    if (it.locked && !(a.locked === false)) fail(`${L.label} is locked in "${s.name}". Pass locked: false (with your changes) to unlock it.`);
+    if (look) { if (L.kind !== 'art') fail('look is for art.'); await applyLook(it, look); }
+    if (chart) {
+      if (it.type !== 'chart') fail('chart is for a chart.');
+      const was = { type: it.chart, d3: it.d3, depth: it.depth, title: it.title, labels: it.labels, series: it.series, colors: it.colors, values: it.values, legend: it.legend, build: it.build, bg: it.bg ?? null, bgAlpha: it.bgAlpha, ink: it.ink, border: it.border, borderW: it.borderW, round: it.round, aspect: it.aspect };
+      const next = makeChart({ ...was, ...chart });
+      for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect']) { if (next[k] === undefined) delete it[k]; else it[k] = next[k]; }
+    }
+    applyCommon(comp, s, L, a);
+    return { scene: s.name, layer: L.label, ...(L.kind === 'art' ? { art: it.id } : {}), now: layerSummary(comp, s, L) };
+  }
+
+  /** The static field a property has when it has no keys (app.js setStatic). */
+  function setStatic(L, prop, k) {
+    const it = L.item, d = XPROPS[prop];
+    if (d) { if (d.fx) (it.fx ||= {})[prop] = k.v; else it[d.field] = k.v; return; }
+    if (prop === 'pos') { it.x = k.x; it.y = k.y; if (L.kind === 'puppet') delete it.spot; return; }
+    if (prop === 'scale') { if (L.kind === 'art') it.w = k.v; else it.scale = k.v; return; }
+    if (prop === 'scaleY') { it.scaleY = k.v; return; }
+    if (prop === 'rot') { if (k.v || L.kind === 'art') it.rot = k.v; else delete it.rot; return; }
+    if (k.v >= 100) delete it.opacity; else it.opacity = k.v;
+  }
+
+  /** Keyframes for one property of a layer: keys [{ t, value (or x, y for pos), ease }]; mode replace (default), merge, or clear. */
+  function setKeyframes(comp, sceneRef, { layer, prop, keys = [], mode = 'replace' }) {
+    const s = sceneOf(comp, sceneRef), L = layerOf(comp, s, layer), it = L.item;
+    if (it.locked) fail(`${L.label} is locked in "${s.name}"; unlock it first (update_layer locked: false).`);
+    const d = XPROPS[prop];
+    const basic = ['pos', 'scale', 'scaleY', 'rot', 'opacity'];
+    if (!basic.includes(prop) && !d) fail(`There is no property "${prop}". Every layer: ${basic.join(', ')} and effect settings (get_catalog looks.effects); art also has its type's look props (get_catalog looks.keyframes).`);
+    if (d?.on && (L.kind !== 'art' || !onType(d, L.item.type || 'file') || (d.d3 && !it.d3))) fail(`"${prop}" is not a property of this ${L.kind === 'art' ? it.type || 'picture' : 'puppet'}.`);
+    if (d?.type === 'pts') fail('Path points are keyframed in the editor (double-click the line).');
+    if (!['replace', 'merge', 'clear'].includes(mode)) fail('mode is replace, merge or clear.');
+    const cur = it.anim?.[prop] || [];
+    if (mode === 'clear') {
+      if (cur.length) setStatic(L, prop, cur[0]);
+      delete it.anim?.[prop];
+      if (it.anim && !Object.keys(it.anim).length) delete it.anim;
+      return { scene: s.name, layer: L.label, prop, keys: [], static: cur[0] ? (prop === 'pos' ? { x: cur[0].x, y: cur[0].y } : cur[0].v) : 'unchanged' };
+    }
+    if (!Array.isArray(keys) || !keys.length) fail('Give keys: [{ t, value, ease }] (for pos: { t, x, y, ease }).');
+    const lim = prop === 'scale' ? (L.kind === 'art' ? [0.02, 3] : [0.2, 3]) : prop === 'scaleY' ? [-300, 300] : LIMITS[prop];
+    const made = keys.map((k, i) => {
+      const t = +k.t;
+      if (!Number.isFinite(t) || t < 0 || t > 36000) fail(`key ${i + 1}: t is seconds from the scene's start.`);
+      const ease = k.ease ?? 'inout';
+      if (!EASES.includes(ease)) fail(`key ${i + 1}: ease is one of ${EASES.join(', ')}.`);
+      const T = Math.round(t * 1000) / 1000;
+      if (prop === 'pos') {
+        const x = k.x ?? k.value?.x, y = k.y ?? k.value?.y;
+        if (!Number.isFinite(+x) || !Number.isFinite(+y)) fail(`key ${i + 1}: pos needs x and y (fractions of the stage).`);
+        return { t: T, x: +num(x, ...LIMITS.x).toFixed(4), y: +num(y, ...LIMITS.y).toFixed(4), ease };
+      }
+      const v = k.value ?? k.v;
+      if (d) return { t: T, v: propValue(prop, v), ease };
+      const x = num(v, ...lim);
+      if (x === undefined) fail(`key ${i + 1}: ${prop} is a number, ${lim[0]} to ${lim[1]}.`);
+      return { t: T, v: +x.toFixed(4), ease };
+    });
+    const byT = new Map();
+    for (const k of mode === 'merge' ? cur : []) byT.set(k.t, k);
+    for (const k of made) { for (const t of byT.keys()) if (Math.abs(t - k.t) < 0.04) byT.delete(t); byT.set(k.t, k); }
+    (it.anim ||= {})[prop] = [...byT.values()].sort((x, y) => x.t - y.t);
+    if (d?.fx && it.fx?.[prop] === undefined) (it.fx ||= {})[prop] = it.anim[prop][0].v; // (the effect is on)
+    if (prop === 'scaleY' && it.scaleY === undefined) it.scaleY = it.anim.scaleY[0].v;
+    return { scene: s.name, layer: L.label, prop, keys: it.anim[prop] };
+  }
+
+  /** A piece of art put in other scenes too (the editor's "Copy to all scenes"): the same id, so it stays put (or glides) from scene to scene. */
+  function copyArt(comp, sceneRef, { art, to }) {
+    const s = sceneOf(comp, sceneRef), L = layerOf(comp, s, art);
+    if (L.kind !== 'art') fail('copy_art copies art; a puppet goes in a scene with place_puppet.');
+    const targets = to === 'all' || to == null ? comp.scenes.filter((x) => x !== s) : (Array.isArray(to) ? to : [to]).map((r) => sceneOf(comp, r));
+    const done = [], skipped = [];
+    const src = layerKeys(comp, s), at = src.indexOf(L.key);
+    for (const t of targets) {
+      if (t === s) continue;
+      if ((t.art || []).some((a) => a.id === L.item.id)) { skipped.push(t.name); continue; }
+      const { in: _i, out: _o, locked: _l, ...copy } = structuredClone(L.item);
+      t.art = [...(t.art || []), copy];
+      // the same place in its layers: just in front of whatever is behind it here, if that is there too
+      const keys = layerKeys(comp, t).filter((k) => k !== L.key);
+      const behind = src.slice(0, at).reverse().find((k) => keys.includes(k));
+      keys.splice(behind ? keys.indexOf(behind) + 1 : at === 0 ? 0 : keys.length, 0, L.key);
+      t.layers = keys;
+      done.push(t.name);
+    }
+    return { art: L.item.id, copiedTo: done, ...(skipped.length ? { alreadyThere: skipped } : {}) };
+  }
+
+  // ---- more scene settings ---------------------------------------------------------------------------------------------------
+
+  /** A copy of a scene, right after it (the editor's Duplicate): the same art ids, so pieces in both glide from one to the next. */
+  function duplicateScene(comp, sceneRef, { name } = {}) {
+    const s = sceneOf(comp, sceneRef);
+    const copy = { ...structuredClone(s), id: uid(), name: String(name || `${s.name} (copy)`).slice(0, 80) };
+    for (const l of copy.lanes || []) delete l.locked;
+    for (const a of copy.art || []) delete a.locked;
+    comp.scenes.splice(comp.scenes.indexOf(s) + 1, 0, copy);
+    return { scene: comp.scenes.indexOf(copy) + 1, id: copy.id, name: copy.name };
+  }
+
+  /** looks: { film | tv | rays: true | false | { setting: value } }; null clears them all. */
+  function setLooks(s, looks) {
+    if (looks === undefined) return;
+    if (looks === null) { delete s.stageFx; return; }
+    if (typeof looks !== 'object' || Array.isArray(looks)) fail('looks is { film | tv | rays: true | false | { setting: value } }.');
+    for (const [g, v] of Object.entries(looks)) {
+      const keys = LOOK_GROUPS[g];
+      if (!keys) fail(`There is no stage look "${g}". Looks: ${Object.keys(LOOK_GROUPS).join(', ')}.`);
+      if (!v) { for (const k of keys) delete s.stageFx?.[k]; continue; }
+      s.stageFx ||= {};
+      for (const k of keys) if (s.stageFx[k] === undefined) s.stageFx[k] = SPROPS[k].dflt;
+      if (typeof v === 'object') for (const [k, x] of Object.entries(v)) {
+        if (!keys.includes(k)) fail(`The ${g} look has no "${k}". Its settings: ${keys.join(', ')}.`);
+        if (SPROPS[k].type === 'color') { if (!isColour(x)) fail(`${k} must be a #rrggbb colour.`); s.stageFx[k] = x; }
+        else { const n = num(x, ...SPROPS[k].lim); if (n === undefined) fail(`${k} is a number, ${SPROPS[k].lim.join(' to ')}.`); s.stageFx[k] = r2(n); }
+      }
+    }
+    if (s.stageFx && !Object.keys(s.stageFx).length) delete s.stageFx;
+  }
+
+  /** Click stops: the scene waits at each until the presenter clicks (or presses key). [{ t, key? }], replacing them all; [] for none. */
+  function setStops(s, stops) {
+    if (stops === undefined) return;
+    if (stops === null) { delete s.stops; return; }
+    if (!Array.isArray(stops)) fail('click_stops is [{ t, key? }].');
+    const list = stops.map((x, i) => {
+      const t = typeof x === 'number' ? x : +x?.t;
+      if (!Number.isFinite(t) || t < 0) fail(`click stop ${i + 1}: t is seconds from the scene's start.`);
+      const key = typeof x === 'object' && x.key ? String(x.key) : '';
+      if (key && key.length !== 1) fail(`click stop ${i + 1}: key is one character (or leave it out: a click, →, Space, Enter or PageDown).`);
+      return { id: uid(), t: Math.round(t * 10) / 10, ...(key ? { key: key.toLowerCase() } : {}) };
+    }).sort((a, b) => a.t - b.t).filter((x, i, all) => !i || x.t > all[i - 1].t);
+    if (list.length) s.stops = list; else delete s.stops;
+  }
+
+  // ---- the cast, after it is made -----------------------------------------------------------------------------------------------
+
+  /** Change a cast member: name (its [after] / [as] in every clip follow), the puppet it is drawn as, colour, voice, home. */
+  function updateCast(comp, { member, name, puppet, hue, voice, model, spot, scale, starts_hidden }, puppets) {
+    const c = castOf(comp, member), warnings = [];
+    if (name !== undefined) {
+      const nm = slugName(name);
+      if (!nm) fail(`"${name}" is not a name a puppet can have (letters, digits, _ . -).`);
+      if (nm !== String(name).trim()) warnings.push(`Named ${nm}: cast names have no spaces or other signs.`);
+      if (comp.cast.some((x) => x !== c && x.name.toLowerCase() === nm.toLowerCase())) fail(`The cast already has a ${nm}.`);
+      const old = c.name;
+      c.name = nm;
+      const re = new RegExp(`\\[(after|as)([ :]+)${old.replace(/[.]/g, '\\.')}(\\s*)\\]`, 'gi');
+      let n = 0;
+      for (const s of comp.scenes) for (const l of s.lanes) for (const k of l.clips || []) k.text = k.text.replace(re, (...m) => { n++; return `[${m[1]}${m[2]}${nm}${m[3]}]`; });
+      if (n) warnings.push(`${n} [after ${old}] / [as ${old}] now name ${nm}.`);
+    }
+    if (puppet !== undefined) {
+      const kind = puppets.find((p) => p.id === puppet || p.name.toLowerCase() === String(puppet).toLowerCase());
+      if (!kind) fail(`There is no puppet "${puppet}". Installed: ${puppets.map((p) => p.id).join(', ')}`);
+      c.kind = kind.id;
+    }
+    if (hue !== undefined) { const h = num(hue, -3600, 3600); if (h === undefined) fail('hue is degrees.'); c.hue = Math.round(((h % 360) + 360) % 360); }
+    c.voice ||= { engine: 'elevenlabs', elevenVoice: '', model: '', rate: 1 };
+    if (voice !== undefined) c.voice.elevenVoice = voice ? String(voice) : '';
+    if (model !== undefined) { const M = ['', 'eleven_turbo_v2_5', 'eleven_flash_v2_5', 'eleven_multilingual_v2']; if (!M.includes(model || '')) fail(`model is one of ${M.map((m) => m || '"" (the default)').join(', ')}.`); c.voice.model = model || ''; }
+    c.home ||= { spot: 'center', scale: 1, hidden: false };
+    if (spot !== undefined) { if (!SPOTS.includes(spot)) fail(`spot must be one of ${SPOTS.join(', ')}`); c.home.spot = spot; }
+    if (scale !== undefined) { const v = num(scale, 0.2, 3); if (v === undefined) fail('scale is 0.2-3.'); c.home.scale = r2(v); }
+    if (starts_hidden !== undefined) c.home.hidden = !!starts_hidden;
+    return { member: { id: c.id, name: c.name, puppet: c.kind || 'edgar', hue: c.hue || 0, voice: c.voice.elevenVoice || null, model: c.voice.model || '', home: c.home }, warnings };
+  }
+
+  /** Take a cast member out of the show, with its layers (and their clips) in every scene. */
+  function removeCast(comp, member) {
+    const c = castOf(comp, member);
+    if (comp.cast.length < 2) fail('A show needs at least one cast member.');
+    if (comp.scenes.some((s) => s.lanes.some((l) => l.who === c.id && l.locked))) fail(`${c.name} is locked in a scene; unlock the layer first (update_layer locked: false).`);
+    let clips = 0, scenes = 0;
+    for (const s of comp.scenes) {
+      const l = s.lanes.find((x) => x.who === c.id);
+      if (l) { clips += (l.clips || []).length; scenes++; }
+      s.lanes = s.lanes.filter((x) => x.who !== c.id);
+      if (s.layers) s.layers = s.layers.filter((k) => k !== 'p:' + c.id);
+    }
+    comp.cast = comp.cast.filter((x) => x !== c);
+    const re = new RegExp(`\\[(after|as)[ :]+${c.name.replace(/[.]/g, '\\.')}\\s*\\]`, 'i');
+    const dangling = comp.scenes.flatMap((s, i) => s.lanes.flatMap((l) => (l.clips || []).filter((k) => re.test(k.text)).map((k) => `scene ${i + 1}, clip ${k.id}`)));
+    return { removed: c.name, scenes, clipsRemoved: clips, warnings: dangling.length ? [`These clips still say [after ${c.name}] or [as ${c.name}]; fix them with edit_clips: ${dangling.join('; ')}`] : [] };
   }
 
   // ---- audio tracks: music or sound under a run of scenes ------------------------------------------------------------------
@@ -348,6 +764,122 @@ export function createShows(api) {
     return { track: t.id, name: t.name, file: t.file, scenes: `${a.name} to ${b.name}`, volume: Math.round(t.volume * 100), loop: t.loop, duck: t.duck };
   }
 
+  /** Change a track: name, file, from / to, volume, loop, fades, ducking. */
+  async function updateTrack(comp, { track, name, file, from, to, start, end, volume, loop, fadeIn, fadeOut, duck }) {
+    const t = (comp.tracks || []).find((x) => x.id === track || x.name === track || x.file === track);
+    if (!t) fail(`The show has no track "${track}". Tracks: ${(comp.tracks || []).map((x) => x.name).join(', ') || 'none'}.`);
+    if (file !== undefined) {
+      const { data: lib } = await api('/api/audio');
+      const f = lib.find((a) => a.file === file) || lib.find((a) => a.name.toLowerCase() === String(file).toLowerCase());
+      if (!f) fail(`There is no sound "${file}". In the library: ${lib.map((a) => a.file).join(', ') || 'nothing'}.`);
+      t.file = f.file;
+    }
+    if (name !== undefined) t.name = String(name || t.file).slice(0, 40);
+    // start / end: seconds into its first / last scene; a scene change drops the one that belonged to the old scene
+    if (from !== undefined) { const id = sceneOf(comp, from).id; if (id !== t.from) delete t.start; t.from = id; }
+    if (to !== undefined) { const id = sceneOf(comp, to).id; if (id !== t.to) delete t.end; t.to = id; }
+    for (const [k, v] of [['start', start], ['end', end]]) {
+      if (v === undefined) continue;
+      if (v === null || +v === 0) { delete t[k]; continue; }
+      const x = num(v, 0, 3600);
+      if (x === undefined) fail(`${k} is seconds into the track's ${k === 'start' ? 'first' : 'last'} scene.`);
+      t[k] = r2(x);
+    }
+    const ia = comp.scenes.findIndex((x) => x.id === t.from), ib = comp.scenes.findIndex((x) => x.id === t.to);
+    if (ia >= 0 && ib >= 0 && ib < ia) fail('to is before from.');
+    if (t.from === t.to && t.start > 0 && t.end > 0 && t.end <= t.start) fail('end must be after start (they are in the same scene).');
+    if (volume !== undefined) t.volume = r2(num(volume, 0, 100) ?? 60) / 100;
+    if (loop !== undefined) t.loop = !!loop;
+    if (fadeIn !== undefined) t.fadeIn = r2(num(fadeIn, 0, 30) ?? 1);
+    if (fadeOut !== undefined) t.fadeOut = r2(num(fadeOut, 0, 30) ?? 2);
+    if (duck !== undefined) t.duck = !!duck;
+    return { track: t.id, name: t.name, file: t.file, scenes: `${comp.scenes[ia]?.name} to ${comp.scenes[ib]?.name}`, ...(+t.start > 0 ? { start: +t.start } : {}), ...(+t.end > 0 ? { end: +t.end } : {}), volume: Math.round(t.volume * 100), loop: t.loop, fadeIn: t.fadeIn, fadeOut: t.fadeOut, duck: t.duck };
+  }
+
+  // ---- whole shows: rename / move, duplicate, delete, folders -----------------------------------------------------------------
+
+  const showPath = (p) => { const rel = String(p || '').trim().replace(/\.json$/i, '').replace(/^\/+|\/+$/g, ''); if (!rel) fail('Give a path, like "My show" or "Folder/My show".'); return rel; };
+
+  /** Rename or move a show: the same show (its id) saved at a new path; the server moves its file. */
+  async function moveShow(ref, to) {
+    const rel = showPath(to);
+    const { path, comp, modified } = await findShow(ref);
+    const { shows } = await listShows();
+    if (shows.some((x) => x.path.toLowerCase() === rel.toLowerCase() && x.comp.id !== comp.id)) fail(`There is already a show at "${rel}".`);
+    comp.name = rel.split('/').pop();
+    const saved = await save(rel, comp, modified);
+    if (saved.stale) fail('The show changed while it was being moved (is someone editing it?). Try again.');
+    return { from: path, path: saved.path, name: comp.name };
+  }
+
+  /** A free path like rel: "Name (copy)", "Name (copy 2)", … */
+  function freePath(shows, rel) {
+    const taken = new Set(shows.map((x) => x.path.toLowerCase()));
+    if (!taken.has(rel.toLowerCase())) return rel;
+    for (let i = 2; ; i++) { const p = `${rel} ${i}`; if (!taken.has(p.toLowerCase())) return p; }
+  }
+
+  /** A copy of a show, with a new id (the editor's Duplicate / Save As). */
+  async function duplicateShow(ref, to) {
+    const { path, comp } = await findShow(ref);
+    const { shows } = await listShows();
+    let rel;
+    if (to) { rel = showPath(to); if (shows.some((x) => x.path.toLowerCase() === rel.toLowerCase())) fail(`There is already a show at "${rel}".`); }
+    else rel = freePath(shows, `${path} (copy)`);
+    const copy = { ...structuredClone(comp), id: uid(), name: rel.split('/').pop(), created: Date.now() };
+    const saved = await save(rel, copy, 0);
+    return { from: path, path: saved.path, id: copy.id };
+  }
+
+  /** Delete a show: its file goes to the server's trash (data/shows/.trash). */
+  async function deleteShow(ref) {
+    const { path } = await findShow(ref);
+    const { shows } = await listShows();
+    if (shows.length < 2) fail('That is the only show; the theatre keeps at least one.');
+    const { data } = await api(`/api/shows?${new URLSearchParams({ path })}`, { method: 'DELETE' });
+    return { deleted: data.deleted, note: 'It is in data/shows/.trash on the server, if it is wanted back.' };
+  }
+
+  async function createFolder(p) {
+    const { data } = await api('/api/shows/folder', { method: 'POST', body: { path: showPath(p) } });
+    return { folder: data.path };
+  }
+
+  // ---- library deletes that touch shows ----------------------------------------------------------------------------------------
+
+  /** Shows that use a library file or a puppet: [{ path, scenes / cast }]. */
+  async function usesOf({ art, sound, puppet }) {
+    const { shows } = await listShows();
+    return shows.map((x) => ({
+      path: x.path, comp: x.comp,
+      art: art ? x.comp.scenes.filter((s) => (s.art || []).some((a) => a.file === art)) : [],
+      tracks: sound ? (x.comp.tracks || []).filter((t) => t.file === sound) : [],
+      cast: puppet ? x.comp.cast.filter((c) => (c.kind || 'edgar') === puppet) : [],
+    })).filter((u) => u.art.length || u.tracks.length || u.cast.length);
+  }
+
+  /** Delete art from the library, taking it out of every scene of every show first (as the editor does). Refused if any of it is locked. */
+  async function deleteArtFile(file) {
+    const uses = await usesOf({ art: file });
+    const locked = uses.flatMap((u) => u.art.filter((s) => s.art.some((a) => a.file === file && a.locked)).map((s) => `${u.path}: ${s.name}`));
+    if (locked.length) fail(`${file} is locked in ${locked.join('; ')}. Unlock it there first.`);
+    const changed = [];
+    for (const u of uses) {
+      await changeShow(u.path, (comp) => {
+        for (const s of comp.scenes) {
+          const gone = (s.art || []).filter((a) => a.file === file).map((a) => 'a:' + a.id);
+          if (!gone.length) continue;
+          s.art = s.art.filter((a) => a.file !== file);
+          if (s.layers) s.layers = s.layers.filter((k) => !gone.includes(k));
+        }
+        return {};
+      });
+      changed.push(u.path);
+    }
+    await api(`/api/art/${encodeURIComponent(file)}`, { method: 'DELETE' });
+    return { deleted: file, takenOutOf: changed };
+  }
+
   function removeTrack(comp, ref) {
     const t = (comp.tracks || []).find((x) => x.id === ref || x.name === ref || x.file === ref);
     if (!t) fail(`The show has no track "${ref}". Tracks: ${(comp.tracks || []).map((x) => x.name).join(', ') || 'none'}.`);
@@ -357,6 +889,36 @@ export function createShows(api) {
 
   // ---- reading and checking ------------------------------------------------------------------------------------------------
 
+  /** One layer, as a model needs it to change it: every field that is set (the clips too, for a puppet). */
+  function layerSummary(comp, s, L) {
+    const it = L.item, opt = (k, v = it[k]) => (v !== undefined && v !== null && v !== '' ? { [k]: v } : {});
+    const common = {
+      ...(it.in ? { in: it.in } : {}), ...opt('out'), ...opt('rot', it.rot || undefined), ...opt('opacity'), ...opt('scaleY'),
+      ...(it.trans?.in ? { enter: it.trans.in } : {}), ...(it.trans?.out ? { exit: it.trans.out } : {}),
+      ...opt('blend'), ...(it.fx ? { effects: it.fx } : {}), ...(it.off ? { visible: false } : {}), ...(it.locked ? { locked: true } : {}),
+      ...(it.anim ? { keyframes: it.anim } : {}),
+    };
+    if (L.kind === 'puppet') {
+      return {
+        puppet: L.cast.name, layer: L.key,
+        ...(it.spot ? { spot: it.spot } : it.x != null ? { x: it.x, y: it.y } : {}), ...opt('scale'), ...common,
+        ...Object.fromEntries(Object.keys(HABITS).filter((k) => it[k] !== undefined).map((k) => [k, it[k]])),
+        clips: (it.clips || []).map((c) => ({ id: c.id, t: c.t, kind: c.kind, text: c.text, ...(c.len > 0 ? { len: r2(c.len) } : {}), ...(c.voice ? { voice: c.voice } : {}) })),
+      };
+    }
+    const look = {};
+    if (it.type === 'text') for (const k of ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'bg', 'box', 'spacing', 'reveal']) Object.assign(look, opt(k));
+    if (it.type === 'shape') for (const k of ['shape', 'aspect', 'fill', 'stroke', 'strokeW']) Object.assign(look, opt(k));
+    if (it.type === 'path') { for (const k of ['closed', 'stroke', 'fill', 'strokeW', 'dash', 'cap', 'join', 'arrowS', 'arrowE', 'trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); look.points = (it.pts || []).length; }
+    if (it.type === 'vector') { look.shapes = (it.items || []).length; for (const k of ['trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); }
+    if (it.type === 'chart') for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'grow', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect']) Object.assign(look, opt(k));
+    return {
+      id: it.id, layer: L.key, ...(it.type ? { type: it.type } : { file: it.file }), ...opt('name'),
+      x: it.x, y: it.y, w: it.w, ...(it.flip ? { flip: true } : {}), ...(it.hidden ? { hidden: true } : {}), ...common,
+      ...(Object.keys(look).length ? { look } : {}),
+    };
+  }
+
   /** What happens in a scene, compact: for a model to read. */
   function sceneSummary(comp, s, i) {
     const cast = new Map(comp.cast.map((c) => [c.id, c]));
@@ -365,23 +927,11 @@ export function createShows(api) {
       duration: s.duration ?? 'auto',
       trigger: s.trigger?.type === 'delay' ? `delay ${s.trigger.delay}s` : s.trigger?.type || 'click',
       ...(s.transition ? { transition: s.transition } : {}),
-      ...(s.stops?.length ? { clickStops: s.stops.map((x) => x.t) } : {}),
-      layersBackToFront: s.layers || [],
-      puppets: (s.lanes || []).map((l) => ({
-        puppet: cast.get(l.who)?.name || `(missing ${l.who})`, layer: 'p:' + l.who,
-        ...(l.in ? { in: l.in } : {}), ...(l.out != null ? { out: l.out } : {}),
-        ...(l.spot ? { spot: l.spot } : l.x != null ? { x: l.x, y: l.y } : {}), ...(l.scale ? { scale: l.scale } : {}),
-        ...(l.trans?.in ? { enter: l.trans.in } : {}), ...(l.trans?.out ? { exit: l.trans.out } : {}),
-        ...(l.locked ? { locked: true } : {}), ...(l.anim ? { keyframed: Object.keys(l.anim) } : {}),
-        clips: (l.clips || []).map((c) => ({ id: c.id, t: c.t, kind: c.kind, text: c.text, ...(c.len > 0 ? { len: r2(c.len) } : {}), ...(c.voice ? { voice: c.voice } : {}) })),
-      })),
-      art: (s.art || []).map((a) => ({
-        id: a.id, layer: 'a:' + a.id, ...(a.type ? { type: a.type } : { file: a.file }), ...(a.name ? { name: a.name } : {}),
-        ...(a.type === 'text' ? { text: a.text } : {}),
-        ...(a.type === 'chart' ? { chart: { type: a.chart, ...(a.d3 ? { d3: true } : {}), title: a.title, labels: a.labels, series: a.series, ...(a.build != null ? { build: a.build } : {}) } } : {}), x: a.x, y: a.y, w: a.w, ...(a.opacity != null ? { opacity: a.opacity } : {}), ...(a.in ? { in: a.in } : {}), ...(a.out != null ? { out: a.out } : {}),
-        ...(a.trans?.in ? { enter: a.trans.in } : {}), ...(a.trans?.out ? { exit: a.trans.out } : {}),
-        ...(a.locked ? { locked: true } : {}),
-      })),
+      ...(s.stops?.length ? { clickStops: s.stops.map((x) => (x.key ? { t: x.t, key: x.key } : x.t)) } : {}),
+      ...(s.stageFx ? { looks: s.stageFx } : {}),
+      layersBackToFront: layerKeys(comp, s),
+      puppets: (s.lanes || []).map((l) => (cast.has(l.who) ? layerSummary(comp, s, { kind: 'puppet', item: l, cast: cast.get(l.who), key: 'p:' + l.who }) : { puppet: `(missing ${l.who})`, clips: l.clips || [] })),
+      art: (s.art || []).map((a) => layerSummary(comp, s, { kind: 'art', item: a, key: 'a:' + a.id })),
     };
   }
 
@@ -390,9 +940,9 @@ export function createShows(api) {
     const scenes = scene ? [sceneOf(comp, scene)] : comp.scenes;
     return {
       path, name: comp.name, id: comp.id, modified: new Date(modified).toISOString(),
-      cast: comp.cast.map((c) => ({ id: c.id, name: c.name, puppet: c.kind || 'edgar', home: c.home, ...(c.voice?.elevenVoice ? { voice: c.voice.elevenVoice } : {}) })),
+      cast: comp.cast.map((c) => ({ id: c.id, name: c.name, puppet: c.kind || 'edgar', hue: c.hue || 0, home: c.home, ...(c.voice?.elevenVoice ? { voice: c.voice.elevenVoice } : {}), ...(c.voice?.model ? { model: c.voice.model } : {}) })),
       scenes: scenes.map((s) => sceneSummary(comp, s, comp.scenes.indexOf(s))),
-      tracks: (comp.tracks || []).map((t) => ({ id: t.id, name: t.name, file: t.file, from: comp.scenes.findIndex((s) => s.id === t.from) + 1, to: comp.scenes.findIndex((s) => s.id === t.to) + 1, volume: Math.round((t.volume ?? 0.6) * 100), loop: t.loop, ...(t.duck === false ? { duck: false } : {}) })),
+      tracks: (comp.tracks || []).map((t) => ({ id: t.id, name: t.name, file: t.file, from: comp.scenes.findIndex((s) => s.id === t.from) + 1, to: comp.scenes.findIndex((s) => s.id === t.to) + 1, ...(+t.start > 0 ? { start: +t.start } : {}), ...(+t.end > 0 ? { end: +t.end } : {}), volume: Math.round((t.volume ?? 0.6) * 100), loop: t.loop, fadeIn: t.fadeIn ?? 1, fadeOut: t.fadeOut ?? 2, ...(t.duck === false ? { duck: false } : {}) })),
     };
   }
 
@@ -442,5 +992,10 @@ export function createShows(api) {
     return { path, ok: !problems.length, problems, warnings };
   }
 
-  return { listShows, findShow, sceneOf, castOf, changeShow, createShow, installedPuppets, addCast, addScene, updateScene, deleteScene, placePuppet, removePuppet, addClips, editClips, addArt, removeArt, addTrack, removeTrack, getShow, validateShow };
+  return {
+    listShows, findShow, sceneOf, castOf, changeShow, createShow, installedPuppets, addCast, updateCast, removeCast,
+    addScene, updateScene, deleteScene, duplicateScene, placePuppet, removePuppet, addClips, editClips,
+    addArt, removeArt, copyArt, updateLayer, setKeyframes, addTrack, updateTrack, removeTrack,
+    moveShow, duplicateShow, deleteShow, createFolder, usesOf, deleteArtFile, getShow, validateShow,
+  };
 }
