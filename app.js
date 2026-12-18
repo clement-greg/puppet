@@ -216,12 +216,18 @@ $('#mime-mode').onchange = (e) => remember('mime', e.target.checked);
 setupShowsMenu1(); // shows-menu.mjs
 setupShowsMenu2(); // shows-menu.mjs
 // ---- hot reload: restyle in place for .css; reload for anything else, or a restarted server ----
+// In production (the server's hello says prompt) nothing changes by itself: a toast offers Reload or Ignore.
 (function hotReload() {
   if (!window.EventSource) return;
-  let boot = null, pending = false;
+  let boot = null, pending = false, prompt = false, offered = null;
   const es = new EventSource('/api/livereload');
-  es.addEventListener('hello', (e) => { const info = JSON.parse(e.data); if (boot && info.boot !== boot) reloadSoon('server restarted'); boot = info.boot; });
-  es.addEventListener('change', (e) => { const { file } = JSON.parse(e.data); if (/\.css$/i.test(file)) swapCss(file); else reloadSoon(file); });
+  es.addEventListener('hello', (e) => {
+    const info = JSON.parse(e.data);
+    prompt = !!info.prompt;
+    if (boot && info.boot !== boot) update('server restarted');
+    boot = info.boot;
+  });
+  es.addEventListener('change', (e) => { const { file } = JSON.parse(e.data); if (/\.css$/i.test(file) && !prompt) swapCss(file); else update(file); });
   function swapCss(file) {
     for (const link of $$('link[rel="stylesheet"]')) {
       const url = new URL(link.href, location.href);
@@ -234,13 +240,27 @@ setupShowsMenu2(); // shows-menu.mjs
       link.after(next);
     }
   }
+  const reloadNow = () => { editorFlush(); store.flush(); location.reload(); };
+  const update = (why) => (prompt ? offerReload(why) : reloadSoon(why));
+  function offerReload(why) { // one toast at a time; Ignore dismisses it until the next update
+    console.log(`[live] ${why} — update available`);
+    if (offered?.isConnected) return;
+    offered = Object.assign(document.createElement('div'), { className: 'reload-toast', role: 'status' });
+    const text = Object.assign(document.createElement('span'), { textContent: 'A new version of PuppetMaster is available.' });
+    const reload = Object.assign(document.createElement('button'), { className: 'primary small', textContent: 'Reload' });
+    const ignore = Object.assign(document.createElement('button'), { className: 'small', textContent: 'Ignore' });
+    reload.onclick = reloadNow;
+    ignore.onclick = () => { offered.remove(); offered = null; };
+    offered.append(text, reload, ignore);
+    document.body.appendChild(offered);
+  }
   function reloadSoon(why) { // not in the middle of a show or an open light box
     if (pending) return;
     pending = true;
     console.log(`[live] ${why} changed — reloading`);
     const tryNow = () => {
       if ($('dialog[open]') || document.body.classList.contains('presenting')) return setTimeout(tryNow, 500);
-      editorFlush(); store.flush(); location.reload();
+      reloadNow();
     };
     tryNow();
   }
