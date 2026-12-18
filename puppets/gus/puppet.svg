@@ -1,0 +1,206 @@
+<!-- Gus: a grumpy old lighthouse keeper in a yellow oilskin and sou'wester. viewBox 600 x 800, floor at y = 782, data-unit = 800 / 483 ≈ 1.66. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" data-rig="cutout" data-unit="1.66" role="img" aria-label="Gus">
+  <defs>
+    <style>
+      .gus-ln { stroke: #2b2d42; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+      .gus-thin { stroke: #2b2d42; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+      .gus-oil { fill: #f6c33b; }
+      .gus-oil-dk { fill: #dda21f; }
+      .gus-skin { fill: #f3c7a2; }
+      .gus-beard { fill: #d4d8de; }
+      .gus-beard-dk { fill: none; stroke: #9aa1ab; stroke-width: 4; stroke-linecap: round; }
+      .gus-navy { fill: #34465e; }
+      .gus-boot { fill: #2f3b3f; }
+      .gus-limb { fill: none; stroke: #2b2d42; stroke-width: 54; stroke-linecap: round; }
+      .gus-sleeve { fill: none; stroke: #f6c33b; stroke-width: 42; stroke-linecap: round; }
+      .gus-trouser-o { fill: none; stroke: #2b2d42; stroke-width: 50; stroke-linecap: round; }
+      .gus-trouser { fill: none; stroke: #34465e; stroke-width: 38; stroke-linecap: round; }
+      .gus-mouth { fill: #5a2228; }
+      .gus-tongue { fill: #e0707e; }
+      .gus-teeth { fill: #fffdf5; }
+      .gus-none { fill: none; }
+    </style>
+  </defs>
+
+  <g id="rig" data-pivot="300 782">
+    <ellipse id="shadow" cx="300" cy="782" rx="140" ry="14" fill="#000" opacity=".15" />
+
+    <!-- legs: navy trousers into black rubber boots -->
+    <g id="leg-l" data-pivot="268 598">
+      <path class="gus-trouser-o" d="M268 598 L266 700" />
+      <path class="gus-trouser" d="M268 598 L266 700" />
+      <rect class="gus-boot gus-ln" x="240" y="676" width="52" height="82" rx="10" />
+      <path class="gus-none" d="M248 690 H284" stroke="#4d5b60" stroke-width="5" stroke-linecap="round" />
+      <g id="foot-l" data-pivot="266 756">
+        <path class="gus-boot gus-ln" d="M292 740 H238 Q212 742 212 764 Q212 782 236 782 H292 Q298 782 298 776 V746 Q298 740 292 740 Z" />
+        <path class="gus-none" d="M216 774 H296" stroke="#1d2427" stroke-width="5" stroke-linecap="round" />
+      </g>
+    </g>
+    <g id="leg-r" data-pivot="332 598">
+      <path class="gus-trouser-o" d="M332 598 L334 700" />
+      <path class="gus-trouser" d="M332 598 L334 700" />
+      <rect class="gus-boot gus-ln" x="308" y="676" width="52" height="82" rx="10" />
+      <path class="gus-none" d="M316 690 H352" stroke="#4d5b60" stroke-width="5" stroke-linecap="round" />
+      <g id="foot-r" data-pivot="334 756">
+        <path class="gus-boot gus-ln" d="M308 740 H362 Q388 742 388 764 Q388 782 364 782 H308 Q302 782 302 776 V746 Q302 740 308 740 Z" />
+        <path class="gus-none" d="M304 774 H384" stroke="#1d2427" stroke-width="5" stroke-linecap="round" />
+      </g>
+    </g>
+
+    <!-- the oilskin raincoat -->
+    <g id="torso">
+      <path class="gus-navy gus-ln" d="M262 346 L300 396 L338 346 Z" />
+      <path class="gus-oil gus-ln" d="M230 350 Q262 344 268 350 L300 396 L332 350 Q338 344 370 350 Q394 358 394 386 L412 612 Q300 628 188 612 L206 386 Q206 358 230 350 Z" />
+      <path class="gus-oil-dk" d="M196 560 L190 610 Q240 618 270 620 Z" opacity=".6" />
+      <path class="gus-oil-dk" d="M404 560 L410 610 Q360 618 330 620 Z" opacity=".6" />
+      <path class="gus-none gus-ln" d="M300 398 V620" />
+      <path class="gus-oil-dk gus-thin" d="M226 524 H276 L274 546 H228 Z" />
+      <path class="gus-oil-dk gus-thin" d="M324 524 H374 L372 546 H326 Z" />
+      <!-- collar -->
+      <path class="gus-oil gus-ln" d="M268 344 L300 396 L282 412 L244 362 Z" />
+      <path class="gus-oil gus-ln" d="M332 344 L300 396 L318 412 L356 362 Z" />
+      <!-- toggles -->
+      <rect x="306" y="432" width="22" height="9" rx="4" fill="#7a4a24" class="gus-thin" />
+      <rect x="306" y="488" width="22" height="9" rx="4" fill="#7a4a24" class="gus-thin" />
+      <rect x="306" y="544" width="22" height="9" rx="4" fill="#7a4a24" class="gus-thin" />
+    </g>
+
+    <!-- arms: yellow sleeves, bare hands -->
+    <g id="arm-l" data-pivot="222 384" data-elbow="200 478" data-wrist="192 564">
+      <path class="gus-limb" d="M222 384 L200 478" />
+      <path class="gus-sleeve" d="M222 384 L200 478" />
+      <g id="forearm-l">
+        <path class="gus-limb" d="M200 478 L193 552" />
+        <path class="gus-sleeve" d="M200 478 L193 552" />
+        <!-- cuff over the wrist -->
+        <path class="gus-none" d="M194 548 L193 556" stroke="#2b2d42" stroke-width="56" stroke-linecap="round" />
+        <path class="gus-none" d="M194 548 L193 556" stroke="#dda21f" stroke-width="44" stroke-linecap="round" />
+        <g id="hand-l">
+          <g id="hand-l-open">
+            <ellipse class="gus-skin gus-ln" cx="206" cy="580" rx="8" ry="13" transform="rotate(-25 206 580)" />
+            <circle class="gus-skin gus-ln" cx="191" cy="586" r="21" />
+          </g>
+          <g id="hand-l-fist" style="display:none">
+            <circle class="gus-skin gus-ln" cx="191" cy="582" r="20" />
+            <path class="gus-none gus-thin" d="M178 590 Q191 596 204 590 M184 578 V590 M198 578 V590" />
+          </g>
+          <g id="hand-l-point" style="display:none">
+            <path class="gus-none" d="M191 590 L189 628" stroke="#2b2d42" stroke-width="20" stroke-linecap="round" />
+            <path class="gus-none" d="M191 590 L189 628" stroke="#f3c7a2" stroke-width="10" stroke-linecap="round" />
+            <circle class="gus-skin gus-ln" cx="191" cy="582" r="18" />
+          </g>
+        </g>
+      </g>
+    </g>
+    <g id="arm-r" data-pivot="378 384" data-elbow="400 478" data-wrist="408 564">
+      <path class="gus-limb" d="M378 384 L400 478" />
+      <path class="gus-sleeve" d="M378 384 L400 478" />
+      <g id="forearm-r">
+        <path class="gus-limb" d="M400 478 L407 552" />
+        <path class="gus-sleeve" d="M400 478 L407 552" />
+        <path class="gus-none" d="M406 548 L407 556" stroke="#2b2d42" stroke-width="56" stroke-linecap="round" />
+        <path class="gus-none" d="M406 548 L407 556" stroke="#dda21f" stroke-width="44" stroke-linecap="round" />
+        <g id="hand-r">
+          <g id="hand-r-open">
+            <ellipse class="gus-skin gus-ln" cx="394" cy="580" rx="8" ry="13" transform="rotate(25 394 580)" />
+            <circle class="gus-skin gus-ln" cx="409" cy="586" r="21" />
+          </g>
+          <g id="hand-r-fist" style="display:none">
+            <circle class="gus-skin gus-ln" cx="409" cy="582" r="20" />
+            <path class="gus-none gus-thin" d="M396 590 Q409 596 422 590 M402 578 V590 M416 578 V590" />
+          </g>
+          <g id="hand-r-point" style="display:none">
+            <path class="gus-none" d="M409 590 L411 628" stroke="#2b2d42" stroke-width="20" stroke-linecap="round" />
+            <path class="gus-none" d="M409 590 L411 628" stroke="#f3c7a2" stroke-width="10" stroke-linecap="round" />
+            <circle class="gus-skin gus-ln" cx="409" cy="582" r="18" />
+          </g>
+        </g>
+      </g>
+    </g>
+
+    <g id="head" data-pivot="300 350">
+      <!-- the sou'wester's back flap, behind the face -->
+      <path class="gus-oil gus-ln" d="M206 150 L184 300 Q196 318 222 304 L378 304 Q404 318 416 300 L394 150 Z" />
+      <!-- face -->
+      <ellipse class="gus-skin gus-ln" cx="300" cy="244" rx="88" ry="96" />
+      <circle cx="250" cy="262" r="14" fill="#e98a7a" opacity=".45" />
+      <circle cx="350" cy="262" r="14" fill="#e98a7a" opacity=".45" />
+      <!-- beard and sideburns -->
+      <path class="gus-beard gus-ln" d="M216 172 Q200 262 216 316 Q236 370 270 372 Q284 384 300 378 Q316 384 330 372 Q364 370 384 316 Q400 262 384 172 L366 172 Q374 246 352 272 Q300 262 248 272 Q226 246 234 172 Z" />
+      <path class="gus-beard-dk" d="M224 280 Q230 300 242 312 M376 280 Q370 300 358 312 M258 340 Q266 352 278 356 M342 340 Q334 352 322 356" />
+
+      <!-- mouth: drawn on the beard, under the moustache -->
+      <g id="mouth">
+        <g id="mouth-rest"><path class="gus-none gus-ln" d="M280 322 Q300 316 320 322" /></g>
+        <g id="mouth-small" display="none"><ellipse class="gus-mouth gus-thin" cx="300" cy="320" rx="12" ry="8" /></g>
+        <g id="mouth-AH" display="none">
+          <path class="gus-mouth gus-thin" d="M272 308 Q300 304 328 308 Q326 350 300 352 Q274 350 272 308 Z" />
+          <ellipse class="gus-tongue" cx="300" cy="340" rx="14" ry="7" />
+        </g>
+        <g id="mouth-OH" display="none">
+          <ellipse class="gus-mouth gus-thin" cx="300" cy="322" rx="16" ry="20" />
+          <ellipse class="gus-tongue" cx="300" cy="334" rx="9" ry="5" />
+        </g>
+        <g id="mouth-OO" display="none"><ellipse class="gus-mouth gus-thin" cx="300" cy="320" rx="9" ry="11" /></g>
+        <g id="mouth-EE" display="none">
+          <rect class="gus-mouth gus-thin" x="272" y="310" width="56" height="18" rx="8" />
+          <rect class="gus-teeth" x="278" y="312" width="44" height="7" rx="3" />
+        </g>
+        <g id="mouth-FV" display="none">
+          <path class="gus-none gus-ln" d="M278 324 Q300 320 322 324" />
+          <rect class="gus-teeth gus-thin" x="289" y="312" width="22" height="9" rx="2" />
+        </g>
+        <g id="mouth-laugh" display="none">
+          <path class="gus-mouth gus-thin" d="M266 308 H334 Q332 352 300 354 Q268 352 266 308 Z" />
+          <rect class="gus-teeth" x="274" y="310" width="52" height="9" rx="3" />
+          <ellipse class="gus-tongue" cx="300" cy="340" rx="15" ry="8" />
+        </g>
+        <g id="mouth-frown" display="none"><path class="gus-none gus-ln" d="M276 332 Q300 312 324 332" /></g>
+        <g id="mouth-pout" display="none"><ellipse cx="300" cy="322" rx="10" ry="9" fill="#c46a72" class="gus-thin" /></g>
+        <g id="mouth-grimace" display="none">
+          <rect class="gus-mouth" x="268" y="308" width="64" height="24" rx="6" />
+          <rect class="gus-teeth" x="272" y="311" width="56" height="18" rx="3" />
+          <path class="gus-none" d="M272 320 H328 M286 311 V329 M300 311 V329 M314 311 V329" stroke="#2b2d42" stroke-width="3" />
+          <rect class="gus-none gus-thin" x="268" y="308" width="64" height="24" rx="6" />
+        </g>
+        <g id="mouth-grin" display="none"><path class="gus-teeth gus-ln" d="M264 312 Q300 328 336 312 Q332 346 300 350 Q268 346 264 312 Z" /><path class="gus-none" d="M268 326 Q300 338 332 326" stroke="#2b2d42" stroke-width="3" /></g>
+      </g>
+
+      <!-- droopy moustache -->
+      <path class="gus-beard gus-ln" d="M300 286 Q272 270 248 282 Q232 300 244 312 Q256 316 270 306 Q286 300 300 296 Q314 300 330 306 Q344 316 356 312 Q368 300 352 282 Q328 270 300 286 Z" />
+      <path class="gus-beard-dk" d="M262 292 Q272 292 282 296 M338 292 Q328 292 318 296" />
+      <!-- big red nose -->
+      <ellipse cx="300" cy="262" rx="24" ry="21" fill="#e7907c" class="gus-ln" />
+      <circle cx="292" cy="254" r="5" fill="#fff" opacity=".6" />
+
+      <!-- eyes: small, heavy-lidded -->
+      <g id="eye-l" data-center="262 230">
+        <ellipse cx="262" cy="230" rx="15" ry="17" fill="#fff" class="gus-thin" />
+        <circle cx="263" cy="234" r="8" fill="#2b2d42" />
+        <circle cx="266" cy="231" r="2.5" fill="#fff" />
+        <path class="gus-skin gus-thin" d="M245 230 Q245 211 262 211 Q279 211 279 230 Q262 223 245 230 Z" />
+      </g>
+      <path id="eye-l-closed" class="gus-none gus-ln" d="M247 232 Q262 240 277 232" style="display:none" />
+      <g id="eye-r" data-center="338 230">
+        <ellipse cx="338" cy="230" rx="15" ry="17" fill="#fff" class="gus-thin" />
+        <circle cx="337" cy="234" r="8" fill="#2b2d42" />
+        <circle cx="340" cy="231" r="2.5" fill="#fff" />
+        <path class="gus-skin gus-thin" d="M321 230 Q321 211 338 211 Q355 211 355 230 Q338 223 321 230 Z" />
+      </g>
+      <path id="eye-r-closed" class="gus-none gus-ln" d="M323 232 Q338 240 353 232" style="display:none" />
+
+      <!-- heavy bushy brows, set in a scowl -->
+      <g id="brow-l" data-center="262 200">
+        <path class="gus-beard gus-thin" d="M228 204 Q232 184 258 186 Q284 188 296 210 Q276 202 252 208 Q238 212 228 204 Z" />
+      </g>
+      <g id="brow-r" data-center="338 200">
+        <path class="gus-beard gus-thin" d="M372 204 Q368 184 342 186 Q316 188 304 210 Q324 202 348 208 Q362 212 372 204 Z" />
+      </g>
+
+      <!-- the sou'wester: crown and brim -->
+      <path class="gus-oil gus-ln" d="M222 148 Q224 64 300 62 Q376 64 378 148 Z" />
+      <path class="gus-none" d="M300 66 V140" stroke="#dda21f" stroke-width="5" />
+      <path class="gus-oil gus-ln" d="M168 158 Q300 118 432 158 Q442 174 420 178 Q300 144 180 178 Q158 174 168 158 Z" />
+    </g>
+  </g>
+</svg>

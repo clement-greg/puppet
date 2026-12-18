@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "gus",
+  "name": "Gus",
+  "rig": "cutout",
+  "about": "grumpy lighthouse keeper",
+  "description": "Old Gus keeps the lighthouse on the point: a yellow oilskin raincoat and sou'wester hat, rubber boots, a big red nose, a bushy grey beard and heavy brows fixed in a permanent scowl. Grumbles about gulls, tourists and the weather, but secretly kind: he'd row out in any storm to bring someone home, and he always keeps the kettle on.",
+  "author": "PuppetMaster",
+  "license": "CC0-1.0",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 0.85,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Gravelly, slow and gruff: an old sea dog who grumbles under his breath, with a warm softness he tries to hide."
+    }
+  }
+}
