@@ -7,8 +7,9 @@ import { STAGE_MOVES } from './composition.mjs';
 import { jumpy, ramp, sampleKeys, transClip, transEnd } from './animation.mjs';
 import { artShown, comp } from './state.mjs';
 import {
-  applyPresence, artEls, fireStageEvent, fxFilter, fxReflect, laneOf, rawIn, running, sceneLayers, setArtVisible, showArt, tl, transFilter, ttsNote,
+  applyPresence, artEls, fireStageEvent, fxFilter, fxReflect, laneOf, rawIn, sceneLayers, setArtVisible, showArt, tl, transFilter, ttsNote,
 } from '../app.js';
+import { running } from './playback.mjs';
 
 // ============================================ the stage and its puppets ============================================
 export const stageEl = $('#stage'), stageFrame = $('#stage-frame'), actorsEl = $('#actors');
