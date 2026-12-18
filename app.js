@@ -2075,26 +2075,17 @@ function lookPropControl(k) {
   const label = mk('span', 'pk-label', d.label, d.help || ''), vals = mk('span', 'pk-vals');
   const inp = Object.assign(document.createElement('input'), isCol ? { type: 'color', className: 'pk-colour', title: d.help || '' } : { type: 'number', step: d.step || 1, min: d.lim[0], max: d.lim[1], title: d.help || '' });
   vals.append(inp, mk('span', 'pk-unit', isCol ? '' : d.unit ?? '%'));
-  const nav = mk('span', 'pk-nav'), prev = mk('button', 'pk-prev', '◀', 'Previous keyframe'), add = mk('button', 'pk-add', '◆', 'Add a keyframe at the playhead (with the value it has now); on a keyframe, takes it out'), next = mk('button', 'pk-next', '▶', 'Next keyframe');
-  nav.append(prev, add, next);
+  const { nav, sync: syncNav } = lookKeyNav(k);
   const sync = () => {
     if (!scene?.stageFx) return;
-    const t = playT(), v = lookValAt(scene, k, t), ks = lookKeys(scene, k);
+    const v = lookValAt(scene, k, playT()), ks = lookKeys(scene, k);
     if (document.activeElement !== inp || isCol) inp.value = isCol ? v : +(+v).toFixed((d.step || 1) < 1 ? 2 : 0);
-    inp.disabled = watch.disabled = add.disabled = running;
+    inp.disabled = watch.disabled = running;
     watch.classList.toggle('on', ks.length > 0);
-    add.classList.toggle('on', ks.some((x) => Math.abs(x.t - t) < KEY_EPS));
-    prev.disabled = !ks.some((x) => x.t < t - 0.005); next.disabled = !ks.some((x) => x.t > t + 0.005);
+    syncNav();
   };
   const clampV = (x) => Math.min(d.lim[1], Math.max(d.lim[0], x));
   watch.onclick = () => toggleLookAnim(k);
-  add.onclick = () => {
-    const ks = lookKeys(scene, k), here = ks.find((x) => Math.abs(x.t - tl.t) < KEY_EPS);
-    if (here) { scene.lookAnim[k] = ks.filter((x) => x !== here); if (!scene.lookAnim[k].length) scene.stageFx[k] = here.v; cleanLookAnim(scene); } else putLookKey(k, tl.t, lookValAt(scene, k, tl.t));
-    lookAnimChanged();
-  };
-  const jump = (dir) => { const t = tl.t, ks = lookKeys(scene, k), to = dir < 0 ? ks.filter((x) => x.t < t - 0.005).pop() : ks.find((x) => x.t > t + 0.005); if (to) setPlayhead(to.t, true); };
-  prev.onclick = () => jump(-1); next.onclick = () => jump(1);
   if (isCol) inp.oninput = () => setLookVal(k, inp.value);
   else {
     inp.onchange = () => { const x = parseFloat(inp.value); if (Number.isFinite(x)) setLookVal(k, clampV(x)); sync(); };
@@ -2111,6 +2102,30 @@ function lookPropControl(k) {
   propViews.add({ el: watch, sync });
   sync();
   return [watch, label, vals, nav];
+}
+/** ◀ ◆ ▶ for stage-look setting k: go to the keyframe before, put a keyframe at the playhead (or take out the one there), go to the keyframe after.
+ *  Returns { nav, sync }: sync keeps it in step with the playhead. */
+function lookKeyNav(k) {
+  const mk = (cls, text, title) => Object.assign(document.createElement('button'), { type: 'button', className: cls, textContent: text, title });
+  const nav = Object.assign(document.createElement('span'), { className: 'pk-nav' }), prev = mk('pk-prev', '◀', 'Previous keyframe'), add = mk('pk-add', '◆', 'Add a keyframe at the playhead (with the value it has now); on a keyframe, takes it out'), next = mk('pk-next', '▶', 'Next keyframe');
+  nav.append(prev, add, next);
+  const sync = () => {
+    if (!scene?.stageFx) return;
+    const t = playT(), ks = lookKeys(scene, k);
+    add.disabled = running;
+    add.classList.toggle('on', ks.some((x) => Math.abs(x.t - t) < KEY_EPS));
+    prev.disabled = running || !ks.some((x) => x.t < t - 0.005); next.disabled = running || !ks.some((x) => x.t > t + 0.005);
+  };
+  add.onclick = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (!scene?.stageFx || running) return;
+    const ks = lookKeys(scene, k), here = ks.find((x) => Math.abs(x.t - tl.t) < KEY_EPS);
+    if (here) { scene.lookAnim[k] = ks.filter((x) => x !== here); if (!scene.lookAnim[k].length) scene.stageFx[k] = here.v; cleanLookAnim(scene); } else putLookKey(k, tl.t, lookValAt(scene, k, tl.t));
+    lookAnimChanged();
+  };
+  const jump = (e, dir) => { e.preventDefault(); e.stopPropagation(); const t = tl.t, ks = lookKeys(scene, k), to = dir < 0 ? ks.filter((x) => x.t < t - 0.005).pop() : ks.find((x) => x.t > t + 0.005); if (to) { setPlayhead(to.t, true); syncProps(); } };
+  prev.onclick = (e) => jump(e, -1); next.onclick = (e) => jump(e, 1);
+  return { nav, sync };
 }
 /** Drag a stage-look keyframe along its row (snaps to 0.05 s); a click without a drag moves the playhead to it. */
 function lookKeyDrag(e, m, k, key) {
@@ -2177,13 +2192,15 @@ function lookSettingCtl(k) {
   const toggle = (e) => { e.preventDefault(); e.stopPropagation(); toggleLookAnim(k); };
   w.addEventListener('click', toggle);
   w.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); });
-  row.classList.add('lk-anim'); row.prepend(w);
+  const { nav, sync: syncNav } = lookKeyNav(k);
+  row.classList.add('lk-anim'); row.prepend(w); row.append(nav);
   const ins = [...row.querySelectorAll('input')];
   const sync = () => {
     if (!scene?.stageFx) return;
     const v = lookValAt(scene, k, playT());
     for (const i of ins) if (document.activeElement !== i) i.value = d.type === 'color' ? v : +(+v).toFixed((d.step || 1) < 1 ? 2 : 0);
     w.classList.toggle('on', lookKeys(scene, k).length > 0);
+    syncNav();
   };
   propViews.add({ el: w, sync });
   sync();
@@ -2265,7 +2282,7 @@ function editLookTime(g) {
   if (!scene || running) return;
   $('dialog.ev-edit')?.remove();
   const label = STAGE_FX_GROUPS.find(([h]) => h === g)?.[1] || g, dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox ev-edit' });
-  dlg.innerHTML = `<h2></h2><p class="hint"></p><h4>When</h4><div class="fxx-ctls lk-when"></div><h4>Settings <small>⏱ animates one with keyframes, on the timeline</small></h4><div class="fxx-ctls lk-set"></div>
+  dlg.innerHTML = `<h2></h2><p class="hint"></p><h4>When</h4><div class="fxx-ctls lk-when"></div><h4>Settings <small>⏱ animates one · ◆ keys it at the playhead</small><small class="lk-at"></small></h4><div class="fxx-ctls lk-set"></div>
     <div class="row lb-buttons"><button type="button" class="lk-all" title="On from the start to the end, with no fades">Whole scene</button><button type="button" class="lk-del danger">Take it off</button><span class="spacer"></span><button type="button" class="primary ev-done">Done</button></div>`;
   $('h2', dlg).textContent = `☁ ${label}`;
   $('.hint', dlg).textContent = STAGE_FX_HELP[g] || '';
@@ -2280,6 +2297,9 @@ function editLookTime(g) {
   };
   drawWhen();
   for (const k of stageFxProps(g)) set.appendChild(lookSettingCtl(k));
+  const at = $('.lk-at', dlg), syncAt = () => { at.textContent = `at ${fmtT(playT())}`; };
+  propViews.add({ el: at, sync: syncAt });
+  syncAt();
   document.body.appendChild(dlg);
   const close = () => { dlg.close(); dlg.remove(); };
   $('.lk-all', dlg).onclick = () => { if (scene.lookTimes) { delete scene.lookTimes[g]; cleanLookTimes(scene); } lookTimesChanged(); drawWhen(); };
@@ -6835,28 +6855,100 @@ async function convertAllBackgrounds() {
   if (n && scene) { editorFlush(); selectScene(comp.scenes.find((x) => x.id === scene.id)); } // (the scenes were replaced by converted copies)
 }
 
-// ---- ElevenLabs audio cache note ----
+// ---- ElevenLabs audio cache: View → Audio cache ----
+// Every line ElevenLabs speaks is kept on the server, so a replay costs no credits. The light box lists the cached lines; delete some
+// (they are made again, and paid for, the next time they play) or all of them.
 const mb = (b) => (!b ? 'empty' : b < 1e6 ? `${Math.max(1, Math.round(b / 1e3))} KB` : `${(b / 1e6).toFixed(1)} MB`);
-let ttsRun = { cached: 0, paid: 0 };
-async function refreshCache() {
-  try {
-    const c = await fetch('/api/tts/cache').then((r) => (r.ok ? r.json() : null));
-    if (c) $('#tts-cache-info').textContent = c.entries ? `Voice cache: ${c.entries} lines, ${mb(c.bytes)}.` : 'Voice cache is empty.';
-  } catch { /* no server */ }
-}
+let ttsRun = { cached: 0, paid: 0, seen: false };
+const ttsLastNote = () => (!ttsRun.seen ? '' : ttsRun.paid ? `Last play: ${ttsRun.paid} characters from ElevenLabs${ttsRun.cached ? `, ${ttsRun.cached} from the cache` : ''}.` : 'Last play: all from the cache, no credits used.');
 function ttsNote(e) {
-  if (e.index === 0) ttsRun = { cached: 0, paid: 0 };
+  if (e.index === 0) ttsRun = { cached: 0, paid: 0, seen: true };
+  ttsRun.seen = true;
   ttsRun[e.cached ? 'cached' : 'paid'] += e.chars;
-  $('#tts-last').textContent = ttsRun.paid ? `Last line: ${ttsRun.paid} characters from ElevenLabs${ttsRun.cached ? `, ${ttsRun.cached} cached` : ''}.` : 'Last line: from the cache, no credits used.';
-  refreshCache();
+  audioCacheBox?.refresh();
 }
-$('#btn-tts-clear').onclick = async (e) => {
-  e.preventDefault();
-  if (!(await ui.confirm('Lines will be made again (and use credits) the next time they play.', { title: 'Delete all cached ElevenLabs audio?', ok: 'Delete', danger: true }))) return;
-  await fetch('/api/tts/cache', { method: 'DELETE' });
-  $('#tts-last').textContent = '';
-  refreshCache();
-};
+let audioCacheBox = null; // the open light box, if any
+const spokenText = (t) => String(t || '').replace(/\[[^\]]*(?:\]|$)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+async function audioCacheDialog() {
+  if (audioCacheBox) return;
+  loadElevenVoices().then(() => audioCacheBox?.draw()); // (for the voices' names)
+  const dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox audio-cache' });
+  dlg.innerHTML = `<h2>Audio cache</h2>
+    <p class="ac-sum lb-msg"></p>
+    <div class="row ac-tools"><input type="search" class="ac-filter" placeholder="Filter by words or voice…" aria-label="Filter cached lines">
+      <label class="ac-only"><input type="checkbox" class="ac-show"> Only lines in this show</label></div>
+    <div class="ac-list" role="table"></div>
+    <div class="row lb-buttons"><button type="button" class="danger" data-a="all">Delete all…</button><span class="grow"></span>
+      <button type="button" class="danger" data-a="sel" disabled>Delete selected</button><button type="button" class="primary" data-a="close">Close</button></div>`;
+  const list = $('.ac-list', dlg), filter = $('.ac-filter', dlg), onlyShow = $('.ac-show', dlg), delSel = $('[data-a="sel"]', dlg);
+  let data = { entries: 0, bytes: 0, lines: [] }, picked = new Set();
+  const inShow = () => {
+    const texts = comp.scenes.flatMap((sc) => (sc.lanes || []).flatMap((l) => [l.text, ...(l.clips || []).filter((c) => c.kind === 'say').map((c) => c.text)])).map(spokenText).filter(Boolean);
+    return (line) => { const t = spokenText(line.text); return !!t && texts.some((x) => x.includes(t)); };
+  };
+  const draw = () => {
+    const used = inShow(), q = filter.value.trim().toLowerCase();
+    const extra = [ttsLastNote(), data.hits || data.misses ? `Since the server started: ${data.hits} lines from the cache (${data.charsSaved} characters not paid for), ${data.misses} made by ElevenLabs.` : ''].filter(Boolean).join('\n');
+    $('.ac-sum', dlg).textContent = (data.entries ? `${data.entries} line${data.entries === 1 ? '' : 's'}, ${mb(data.bytes)}. A cached line replays without using ElevenLabs credits; a deleted one is made again (and paid for) the next time it plays.` : 'The audio cache is empty.') + (extra ? '\n' + extra : '');
+    list.innerHTML = '';
+    let shown = 0;
+    for (const L of data.lines) {
+      const voice = voiceName(L.voiceId) || 'unknown voice', isUsed = used(L);
+      if (onlyShow.checked && !isUsed) continue;
+      if (q && !`${L.text} ${voice}`.toLowerCase().includes(q)) continue;
+      shown++;
+      const row = Object.assign(document.createElement('label'), { className: 'ac-row' });
+      row.setAttribute('role', 'row');
+      const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: picked.has(L.key) });
+      box.onchange = () => { box.checked ? picked.add(L.key) : picked.delete(L.key); sync(); };
+      const when = new Date(L.created);
+      row.append(box,
+        Object.assign(document.createElement('span'), { className: 'ac-text', textContent: L.text || '(no text recorded)', title: L.text }),
+        Object.assign(document.createElement('span'), { className: 'ac-voice', textContent: voice, title: `${voiceName(L.voiceId, true) || L.voiceId}${L.modelId ? ` · ${L.modelId}` : ''}` }),
+        Object.assign(document.createElement('span'), { className: 'ac-when', textContent: isNaN(when) ? '' : when.toLocaleDateString(), title: isNaN(when) ? '' : when.toLocaleString() }),
+        Object.assign(document.createElement('span'), { className: 'ac-size', textContent: mb(L.bytes) }));
+      if (isUsed) row.querySelector('.ac-text').prepend(Object.assign(document.createElement('i'), { className: 'ac-used', textContent: 'in this show' }));
+      list.appendChild(row);
+    }
+    if (!shown) list.appendChild(Object.assign(document.createElement('p'), { className: 'hint ac-none', textContent: data.lines.length ? 'No cached line matches.' : 'Nothing cached yet: lines are kept here the first time they play.' }));
+    sync();
+  };
+  const sync = () => { for (const k of picked) if (!data.lines.some((L) => L.key === k)) picked.delete(k); delSel.disabled = !picked.size; delSel.textContent = picked.size ? `Delete ${picked.size} selected` : 'Delete selected'; };
+  const refresh = async () => {
+    try { const r = await fetch('/api/tts/cache?list'); if (r.ok) data = await r.json(); } catch { /* no server */ }
+    if (audioCacheBox) draw();
+  };
+  filter.oninput = draw;
+  onlyShow.onchange = draw;
+  $('.lb-buttons', dlg).onclick = async (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (a === 'close') dlg.close();
+    if (a === 'sel' && picked.size) {
+      const keys = [...picked];
+      delSel.disabled = true;
+      await Promise.all(keys.map((k) => fetch(`/api/tts/cache/${k}`, { method: 'DELETE' }).catch(() => {})));
+      picked.clear();
+      refresh();
+    }
+    if (a === 'all') {
+      if (!(await ui.confirm('Lines will be made again (and use credits) the next time they play.', { title: 'Delete all cached ElevenLabs audio?', ok: 'Delete', danger: true }))) return;
+      await fetch('/api/tts/cache', { method: 'DELETE' });
+      picked.clear(); ttsRun = { cached: 0, paid: 0, seen: false };
+      refresh();
+    }
+  };
+  dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', () => { dlg.remove(); audioCacheBox = null; });
+  audioCacheBox = { refresh, draw };
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  draw();
+  await refresh();
+  filter.focus();
+}
+$('#btn-view-menu').onclick = (e) => menuAt(e.currentTarget, [
+  { label: 'Audio cache…', icon: 'audio', run: audioCacheDialog },
+]);
 
 // ---- transport and present buttons ----
 $('#btn-play-scene').onclick = () => { editorFlush(); if (scene) run(sceneIndex(), { only: true }); };
@@ -7400,7 +7492,6 @@ selectScene(comp.scenes.find((s) => s.id === settings.scene) || comp.scenes[0] |
 resetHistory(); // (the show open at load: its first change can be undone too)
 
 saveStatus.textContent = showsUnloaded ? 'Your shows didn\'t load from the server: reload the page (nothing here is saved)' : store.online ? 'All changes saved' : 'Server offline: saving in this browser';
-refreshCache();
 if (startAtLoad) showStart();
 loadArt().then(convertAllBackgrounds);
 loadSounds();

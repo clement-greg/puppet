@@ -351,8 +351,25 @@ body.hand-on:not(.presenting) .stage-frame, body.hand-on:not(.presenting) .stage
 .pv-zoom #pv-zoom-in, .pv-zoom #pv-zoom-out { padding: 3px 0; width: 26px; } /* (the − and + square) */
 .pv-zoom select { width: auto; font: inherit; font-size: 12px; padding: 2px 4px; }
 .transport .check { margin: 0 0 0 6px; }
-.tts-cache { color: var(--muted); font-size: 12px; }
-.tts-cache a { color: var(--muted); }
+/* View → Audio cache */
+dialog.lightbox.audio-cache { width: min(860px, 94vw); height: min(640px, 86vh); display: flex; flex-direction: column; }
+dialog.lightbox.audio-cache:not([open]) { display: none; }
+.audio-cache .ac-tools { gap: 14px; align-items: center; margin-bottom: 10px; }
+.audio-cache .ac-tools .ac-filter { flex: 1; margin: 0; }
+.audio-cache label.ac-only { display: flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
+.audio-cache label.ac-only input { width: auto; margin: 0; }
+.audio-cache .ac-list { flex: 1; min-height: 120px; overflow: auto; border: 1px solid var(--line, #eadfd4); border-radius: 10px; margin-bottom: 12px; }
+.audio-cache label.ac-row { display: grid; grid-template-columns: auto 1fr minmax(90px, 160px) 84px 56px; gap: 10px; align-items: center; margin: 0; padding: 7px 10px; border-bottom: 1px solid var(--line, #f1e8df); color: var(--ink); font-size: 13px; cursor: pointer; }
+.audio-cache label.ac-row:last-child { border-bottom: 0; }
+.audio-cache label.ac-row:hover { background: #fbf6f1; }
+.audio-cache label.ac-row input { width: auto; margin: 0; }
+.audio-cache .ac-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audio-cache .ac-voice, .audio-cache .ac-when, .audio-cache .ac-size { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audio-cache .ac-size { text-align: right; }
+.audio-cache .ac-used { font-style: normal; font-size: 11px; color: #b4561a; background: #fdeee2; border-radius: 6px; padding: 1px 6px; margin-right: 6px; }
+.audio-cache .ac-none { padding: 14px; margin: 0; }
+.audio-cache .lb-buttons { gap: 8px; margin-top: 0; }
+.audio-cache .lb-buttons .grow { flex: 1; }
 .scene-editor { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 320px; container-type: size; }
 .scene-num { flex: none; font-size: 12px; font-weight: 700; color: #fff; background: var(--accent); border-radius: 999px; padding: 2px 9px; }
 .scene-title { flex: 1; min-width: 0; font: inherit; font-size: 18px; font-weight: 700; color: var(--ink); padding: 3px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; }
@@ -1104,7 +1121,11 @@ dialog.lightbox.puppet-picker:not([open]) { display: none; }
 .tl-name.tl-look:hover .tl-x { opacity: 1; }
 .sc-stagefx .fx-head .lk-when { margin-left: auto; margin-right: 4px; font-size: 11px; color: var(--muted); }
 dialog.ev-edit h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-label.fxx-ctl.lk-anim { grid-template-columns: 20px 86px 1fr 58px 18px; }
+label.fxx-ctl.lk-anim { grid-template-columns: 20px 86px 1fr 58px 18px 54px; }
+label.fxx-ctl.lk-anim .pk-nav { grid-column: 6; margin: 0; }
+#sc-stagefx label.fxx-ctl.lk-anim { grid-template-columns: 20px 86px 1fr 58px 18px; } /* (the panel is narrow: ◀ ◆ ▶ are in the look's light box and on the timeline) */
+#sc-stagefx label.fxx-ctl.lk-anim .pk-nav { display: none; }
+dialog.ev-edit h4 small.lk-at { float: right; font-variant-numeric: tabular-nums; color: var(--ink); }
 label.fxx-ctl .lk-watch { display: inline-grid; place-items: center; }
 dialog.ev-edit h4 small { text-transform: none; letter-spacing: 0; font-weight: normal; margin-left: 6px; }
 .tl-lookprop .pk-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
