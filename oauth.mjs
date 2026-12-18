@@ -184,6 +184,8 @@ code{background:#f4efe8;padding:1px 5px;border-radius:4px}</style></head><body><
       return t && t.aud === resourceOf(req) && auth.mayEnter(t.sub) ? { email: t.sub, name: t.name || '' } : null;
     },
     /** 401 for /mcp without a good token: says where to get one. */
+    /** This site's address as people reach it (PUBLIC_URL, or from the request's host). */
+    base,
     challenge(req, res) {
       res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'WWW-Authenticate': `Bearer resource_metadata="${base(req)}/.well-known/oauth-protected-resource/mcp", scope="${SCOPE}"` });
       res.end(JSON.stringify({ error: 'invalid_token', error_description: 'Connect with OAuth: see the resource_metadata in WWW-Authenticate.' }));
