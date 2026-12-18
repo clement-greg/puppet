@@ -77,21 +77,29 @@ What you'll see in PuppetMaster: a new puppet appears in **+ Add puppet**. A sho
 | Tool | |
 |---|---|
 | `get_guide` | The rig guide (`puppet-rig`, this folder's PUPPET_PACKAGE.md), the starter puppet Pip (`starter-puppet`) and how shows work (`shows`). |
-| `get_catalog` | Every `[action]`, spot, transition and trigger. Gesture, pose and expression names are read from `puppet.js`, so they're always the real ones. |
+| `get_catalog` | Every `[action]`, spot, transition and trigger, and the looks: effects and their settings, blend modes, stage looks, keyframable properties, shapes and fonts. Names are read from `puppet.js` and `app.js`, so they're always the real ones. |
 | `list_library` | Installed puppets, art, sounds and added fonts. |
 | `list_voices` | The ElevenLabs voices on the server's account. |
+| `search_voice_library`, `add_voice` | Search ElevenLabs' shared voice library, and add a voice from it to the account (it takes a voice slot). |
 | `get_puppet` | An installed puppet's manifest, and its drawing. |
 | `check_puppet` | The server's own package check (`/api/puppets/check`), without installing. |
 | `render_puppet` | A picture: an installed puppet or a drawing not installed yet, as a grid of poses, faces, mouth frames, gestures, or cells of your own. A drawing not installed is checked too, and refused if it has scripts or event handlers. |
 | `install_puppet` | Install a checked puppet (`replace` to update one). |
+| `uninstall_puppet` | Uninstall one; refused while a show's cast uses it. |
 | `list_shows`, `get_show` | The shows, and one show's cast, scenes, puppets' places, clips (with ids) and art. |
 | `create_show`, `add_cast_member` | A new show with its cast; more cast later. |
-| `add_scene`, `update_scene`, `delete_scene` | Scenes: name, run time, trigger, transition, order. |
+| `move_show`, `duplicate_show`, `delete_show`, `create_folder` | Rename or move a show (same show, new path), copy it, delete it (to `data/shows/.trash`), make folders. |
+| `update_cast_member`, `remove_cast_member` | A cast member's name (its `[after]` / `[as]` follow), puppet, colour, voice and model, home spot, size and starting off stage; or take it out of the show. |
+| `add_scene`, `update_scene`, `delete_scene`, `duplicate_scene` | Scenes: name, run time, trigger, transition (or the same for every scene), stage looks (film, old TV, light rays), click stops, order; copy one. |
 | `place_puppet`, `remove_puppet_from_scene` | When and where a puppet is in a scene, its size, how it comes in and goes. |
 | `add_clips`, `edit_clips` | Lines and actions. Every `[action]` is checked first, and nothing is saved if any is wrong. Warns when lines cut each other off or talk over each other. |
 | `upload_asset` | A file of your own into the library, through the same checks as the editor's upload: art (a picture or video), a sound, or a font (a file, or a Google Fonts family). A file on disk goes through an **upload link**: with only `kind` and `name` it answers with a single-use link (15 minutes) and a `curl -T` command to send the file to it, so the file never passes through the tool call. A small file or an SVG can also be given inline, as base64 or SVG text. |
-| `add_art`, `remove_art` | A picture, video, text or chart (bar, stacked, line, pie, doughnut; flat or 3D, growing in as it comes on) in a scene; a backdrop at the back; `opacity` 0–100. |
-| `add_track`, `remove_track` | Music or a sound from the library under a run of scenes: volume, loop, fades, quieter under dialogue. |
+| `add_art`, `remove_art` | A picture, video, text, shape, drawn line (points, curves, dashes, arrows, drawing itself on) or chart (bar, stacked, line, pie, doughnut; flat or 3D, growing in as it comes on) in a scene; a backdrop at the back; any layer setting too. |
+| `update_layer` | Change a puppet or piece of art already in a scene: place, size, rotation, opacity, Scale Y, flip, in / out, transitions, blend mode, effects (shadow, glow, blur, toon, silhouette… 25 of them), switched off, starts hidden, locked, its place in the stack, a puppet's habits (blink, idle, follow), and art's own look (a text's words and style, a shape, a line, a chart's data, a picture's file). |
+| `set_keyframes` | Animate any property over a scene: place, scale, rotation, opacity, any effect setting, and art's look (text colour and reveal, shape fill, line trim, chart grow…), each key with its easing. |
+| `copy_art` | Put a piece of art in other scenes too, as the same piece (the editor's Copy to all scenes). |
+| `add_track`, `update_track`, `remove_track` | Music or a sound from the library under a run of scenes: volume, loop, fades, quieter under dialogue. |
+| `delete_asset`, `search_google_fonts` | Delete art (taken out of every show first, as the editor does), a sound or an added font; find a Google Fonts family to add. |
 | `validate_show` | The whole show checked. |
 
 Everything goes through the server's HTTP API, never its files, so its checks, storage sync and the open editor pages all stay in step. A show is saved with the time it was read: if it changed in the editor meanwhile, the tool reads it again and redoes its change, rather than overwriting yours.
@@ -105,6 +113,7 @@ Everything goes through the server's HTTP API, never its files, so its checks, s
 - `upload-links.mjs`: upload links (`POST /api/upload-links` makes one for a signed-in caller; `PUT /api/upload/<token>` takes the file without a sign-in, once, within 15 minutes, and passes it to `/api/art`, `/api/audio` or `/api/fonts`). Signed with `SESSION_SECRET`.
 - `mcp/shows.mjs`: reading, changing and checking shows (the format is app.js's).
 - `mcp/catalog.mjs`: the action names and the `[action]` checker. Spots, stage verbs and transitions are copied from app.js: keep them in step.
+- `mcp/looks.mjs`: effects, keyframable properties, blend modes, stage looks, shapes, fonts and limits, read out of app.js's own tables (`XPROPS`, `SPROPS`, `BLENDS`, `SHAPES`, `FONTS`, `TRANS_DUR`, `LIMITS`, `EASES`) when the server starts, so they never drift. Keep those tables plain literals.
 - `mcp/render.mjs` + `render.html` / `render.js`: a headless browser opens `/render.html`, which poses copies of the puppet with the real `puppet.js` and freezes them, and takes a PNG.
 
 `render.html` also works by hand: `/render.html?puppet=mochi&view=face` (views: `poses`, `face`, `mouths`, `gestures`).
