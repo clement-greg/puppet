@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "puppetmaster": {
+      "command": "node",
+      "args": ["mcp/server.mjs"]
+    }
+  }
+}

@@ -1465,7 +1465,11 @@
         eyes: ['l', 'r'].map((k) => ({ g: $('eye-' + k), closed: $('eye-' + k + '-closed'), c: pt($('eye-' + k), 'data-center') })),
       };
       const sh = this.el.shadow;
-      if (sh) this.el.shadowC = [parseFloat(sh.getAttribute('cx')) || 0, parseFloat(sh.getAttribute('cy')) || 0];
+      if (sh) {
+        this.el.shadowC = [parseFloat(sh.getAttribute('cx')) || 0, parseFloat(sh.getAttribute('cy')) || 0];
+        const o = parseFloat(sh.getAttribute('opacity')); // (the style set while hopping replaces the attribute, so it carries it)
+        this.el.shadowO = o >= 0 && o <= 1 ? o : 1;
+      }
       // Gestures speak Edgar's pose numbers ({e, w, rot}); this puppet turns them into joint angles.
       // A cut-out gesture can also give angles directly: arms {a, b, h}, legs {turn, lift, foot} (see CUT_GESTURES).
       this.limbs = {};
@@ -1572,7 +1576,7 @@
       // the shadow stays on the floor: undo the hop and the lean, keep the slide
       const air = clamp(-R.y / 120, 0, 0.6), [sx, sy] = this.el.shadowC;
       sh.setAttribute('transform', `rotate(${(-R.rot).toFixed(2)} ${px} ${py}) translate(0 ${(-R.y * u).toFixed(2)}) translate(${sx} ${sy}) scale(${(1 - air * 0.5).toFixed(3)} ${(1 - air * 0.3).toFixed(3)}) translate(${-sx} ${-sy})`);
-      sh.style.opacity = (1 - air).toFixed(3);
+      sh.style.opacity = (this.el.shadowO * (1 - air)).toFixed(3);
     }
     _gestureDef(name) {
       const base = GESTURES[name], own = CUT_GESTURES[name];

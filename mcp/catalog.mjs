@@ -1,0 +1,116 @@
+// What a clip's [actions] can be, and the other names a show uses (spots, transitions), with a checker for a clip's text.
+// The puppet's own lists (gestures, poses, expressions, mouth frames) are read from puppet.js itself, so they never drift.
+// The stage verbs, spots and transitions are copied from app.js (ACTION, STAGE_SPOTS, TRANSITIONS, SCENE_TRANS): keep them in step.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+const P = (() => {
+  const window = {};
+  const ctx = vm.createContext({ window, performance, requestAnimationFrame: () => 0, setTimeout, clearTimeout, console });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'puppet.js'), 'utf8'), ctx, { filename: 'puppet.js' });
+  return window.EdgarPuppet;
+})();
+
+export const SPOTS = ['topLeft', 'topCenter', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottomCenter', 'bottomRight'];
+const SPOT_ALIASES = ['top', 'bottom', 'middle', 'home', 'centre', 'mid', 'upperLeft', 'upperRight', 'lowerLeft', 'lowerRight', 'centerLeft', 'leftCenter', 'centerRight', 'rightCenter', 'topMiddle', 'bottomMiddle'];
+const GESTURES = Object.keys(P.GESTURES), POSES = Object.keys(P.POSES), EXPRESSIONS = Object.keys(P.EXPRESSIONS);
+const EYES = ['open', 'half', 'closed', 'blink', 'wink'];
+const GAZE = ['lookLeft', 'lookRight', 'lookUp', 'lookDown', 'lookCenter'];
+const MOUTHS = [...P.FRAMES.map((f) => 'mouth' + f[0].toUpperCase() + f.slice(1)), 'mouthAuto'];
+const MOVES = ['move', 'walk', 'glide', 'poof', 'fade', 'teleport', 'beam', 'transport', 'jumpTo', 'instant']; // + a spot
+const APPEAR = ['appear', 'reappear', 'beamIn']; // + a spot, or none (where it was)
+const STAGE_OTHER = ['vanish', 'disappear', 'beamOut', 'grow', 'bigger', 'shrink', 'smaller', 'resetScene', 'reset'];
+const SIZE = ['scale', 'size']; // + a number, 0.2..3
+const ART = ['show', 'hide']; // + an art name in the scene
+
+export const LAYER_TRANSITIONS = ['fade', 'smoke', 'beam', 'pop', 'blur', 'wipe', 'rise', 'zoom', 'fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing', 'wipe-up', 'wipe-down', 'iris', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels'];
+export const SCENE_TRANSITIONS = ['none', 'fade', 'black', 'push', 'wipe', 'split', 'reveal', 'cover', 'shape', 'bars', 'zoom'];
+export const SCENE_TRANSITION_DIRS = ['right', 'left', 'bottom', 'top']; // push, wipe, reveal, cover
+export const TRIGGERS = ['click', 'auto', 'delay'];
+export const FRAMES = P.FRAMES;
+
+export const catalog = {
+  syntax: 'A clip\'s text is words with [actions] in square brackets. [wave] [shrug] one after another; [wave + kick] at the same time; an action after some words fires on its word. Names are case-insensitive. An unknown [thing] is spoken aloud, so use only these names.',
+  gestures: { names: GESTURES, note: 'Movements that play once (about 1-2.5 s each).' },
+  poses: { names: [...POSES, 'release'], note: 'Held until [release] or another pose.' },
+  expressions: { names: EXPRESSIONS, note: 'The face (mouth, brows, eyes) until another expression. [neutral] resets.' },
+  eyes: { names: [...EYES, ...GAZE], note: '[open] / [half] / [closed] hold; [blink] / [wink] are once; look* moves the gaze, [lookCenter] frees it.' },
+  mouths: { names: MOUTHS, note: 'Hold one mouth frame instead of lip sync; [mouthAuto] goes back to lip sync.' },
+  stage: {
+    move: { names: MOVES, arg: 'a spot (required)', example: '[move left]', note: 'move/walk/glide walk there; poof/fade/teleport/beam/jumpTo arrive with that effect.' },
+    appear: { names: APPEAR, arg: 'a spot (optional: where it was)', example: '[appear right]' },
+    other: { names: STAGE_OTHER, example: '[vanish]', note: '[resetScene] sends everyone home.' },
+    size: { names: SIZE, arg: 'a number 0.2-3 (× normal)', example: '[scale 1.5]' },
+    spots: SPOTS,
+  },
+  art: { names: ART, arg: 'the name of a piece of art in the scene', example: '[show sign]' },
+  timing: { names: ['pause'], arg: 'seconds (optional, default 0.5)', example: '[pause 2]' },
+  layerTransitions: LAYER_TRANSITIONS,
+  sceneTransitions: { types: SCENE_TRANSITIONS, dirs: SCENE_TRANSITION_DIRS, note: 'dir is for push, wipe, reveal and cover.' },
+  triggers: { types: TRIGGERS, note: 'How the show moves on after a scene: click (wait for a click), auto (at once), delay (after `delay` seconds).' },
+};
+
+const lower = (list) => new Map(list.map((n) => [n.toLowerCase(), n]));
+const KNOWN = {
+  bare: lower([...GESTURES, ...POSES, 'release', ...EXPRESSIONS, ...EYES, ...GAZE, ...MOUTHS, ...STAGE_OTHER]),
+  move: lower(MOVES), appear: lower(APPEAR), size: lower(SIZE), art: lower([...ART, 'bg', 'background']),
+};
+const SPOT_SET = new Set([...SPOTS, ...SPOT_ALIASES].map((s) => s.replace(/[-_\s]/g, '').toLowerCase()));
+const TAG_RE = /^\[([A-Za-z]+)(?:[ :]+([\w.-]+))?((?:\s*\+\s*[A-Za-z]+(?:[ :]+[\w.-]+)?)*)\s*\]$/; // the puppet's own (parseTags in puppet.js)
+
+/** One action (name + arg) checked: a problem, or null. artNames: what [show …] may name (null: don't check). */
+function checkAction(name, arg, artNames) {
+  const n = name.toLowerCase();
+  if (n === 'pause') return arg && !(parseFloat(arg) >= 0) ? `[pause ${arg}]: the pause is a number of seconds` : null;
+  if (n === 'after' || n === 'as') return `[${name}] is from the old scripts and does nothing in a clip: place the clip at a later time instead`;
+  if (KNOWN.bare.has(n)) return arg ? `[${name} ${arg}] takes nothing after the name` : null;
+  if (KNOWN.move.has(n)) return !arg ? `[${name}] needs a spot, like [${name} left] (spots: ${SPOTS.join(', ')})` : !SPOT_SET.has(arg.toLowerCase()) ? `[${name} ${arg}]: "${arg}" is not a spot (${SPOTS.join(', ')})` : null;
+  if (KNOWN.appear.has(n)) return arg && !SPOT_SET.has(arg.toLowerCase()) ? `[${name} ${arg}]: "${arg}" is not a spot (${SPOTS.join(', ')})` : null;
+  if (KNOWN.size.has(n)) { const v = parseFloat(arg); return !(v >= 0.2 && v <= 3) ? `[${name} ${arg || ''}] needs a size from 0.2 to 3` : null; }
+  if (KNOWN.art.has(n)) {
+    if (!arg) return `[${name}] needs the name of a piece of art`;
+    if (artNames && !artNames.some((a) => a.toLowerCase() === arg.toLowerCase())) return `[${name} ${arg}]: the scene has no art called "${arg}"${artNames.length ? ` (it has: ${artNames.join(', ')})` : ''}`;
+    return null;
+  }
+  return `[${name}] is not an action. It would be spoken aloud as text. See get_catalog for the names.`;
+}
+
+/** Problems with a clip's text: [{ tag, problem }]. */
+export function checkClipText(text, { artNames = null } = {}) {
+  const out = [];
+  for (const m of String(text).matchAll(/\[[^\]]*\]?/g)) {
+    const tag = m[0];
+    if (!tag.endsWith(']')) { out.push({ tag, problem: 'This [ is never closed' }); continue; }
+    const t = TAG_RE.exec(tag.replace(/\s+\]$/, ']'));
+    if (!t) { out.push({ tag, problem: `${tag} is not an action (one name, maybe one word after it, or names joined with +). It would be spoken aloud.` }); continue; }
+    const parts = t[3] ? tag.slice(1, -1).split('+').map((s) => s.trim().split(/[ :]+/)) : [[t[1], t[2]]];
+    for (const [name, arg] of parts) { const p = checkAction(name, arg || '', artNames); if (p) out.push({ tag, problem: p }); }
+  }
+  return out;
+}
+
+/** Does the text have any words (spoken), or only actions? */
+export const hasWords = (text) => String(text).replace(/\[[^\]]*(?:\]|$)/g, ' ').split(/\s+/).some((w) => /[\p{L}\p{N}]/u.test(w));
+
+/** About how long a clip takes (as the app estimates it: clipEstimate in app.js). */
+export function clipEstimate(kind, text) {
+  const pause = [...String(text).matchAll(/\[pause(?:[ :]+([\d.]+))?\s*\]/gi)].reduce((a, m) => a + Math.min(10, parseFloat(m[1]) || 0.5), 0);
+  if (kind !== 'act') return Math.max(0.4, pause + String(text).replace(/\[[^\]]*(?:\]|$)/g, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length * 0.38);
+  let n = pause;
+  for (const m of String(text).matchAll(/\[([^\]]*)\]/g)) {
+    const parts = m[1].split('+').map((x) => x.trim().split(/[ :]+/)[0]).filter(Boolean);
+    if (!parts.length || parts[0].toLowerCase() === 'pause') continue;
+    n += Math.max(...parts.map((p) => {
+      const g = GESTURES.find((x) => x.toLowerCase() === p.toLowerCase());
+      if (g) return (P.GESTURES[g].dur || 1000) / 1000;
+      if (KNOWN.move.has(p.toLowerCase())) return ['jumpto', 'instant'].includes(p.toLowerCase()) ? 0.1 : 1.2;
+      return 0.2;
+    }));
+  }
+  return Math.max(0.4, n);
+}

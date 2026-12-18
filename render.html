@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Puppet render sheet</title>
+<!-- Used by the MCP server (mcp/render.mjs): a headless browser opens this page, calls renderSheet() and takes a picture of #sheet.
+     It can also be opened by hand: /render.html?puppet=<id>&view=poses|face|mouths|gestures -->
+<link rel="stylesheet" href="puppet.css">
+<style>
+  body { margin: 0; background: #1b130d; font: 13px/1.3 system-ui, sans-serif; }
+  #sheet { display: inline-grid; gap: 6px; padding: 6px; background: #1b130d; }
+  .cell { background: var(--stage); border-radius: 4px; display: flex; flex-direction: column; overflow: hidden; }
+  .cell .fig { flex: 1; position: relative; overflow: hidden; }
+  .cell .fig svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; overflow: visible; }
+  .cell .label { text-align: center; padding: 3px 4px; color: #2b1d12; background: #efe3d3; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell.error .fig { color: #b3261e; padding: 8px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="sheet"></div>
+<script src="puppet.js"></script>
+<script src="render.js"></script>
+</body>
+</html>
