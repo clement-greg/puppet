@@ -242,7 +242,7 @@ setupShowsMenu2(); // shows-menu.mjs
   }
   const reloadNow = () => { editorFlush(); store.flush(); location.reload(); };
   const update = (why) => (prompt ? offerReload(why) : reloadSoon(why));
-  function offerReload(why) { // one toast at a time; Ignore dismisses it until the next update
+  function offerReload(why) { // one toast at a time; Ignore dismisses it until the next update (hidden while presenting: builder.css)
     console.log(`[live] ${why} — update available`);
     if (offered?.isConnected) return;
     offered = Object.assign(document.createElement('div'), { className: 'reload-toast', role: 'status' });
