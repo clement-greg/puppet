@@ -1,7 +1,8 @@
 // Pictures of a puppet, for a model to look at: a headless Chrome (or Edge, or Chromium) opens /render.html on the PuppetMaster
 // server, draws a grid of posed copies (renderSheet in render.js) and this takes a PNG of it. Spoken to over the DevTools protocol
 // with Node's own WebSocket, so nothing to install. The browser starts on the first picture and stops after a few idle minutes.
-// On Azure App Service (Linux) there is no browser: installChromium() fetches Chrome for Testing's headless shell when the server starts (see below).
+// On Azure App Service (Linux) there is no browser: installChromium() fetches Chrome for Testing's headless shell and the libraries it needs
+// into /home when the server first starts, and reuses them on later starts (see below).
 //
 // PUPPET_CHROME  the browser to use, if it isn't in the usual place
 // PUPPET_RENDER  0: no pictures, whatever is installed (and nothing is installed)
@@ -49,15 +50,19 @@ export function canRender() {
 // ---- Azure App Service (Linux): install a browser when the server starts ----
 // The app's image has no browser, and its distribution's chromium package can't be used: on Ubuntu it is only a stub for the snap,
 // and snaps don't run in a container. So this fetches Chrome for Testing's headless shell (Google's build for automation, a zip)
-// into /home, which lasts across restarts, and apt-gets only the libraries it needs, which don't: the container is rebuilt from the
-// image on every restart. All in the background: render_puppet appears once the browser is there and starts (canRender is asked on
-// every request). Needs the container's root user, which App Service gives.
+// into /home, which lasts across restarts. The libraries it needs are not installed into the container (that is rebuilt from the
+// image on every restart, so apt-getting them took 3 to 7 minutes after every deploy): their packages are unpacked once into
+// /home too, one folder per OS release, and the browser is pointed at them (LD_LIBRARY_PATH). So the first start takes a few
+// minutes and later ones a few seconds. If the kept libraries stop working (a new image), they are unpacked again, once.
+// All in the background: render_puppet waits a little for it, and says it is still being installed after that.
+// Needs the container's root user, which App Service gives.
 const onAppService = () => process.platform === 'linux' && !!process.env.WEBSITE_SITE_NAME && process.getuid?.() === 0;
 const CFT = 'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json';
 const HOME = '/home/.puppet-chrome'; // <version>/chrome-headless-shell-linux64/chrome-headless-shell
-const APT_CACHE = '/home/.puppet-apt-cache';
+const LIBS_HOME = '/home/.puppet-chrome-libs'; // <os>-<release>/ : the unpacked packages (usr/lib/..., usr/share/fonts, ...)
+const OLD_APT_CACHE = '/home/.puppet-apt-cache'; // (where the packages used to be kept: removed)
 // what chrome-headless-shell links against. Ubuntu 24.04 renamed some (libasound2 → libasound2t64, ...) and apt won't take the old
-// name for them, so each is installed as <name>t64 where that exists (see aptNames).
+// name for them, so each is asked for as <name>t64 where that exists (see aptNames).
 const LIBS = ['libnss3', 'libnspr4', 'libdbus-1-3', 'libatk1.0-0', 'libatk-bridge2.0-0', 'libcups2', 'libdrm2', 'libxkbcommon0',
   'libxcomposite1', 'libxdamage1', 'libxfixes3', 'libxrandr2', 'libgbm1', 'libasound2', 'libpango-1.0-0', 'libcairo2', 'libexpat1',
   'fonts-dejavu-core', 'fontconfig', 'unzip', 'ca-certificates'];
@@ -73,12 +78,63 @@ function sh(script, env = {}) {
     p.on('exit', (code) => code === 0 ? resolve(out) : reject(new Error(`code ${code}: ${err.trim().split('\n').slice(-5).join(' | ')}`)));
   });
 }
-/** The packages to install: each as <name>t64 if apt has that, else as itself. */
+/** The packages to ask for: each as <name>t64 if apt has that, else as itself. */
 async function aptNames() {
   const out = await sh(`for p in ${LIBS.join(' ')}; do if apt-cache policy "\${p}t64" 2>/dev/null | grep -q 'Candidate: [^(]'; then echo "\${p}t64"; else echo "$p"; fi; done`);
   return out.split('\n').map((l) => l.trim()).filter(Boolean);
 }
 const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+
+/** This container's OS release ("ubuntu-24.04"): the kept libraries are for it only. */
+function osRelease() {
+  try {
+    const t = fs.readFileSync('/etc/os-release', 'utf8');
+    const v = (k) => (new RegExp(`^${k}="?([^"\\n]*)`, 'm').exec(t) || [])[1] || 'unknown';
+    return `${v('ID')}-${v('VERSION_ID')}`.replace(/[^\w.-]/g, '_');
+  } catch { return 'unknown'; }
+}
+const libsDir = () => path.join(LIBS_HOME, osRelease());
+
+/** What the browser (and ldd, and unzip) must be run with to find the kept libraries and fonts. */
+function libsEnv(dir) {
+  const multiarch = process.arch === 'arm64' ? 'aarch64-linux-gnu' : 'x86_64-linux-gnu';
+  const libPaths = [`usr/lib/${multiarch}`, `lib/${multiarch}`, 'usr/lib', 'lib'].map((d) => path.join(dir, d)).filter((d) => fs.existsSync(d));
+  const env = { LD_LIBRARY_PATH: [...libPaths, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') };
+  const fontsConf = path.join(dir, 'puppet-fonts.conf');
+  if (fs.existsSync(fontsConf)) env.FONTCONFIG_FILE = fontsConf;
+  return env;
+}
+let browserEnv = {}; // added to the browser's environment: libsEnv() once installChromium() has the kept libraries working
+
+/** Download the packages the headless shell needs that this image hasn't got, and unpack them (not install them) into libsDir(). */
+async function unpackLibs() {
+  const dir = libsDir();
+  const stage = `${dir}.part`, debs = `${dir}.debs`;
+  for (const d of [dir, stage, debs]) fs.rmSync(d, { recursive: true, force: true });
+  fs.mkdirSync(stage, { recursive: true });
+  fs.mkdirSync(debs, { recursive: true });
+  await sh('apt-get update -qq');
+  // which packages (the ones asked for and what they need) this image is missing: what apt would install
+  const plan = await sh(`apt-get install -s --no-install-recommends ${(await aptNames()).join(' ')}`, { DEBIAN_FRONTEND: 'noninteractive' });
+  const pkgs = [...plan.matchAll(/^Inst (\S+)/gm)].map((m) => m[1]);
+  if (pkgs.length) {
+    await sh(`cd ${q(debs)} && apt-get download -qq ${pkgs.map(q).join(' ')}`);
+    await sh(`for f in ${q(debs)}/*.deb; do dpkg -x "$f" ${q(stage)} || exit 1; done`);
+  }
+  // fonts: the image's own and the unpacked ones, with a cache in /tmp (the unpacked fontconfig's own config points at /etc)
+  fs.writeFileSync(path.join(stage, 'puppet-fonts.conf'), `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>/usr/share/fonts</dir>
+  <dir>${path.join(stage.replace(/\.part$/, ''), 'usr/share/fonts')}</dir>
+  <cachedir>/tmp/puppet-fontconfig</cachedir>
+</fontconfig>
+`);
+  fs.rmSync(debs, { recursive: true, force: true });
+  fs.renameSync(stage, dir); // only a finished folder is ever kept
+  console.log(`[render] unpacked ${pkgs.length} packages into ${dir}`);
+  return dir;
+}
 
 /** The headless shell kept in /home from an earlier start, if any (the newest). */
 function keptShell() {
@@ -93,7 +149,7 @@ function keptShell() {
   return null;
 }
 
-async function fetchShell() {
+async function fetchShell(env) {
   const res = await fetch(CFT);
   if (!res.ok) throw new Error(`${CFT}: ${res.status}`);
   const stable = (await res.json()).channels?.Stable;
@@ -106,10 +162,22 @@ async function fetchShell() {
   if (!dl.ok) throw new Error(`${url}: ${dl.status}`);
   fs.writeFileSync(zip, Buffer.from(await dl.arrayBuffer()));
   fs.rmSync(dir, { recursive: true, force: true });
-  await sh(`unzip -q ${q(zip)} -d ${q(dir)}`);
+  // unzip is in the image, or else among the unpacked packages
+  const unzip = ['/usr/bin/unzip', path.join(libsDir(), 'usr/bin/unzip')].find((p) => fs.existsSync(p)) || 'unzip';
+  await sh(`${q(unzip)} -q ${q(zip)} -d ${q(dir)}`, env);
   fs.rmSync(zip, { force: true });
   for (const v of fs.readdirSync(HOME)) if (v !== stable.version) fs.rmSync(path.join(HOME, v), { recursive: true, force: true }); // older ones
   return path.join(dir, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
+}
+
+/** Does the headless shell start, with the libraries in dir? Throws why not. */
+async function tryShell(exe, dir) {
+  const env = libsEnv(dir);
+  const missing = (await sh(`ldd ${q(exe)} || true`, env)).split('\n').filter((l) => /not found/.test(l)).map((l) => l.trim().split(' ')[0]);
+  if (missing.length) throw new Error(`the headless shell needs libraries that aren't there: ${missing.join(', ')}`);
+  installed = exe;
+  browserEnv = env;
+  try { await renderCheck(); } catch (e) { installed = null; browserEnv = {}; throw new Error(`the headless shell does not start: ${e.message}`); }
 }
 
 let installing = null;
@@ -124,20 +192,26 @@ export function renderOffered() {
 export function installChromium() {
   if (installing || process.env.PUPPET_RENDER === '0' || !onAppService() || canRender()) return installing;
   const t0 = Date.now();
+  const took = () => `${Math.round((Date.now() - t0) / 1000)} s`;
   console.log('[render] installing a browser (App Service has none); render_puppet will appear when it is done');
+  fs.rmSync(OLD_APT_CACHE, { recursive: true, force: true });
   installing = (async () => {
-    fs.mkdirSync(path.join(APT_CACHE, 'partial'), { recursive: true });
-    await sh('apt-get update -qq');
-    await sh(`apt-get install -y -qq --no-install-recommends -o Dir::Cache::Archives=${APT_CACHE} ${(await aptNames()).join(' ')}`,
-      { DEBIAN_FRONTEND: 'noninteractive' });
-    const exe = keptShell() || await fetchShell();
-    const missing = (await sh(`ldd ${q(exe)} || true`)).split('\n').filter((l) => /not found/.test(l)).map((l) => l.trim().split(' ')[0]);
-    if (missing.length) throw new Error(`the headless shell needs libraries that aren't there: ${missing.join(', ')}`);
-    installed = exe;
-    try { await renderCheck(); } catch (e) { installed = null; throw new Error(`the headless shell does not start: ${e.message}`); }
-    console.log(`[render] the browser is ready (${Math.round((Date.now() - t0) / 1000)} s): render_puppet is on`);
+    // quick: the shell and the libraries kept from an earlier start
+    const kept = keptShell();
+    if (kept && fs.existsSync(libsDir())) {
+      try {
+        await tryShell(kept, libsDir());
+        console.log(`[render] the browser is ready (${took()}, kept in /home): render_puppet is on`);
+        return true;
+      } catch (e) { console.log(`[render] the kept browser does not work here (${e.message}): unpacking its libraries again`); }
+    }
+    // slow, once: unpack the libraries, fetch the shell if need be
+    const dir = await unpackLibs();
+    const exe = kept || await fetchShell(libsEnv(dir));
+    await tryShell(exe, dir);
+    console.log(`[render] the browser is ready (${took()}): render_puppet is on`);
     return true;
-  })().catch((e) => { installed = null; installError = e.message; console.error(`[render] installing a browser failed: ${e.message}`); return false; });
+  })().catch((e) => { installed = null; browserEnv = {}; installError = e.message; console.error(`[render] installing a browser failed: ${e.message}`); return false; });
   return installing;
 }
 
@@ -157,7 +231,7 @@ async function start() {
   const flags = [/chrome-headless-shell$/.test(exe) ? '--headless' : '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio', '--disable-extensions', '--disable-gpu'];
   // in a container: as root Chromium won't start without --no-sandbox, and /dev/shm is tiny. (It only ever opens this server's own pages.)
   if (process.platform === 'linux') flags.push('--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []));
-  const proc = spawn(exe, [...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const proc = spawn(exe, [...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ...browserEnv } });
   const wsUrl = await new Promise((resolve, reject) => {
     let err = '';
     const t = setTimeout(() => reject(new Error('The browser did not start in time.\n' + err.slice(-500))), 20000);
@@ -200,14 +274,19 @@ process.on('exit', stop);
 for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { stop(); if (!process.listenerCount(sig)) process.exit(0); });
 
 let queue = Promise.resolve(); // one picture at a time
+const INSTALL_WAIT = 45 * 1000; // ms: how long a picture asked for during the install waits for it
 
 /** A PNG (base64) of renderSheet(opts) on /render.html, and what it reported: { png, width, height, problems }.
  *  api (see api.mjs) says where the server is, and the headers the browser's requests to it carry. */
-export function renderSheet(opts, api) {
+export async function renderSheet(opts, api) {
   if (installing && !canRender()) {
-    return Promise.reject(new Error(installError
-      ? `There is no browser to draw with: installing one on this server failed: ${installError}`
-      : 'The browser to draw with is still being installed (it takes a minute or two after the server starts): try again shortly.'));
+    // just after a start the kept browser is usually seconds away: wait for it a little rather than turn the picture down
+    if (!installError) await Promise.race([installing, new Promise((r) => setTimeout(r, INSTALL_WAIT).unref?.())]);
+    if (!canRender()) {
+      throw new Error(installError
+        ? `There is no browser to draw with: installing one on this server failed: ${installError}`
+        : 'The browser to draw with is still being installed (a few minutes the first time on a server, seconds after that): try again shortly.');
+    }
   }
   clearTimeout(idleTimer);
   const job = queue.then(() => draw(opts, api));
