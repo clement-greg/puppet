@@ -44,7 +44,7 @@ export function createMcpHttp({ auth, oauth, port, readRaw }) { // port(): the l
       base: `http://127.0.0.1:${port()}`,
       headers: auth.enabled ? { 'X-Puppet-Internal': auth.internalKey, 'X-Puppet-As': who.email } : {},
     });
-    const handleMsg = createHandler(createTools({ api, render }));
+    const handleMsg = createHandler(createTools({ api, render, site: oauth.base(req) })); // (not the internal address the tools call)
     const one = async (m) => {
       if (m?.method === 'tools/call') console.log(`[mcp] ${who.email} → ${m.params?.name}`);
       return handleMsg(m);

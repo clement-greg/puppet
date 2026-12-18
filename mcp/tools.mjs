@@ -1,8 +1,9 @@
 // The MCP tools, resources and prompts: everything Claude can do in PuppetMaster. Both ways in use them:
 // mcp/server.mjs (stdio, on your computer) and the /mcp endpoint in server.mjs (Streamable HTTP with OAuth, see mcp/http.mjs).
 //
-//   createTools({ api, render }) → { name, version, instructions, tools, resources, prompts }  (for createHandler in protocol.mjs)
+//   createTools({ api, render, site }) → { name, version, instructions, tools, resources, prompts }  (for createHandler in protocol.mjs)
 //   api: createApi(...) (api.mjs). render: offer render_puppet (a browser is there to draw with: canRender() in render.mjs).
+//   site: the theatre's address as people know it (the API's own address can be an internal one: see mcp/http.mjs).
 
 import { catalog } from './catalog.mjs';
 import { guides, MAKE_PUPPET, WRITE_SHOW } from './guides.mjs';
@@ -24,7 +25,7 @@ const svgArg = str('puppet.svg: the whole rigged drawing, as SVG text.');
 /** A manifest and drawing as the server's check / install want them. */
 const pkg = ({ manifest, svg, readme }) => ({ manifest: typeof manifest === 'string' ? manifest : JSON.stringify(manifest), svg, ...(readme ? { readme } : {}) });
 
-export function createTools({ api, render = true }) {
+export function createTools({ api, render = true, site = api.base }) {
   const S = createShows(api);
   const tools = [
     // ---- reading up -------------------------------------------------------------------------------------------------------
@@ -295,7 +296,7 @@ export function createTools({ api, render = true }) {
   return {
     name: 'puppetmaster',
     version: '1.1.0',
-    instructions: `PuppetMaster is a puppet theatre (${api.base}): talking SVG puppets act out shows of scenes. With these tools you can make new puppets and write shows.
+    instructions: `PuppetMaster is a puppet theatre (${site}): talking SVG puppets act out shows of scenes. With these tools you can make new puppets and write shows.
 - Making a puppet: read get_guide "puppet-rig" and "starter-puppet" first. Then write puppet.json and puppet.svg, check_puppet until it has no problems, render_puppet (with svg) and look at the pictures, fix what looks wrong, then install_puppet.
 - Writing a show: read get_guide "shows" first, list_library, then create_show / add_scene / place_puppet / add_clips, and validate_show at the end.
 - [actions] in clips must be names from get_catalog: anything else is spoken aloud.`
