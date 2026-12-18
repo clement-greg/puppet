@@ -1,4 +1,4 @@
-/* The builder: top bar, preview, scene editor, inspector, composer; and presenting. */
+/* The builder: top bar, preview, scene editor, composer; and presenting. */
 * { box-sizing: border-box; }
 
 body {
@@ -312,7 +312,7 @@ kbd { font: 11px ui-monospace, Menlo, monospace; padding: 0 4px; border: 1px sol
 .panel[data-panel=preview] { padding: 8px 10px; gap: 8px; }
 .panel[data-panel=timeline] { overflow: hidden; padding: 8px 10px; }
 .panel[data-panel=timeline] .scene-editor { min-height: 0; }
-.panel.inspector, .panel.composer, .panel.assets { background: #fff; }
+.panel.composer, .panel.assets { background: #fff; }
 .dock-drop { position: absolute; z-index: 40; pointer-events: none; border: 2px solid var(--accent); border-radius: 9px; background: rgba(236, 124, 35, .16); transition: left .08s, top .08s, width .08s, height .08s; }
 .dock-drop.tab { border-style: dashed; background: rgba(236, 124, 35, .1); }
 .dock-drop { display: flex; align-items: center; justify-content: center; padding: 8px; box-sizing: border-box; }
@@ -436,6 +436,11 @@ body.dock-dragging .panel { pointer-events: none; }
 .asset-head .h-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-head .spacer { flex: 1 0 0; }
 .asset-head button.small { flex: none; }
+/* Art's four buttons: they wrap onto more lines (kept to the right) when the panel is narrow, and the note gives way first */
+.asset-head:has(.asset-tools) { align-items: flex-start; }
+.asset-head:has(.asset-tools) > .asset-fold, .asset-head:has(.asset-tools) > .h-note { margin-top: 3px; }
+.asset-head:has(.asset-tools) .h-note { flex: 1 1 0; }
+.asset-tools { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 6px; }
 .asset-fold { flex: none; padding: 2px 6px 2px 0; border: 0; background: none; color: var(--ink); font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
 .asset-fold span { display: inline-block; width: 14px; color: var(--muted); }
 .asset-group.folded .asset-rows { display: none; }
@@ -477,11 +482,6 @@ dialog.puppet-box .lb-buttons { margin-top: 12px; }
 .toast { position: fixed; left: 50%; bottom: 22px; z-index: 80; max-width: min(520px, 90vw); padding: 9px 16px; border-radius: 8px; background: #2d2118; color: #fff; font-size: 13px; box-shadow: 0 8px 24px rgba(60, 30, 10, .3); transform: translateX(-50%); transition: opacity .5s; }
 .toast.out { opacity: 0; }
 
-/* inspector */
-.inspector { min-height: 0; }
-.insp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 18px; }
-.insp-body h4 { margin: 16px 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-.insp-body h4:first-child { margin-top: 0; }
 .trigger-pick { display: flex; flex-direction: column; gap: 6px; }
 label.radio { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); cursor: pointer; }
 label.radio input[type=radio] { grid-row: span 2; margin-top: 3px; }
@@ -844,3 +844,52 @@ dialog.font-box { width: min(560px, 92vw); }
 .pk-vals .pk-link { margin-left: 2px; padding: 0 2px; border: 0; background: none; font-size: 11px; line-height: 1; cursor: pointer; vertical-align: 1px; }
 .pk-vals .pk-link.off { opacity: .35; filter: grayscale(1); }
 .pk-vals .pk-link:hover { opacity: 1; filter: none; }
+
+/* the settings of a text, shape or chart: rows from the left edge at full width (the box is a column, so span3's centring would squeeze them),
+   and property rows whose names take the room left over, so long ones (Roundness, Background opacity) aren't cut short */
+.art-props .made-slot { align-items: stretch; flex-wrap: nowrap; } /* (wrapping, a column is as wide as its widest item, the table) */
+.art-props .span3, .art-props .made-slot > * { min-width: 0; } /* (a grid item is as wide as its content unless told otherwise: the chart table would push the rows off the panel) */
+.art-props .made-slot .mk-name { display: flex; }
+.art-props .made-slot .mk-name input { min-width: 0; }
+.art-props .prop-row .pk-label, #layer-props .prop-row .pk-label { flex: 1 1 0; width: auto; min-width: 64px; }
+
+/* renaming a layer in place in the timeline */
+.tl-rename { flex: 1; min-width: 0; margin: 0; padding: 1px 5px; font: inherit; border: 1px solid var(--accent); border-radius: 5px; background: #fff; box-shadow: 0 0 0 2px #fde7d4; }
+.tl-name.sel .tl-label { cursor: text; }
+.tl-name.sel.locked .tl-label { cursor: pointer; }
+
+/* a puppet's Behaviour in a scene: blinking, idle motion, following the pointer */
+.habits-box .habits { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 2px 2px; font-size: 12px; }
+.habits-box .habits label { margin: 0; }
+
+/* shows: the folder of the one open, in the top bar; and the Open / Save as browser */
+.comp-folder { color: var(--muted); font-size: 13px; white-space: nowrap; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; } /* (a long path keeps its end) */
+dialog.shows-dlg { width: min(640px, 94vw); }
+.shows-dlg .sb-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.shows-dlg .sb-crumbs { flex: 1; min-width: 0; color: var(--muted); font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.shows-dlg .sb-crumb { border: 0; background: none; padding: 2px 4px; font: inherit; color: var(--ink); cursor: pointer; border-radius: 5px; }
+.shows-dlg .sb-crumb:last-child { font-weight: 650; }
+.shows-dlg .sb-crumb:hover { background: #fbf0e4; }
+.shows-dlg .sb-list { height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 4px; margin-bottom: 12px; background: #fff; }
+.shows-dlg .sb-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: 7px; background: none; font: inherit; font-size: 14px; color: var(--ink); text-align: left; cursor: pointer; }
+.shows-dlg .sb-row:hover { background: #fbf4ec; }
+.shows-dlg .sb-row.on { background: #fde7d4; }
+.shows-dlg .sb-up { color: var(--muted); }
+.shows-dlg .sb-ico { flex: none; width: 1.4em; text-align: center; }
+.shows-dlg .sb-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shows-dlg .sb-show.current .sb-nm { font-weight: 650; }
+.shows-dlg .sb-meta { flex: none; color: var(--muted); font-size: 12px; }
+.shows-dlg .sb-empty { padding: 18px 10px; text-align: center; }
+.trans-fx.sparkle span { position: absolute; display: block; line-height: 1; text-align: center; text-shadow: 0 0 6px currentColor, 0 0 14px rgba(255, 215, 120, .9); will-change: transform, opacity; }
+
+/* a menu item with a submenu (Recent ▸) */
+.panel-menu li.has-sub { position: relative; padding-right: 26px; }
+.panel-menu li.has-sub::after { content: '▸'; position: absolute; right: 10px; color: var(--muted); }
+.panel-menu .sub { display: none; position: fixed; font-weight: 400; }
+.panel-menu li.has-sub.open > .sub { display: block; }
+
+/* Actions panel: ▶ beside a chip previews it on the selected puppet */
+.palette-item { display: inline-flex; align-items: center; }
+.palette-try { padding: 0 5px; min-width: 0; height: 22px; margin-left: 1px; border: 0; background: none; color: var(--muted); font-size: 10px; line-height: 1; border-radius: 5px; cursor: pointer; opacity: .55; }
+.palette-item:hover .palette-try { opacity: 1; }
+.palette-try:hover { background: #fde7d4; color: var(--accent, #e8741c); }

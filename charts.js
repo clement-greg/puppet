@@ -3,7 +3,7 @@
 // bars rise one after another, a line draws itself from left to right, a pie sweeps round from the top.
 //
 // A chart (a piece of scene art with type 'chart'):
-//   { chart: 'pie' | 'doughnut' | 'line' | 'bar' | 'stacked', d3?: true, title?, labels: ['Q1', …],
+//   { chart: 'pie' | 'doughnut' | 'line' | 'bar' | 'stacked', d3?: true, depth?: percent (3D only, 100 = the usual), title?, labels: ['Q1', …],
 //     series: [{ name, values: [12, …], color? }], colors?: [per label, for pie and doughnut], values?: true (show the numbers),
 //     legend?: false, ink?: text colour, bg?: background colour (absent: none, transparent), bgAlpha?: its opacity (0–100, default 100),
 //     round?: how rounded the ends of the bars are (0–100), border?: border colour (absent: none), borderW?: its width in hundredths of the chart's width (default 1), aspect: height / width }
@@ -53,7 +53,7 @@ const pts = (list) => list.map(([x, y]) => `${+x.toFixed(2)},${+y.toFixed(2)}`).
  */
 export function chartSvg(c, g = 1) {
   const W = 160, H = Math.max(40, W * (c.aspect > 0 ? c.aspect : 0.62));
-  const kind = CHART_TYPES.some(([k]) => k === c.chart) ? c.chart : 'bar', d3 = !!c.d3, round = kind === 'pie' || kind === 'doughnut';
+  const kind = CHART_TYPES.some(([k]) => k === c.chart) ? c.chart : 'bar', d3 = !!c.d3, deep = d3 ? Math.max(0, Math.min(4, (c.depth ?? 100) / 100)) : 0, round = kind === 'pie' || kind === 'doughnut';
   const labels = (c.labels || []).map((l) => String(l ?? ''));
   const series = (c.series || []).filter(Boolean).map((s, i) => ({ name: String(s.name ?? ''), color: okColour(s.color) || PALETTE[i % PALETTE.length], values: labels.map((_, j) => num(s.values?.[j])) }));
   const ink = okColour(c.ink) || '#1d1a17', bg = okColour(c.bg);
@@ -83,15 +83,15 @@ export function chartSvg(c, g = 1) {
     });
     bottom -= rows.length * lh + 2;
   }
-  if (round) out.push(...roundChart(c, kind, d3, labels, series[0]?.values || [], keys, g, { left, right, top, bottom }, text));
-  else out.push(...axisChart(kind, d3, labels, series, g, { left, right, top, bottom }, text, ink, !!c.values, clamp01(num(c.round) / 100)));
+  if (round) out.push(...roundChart(c, kind, d3, deep, labels, series[0]?.values || [], keys, g, { left, right, top, bottom }, text));
+  else out.push(...axisChart(kind, d3, deep, labels, series, g, { left, right, top, bottom }, text, ink, !!c.values, clamp01(num(c.round) / 100)));
   return `<svg viewBox="0 0 ${W} ${+H.toFixed(2)}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">${out.join('')}</svg>`;
 }
 
 /** Pie and doughnut: the slices sweep round clockwise from 12 o'clock as it grows. */
-function roundChart(c, kind, d3, labels, values, keys, g, box, text) {
+function roundChart(c, kind, d3, deep, labels, values, keys, g, box, text) {
   const out = [], vals = values.map((v) => Math.max(0, v)), total = vals.reduce((a, b) => a + b, 0) || 1;
-  const bw = box.right - box.left, bh = box.bottom - box.top, tilt = d3 ? 0.55 : 1, depthF = d3 ? 0.16 : 0;
+  const bw = box.right - box.left, bh = box.bottom - box.top, tilt = d3 ? 0.55 : 1, depthF = 0.16 * deep; // (deep: Depth, 1 = the usual)
   const r = Math.max(4, Math.min(bw / 2, bh / (2 * tilt + depthF * 2) )), ry = r * tilt, depth = r * depthF;
   const cx = (box.left + box.right) / 2, cy = box.top + (bh - depth) / 2;
   const hole = kind === 'doughnut' ? 0.55 : 0, sweep = Math.PI * 2 * easeOut(g), a0 = -Math.PI / 2;
@@ -145,9 +145,9 @@ function hull(p) {
   for (const q of [...p].reverse()) { while (up.length > 1 && cross(up.at(-2), up.at(-1), q) <= 0) up.pop(); up.push(q); }
   return [...lo.slice(0, -1), ...up.slice(0, -1)];
 }
-function axisChart(kind, d3, labels, series, g, box, text, ink, showValues, round = 0) {
+function axisChart(kind, d3, deep, labels, series, g, box, text, ink, showValues, round = 0) {
   const out = [], n = Math.max(1, labels.length), stacked = kind === 'stacked';
-  const dx = d3 ? 5 : 0, dy = d3 ? 4 : 0;
+  const dx = 5 * deep, dy = 4 * deep; // (deep: Depth, 1 = the usual, 0 flat)
   // the range of the values
   let lo = 0, hi = 0;
   if (stacked) labels.forEach((_, j) => { let p = 0, m = 0; for (const s of series) { const v = s.values[j]; if (v >= 0) p += v; else m += v; } hi = Math.max(hi, p); lo = Math.min(lo, m); });

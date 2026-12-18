@@ -7,7 +7,7 @@
 //   cast         = puppets on the stage, each with a name, colour, ElevenLabs voice and home spot
 //   track        = a sound file that plays under a run of scenes (from one scene to another)
 //
-// The page is a builder (preview, timeline, script, inspector, scenes) in dockable panels (dock.js). Present puts the same stage full screen.
+// The page is a builder (preview, timeline, script, actions, scenes) in dockable panels (dock.js). Present puts the same stage full screen.
 import { createScriptEditor, createActionPalette } from './script-editor.js';
 import { initDock } from './dock.js';
 import { chartSvg, newChart, CHART_TYPES, PALETTE } from './charts.js';
@@ -146,21 +146,38 @@ const ui = {
   confirm: async (message, opts = {}) => !!(await openDialog({ message, ...opts })),
   prompt: async (title, value, opts = {}) => (await openDialog({ title, fields: [{ name: 'v', label: opts.label || '', value }], ...opts }))?.v ?? null,
 };
-/** A small menu under a button. items: [{ label, run, danger }] or null for a separator. */
+/** A small menu under a button. items: [{ label, run, danger }], { label, sub: [items] } (a submenu, opened by pointing at it or clicking it), or null for a separator. */
 function menuAt(anchor, items) {
   $('.panel-menu')?.remove();
   const menu = document.createElement('ul');
   menu.className = 'panel-menu';
-  for (const it of items) {
-    if (!it) { menu.appendChild(Object.assign(document.createElement('li'), { className: 'sep' })); continue; }
-    const li = document.createElement('li');
-    if (it.note) { li.className = 'note'; li.textContent = it.note; menu.appendChild(li); continue; } // a line of help, not a choice
-    li.textContent = it.label;
-    if (it.danger) li.className = 'danger';
-    if (it.current) li.className = 'current';
-    li.onclick = () => { menu.remove(); it.run(); };
-    menu.appendChild(li);
-  }
+  const fill = (ul, list) => {
+    for (const it of list) {
+      if (!it) { ul.appendChild(Object.assign(document.createElement('li'), { className: 'sep' })); continue; }
+      const li = document.createElement('li');
+      if (it.note) { li.className = 'note'; li.textContent = it.note; ul.appendChild(li); continue; } // a line of help, not a choice
+      li.textContent = it.label;
+      if (it.danger) li.className = 'danger';
+      if (it.current) li.className = 'current';
+      if (it.sub) {
+        li.classList.add('has-sub');
+        const sub = Object.assign(document.createElement('ul'), { className: 'panel-menu sub' });
+        if (it.sub.length) fill(sub, it.sub); else sub.innerHTML = '<li class="note">Nothing yet</li>';
+        li.appendChild(sub);
+        const open = () => { // beside it, kept on the screen
+          li.classList.add('open');
+          const r = li.getBoundingClientRect();
+          sub.style.left = (r.right + sub.offsetWidth + 6 > innerWidth ? r.left - sub.offsetWidth - 2 : r.right + 2) + 'px';
+          sub.style.top = Math.max(8, Math.min(r.top - 4, innerHeight - sub.offsetHeight - 8)) + 'px';
+        };
+        li.onmouseenter = open;
+        li.onmouseleave = () => li.classList.remove('open');
+        li.onclick = (e) => { if (e.target === li) open(); };
+      } else li.onclick = (e) => { e.stopPropagation(); menu.remove(); it.run(); };
+      ul.appendChild(li);
+    }
+  };
+  fill(menu, items);
   document.body.appendChild(menu);
   const r = anchor.getBoundingClientRect();
   menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + 'px';
@@ -170,7 +187,7 @@ function menuAt(anchor, items) {
 
 // ---- saved data: on the server (data/*.json), with a copy in this browser for when the server is away -------------
 const store = await (async () => {
-  const LOCAL = { settings: 'edgar.settings', scripts: 'edgar.scripts', customVoices: 'edgar.customVoices', compositions: 'edgar.compositions' };
+  const LOCAL = { settings: 'edgar.settings', scripts: 'edgar.scripts', customVoices: 'edgar.customVoices' }; // (compositions are files of their own: see shows)
   const readLocal = (k) => { try { return JSON.parse(localStorage.getItem(LOCAL[k])); } catch { return null; } };
   let server = null;
   try { const r = await fetch('/api/store'); if (r.ok) server = await r.json(); } catch { /* offline */ }
@@ -381,6 +398,7 @@ const XPROPS = {
   spacing: { label: 'Spacing', type: 'num', field: 'spacing', dflt: 0, lim: [-20, 150], step: 1, unit: '%', on: 'text', help: 'Room between the letters, as a percent of their size. Animate it to spread a title out' },
   grow: { label: 'Grow', type: 'num', field: 'grow', dflt: 100, lim: [0, 100], step: 1, unit: '%', on: 'chart', help: 'How much of the chart is there: bars rise, a line draws itself, a pie sweeps round. Keyframe it from 0 to 100 to time it yourself (it then takes the place of Grow in)' },
   round: { label: 'Roundness', type: 'num', field: 'round', dflt: 0, lim: [0, 100], step: 1, unit: '%', on: 'chart', help: 'How rounded the ends of the bars are (bar and stacked bar charts, flat or 3D): 0 is square, 100 is fully round' },
+  depth: { label: 'Depth', type: 'num', field: 'depth', dflt: 100, lim: [0, 400], step: 5, unit: '%', on: 'chart', d3: true, help: 'How deep the 3D chart is: 100 is the usual depth, 0 flat, 200 twice as deep. Only for 3D charts' },
   cardBg: { label: 'Background', type: 'color', field: 'bg', dflt: '#ffffff', on: 'chart', optional: true, help: 'The card behind the chart. Untick for none: the chart sits straight on the stage' },
   cardAlpha: { label: 'Background opacity', type: 'num', field: 'bgAlpha', dflt: 100, lim: [0, 100], step: 1, unit: '%', on: 'chart', help: 'How solid the background is: 100 is solid, less lets the stage show through' },
   cardBorder: { label: 'Border', type: 'color', field: 'border', dflt: '#1d1a17', on: 'chart', optional: true, help: 'A line round the card. Untick for none' },
@@ -412,7 +430,7 @@ const hasAnim = (item) => Object.keys(item?.anim || {}).some((p) => isAnimated(i
 /** Is this effect on (it has a value, or keys)? */
 const fxOn = (item, g) => fxProps(g).some((k) => item?.fx?.[k] !== undefined || isAnimated(item, k));
 /** The properties a layer has: the four, then (art) how a text or a shape looks, then the effects that are on (any layer, puppets too). */
-const propsFor = (L) => [...basicProps(L), ...Object.keys(XPROPS).filter((k) => { const d = XPROPS[k]; return d.dim ? false : d.on ? L.kind === 'art' && d.on === L.art.type : fxOn(L.item, d.fx); })];
+const propsFor = (L) => [...basicProps(L), ...Object.keys(XPROPS).filter((k) => { const d = XPROPS[k]; return d.dim ? false : d.on ? L.kind === 'art' && d.on === L.art.type && (!d.d3 || !!L.art.d3) : fxOn(L.item, d.fx); })];
 /** Is a layer's scale split into X and Y (Scale Y has a value or keys)? Linked, Y is the same as X. */
 const scaleSplit = (item) => item?.scaleY !== undefined || isAnimated(item, 'scaleY');
 /** The four properties, with Scale Y after Scale when the two are split. */
@@ -442,8 +460,15 @@ function fxAt(L, t) {
 // item.trans = { in: { type, dur }, out: { type, dur } }. An In transition starts at the layer's In; an Out transition ends at its Out (or at the
 // end of a scene with a set length). Like the properties they are worked out from the scene's clock, so the editor scrubs through them and a
 // scene plays them the same every time. Puff of smoke and Transporter beam also draw on the stage around the layer (see drawTransFx).
-const TRANSITIONS = [['fade', 'Fade'], ['smoke', 'Puff of smoke'], ['beam', 'Transporter beam'], ['pop', 'Pop'], ['blur', 'Blur'], ['wipe', 'Wipe']];
-const TRANS_DUR = { fade: 0.6, smoke: 0.9, beam: 1.6, pop: 0.5, blur: 0.8, wipe: 0.8 };
+const TRANSITIONS = [['fade', 'Fade'], ['smoke', 'Puff of smoke'], ['beam', 'Transporter beam'], ['pop', 'Pop'], ['blur', 'Blur'], ['wipe', 'Wipe'],
+  ['rise', 'Rise'], ['zoom', 'Zoom'], ['fly-left', 'Fly (left)'], ['fly-right', 'Fly (right)'], ['fly-top', 'Fly (top)'], ['fly-bottom', 'Fly (bottom)'],
+  ['drop', 'Drop and bounce'], ['spin', 'Spin'], ['flip', 'Flip'], ['boing', 'Boing'], ['wipe-up', 'Wipe up'], ['wipe-down', 'Wipe down'], ['iris', 'Iris'],
+  ['sparkle', 'Magic sparkles'], ['glitch', 'Glitch']];
+/** The transitions in groups, for the pickers. */
+const TRANS_GROUPS = [['Simple', ['fade', 'pop', 'blur', 'rise', 'zoom']], ['Moves', ['fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing']],
+  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch']]];
+const TRANS_DUR = { fade: 0.6, smoke: 0.9, beam: 1.6, pop: 0.5, blur: 0.8, wipe: 0.8, rise: 0.7, zoom: 0.6, 'fly-left': 0.8, 'fly-right': 0.8, 'fly-top': 0.8, 'fly-bottom': 0.8,
+  drop: 1.1, spin: 0.9, flip: 0.7, boing: 0.9, 'wipe-up': 0.8, 'wipe-down': 0.8, iris: 0.8, sparkle: 1.2, glitch: 0.7 };
 // ---- scene transitions (like a slide show's): how a scene comes in from the one before it ----
 // sc.transition = { type, dur (seconds), dir (where the new scene comes from: right, left, bottom, top) }. When the show moves on to a scene, a still
 // copy of the stage as it was (stageSnapshot) is laid over or under it, and the two are animated: the old one fades, slides or is wiped away, or the
@@ -466,6 +491,14 @@ const sceneTrans = (sc) => (SCENE_TRANS_DUR[sc?.transition?.type] ? sc.transitio
 const TRANS_HELP = {
   fade: 'Fades in or out', smoke: 'Pops in or out behind a cloud of smoke', beam: 'Shimmers in or out in a transporter beam, with its sound',
   pop: 'Springs up from nothing, or shrinks away', blur: 'Comes into focus, or goes out of it', wipe: 'Revealed from the left, or wiped away to the right',
+  rise: 'Drifts up into place as it fades in, or drifts up and fades away', zoom: 'Comes in from big (as if from in front of the stage) to its size, or swells and fades away',
+  'fly-left': 'Flies in from off the left of the stage, or off to the left', 'fly-right': 'Flies in from off the right of the stage, or off to the right',
+  'fly-top': 'Flies down from above the stage, or up and away', 'fly-bottom': 'Flies up from below the stage, or down and away',
+  drop: 'Falls in from above and bounces to a stop, or hops and falls off the bottom', spin: 'Spins in from nothing, or spins away to nothing',
+  flip: 'Turns round like a card to face you, or turns away edge-on', boing: 'Springs in with a squash and stretch, or squashes down and springs away',
+  'wipe-up': 'Revealed from the bottom up, or wiped away from the bottom up', 'wipe-down': 'Revealed from the top down, or wiped away from the top down',
+  iris: 'Opens out in a circle from its middle, or closes in to its middle', sparkle: 'Appears or vanishes in a burst of twinkling stars',
+  glitch: 'Flickers in or out like a bad video signal: jumps, colour shifts and flashes',
 };
 /** Where a layer's Out transition ends: its Out, or the end of a scene with a set length (null: it has no known end). */
 const transEnd = (item, sc) => (item.out > 0 ? +item.out : sc?.duration > 0 ? +sc.duration : null);
@@ -481,11 +514,43 @@ function transNow(item, t, sc = artShown) {
 const ramp = (u, a, b) => Math.max(0, Math.min(1, (u - a) / (b - a)));
 /** Piecewise-linear [[at, value], …] at u. */
 const lerpPts = (pts, u) => { for (let i = 1; i < pts.length; i++) if (u <= pts[i][0]) { const [a, x] = pts[i - 1], [b, y] = pts[i]; return x + (y - x) * ramp(u, a, b); } return pts[pts.length - 1][1]; };
-/** What a transition does to the layer at that moment: { op (times its opacity), scale (times its size), blur (px on a 1000 px stage), glow (0 to 1), wipe: [left, right] (fractions cut off) }. */
+/** Damped bounce: 0 to 1, landing three times (a ball dropped). */
+const bounceOut = (u) => { const n = 7.5625, d = 2.75; if (u < 1 / d) return n * u * u; if (u < 2 / d) return n * (u -= 1.5 / d) * u + 0.75; if (u < 2.5 / d) return n * (u -= 2.25 / d) * u + 0.9375; return n * (u -= 2.625 / d) * u + 0.984375; };
+/** Springy: overshoots 1 and settles. */
+const elasticOut = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : 2 ** (-10 * u) * Math.sin((u * 10 - 0.75) * (2 * Math.PI / 3)) + 1);
+/** Noise that jumps (for the glitch): -1 to 1, the same at the same u. */
+const jumpy = (u, salt) => { const x = Math.sin(Math.floor(u * 24) * 127.1 + salt * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+/** What a transition does to the layer at that moment: { op (times its opacity), scale (times its size), blur (px on a 1000 px stage), glow (0 to 1),
+ *  wipe: [left, right, top, bottom] (fractions cut off), dx / dy (moved, in stage widths / heights), rot (degrees more), sx / sy (squashed or turned:
+ *  times its width / height), iris (0 to 1: a circle from its middle, 1 shows it all), hue (degrees of colour shift) }. */
 function transLook(n) {
   if (!n) return null;
-  const u = n.u, have = n.dir === 'in' ? u : 1 - u; // how much of it is there
+  const u = n.u, have = n.dir === 'in' ? u : 1 - u, comes = n.dir === 'in'; // how much of it is there
+  const fly = (e) => (comes ? 1 - EASES.out(u) : EASES.in(u)) * e; // off-stage by e at the far end
   switch (n.type) {
+    case 'rise': { const e = EASES.out(have); return { op: e, dy: (comes ? 1 : -1) * 0.08 * (1 - e) }; }
+    case 'zoom': { const e = EASES.out(have); return { op: e, scale: 1 + 1.6 * (1 - e) }; }
+    case 'fly-left': return { dx: -fly(1.25) };
+    case 'fly-right': return { dx: fly(1.25) };
+    case 'fly-top': return { dy: -fly(1.25) };
+    case 'fly-bottom': return { dy: fly(1.25) };
+    case 'drop': return comes ? { dy: -1.25 * (1 - bounceOut(u)) } : { dy: u < 0.25 ? -0.06 * Math.sin((u / 0.25) * Math.PI / 2) : -0.06 + 1.35 * ((u - 0.25) / 0.75) ** 2 };
+    case 'spin': { const e = EASES.out(have); return { op: ramp(have, 0, 0.3), scale: Math.max(0.001, e), rot: (comes ? -1 : 1) * 360 * (1 - e) }; }
+    case 'flip': { const e = EASES.inout(have); return { sx: Math.max(0.001, e), op: ramp(have, 0, 0.15) }; }
+    case 'boing': {
+      if (comes) { const s = Math.max(0.001, elasticOut(u)), w = Math.sin(u * Math.PI * 3) * (1 - u) * 0.3; return { scale: s, sx: 1 + w, sy: 1 - w }; }
+      const sq = ramp(u, 0, 0.35), go = ramp(u, 0.35, 1); // squash down, then spring up and away to nothing
+      return go > 0 ? { sx: 1 - 0.2 * Math.sin(go * Math.PI), sy: 1 + 0.4 * Math.sin(go * Math.PI), scale: Math.max(0.001, 1 - EASES.in(go)), dy: -0.15 * EASES.out(go) }
+        : { sx: 1 + 0.3 * sq, sy: 1 - 0.4 * sq };
+    }
+    case 'wipe-up': { const e = EASES.inout(u); return { wipe: comes ? [0, 0, 1 - e, 0] : [0, 0, 0, e] }; }
+    case 'wipe-down': { const e = EASES.inout(u); return { wipe: comes ? [0, 0, 0, 1 - e] : [0, 0, e, 0] }; }
+    case 'iris': return { iris: EASES.inout(have) };
+    case 'sparkle': return { op: comes ? ramp(u, 0.25, 0.6) : 1 - ramp(u, 0.3, 0.65), glow: Math.sin(Math.PI * ramp(u, 0.15, 0.85)) * 0.8 };
+    case 'glitch': {
+      const left = 1 - have, on = have > 0.98 || (jumpy(u, 1) + 1) / 2 < have * 1.15; // flashes on more and more often
+      return { op: on ? 1 : 0.08, dx: left > 0.01 ? jumpy(u, 2) * 0.05 * left : 0, hue: left > 0.01 ? jumpy(u, 3) * 140 * left : 0, sx: 1 + (left > 0.01 ? jumpy(u, 4) * 0.12 * left : 0) };
+    }
     case 'fade': return { op: EASES.inout(have) };
     case 'pop': { const e = EASES.out(have); return { op: ramp(have, 0, 0.35), scale: Math.max(0.001, e + Math.sin(Math.PI * e) * 0.18) }; }
     case 'blur': return { op: EASES.out(have), blur: (1 - EASES.out(have)) * 40 };
@@ -500,11 +565,22 @@ function transLook(n) {
   }
   return null;
 }
+/** The clip-path of a transition's wipe or iris, for a box whose drawn part is the fractions f = { x0, x1, y0, y1 } of it (art: all of it), w × h px. */
+function transClip(tr, f = { x0: 0, x1: 1, y0: 0, y1: 1 }, w = 1, h = 1) {
+  if (tr.iris !== undefined) {
+    const cx = (f.x0 + f.x1) / 2 * w, cy = (f.y0 + f.y1) / 2 * h, r = tr.iris * 0.52 * Math.hypot((f.x1 - f.x0) * w, (f.y1 - f.y0) * h);
+    return `circle(${r.toFixed(2)}px at ${cx.toFixed(2)}px ${cy.toFixed(2)}px)`;
+  }
+  if (!tr.wipe) return '';
+  const [l = 0, r = 0, t = 0, b = 0] = tr.wipe, fw = f.x1 - f.x0, fh = f.y1 - f.y0, pc = (v) => (v * 100).toFixed(2) + '%';
+  return `inset(${t ? pc(f.y0 + t * fh) : 0} ${r ? pc(1 - f.x1 + r * fw) : 0} ${b ? pc(1 - f.y1 + b * fh) : 0} ${l ? pc(f.x0 + l * fw) : 0})`; // (an edge not wiped isn't cut: hair or a hat may stick out of the figure's box)
+}
 /** The extra CSS filter a transition adds (blur and the beam's glow). */
 function transFilter(tl) {
   if (!tl) return '';
   const f = [], k = (stageEl.clientWidth || 1000) / 1000;
   if (tl.blur > 0.05) f.push(`blur(${(tl.blur * k).toFixed(2)}px)`);
+  if (Math.abs(tl.hue || 0) > 0.5) f.push(`hue-rotate(${tl.hue.toFixed(1)}deg) saturate(1.6)`);
   if (tl.glow > 0.01) f.push(`brightness(${(1 + 0.9 * tl.glow).toFixed(3)}) saturate(${(1 - 0.4 * tl.glow).toFixed(3)}) drop-shadow(0 0 ${(10 * k).toFixed(1)}px rgba(150, 230, 255, ${(0.95 * tl.glow).toFixed(3)}))`);
   return f.join(' ');
 }
@@ -618,27 +694,117 @@ function cleanComposition(c) {
   }
 }
 
-let compositions = store.get('compositions');
-if (!Array.isArray(compositions) || !compositions.length) {
+// ---- shows: each composition is a file on the server, data/shows/<folders…>/<name>.json; a copy of them all stays in this browser for when the server is away ----
+const showPaths = new WeakMap(); // composition → its path on the server: 'Folder/Sub/Name' (no .json)
+const showSaved = new WeakMap(); // composition → the JSON its file holds, so only what changed is written
+const showStamp = new WeakMap(); // composition → the time of its file when loaded or last saved here (a file saved since, by another page, isn't overwritten without asking)
+const LOCAL_SHOWS = 'edgar.compositions';
+const showFolder = (p) => (p && p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+const showBase = (p) => (p ? p.slice(p.lastIndexOf('/') + 1) : '');
+const showSafe = (name) => String(name || '').replace(/[\/\\<>:"|?*\x00-\x1f]+/g, '-').replace(/^[.\s]+/, '').trim().slice(0, 100) || 'Untitled show';
+const joinPath = (folder, name) => (folder ? folder + '/' : '') + name;
+/** A path in a folder that no other open show has: the name, or "name (2)", … (the server checks again) */
+function freeShowPath(folder, name, except = null) {
+  const taken = new Set(compositions.filter((c) => c !== except).map((c) => (showPaths.get(c) || '').toLowerCase()));
+  for (let i = 1; ; i++) { const p = joinPath(folder, showSafe(name) + (i > 1 ? ` (${i})` : '')); if (!taken.has(p.toLowerCase())) return p; }
+}
+async function fetchShows() {
+  const r = await fetch('/api/shows');
+  if (!r.ok) throw new Error('the server said ' + r.status);
+  return r.json();
+}
+let compositions = null;
+if (store.online) {
+  try { compositions = (await fetchShows()).shows.map((x) => { showPaths.set(x.comp, x.path); showStamp.set(x.comp, x.modified); return x.comp; }); } catch (e) { console.warn('[shows] not loaded from the server:', e.message); }
+}
+let browserCopy = null;
+try { browserCopy = JSON.parse(localStorage.getItem(LOCAL_SHOWS)); } catch { /* none */ }
+if (!compositions) compositions = browserCopy; // the server is away: this browser's copy
+else if (Array.isArray(browserCopy)) { // shows this browser has that the server doesn't (saved while it was away, or lost there): they come back, and get files
+  const back = browserCopy.filter((c) => c && c.id && Array.isArray(c.scenes) && !compositions.some((x) => x.id === c.id));
+  if (back.length) { compositions.push(...back); console.info(`[shows] ${back.length} show(s) only in this browser, saved to the server now:`, back.map((c) => c.name)); }
+}
+if (!Array.isArray(compositions)) compositions = [];
+if (!compositions.length) {
   // first run: the saved scripts become the scenes of a first composition (the scripts themselves stay saved too)
   const scripts = store.get('scripts') || [];
   const edgar = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, voiceFrom(scripts[0] || settings));
   const scenes = scripts.map((sc) => newScene(sc.name, sc.text, edgar.id));
   if (!scenes.length) scenes.push(newScene('Hello', settings.text || '[wave] Hi there! My name is Edgar. [happy] Pretty cool, right?', edgar.id));
   compositions = [{ id: uid(), name: 'My first show', cast: [edgar], scenes, tracks: [], created: Date.now() }];
-  store.set('compositions', compositions);
 }
 comp = compositions.find((c) => c.id === settings.composition) || compositions[0];
 for (const c of compositions) { c.cast ||= []; c.scenes ||= []; c.tracks ||= []; migrateScenes(c); cleanComposition(c); clipComposition(c); }
+for (const c of compositions) if (showPaths.get(c)) showSaved.set(c, showKey(c)); // (as its file has it: written again only once it changes here)
+if (compositions.some((c) => !showPaths.get(c))) setTimeout(() => save(), 0); // (a first show, or shows from this browser's copy: they get files)
 
 const saveStatus = $('#save-status');
-let saveT = 0;
+let saveT = 0, saving = Promise.resolve(), saveFailed = false;
+const overwriteOk = new WeakSet(); // shows the user said may replace what is at their path (Save As over another show)
+/** A show as its content, for telling whether it changed (its updated time aside). */
+function showKey(c) { const { updated, ...rest } = c; return JSON.stringify(rest); } // (a declaration: the shows are loaded above this line)
 function save() {
-  comp.updated = Date.now();
-  store.set('compositions', compositions);
+  try { localStorage.setItem(LOCAL_SHOWS, JSON.stringify(compositions)); } catch { /* full */ }
   saveStatus.textContent = 'Saving…';
   clearTimeout(saveT);
-  saveT = setTimeout(() => { saveStatus.textContent = store.online ? 'All changes saved' : 'Saved in this browser (server offline)'; }, 700);
+  saveT = setTimeout(() => { saving = saving.then(writeShows); }, 400);
+}
+/** Write every show whose file is out of date, each to its path (a renamed or moved show moves its file). */
+async function writeShows(keepalive = false) {
+  if (!store.online) { saveStatus.textContent = 'Saved in this browser (server offline)'; return; }
+  let ok = true;
+  for (const c of compositions) {
+    const key = showKey(c);
+    if (showSaved.get(c) === key) continue;
+    c.updated = Date.now();
+    const body = JSON.stringify(c);
+    if (!showPaths.get(c)) showPaths.set(c, freeShowPath('', c.name, c));
+    const p = showPaths.get(c);
+    try {
+      const base = showStamp.get(c) || 0;
+      const r = await fetch(`/api/shows?path=${encodeURIComponent(p)}${overwriteOk.has(c) ? '&overwrite=1' : ''}${base ? '&base=' + base : ''}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: keepalive && body.length < 60000 });
+      if (r.status === 409) {
+        const why = await r.json().catch(() => ({}));
+        if (why.stale) { ok = false; if (!keepalive) staleShow(c); continue; } // saved in another window since this one loaded it: ask
+        showPaths.set(c, freeShowPath(showFolder(p), showBase(p) + ' (2)', c)); ok = false; setTimeout(save, 0); continue; // (someone put a show there meanwhile: next to it)
+      }
+      if (!r.ok) throw new Error('the server said ' + r.status);
+      const got = await r.json().catch(() => ({}));
+      showSaved.set(c, key); overwriteOk.delete(c); if (got.modified) showStamp.set(c, got.modified);
+    } catch (e) { ok = false; console.warn(`[shows] "${p}" not saved:`, e.message); }
+  }
+  saveFailed = !ok;
+  saveStatus.textContent = ok ? 'All changes saved' : 'Not saved to the server yet (it will try again)';
+  if (!ok) { clearTimeout(saveT); saveT = setTimeout(() => { saving = saving.then(writeShows); }, 5000); }
+  renderShowPath();
+}
+/** A show was saved in another window or tab after this one loaded it: load that version, or keep this one (which then replaces it). Asked once at a time. */
+let staleAsking = null;
+async function staleShow(c) {
+  if (staleAsking) return;
+  staleAsking = c;
+  try {
+    const load = await ui.confirm(`"${c.name}" was changed in another window or tab after this one opened it.\n\nLoad that version (what you did to it here since is dropped), or keep this one (it replaces the other)?`, { title: 'Changed somewhere else', ok: 'Load the other version', cancel: 'Keep this one' });
+    if (!load) { showStamp.delete(c); save(); return; } // (no base: it overwrites)
+    const x = (await fetchShows()).shows.find((y) => y.comp.id === c.id);
+    if (!x) { showStamp.delete(c); save(); return; } // (gone there: this one is saved again)
+    const i = compositions.indexOf(c);
+    const n = x.comp;
+    n.cast ||= []; n.scenes ||= []; n.tracks ||= []; migrateScenes(n); cleanComposition(n); clipComposition(n);
+    showPaths.set(n, x.path); showStamp.set(n, x.modified); showSaved.set(n, showKey(n));
+    if (i >= 0) compositions[i] = n; else compositions.push(n);
+    if (comp === c) openComposition(n);
+    saveStatus.textContent = 'All changes saved';
+  } catch (e) { ui.alert('The other version could not be loaded: ' + e.message, 'Changed somewhere else'); }
+  finally { staleAsking = null; }
+}
+function renderShowPath() {
+  const p = comp && showPaths.get(comp), f = showFolder(p || '');
+  const el = $('#comp-folder');
+  if (!el) return;
+  el.textContent = f ? f.split('/').join(' / ') + ' /' : '';
+  el.hidden = !f;
+  $('#comp-name').title = p ? `Saved on the server as data/shows/${p}.json. Type to rename it.` : 'Composition name';
 }
 
 // ============================================ the stage and its puppets ============================================
@@ -921,10 +1087,16 @@ function makeActor(cast) {
     drive.sx = sx; drive.sy = sy;
     const f = figureBox(); // (the pivot is the middle of the drawn figure)
     holder.style.transformOrigin = `${(f.x0 + f.x1) * 50}% ${(f.y0 + f.y1) * 50}%`;
-    holder.style.transform = [rot ? `rotate(${rot}deg)` : '', k !== 1 ? `scale(${k.toFixed(4)})` : '', sx !== 1 || sy !== 1 ? `scale(${sx.toFixed(4)}, ${sy.toFixed(4)})` : ''].filter(Boolean).join(' ');
+    let mv = '';
+    if (tr.dx || tr.dy) { // (moved in stage px; the holder sits in the scaled wrap, so in its own px)
+      const ws = wrap.getBoundingClientRect().width / (wrap.offsetWidth || 1) || 1, sr = stageEl.getBoundingClientRect(), z = stageEl.clientWidth / (sr.width || 1);
+      mv = `translate(${((tr.dx || 0) * stageEl.clientWidth / z / ws).toFixed(2)}px, ${((tr.dy || 0) * stageEl.clientHeight / z / ws).toFixed(2)}px)`;
+    }
+    const tsx = tr.sx ?? 1, tsy = tr.sy ?? 1, trot = rot + (tr.rot || 0);
+    holder.style.transform = [mv, trot ? `rotate(${trot.toFixed(2)}deg)` : '', k !== 1 ? `scale(${k.toFixed(4)})` : '', tsx !== 1 || tsy !== 1 ? `scale(${tsx.toFixed(4)}, ${tsy.toFixed(4)})` : '', sx !== 1 || sy !== 1 ? `scale(${sx.toFixed(4)}, ${sy.toFixed(4)})` : ''].filter(Boolean).join(' ');
     holder.style.filter = [fxFilter(p.fx || {}, 100), transFilter(tr)].filter(Boolean).join(' ');
     holder.style.mixBlendMode = p.blend || '';
-    holder.style.clipPath = tr.wipe ? `inset(0 ${((1 - f.x1 + tr.wipe[1] * (f.x1 - f.x0)) * 100).toFixed(2)}% 0 ${((f.x0 + tr.wipe[0] * (f.x1 - f.x0)) * 100).toFixed(2)}%)` : '';
+    holder.style.clipPath = transClip(tr, f, holder.offsetWidth, holder.offsetHeight);
   }
   /** Where the middle of the figure is (fractions of the stage) at one of the spots (or a free place) and a size. */
   function centreOf(spotArg, s) {
@@ -1027,7 +1199,6 @@ function resetStage({ animate = false } = {}) {
     else if (!atHome) trackEffect(h.hidden ? a.vanish('fade') : a.moveTo(h.spot, 'fade', { scale: h.scale }));
   }
   if (!animate) applyPresence();
-  liveUI?.refresh();
 }
 
 /** A cloud of smoke puffs round a figure (r: { cx, cy, w, h } in px, in the host's coordinates). Returns its animations and how long they last (ms). */
@@ -1050,6 +1221,26 @@ function smokeCloud(host, r, random) {
     ], { duration: dur, delay, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' }));
   }
   return { anims, longest };
+}
+/** Twinkling stars over and round a figure, for ms (and a little after): they swirl in, flash and fade. Returns their animations. */
+function sparkleBurst(host, r, ms, random) {
+  const rand = (lo, hi) => lo + random() * (hi - lo), anims = [], size = Math.max(10, Math.min(r.w, r.h) * 0.16), colours = ['#fff6c2', '#ffd76a', '#ffffff', '#c9f0ff', '#ffc2f0'];
+  for (let i = 0; i < 34; i++) {
+    const star = document.createElement('span');
+    const d = rand(0.35, 1) * size, ang = rand(0, Math.PI * 2), rad = rand(0.15, 0.62);
+    const ex = r.cx + Math.cos(ang) * rad * r.w, ey = r.cy + Math.sin(ang) * rad * r.h; // where it twinkles
+    Object.assign(star.style, { width: d + 'px', height: d + 'px', left: ex - d / 2 + 'px', top: ey - d / 2 + 'px', color: colours[i % colours.length] });
+    star.textContent = '✦';
+    star.style.fontSize = d + 'px';
+    host.appendChild(star);
+    const delay = rand(0, ms * 0.55), dur = rand(ms * 0.35, ms * 0.6) + 250, swirl = rand(-0.25, 0.25) * r.w, spin = rand(-180, 180);
+    anims.push(star.animate([
+      { transform: `translate(${swirl}px, ${rand(0.05, 0.2) * r.h}px) scale(0) rotate(0deg)`, opacity: 0 },
+      { transform: `translate(${swirl * 0.3}px, 0) scale(1.25) rotate(${spin * 0.5}deg)`, opacity: 1, offset: 0.35 },
+      { transform: `translate(0, ${-rand(0.03, 0.12) * r.h}px) scale(0) rotate(${spin}deg)`, opacity: 0 },
+    ], { duration: dur, delay, easing: 'ease-out', fill: 'both' }));
+  }
+  return { anims };
 }
 /** A transporter beam column with rising sparkles over a figure, lasting ms. Returns its animations. */
 function beamColumn(host, r, ms, random) {
@@ -1102,9 +1293,9 @@ function drawTransFx(sc, t = 0) {
     if (!tr) continue;
     for (const dir of ['in', 'out']) {
       const x = tr[dir];
-      if (!x || (x.type !== 'smoke' && x.type !== 'beam')) continue;
+      if (!x || !['smoke', 'beam', 'sparkle'].includes(x.type)) continue;
       const start = dir === 'in' ? spanIn(L.item) : (transEnd(L.item, sc) ?? NaN) - x.dur;
-      const at = t - start, len = x.type === 'smoke' ? 1.7 : x.dur + 0.9;
+      const at = t - start, len = x.type === 'smoke' ? 1.7 : x.type === 'sparkle' ? x.dur + 0.6 : x.dur + 0.9;
       if (!(at >= 0 && at < len)) continue;
       const r = layerRect(L);
       if (!r) continue;
@@ -1114,9 +1305,9 @@ function drawTransFx(sc, t = 0) {
       if (o && o.sig !== sig) { o.host.remove(); o = null; }
       if (!o) {
         const host = document.createElement('div');
-        host.className = 'trans-fx' + (x.type === 'smoke' ? ' smoke' : '');
+        host.className = 'trans-fx' + (x.type === 'smoke' ? ' smoke' : x.type === 'sparkle' ? ' sparkle' : '');
         stageEl.appendChild(host);
-        const made = x.type === 'smoke' ? smokeCloud(host, r, seeded(key + start)) : beamColumn(host, r, x.dur * 1000, seeded(key + start));
+        const made = x.type === 'smoke' ? smokeCloud(host, r, seeded(key + start)) : x.type === 'sparkle' ? sparkleBurst(host, r, x.dur * 1000, seeded(key + start)) : beamColumn(host, r, x.dur * 1000, seeded(key + start));
         made.anims.forEach((an) => an.pause());
         o = { sig, host, anims: made.anims };
         transFx.set(key, o);
@@ -1311,7 +1502,7 @@ async function playScene(sc, { intro = null } = {}) { // intro: a scene transiti
   let measured = false;
   // the properties: at the start each puppet gets its (keyframed or static) rotation and opacity, and from then on the scene's clock drives whatever is keyframed
   const lays = sceneLayers(sc);
-  for (const a of actors.values()) { const L = lays.find((x) => x.key === 'p:' + a.cast.id); a.setProps(L ? puppetProps(L, 0) : {}); }
+  for (const a of actors.values()) { const L = lays.find((x) => x.key === 'p:' + a.cast.id); a.setProps(L ? puppetProps(L, 0) : {}); applyHabits(a, L?.item); }
   const frame = (t) => {
     for (const L of lays) {
       if (!moves(L.item) && !growsIn(L.art)) continue;
@@ -1611,6 +1802,12 @@ const palette = createActionPalette($('#palette'), {
     if (x?.clip) { if (!canEdit(L)) return; x.ed.focus(); x.ed.insertTag(raw); return; }
     if (L?.kind === 'puppet') addClip(L, 'act', tl.t, raw);
   },
+  onPreview: (raw) => { // try it on the selected puppet, on the preview; nothing is saved
+    const a = tl.sel?.startsWith('p:') ? actors.get(tl.sel.slice(2)) : null;
+    if (!a) return;
+    if (sceneTok?.alive && !sceneTok.done) { toast('Stop the scene to preview an action.'); return; }
+    a.puppet.act(raw);
+  },
 });
 let loadingScene = false, cardT = 0;
 function editorFlush() {
@@ -1764,7 +1961,7 @@ function renderTimeline() {
     const nm = el('tl-name' + sel + (item.locked ? ' locked' : ''));
     nm.style.gridArea = `${i + 2} / 1`;
     nm.dataset.key = L.key; nm.draggable = !item.locked;
-    nm.title = 'Click to select. Drag to change what is in front of what.';
+    nm.title = art ? 'Click to select; click the name again (or double-click it) to rename it. Drag to change what is in front of what.' : 'Click to select. Drag to change what is in front of what. (A puppet goes by the name its lines use.)';
     nm.innerHTML = `<button class="tl-twirl" title="${L.kind === 'puppet' ? 'Show or hide its Dialog and Actions rows and its properties (position, scale, rotation, opacity) and their keyframes' : 'Show or hide its properties and their keyframes'}">${tl.open.has(L.key) ? '▾' : '▸'}</button><span class="tl-grab">⠿</span><button class="tl-lock" title="Lock / unlock this layer (L)">${item.locked ? '🔒' : '🔓'}</button><span class="tl-thumb"></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${hasAnim(item) ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take it out of this scene">✕</button>`;
     $('.tl-twirl', nm).onclick = (e) => { e.stopPropagation(); if (tl.open.has(L.key)) tl.open.delete(L.key); else tl.open.add(L.key); renderTimeline(); };
     $('.tl-lock', nm).onclick = (e) => { e.stopPropagation(); toggleLock(L); };
@@ -1777,7 +1974,12 @@ function renderTimeline() {
     $('.tl-label', nm).textContent = layerName(L);
     if (art && !madeKind(L.art) && !artFile(L.art.file)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
     else if (art && L.art.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
-    nm.onclick = (e) => { if (!e.target.closest('.tl-x, .tl-twirl, .tl-lock')) selectLayer(L.key); };
+    nm.onclick = (e) => {
+      if (e.target.closest('.tl-x, .tl-twirl, .tl-lock, .tl-rename')) return;
+      if (art && e.target.closest('.tl-label') && tl.sel === L.key && e.detail === 1) { renameLayer(L, nm); return; } // (the name of the layer already selected)
+      selectLayer(L.key);
+    };
+    if (art) nm.ondblclick = (e) => { if (e.target.closest('.tl-label')) renameLayer(L, nm); };
     $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); removeLayer(L); };
     const tr = el('tl-track' + sel + (item.locked ? ' locked' : ''));
     tr.style.gridArea = `${i + 2} / 2`;
@@ -1951,7 +2153,7 @@ function propControl(L, prop, { reset = false, label: shown } = {}) {
     watch.classList.toggle('on', anim); watch.disabled = add.disabled = lock;
     add.classList.toggle('on', !!keyAt(it, prop, t));
     prev.disabled = !ks.some((k) => k.t < t - 0.005); next.disabled = !ks.some((k) => k.t > t + 0.005);
-    if (rst) { rst.hidden = isDefault(L, prop); rst.disabled = lock; }
+    if (rst) { rst.style.visibility = isDefault(L, prop) ? 'hidden' : ''; rst.disabled = lock; } // (hidden, it keeps its place, so the rows line up)
   };
   watch.onclick = () => toggleAnimated(L, prop);
   add.onclick = () => toggleKeyHere(L, prop);
@@ -2250,6 +2452,28 @@ function easeMenu(anchor) {
 
 // ---- the selected layer ----
 /** Select a layer by its key ('p:<cast id>' or 'a:<art id>'): a puppet shows its script, art its properties. */
+/** Rename a piece of art in place, in its row of the timeline: Enter or clicking away keeps it, Escape doesn't, empty goes back to its own name. */
+function renameLayer(L, nm) {
+  if (L.kind !== 'art' || !canEdit(L) || $('.tl-rename', nm)) return;
+  const label = $('.tl-label', nm), p = L.art;
+  const inp = Object.assign(document.createElement('input'), { className: 'tl-rename', value: artName(p), placeholder: artDefaultName(p), spellcheck: false,
+    title: 'Its name in the timeline, and what [show …] and [hide …] call it in a puppet\'s actions. Enter to keep, Escape to cancel; empty goes back to its own name' });
+  label.hidden = true; label.after(inp);
+  nm.draggable = false; // (so the text can be selected with the mouse)
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = (keep) => {
+    if (done) return; done = true;
+    const v = inp.value.trim();
+    if (keep && v !== artName(p)) { if (v && v !== artDefaultName(p)) p.name = v; else delete p.name; saveSoon(); }
+    inp.remove(); label.hidden = false; nm.draggable = !L.item.locked;
+    renderTimeline(); renderArtProps();
+  };
+  inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); };
+  inp.onblur = () => finish(true);
+  for (const ev of ['click', 'dblclick', 'mousedown', 'pointerdown']) inp.addEventListener(ev, (e) => e.stopPropagation());
+}
+
 function selectLayer(key) {
   const L = key && layerOf(scene, key);
   if (tl.sel !== (L ? key : null)) {
@@ -2378,6 +2602,7 @@ function mountLane(box, pbox, lane, c) {
   const props = document.createElement('fieldset'); // (a locked layer's controls are all disabled with it)
   props.className = 'lock-fs'; props.disabled = lock;
   props.appendChild(propsBox(L, puppetExtras(L)));
+  props.appendChild(habitsBox(L));
   props.appendChild(effectsBox(L));
   pel.appendChild(props);
   pbox.appendChild(pel);
@@ -2566,6 +2791,7 @@ function applyPresence(sc = scene, t = tl.t) {
   for (const a of actors.values()) { // what the properties make of each puppet at this time
     const lane = laneOf(sc, a.cast.id);
     a.setProps(lane ? puppetProps({ kind: 'puppet', cast: a.cast, item: lane }, t) : {});
+    applyHabits(a, lane);
   }
   drawTransFx(sc && sc === artShown ? sc : null, t);
 }
@@ -3215,7 +3441,7 @@ function castCard(c, title) {
     comp.cast = comp.cast.filter((x) => x !== c);
     for (const s of comp.scenes) s.lanes = s.lanes.filter((l) => l.who !== c.id);
     if (tl.sel === 'p:' + c.id) tl.sel = null;
-    save(); syncActors(); palette.render(); liveUI.refresh(); renderTimeline(); renderDetail(); renderPuppetRows(); renderComposer();
+    save(); syncActors(); palette.render(); renderTimeline(); renderDetail(); renderPuppetRows(); renderComposer();
     castBox?.dlg.close();
   };
   return card;
@@ -3231,7 +3457,7 @@ function renamePuppet(c, input) {
   editorFlush();
   const re = new RegExp(`\\[(after|as)([ :]+)${old.replace(/[.]/g, '\\.')}(\\s*)\\]`, 'gi');
   for (const s of comp.scenes) for (const l of s.lanes) for (const k of l.clips || []) k.text = k.text.replace(re, `[$1$2${name}$3]`);
-  save(); palette.render(); renderTimeline(); renderDetail(); renderPuppetRows(); renderComposer(); liveUI.refresh();
+  save(); palette.render(); renderTimeline(); renderDetail(); renderPuppetRows(); renderComposer();
   actors.get(c.id)?.svg.setAttribute('aria-label', name);
 }
 $('#btn-cast-add').onclick = (e) => {
@@ -3351,7 +3577,7 @@ function addPuppet(kind) {
   if (d.voice?.elevenVoice) Object.assign(voice, { elevenVoice: d.voice.elevenVoice, model: d.voice.model || voice.model }); // the package's own voice
   const c = newPuppet(name, hue, { spot, scale: d.scale > 0 ? d.scale : kind === 'edgar' ? 0.7 : 1, hidden: false }, voice, kind);
   comp.cast.push(c);
-  save(); syncActors(); palette.render(); liveUI.refresh(); renderPuppetRows();
+  save(); syncActors(); palette.render(); renderPuppetRows();
   if (scene) addPuppetToScene(c.id); // so it shows up: a puppet is only in the scenes it has been put in
 }
 
@@ -3458,7 +3684,9 @@ let artSel = null;            // the selected piece (an id in artShown.art)
 const artEls = new Map();     // art id → <img> (or <video>) on the stage
 const artSelEl = $('#art-sel'), artSizeEl = $('#art-size'), artRotEl = $('#art-rot'), artWrapEl = $('#art-wrap'); // the outline, and its two handles (laid over the stage, kept inside it)
 const artFile = (file) => artFiles.find((f) => f.file === file);
-const artName = (p) => (madeKind(p) ? p.name || madeLabel(p) : artFile(p.file)?.name || String(p.file || 'art').replace(/\.[^.]+$/, ''));
+const artName = (p) => p.name || artDefaultName(p);
+/** What a piece of art is called when it has no name of its own: a text's words, the kind of shape or chart, a picture's file. */
+const artDefaultName = (p) => (madeKind(p) ? madeLabel(p) : artFile(p.file)?.name || String(p.file || 'art').replace(/\.[^.]+$/, ''));
 
 // ---- text and shapes: art the editor draws itself (no file), placed, layered and animated like any other piece ----
 // scene.art may also hold
@@ -3718,9 +3946,9 @@ function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
   const tr = v.tr || {};
   Object.assign(el.style, {
     left: v.x * 100 + '%', top: v.y * 100 + '%', width: v.w * boxOf(p) * 100 + '%',
-    transform: `translate(-50%, -50%) rotate(${v.rot}deg)${tr.scale !== undefined ? ` scale(${tr.scale.toFixed(4)})` : ''}${(v.sx ?? 1) !== 1 || (v.sy ?? 1) !== 1 ? ` scale(${v.sx.toFixed(4)}, ${v.sy.toFixed(4)})` : ''}${p.flip ? ' scaleX(-1)' : ''}`,
+    transform: `translate(-50%, -50%)${tr.dx || tr.dy ? ` translate(${((tr.dx || 0) * stageEl.clientWidth).toFixed(2)}px, ${((tr.dy || 0) * stageEl.clientHeight).toFixed(2)}px)` : ''} rotate(${(v.rot + (tr.rot || 0)).toFixed(2)}deg)${tr.scale !== undefined ? ` scale(${tr.scale.toFixed(4)})` : ''}${(tr.sx ?? 1) !== 1 || (tr.sy ?? 1) !== 1 ? ` scale(${(tr.sx ?? 1).toFixed(4)}, ${(tr.sy ?? 1).toFixed(4)})` : ''}${(v.sx ?? 1) !== 1 || (v.sy ?? 1) !== 1 ? ` scale(${v.sx.toFixed(4)}, ${v.sy.toFixed(4)})` : ''}${p.flip ? ' scaleX(-1)' : ''}`,
     filter: [fxFilter(v.fx, v.opacity * (tr.op ?? 1)), transFilter(tr)].filter(Boolean).join(' '),
-    clipPath: tr.wipe ? `inset(0 ${(tr.wipe[1] * 100).toFixed(2)}% 0 ${(tr.wipe[0] * 100).toFixed(2)}%)` : '',
+    clipPath: transClip(tr, undefined, el.offsetWidth, el.offsetHeight),
     mixBlendMode: p.blend || '',
   });
   if (madeKind(p)) drawMade(el, { ...p, ...(v.look || {}) });
@@ -4242,9 +4470,7 @@ function madeProps(slot, p, L) {
   : `
     <div class="mk-row"><select id="mk-shape" title="Shape">${opt(SHAPES, p.shape || 'rect')}</select>
       <label title="Its height, as a percent of its width">Height <input type="number" id="mk-aspect" min="5" max="500" step="1"> %</label></div>`;
-  slot.insertAdjacentHTML('beforeend', `<label class="mk-name" title="What [show …] and [hide …] call it in a puppet's actions">Name <input id="mk-name" spellcheck="false"></label>`);
   const q = (id) => $('#' + id, slot);
-  $('#mk-name', slot).placeholder = madeLabel(p); $('#mk-name', slot).value = p.name || '';
   if (p.type === 'chart') chartSettings(slot, p, L);
   else if (p.type === 'text') {
     q('mk-text').value = p.text || '';
@@ -4253,7 +4479,7 @@ function madeProps(slot, p, L) {
     q('mk-fit').onclick = () => { fitTextBox(p, L); q('mk-box').value = Math.round(boxOf(p) * 100); };
   } else q('mk-aspect').value = Math.round((p.aspect || 0.6) * 100);
   const redraw = () => { showLayerNow(L); drawArtSel(); saveSoon(); };
-  const relabel = () => { $('.art-name b', slot.closest('.art-props')).textContent = artName(p); $('#mk-name', slot).placeholder = madeLabel(p); renderTimeline(); };
+  const relabel = () => { $('.art-name b', slot.closest('.art-props')).textContent = artName(p); renderTimeline(); };
   const set = (k, v) => { if (!canEdit(L)) return; if (v === '' || v === undefined) delete p[k]; else p[k] = v; redraw(); };
   for (const [id, key, read] of [['mk-text', 'text', (e) => e.value], ['mk-align', 'align', (e) => e.value], ['mk-bold', 'bold', (e) => e.checked || ''], ['mk-italic', 'italic', (e) => e.checked || ''],
     ['mk-shape', 'shape', (e) => e.value], ['mk-aspect', 'aspect', (e) => Math.min(5, Math.max(0.05, (+e.value || 60) / 100))]]) {
@@ -4266,12 +4492,11 @@ function madeProps(slot, p, L) {
     if (e.target.value === '+more') { e.target.value = p.font || 'sans'; openFonts((fam) => { set('font', fam); renderArtProps(); }); return; }
     set('font', e.target.value); useFont(e.target.value);
   };
-  $('#mk-name', slot).onchange = (e) => { if (!canEdit(L)) return; const v = e.target.value.trim(); if (v) p.name = v; else delete p.name; saveSoon(); relabel(); };
   // how it looks: keyframed like the four properties (an optional colour has a tick box: off is none)
   const look = document.createElement('div');
   look.className = 'props look';
   for (const [k, d] of Object.entries(XPROPS)) {
-    if (d.on !== p.type) continue;
+    if (d.on !== p.type || (d.d3 && !p.d3)) continue; // (Depth: 3D charts only)
     const row = document.createElement('div');
     row.className = 'prop-row';
     const els = propControl(L, k, { reset: true });
@@ -4291,6 +4516,39 @@ function madeProps(slot, p, L) {
   slot.appendChild(look);
 }
 /** Effects (any layer: a puppet or a piece of art): its In and Out transitions, + Add effect, each one's keyframed settings and ✕, and the blend mode. */
+/** How a puppet behaves while it is on stage, per puppet and per scene (saved on its lane): blinking by itself, idle motion, eyes that follow the pointer. */
+const HABITS = [
+  ['blink', 'Auto-blink', 'It blinks every few seconds by itself', true],
+  ['idle', 'Idle motion', 'It breathes, sways a little and looks about when it isn\'t doing anything else', true],
+  ['follow', 'Follow pointer', 'Its eyes follow the mouse pointer over the page', false],
+];
+const habitOn = (lane, k) => { const d = HABITS.find((h) => h[0] === k)[3]; return lane?.[k] === undefined ? d : !!lane[k]; };
+/** Give a puppet its lane's habits (no lane: the defaults). Only what changed is touched, so a [look …] in its actions isn't undone. */
+function applyHabits(a, lane) {
+  const pp = a.puppet, follow = habitOn(lane, 'follow');
+  pp.autoBlink = habitOn(lane, 'blink'); pp.idle = habitOn(lane, 'idle');
+  if (!!a._follow !== follow) { a._follow = follow; pp.followPointer(follow); }
+}
+function habitsBox(L) {
+  const lane = L.item, det = document.createElement('details');
+  det.className = 'props-box habits-box'; det.open = settings.habitsOpen !== false;
+  det.innerHTML = `<summary title="How this puppet behaves in this scene. Each puppet in the scene has its own">Behaviour</summary><div class="habits"></div>`;
+  det.ontoggle = () => { if (det.open !== (settings.habitsOpen !== false)) remember('habitsOpen', det.open); };
+  for (const [k, label, help, dflt] of HABITS) {
+    const lab = document.createElement('label');
+    lab.className = 'check'; lab.title = help;
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: habitOn(lane, k) });
+    box.onchange = () => {
+      if (!canEdit(L)) { box.checked = habitOn(lane, k); return; }
+      if (box.checked === dflt) delete lane[k]; else lane[k] = box.checked;
+      save(); const a = actors.get(L.cast.id); if (a) applyHabits(a, lane);
+    };
+    lab.append(box, ' ' + label);
+    $('.habits', det).appendChild(lab);
+  }
+  return det;
+}
+
 function effectsBox(L) {
   const p = L.item, det = document.createElement('details');
   det.className = 'props-box fx-box'; det.open = settings.fxOpen !== false;
@@ -4339,7 +4597,7 @@ function transRows(box, L) {
     row.className = 'fx-tr-row';
     const end = dir === 'out' ? transEnd(p, scene) : null;
     row.innerHTML = `<label title="${dir === 'in' ? 'How it comes in: plays from its In' : 'How it goes: plays up to its Out (or the end of a scene with a set length)'}">${dir === 'in' ? 'In' : 'Out'}
-      <select class="tr-type"><option value="">None</option>${TRANSITIONS.map(([k, l]) => `<option value="${k}" title="${esc(TRANS_HELP[k])}"${x?.type === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <select class="tr-type"><option value="">None</option>${TRANS_GROUPS.map(([g, ks]) => `<optgroup label="${g}">${ks.map((k) => `<option value="${k}" title="${esc(TRANS_HELP[k])}"${x?.type === k ? ' selected' : ''}>${TRANSITIONS.find(([q]) => q === k)[1]}</option>`).join('')}</optgroup>`).join('')}</select></label>
       <label title="How long it takes, in seconds"><input type="number" class="tr-dur" min="0.1" max="10" step="0.1"> s</label>
       <button type="button" class="small tr-play" title="See it: the playhead runs through it">▶</button>`;
     const sel = $('.tr-type', row), dur = $('.tr-dur', row), play = $('.tr-play', row);
@@ -4674,66 +4932,6 @@ async function convertAllBackgrounds() {
   if (n && scene) { editorFlush(); selectScene(comp.scenes.find((x) => x.id === scene.id)); } // (the scenes were replaced by converted copies)
 }
 
-// ---- live controls: try things on one puppet ----
-const liveUI = (() => {
-  const sel = $('#live-puppet');
-  const actor = () => actors.get(sel.value) || actors.values().next().value;
-  const P = () => actor()?.puppet;
-  function refresh() {
-    setOptions(sel, comp.cast.map((c) => ({ value: c.id, label: c.name })), sel.value);
-    const a = actor();
-    if (!a) return;
-    $$('#expressions button').forEach((b) => b.classList.toggle('active', b.textContent === a.puppet.expressionName));
-    $('#auto-blink').checked = a.puppet.autoBlink; $('#idle').checked = a.puppet.idle;
-  }
-  sel.onchange = refresh;
-  for (const name of ACTION.expressions) {
-    const b = document.createElement('button'); b.textContent = name;
-    b.onclick = () => { P()?.setExpression(name); refresh(); };
-    $('#expressions').appendChild(b);
-  }
-  $$('[data-eyes]').forEach((b) => { b.onclick = () => { const p = P(), e = b.dataset.eyes; if (!p) return; if (e === 'blink') p.blink(); else if (e === 'wink') p.wink('left'); else p.setEyes(e === 'open' ? 'auto' : e); }; });
-  $('#auto-blink').onchange = (e) => { const p = P(); if (p) p.autoBlink = e.target.checked; };
-  $('#follow').onchange = (e) => { for (const a of actors.values()) a.puppet.followPointer(false); if (e.target.checked) P()?.followPointer(true); };
-  $('#idle').onchange = (e) => { const p = P(); if (p) p.idle = e.target.checked; };
-  EdgarPuppet.FRAMES.forEach((name) => {
-    const b = document.createElement('button'); b.textContent = name;
-    b.onpointerdown = () => P()?.setMouth(name);
-    b.onpointerup = b.onpointerleave = () => P()?.setMouth(null);
-    $('#visemes').appendChild(b);
-  });
-  ACTION.gestures.filter((n) => n !== 'hello').forEach((name) => {
-    const b = document.createElement('button'); b.textContent = name;
-    b.onclick = () => P()?.gesture(name);
-    $('#gestures').appendChild(b);
-  });
-  ACTION.poses.forEach((name) => {
-    const b = document.createElement('button'); b.textContent = name;
-    b.onclick = () => {
-      const on = !b.classList.contains('active');
-      $$('#poses button').forEach((x) => x.classList.remove('active'));
-      P()?.hold(on ? name : null);
-      b.classList.toggle('active', on);
-    };
-    $('#poses').appendChild(b);
-  });
-  $('#handles').onchange = (e) => { for (const a of actors.values()) a.puppet.showHandles(false); if (e.target.checked) P()?.showHandles(true); };
-  $('#btn-reset-rig').onclick = () => { P()?.resetRig(); $$('#poses button').forEach((x) => x.classList.remove('active')); };
-  $('#btn-copy-pose').onclick = async () => {
-    const json = JSON.stringify(await P()?.getPose());
-    try { await navigator.clipboard.writeText(json); $('#btn-copy-pose').textContent = 'Copied!'; }
-    catch { openDialog({ title: 'Pose JSON', message: 'Copy it from here:', fields: [{ name: 'json', value: json, multiline: true, readonly: true }], cancel: null, ok: 'Close' }); }
-    setTimeout(() => ($('#btn-copy-pose').textContent = 'Copy pose'), 1200);
-  };
-  $('#audio-file').onchange = (e) => { const f = e.target.files[0]; if (f) P()?.speakAudio(URL.createObjectURL(f)); };
-  $('#btn-mic').onclick = async (e) => {
-    const btn = e.currentTarget;
-    if (btn.classList.contains('active')) { P()?.stop(); btn.classList.remove('active'); return; }
-    try { await P()?.listen(); btn.classList.add('active'); } catch (err) { ui.alert('Microphone unavailable: ' + err.message); }
-  };
-  return { refresh };
-})();
-
 // ---- ElevenLabs audio cache note ----
 const mb = (b) => (!b ? 'empty' : b < 1e6 ? `${Math.max(1, Math.round(b / 1e3))} KB` : `${(b / 1e6).toFixed(1)} MB`);
 let ttsRun = { cached: 0, paid: 0 };
@@ -4769,8 +4967,12 @@ $('#mime-mode').onchange = (e) => remember('mime', e.target.checked);
 
 // ---- compositions: rename, new, open, duplicate, export, import, delete ----
 const compName = $('#comp-name');
-compName.addEventListener('input', () => { comp.name = compName.value; save(); });
+compName.addEventListener('input', () => { comp.name = compName.value; document.title = `${comp.name} – PuppetMaster`; save(); });
 compName.addEventListener('keydown', (e) => { if (e.key === 'Enter') compName.blur(); });
+compName.addEventListener('change', () => { // renamed: its file takes the new name, in the same folder
+  const p = showPaths.get(comp);
+  if (p && showBase(p) !== showSafe(comp.name)) { showPaths.set(comp, freeShowPath(showFolder(p), comp.name, comp)); save(); }
+});
 function openComposition(c) {
   stopAll();
   editorFlush();
@@ -4781,11 +4983,141 @@ function openComposition(c) {
   syncActors();
   resetStage();
   palette.render();
-  liveUI.refresh();
+ 
   const want = c.scenes.find((s) => s.id === settings.scene);
   selectScene(want || c.scenes[0] || null);
   renderPuppetRows(); renderTrackEdit();
-  document.title = `${c.name} – Edgar`;
+  document.title = `${c.name} – PuppetMaster`;
+  remember('recent', [c.id, ...(settings.recent || []).filter((id) => id !== c.id)].slice(0, 6));
+  renderShowPath();
+}
+/** A show from the server, ready to open: the one already loaded if it is (it may be newer than its file), else cleaned and added. */
+function adoptShow(x) {
+  const have = compositions.find((c) => c.id === x.comp.id);
+  if (have) { showPaths.set(have, x.path); return have; }
+  const c = x.comp;
+  showStamp.set(c, x.modified);
+  c.cast ||= []; c.scenes ||= []; c.tracks ||= [];
+  migrateScenes(c); cleanComposition(c); clipComposition(c);
+  if (!c.cast.length) c.cast.push(newPuppet('Edgar'));
+  showPaths.set(c, x.path); showSaved.set(c, showKey(c));
+  compositions.push(c);
+  return c;
+}
+
+/** The shows on the server, by folder: to open one, or to save this one somewhere (a name of its own, in a folder of the user's own). mode: 'open' | 'save' */
+function showBrowser(mode) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'lightbox shows-dlg';
+    dlg.innerHTML = `<h2>${mode === 'open' ? 'Open' : 'Save as'}</h2>
+      <div class="sb-bar"><nav class="sb-crumbs"></nav><button type="button" class="small sb-newf" title="Make a folder in this one">+ New folder</button></div>
+      <div class="sb-list" tabindex="0"></div>
+      ${mode === 'save' ? '<label class="sb-name">Name <input spellcheck="false" autocomplete="off" title="Its name. Folder/Name saves it in a folder (made if it isn\'t there)"></label>' : ''}
+      <p class="lb-error" hidden></p>
+      <div class="row lb-buttons"><button type="button" class="sb-cancel">Cancel</button><button type="button" class="primary sb-ok">${mode === 'open' ? 'Open' : 'Save'}</button></div>`;
+    document.body.appendChild(dlg);
+    const list = $('.sb-list', dlg), err = $('.lb-error', dlg), okBtn = $('.sb-ok', dlg), nameIn = $('.sb-name input', dlg);
+    let data = { shows: [], folders: [] }, folder = showFolder(showPaths.get(comp) || ''), pick = null, done = false;
+    const finish = (v) => { if (done) return; done = true; dlg.close(); dlg.remove(); resolve(v); };
+    const say = (m) => { err.textContent = m || ''; err.hidden = !m; };
+    const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+    function render() {
+      const crumbs = $('.sb-crumbs', dlg), parts = folder ? folder.split('/') : [];
+      crumbs.innerHTML = '';
+      [['Shows', ''], ...parts.map((x, i) => [x, parts.slice(0, i + 1).join('/')])].forEach(([label, to], i) => {
+        if (i) crumbs.append(' › ');
+        const b = Object.assign(document.createElement('button'), { type: 'button', className: 'sb-crumb', textContent: label });
+        b.onclick = () => { folder = to; pick = null; render(); };
+        crumbs.appendChild(b);
+      });
+      const inHere = (p) => showFolder(p) === folder;
+      const subs = data.folders.filter(inHere).sort((a, b) => a.localeCompare(b));
+      const shows = data.shows.filter((x) => inHere(x.path)).sort((a, b) => showBase(a.path).localeCompare(showBase(b.path)));
+      list.innerHTML = '';
+      if (folder) {
+        const up = Object.assign(document.createElement('button'), { type: 'button', className: 'sb-row sb-up', textContent: '⬑  ..' });
+        up.onclick = () => { folder = showFolder(folder); pick = null; render(); };
+        list.appendChild(up);
+      }
+      for (const f of subs) {
+        const n = data.shows.filter((x) => x.path.startsWith(f + '/')).length;
+        const row = Object.assign(document.createElement('button'), { type: 'button', className: 'sb-row sb-folder' });
+        row.innerHTML = `<span class="sb-ico">📁</span><span class="sb-nm"></span><span class="sb-meta">${n} show${n === 1 ? '' : 's'}</span>`;
+        $('.sb-nm', row).textContent = showBase(f);
+        row.onclick = () => { folder = f; pick = null; render(); };
+        list.appendChild(row);
+      }
+      for (const x of shows) {
+        const live = compositions.find((c) => c.id === x.comp.id), c = live || x.comp, n = (c.scenes || []).length;
+        const row = Object.assign(document.createElement('button'), { type: 'button', className: 'sb-row sb-show' + (pick === x ? ' on' : '') + (live === comp ? ' current' : '') });
+        row.innerHTML = `<span class="sb-ico">🎭</span><span class="sb-nm"></span><span class="sb-meta">${n} scene${n === 1 ? '' : 's'} · ${fmtDate(c.updated || x.modified)}</span>`;
+        $('.sb-nm', row).textContent = showBase(x.path) + (live === comp ? '  (open now)' : '');
+        row.onclick = () => { pick = x; if (nameIn) nameIn.value = showBase(x.path); say(''); render(); };
+        row.ondblclick = () => { pick = x; go(); };
+        list.appendChild(row);
+      }
+      if (!subs.length && !shows.length) list.insertAdjacentHTML('beforeend', `<p class="hint sb-empty">${folder ? 'This folder is empty.' : 'No shows yet.'}${mode === 'save' ? ' Save here, or make a folder.' : ''}</p>`);
+      okBtn.disabled = mode === 'open' && !pick;
+    }
+    async function load() {
+      try { data = await fetchShows(); }
+      catch (e) { say('The server is not answering, so its shows can\'t be listed: ' + e.message); }
+      // shows open here that aren't saved yet still count (they are about to be)
+      for (const c of compositions) { const p = showPaths.get(c); if (p && !data.shows.some((x) => x.comp.id === c.id)) data.shows.push({ path: p, comp: c }); }
+      if (folder && !data.folders.includes(folder)) folder = '';
+      render();
+    }
+    async function go() {
+      say('');
+      if (mode === 'open') { if (pick) finish({ show: pick }); return; }
+      const typed = String(nameIn.value || '').replace(/\\/g, '/').split('/').map((x) => x.trim()).filter(Boolean);
+      if (!typed.length) return say('Give it a name.');
+      if (typed.some((x) => x.startsWith('.') || /[<>:"|?*\x00-\x1f]/.test(x))) return say('A name can\'t start with a dot or have any of < > : " | ? * in it.');
+      const p = joinPath(joinPath(folder, typed.slice(0, -1).join('/')), typed[typed.length - 1]);
+      const there = data.shows.find((x) => x.path.toLowerCase() === p.toLowerCase());
+      if (there && there.comp.id === comp.id) return finish({ path: p, same: true });
+      if (there && !(await ui.confirm(`There is already a show called "${showBase(p)}"${showFolder(p) ? ` in ${showFolder(p)}` : ''}. Replace it with this one? (The one there now goes to data/shows/.trash.)`, { title: 'Save as', ok: 'Replace', danger: true }))) return;
+      finish({ path: p, replace: there || null });
+    }
+    $('.sb-newf', dlg).onclick = async () => {
+      const name = await ui.prompt('New folder', '', { label: `In ${folder ? folder.split('/').join(' › ') : 'Shows'}`, ok: 'Make it', validate: (v) => (!v.v.trim() ? 'Give it a name.' : /[\/\\<>:"|?*]|^\./.test(v.v.trim()) ? 'A folder name can\'t start with a dot or have / \\ < > : " | ? * in it.' : null) });
+      if (!name) return;
+      const p = joinPath(folder, name.trim());
+      try {
+        const r = await fetch('/api/shows/folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: p }) });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+        if (!data.folders.includes(p)) data.folders.push(p);
+        folder = p; pick = null; render();
+      } catch (e) { say('The folder wasn\'t made: ' + e.message); }
+    };
+    okBtn.onclick = go;
+    $('.sb-cancel', dlg).onclick = () => finish(null);
+    if (nameIn) { nameIn.value = showSafe(comp?.name); nameIn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } }; }
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(null); });
+    dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) finish(null); });
+    dlg.showModal();
+    if (nameIn) { nameIn.focus(); nameIn.select(); }
+    load();
+  });
+}
+async function openShow() {
+  const got = await showBrowser('open');
+  if (got?.show) openComposition(adoptShow(got.show));
+}
+/** Save As: a copy of this show, under the name and in the folder picked, becomes the one open (the show it came from stays as it is now). */
+async function saveShowAs() {
+  const got = await showBrowser('save');
+  if (!got || got.same) return;
+  if (got.replace) { // the show that was there goes (to the server's trash); if it's open here, it isn't any more
+    const old = compositions.find((c) => c.id === got.replace.comp.id);
+    if (old) compositions = compositions.filter((c) => c !== old);
+  }
+  const c = { ...structuredClone(comp), id: uid(), name: showBase(got.path), created: Date.now() };
+  showPaths.set(c, got.path);
+  if (got.replace) overwriteOk.add(c);
+  compositions.push(c);
+  openComposition(c); save();
 }
 function download(data, file) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -4793,16 +5125,23 @@ function download(data, file) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
+const showHere = () => showFolder(showPaths.get(comp) || ''); // (new shows go in the folder of the one open)
 $('#btn-comp-menu').onclick = (e) => menuAt(e.currentTarget, [
-  ...compositions.map((c) => ({ label: (c === comp ? '✓ ' : ' ') + c.name, current: c === comp, run: () => openComposition(c) })),
+  { label: 'Open…', run: openShow },
+  { label: 'Save as…', run: saveShowAs },
+  null,
+  { label: 'Recent', sub: (settings.recent || []).map((id) => compositions.find((c) => c.id === id)).filter(Boolean).slice(0, 8)
+    .map((c) => ({ label: (c === comp ? '✓ ' : '\u2003') + c.name + (showFolder(showPaths.get(c) || '') ? `  — ${showFolder(showPaths.get(c))}` : ''), current: c === comp, run: () => openComposition(c) })) },
   null,
   { label: 'New composition', run: () => {
     const ed = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, structuredClone(comp.cast[0]?.voice || voiceFrom(settings)));
     const c = { id: uid(), name: 'Untitled show', cast: [ed], scenes: [newScene('Scene 1', '', ed.id)], tracks: [], created: Date.now() };
+    showPaths.set(c, freeShowPath(showHere(), c.name));
     compositions.push(c); save(); openComposition(c); compName.focus(); compName.select();
   } },
   { label: 'Duplicate this composition', run: () => {
     const c = { ...structuredClone(comp), id: uid(), name: comp.name + ' (copy)', created: Date.now() };
+    showPaths.set(c, freeShowPath(showHere(), c.name));
     compositions.push(c); save(); openComposition(c);
   } },
   { label: 'Export…', run: () => download({ edgarComposition: 1, composition: comp }, `${(comp.name || 'show').replace(/[^\w.-]+/g, '-')}.json`) },
@@ -4810,9 +5149,12 @@ $('#btn-comp-menu').onclick = (e) => menuAt(e.currentTarget, [
   null,
   { label: 'Delete this composition…', danger: true, run: async () => {
     if (compositions.length < 2) return ui.alert('This is the only composition. Make a new one first, then delete this one.', 'Delete composition');
-    if (!(await ui.confirm(`Delete "${comp.name}" and its scenes? This can't be undone (unless you exported it).`, { title: 'Delete composition', ok: 'Delete', danger: true }))) return;
-    compositions = compositions.filter((c) => c !== comp);
-    save(); openComposition(compositions[0]);
+    if (!(await ui.confirm(`Delete "${comp.name}" and its scenes? Its file goes to data/shows/.trash on the server.`, { title: 'Delete composition', ok: 'Delete', danger: true }))) return;
+    const gone = comp, p = showPaths.get(gone);
+    compositions = compositions.filter((c) => c !== gone);
+    if (p) fetch(`/api/shows?path=${encodeURIComponent(p)}`, { method: 'DELETE' }).catch(() => {});
+    remember('recent', (settings.recent || []).filter((id) => id !== gone.id));
+    save(); openComposition(compositions.find((c) => (settings.recent || []).includes(c.id)) || compositions[0]);
   } },
 ]);
 const importIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/json,.json', hidden: true, id: 'comp-import' });
@@ -4831,8 +5173,9 @@ importIn.onchange = async () => {
     if (!c.cast.length) c.cast.push(newPuppet('Edgar'));
     migrateScenes(c); cleanComposition(c); clipComposition(c);
     if (!c.bgMigrated) { const moved = await movedBackgrounds(); if (moved) await convertBackgrounds(c, moved); clipComposition(c); } // an old show: its backgrounds become art (then its scripts become clips)
+    showPaths.set(c, freeShowPath(showHere(), c.name || f.name.replace(/\.json$/i, '')));
     compositions.push(c); save(); openComposition(c);
-  } catch (e) { ui.alert('That file is not an Edgar composition: ' + e.message, 'Import'); }
+  } catch (e) { ui.alert('That file is not a PuppetMaster composition: ' + e.message, 'Import'); }
 };
 
 // ---- hot reload: restyle in place for .css; reload for anything else, or a restarted server ----
@@ -4865,7 +5208,7 @@ importIn.onchange = async () => {
     tryNow();
   }
 })();
-addEventListener('pagehide', () => { editorFlush(); store.flush(); });
+addEventListener('pagehide', () => { editorFlush(); store.flush(); clearTimeout(saveT); writeShows(true); });
 
 // ---- [action] autocomplete in the scene editor ----
 const ACTION_KINDS = { cast: 'wait for this puppet', gesture: 'gesture', pose: 'pose · held', expression: 'expression', eyes: 'eyes', other: 'release pose', pause: 'silence · 0.5s', pause2: 'silence · seconds', gaze: 'eyes · look', gazeReset: 'eyes · glance freely', mouth: 'mouth frame · held', mouthAuto: 'mouth · back to lip sync', art: 'art · fades', stage: 'stage · move', stageFx: 'stage · effect', stageScale: 'stage · size', stageReset: 'everyone home' };
@@ -4980,11 +5323,11 @@ $('#btn-add-text').onclick = () => (scene ? addMade('text') : toast('Select a sc
 $('#btn-add-shape').onclick = (e) => (scene ? shapeMenu(e.currentTarget) : toast('Select a scene first.'));
 $('#btn-add-chart').onclick = (e) => (scene ? chartMenu(e.currentTarget) : toast('Select a scene first.'));
 compName.value = comp.name;
-document.title = `${comp.name} – Edgar`;
+document.title = `${comp.name} – PuppetMaster`;
+renderShowPath();
 syncActors();
 layoutActors();
 for (const a of actors.values()) a.goHome();
-liveUI.refresh();
 selectScene(comp.scenes.find((s) => s.id === settings.scene) || comp.scenes[0] || null);
 
 saveStatus.textContent = store.online ? 'All changes saved' : 'Server offline: saving in this browser';
@@ -4992,4 +5335,5 @@ refreshCache();
 loadArt().then(convertAllBackgrounds);
 loadSounds();
 loadElevenVoices();
-window.theatre = { lanesFromText, clipsFromScripts, playScene, tl, valueAt, valuesAt, layerOf, setProp, sampleKeys, cleanAnim, get scene() { return scene; }, selectScene, get comp() { return comp; }, actors, run, present, stopAll, resetStage, audio };
+window.theatre = { lanesFromText, clipsFromScripts, playScene, tl, valueAt, valuesAt, layerOf, setProp, sampleKeys, cleanAnim, get scene() { return scene; }, selectScene, get comp() { return comp; }, actors, run, present, stopAll, resetStage, audio,
+  get compositions() { return compositions; }, showPath: (c) => showPaths.get(c), showSavedNow: (c) => showSaved.get(c) === showKey(c) };
