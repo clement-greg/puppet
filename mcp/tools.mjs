@@ -10,6 +10,7 @@ import { guides, MAKE_PUPPET, WRITE_SHOW } from './guides.mjs';
 import { renderSheet } from './render.mjs';
 import { createShows } from './shows.mjs';
 import { svgProblem } from '../puppet-package.mjs';
+import { createHash } from 'node:crypto';
 
 const VIEWS = ['poses', 'face', 'mouths', 'gestures'];
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -24,6 +25,14 @@ const svgArg = str('puppet.svg: the whole rigged drawing, as SVG text.');
 
 /** A manifest and drawing as the server's check / install want them. */
 const pkg = ({ manifest, svg, readme }) => ({ manifest: typeof manifest === 'string' ? manifest : JSON.stringify(manifest), svg, ...(readme ? { readme } : {}) });
+
+/** The server's version: 1.2.<a fingerprint of the tools offered> (names, descriptions, input schemas, annotations). It changes
+ *  whenever a tool is added, removed or changed, so a client that keeps the tool list until the version changes fetches it again.
+ *  Still valid semver (major.minor.patch), so nothing that parses it breaks. */
+function versionOf(tools) {
+  const defs = tools.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations }));
+  return `1.2.${parseInt(createHash('sha256').update(JSON.stringify(defs)).digest('hex').slice(0, 8), 16)}`;
+}
 
 export function createTools({ api, render = true, site = api.base }) {
   const S = createShows(api);
@@ -338,15 +347,16 @@ export function createTools({ api, render = true, site = api.base }) {
   ];
 
 
+  const offered = render ? tools : tools.filter((t) => t.name !== 'render_puppet');
   return {
     name: 'puppetmaster',
-    version: '1.1.0',
+    version: versionOf(offered),
     instructions: `PuppetMaster is a puppet theatre (${site}): talking SVG puppets act out shows of scenes. With these tools you can make new puppets and write shows.
 - Making a puppet: read get_guide "puppet-rig" and "starter-puppet" first. Then write puppet.json and puppet.svg, check_puppet until it has no problems, render_puppet (with svg) and look at the pictures, fix what looks wrong, then install_puppet.
 - Writing a show: read get_guide "shows" first, list_library, then create_show / add_scene / place_puppet / add_clips, and validate_show at the end.
 - [actions] in clips must be names from get_catalog: anything else is spoken aloud.`
       + (render ? '' : '\n- render_puppet is not available on this server (no browser to draw with): check_puppet still checks the rig.'),
-    tools: render ? tools : tools.filter((t) => t.name !== 'render_puppet'),
+    tools: offered,
     resources,
     prompts,
   };
