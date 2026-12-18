@@ -8,7 +8,7 @@ node --watch server.mjs   # then open http://localhost:8123 (--watch restarts th
 
 `server.mjs` serves the page and proxies ElevenLabs, so the API key stays on the server. It needs no npm install (Node 18+). Without a key, everything except ElevenLabs still works.
 
-**Making puppets and shows with Claude:** `mcp/server.mjs` is an MCP server that lets Claude design, check, look at and install puppets, and write shows. Claude Code in this folder picks it up from `.mcp.json`. See [docs/MCP.md](docs/MCP.md).
+**Making puppets and shows with Claude:** PuppetMaster is an MCP server that lets Claude design, check, look at and install puppets, and write shows. Add the site's `/mcp` to claude.ai as a connector (sign-in with OAuth), or run `mcp/server.mjs` locally (Claude Code in this folder picks it up from `.mcp.json`). See [docs/MCP.md](docs/MCP.md).
 
 ## ElevenLabs voice
 
