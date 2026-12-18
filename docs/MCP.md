@@ -89,7 +89,7 @@ What you'll see in PuppetMaster: a new puppet appears in **+ Add puppet**. A sho
 | `add_scene`, `update_scene`, `delete_scene` | Scenes: name, run time, trigger, transition, order. |
 | `place_puppet`, `remove_puppet_from_scene` | When and where a puppet is in a scene, its size, how it comes in and goes. |
 | `add_clips`, `edit_clips` | Lines and actions. Every `[action]` is checked first, and nothing is saved if any is wrong. Warns when lines cut each other off or talk over each other. |
-| `upload_asset` | A file of your own into the library, through the same checks as the editor's upload: art (a picture or video), a sound, or a font (a file, or a Google Fonts family). As base64, or an SVG drawing as text. |
+| `upload_asset` | A file of your own into the library, through the same checks as the editor's upload: art (a picture or video), a sound, or a font (a file, or a Google Fonts family). A file on disk goes through an **upload link**: with only `kind` and `name` it answers with a single-use link (15 minutes) and a `curl -T` command to send the file to it, so the file never passes through the tool call. A small file or an SVG can also be given inline, as base64 or SVG text. |
 | `add_art`, `remove_art` | A picture, video, text or chart (bar, stacked, line, pie, doughnut; flat or 3D, growing in as it comes on) in a scene; a backdrop at the back. |
 | `validate_show` | The whole show checked. |
 
@@ -101,6 +101,7 @@ Everything goes through the server's HTTP API, never its files, so its checks, s
 - `mcp/tools.mjs`: the tools, resources (the guides and catalog) and prompts, for both ways in.
 - `mcp/server.mjs`: the stdio server. `mcp/http.mjs`: the `/mcp` endpoint in `server.mjs`. `oauth.mjs`: OAuth for it.
 - `mcp/api.mjs`: the tools' way to the server's HTTP API.
+- `upload-links.mjs`: upload links (`POST /api/upload-links` makes one for a signed-in caller; `PUT /api/upload/<token>` takes the file without a sign-in, once, within 15 minutes, and passes it to `/api/art`, `/api/audio` or `/api/fonts`). Signed with `SESSION_SECRET`.
 - `mcp/shows.mjs`: reading, changing and checking shows (the format is app.js's).
 - `mcp/catalog.mjs`: the action names and the `[action]` checker. Spots, stage verbs and transitions are copied from app.js: keep them in step.
 - `mcp/render.mjs` + `render.html` / `render.js`: a headless browser opens `/render.html`, which poses copies of the puppet with the real `puppet.js` and freezes them, and takes a PNG.
