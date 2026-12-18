@@ -9,8 +9,9 @@ import { store } from './store.mjs';
 import { ui } from './lightbox.mjs';
 import { fetchShows, freeShowPath, markSeen, overwriteOk, save, saveStatus, showBase, showFolder, showKey, showPaths, showSaved, showStamp, showsUnloaded } from './shows.mjs';
 import {
-  compName, openComposition, renderPuppetRows, renderTrackEdit, selectLayer, selectLayers, selectScene, toast,
+  compName, openComposition, renderPuppetRows, renderTrackEdit, selectScene, toast,
 } from '../app.js';
+import { selectLayer, selectLayers } from './timeline-select.mjs';
 import { editorFlush, layerOf, palette, setPlayhead, tl } from './timeline.mjs';
 import { running, stopAll, typing } from './playback.mjs';
 import { resetStage, syncActors } from './stage.mjs';
