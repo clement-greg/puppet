@@ -100,8 +100,6 @@
         <span id="tl-timecode" class="tl-timecode" title="Playhead / run time">0:00.0</span>
         <label class="tl-zoom" title="Zoom the timeline">Zoom <input id="tl-zoom" type="range" min="10" max="240" step="5"></label>
         <button id="btn-tl-stop" class="small" title="Add a click stop at the playhead: playing, the scene holds there until a click or a key (like a click in PowerPoint). Or double-click the ruler.">⏸ Click stop</button>
-        <button id="btn-tl-ev" class="small" title="Add a stage event at the playhead: a camera shake, lightning, a flash or a zoom punch, over the whole stage">⚡ Stage event ▾</button>
-        <button id="btn-tl-look" class="small" title="Start a stage look (rain, snow, fog, time of day…) at the playhead, or start or stop one that is on">☁ Stage look ▾</button>
         <button id="btn-tl-fit" class="small" title="Fit the whole scene in the panel">Fit</button>
         <button id="btn-tl-lock" class="small" title="Lock or unlock every layer of this scene. A locked layer can be played and selected, but not changed (L locks the selected layer)">🔒 ▾</button>
       </div>
@@ -124,6 +122,7 @@
     <div class="tl-detail">
       <div id="layer-props"></div>
       <fieldset id="art-props" class="art-props lock-fs" hidden></fieldset>
+      <div id="fx-props" class="fx-props"></div>
       <p id="props-hint" class="hint" hidden>Select a puppet or a piece of art in the timeline to set when it is on stage, and where, how big, how turned and how solid it is.</p>
     </div>
   </section>
@@ -131,6 +130,12 @@
   <!-- ======================= actions: the palette of actions to drag or click into the selected puppet's script ======================= -->
   <section class="panel actions-panel" data-panel="actions">
     <div id="palette" title="Drag an action into the script, or click one to add it at the cursor. Type [ for the full list. A Cast chip [after Name] waits until that puppet finishes what it is doing. Click an action in the script to change or remove it."></div>
+  </section>
+
+  <!-- ======================= effects: transitions, layer effects, stage looks and stage events, to drag onto the stage, the timeline or a layer ======================= -->
+  <section class="panel effects-panel" data-panel="effects">
+    <div class="asset-filter"><input type="search" id="fx-filter" placeholder="Filter effects…" spellcheck="false" autocomplete="off"></div>
+    <div class="fx-lib" id="fx-lib"></div>
   </section>
 
   <!-- ======================= assets: puppets, sounds and art, one list ======================= -->

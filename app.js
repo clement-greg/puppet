@@ -9,6 +9,7 @@
 //
 // The page is a builder (preview, timeline, script, actions, scenes) in dockable panels (dock.js). Present puts the same stage full screen.
 import { createScriptEditor, createActionPalette } from './script-editor.js';
+import { setupEffectsPanel } from './editor/effects-panel.mjs';
 import { initDock } from './dock.js';
 import { chartSvg, newChart, CHART_TYPES, PALETTE } from './charts.js';
 import {
@@ -54,7 +55,7 @@ import {
   artLive, audio, keyLabel, playScene, present, run, running, sceneTok, setupPlayback, speakAs, stopAll, timelineSpace, typing,
 } from './editor/playback.mjs';
 import {
-  TL_NAME_W, TL_RULER, activateLane, addStop, applyOff, canEdit, castOf, clipPlays, editLookTime, editorFlush, fmtT, grab, isLocked, laneOf, layerMenu, layerName, layerOf, lockAll, lookMenu, lookSettingCtl, menuAtPointer, palette, playT, puppetColour, r1, rawIn, removeLook, renderTimeline, runLen, sceneIndex, setPlayhead, spanIn, tl, tlRows, toggleLock,
+  TL_NAME_W, TL_RULER, activateLane, addStop, applyOff, canEdit, castOf, clipPlays, editLookTime, editorFlush, fmtT, grab, isLocked, laneOf, layerMenu, layerName, layerOf, lockAll, lookSettingCtl, menuAtPointer, palette, playT, puppetColour, r1, rawIn, removeLook, renderTimeline, runLen, sceneIndex, setPlayhead, spanIn, tl, tlRows, toggleLock,
 } from './editor/timeline.mjs';
 import {
   addClip, clipLabel, deleteClip, dropClip, propControl, propViews, propsBlock, refreshKeySel, selectClip, setupTimelineGrid1, setupTimelineGrid2, syncProps,
@@ -394,4 +395,5 @@ window.theatre = { lanesFromText, clipsFromScripts, playScene, tl, valueAt, valu
 // (var: showArt can run before this end of the file has been read)
 setupStageLooks(); // stage-looks.mjs
 setupEffectExplorer(); // effect-explorer.mjs
+setupEffectsPanel(); // effects-panel.mjs
 setupPreviewZoom(); // preview-zoom.mjs
