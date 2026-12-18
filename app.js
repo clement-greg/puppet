@@ -41,11 +41,14 @@ import {
 import {
   MENU_ICONS, menuAt, setOptions, setupLightbox, ui,
 } from './editor/lightbox.mjs';
+import {
+  OPEN_SHOW, blankShow, fetchShows, freeShowPath, joinPath, markSeen, overwriteOk, save, saveStatus, setupShows, showBase, showFolder, showKey, showPaths, showSafe, showSaved, showStamp, showsUnloaded, startAtLoad,
+} from './editor/shows.mjs';
 
 
 setupLightbox(); // lightbox.mjs
 // ---- compositions -----------------------------------------------------------------------------------------------
-const newPuppet = (name, hue = 0, home = { spot: 'center', scale: 1, hidden: false }, voice = voiceFrom(settings), kind = 'edgar') => ({ id: uid(), name, kind, hue, voice, home });
+export const newPuppet = (name, hue = 0, home = { spot: 'center', scale: 1, hidden: false }, voice = voiceFrom(settings), kind = 'edgar') => ({ id: uid(), name, kind, hue, voice, home });
 
 // ---- clips: what a puppet says and does, placed on the timeline ---------------------------------------------------------
 
@@ -119,82 +122,7 @@ const puppetProps = (L, t) => {
 /** In the editor a layer in the middle of a transition stays faintly there, so it can still be seen and picked. */
 const editorLook = (tl) => (!tl || running ? tl : { ...tl, ...(tl.op !== undefined ? { op: Math.max(0.2, tl.op) } : {}), ...(tl.dissolve !== undefined ? { dissolve: Math.max(0.2, tl.dissolve) } : {}), ...(tl.pixels !== undefined ? { pixels: Math.max(0.2, tl.pixels) } : {}) });
 
-// ---- shows: each composition is a file on the server, data/shows/<folders…>/<name>.json; a copy of them all stays in this browser for when the server is away ----
-const showPaths = new WeakMap(); // composition → its path on the server: 'Folder/Sub/Name' (no .json)
-const showSaved = new WeakMap(); // composition → the JSON its file holds, so only what changed is written
-const showStamp = new WeakMap(); // composition → the time of its file when loaded or last saved here (a file saved since, by another page, isn't overwritten without asking)
-const LOCAL_SHOWS = 'edgar.compositions';
-const showFolder = (p) => (p && p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
-const showBase = (p) => (p ? p.slice(p.lastIndexOf('/') + 1) : '');
-const showSafe = (name) => String(name || '').replace(/[\/\\<>:"|?*\x00-\x1f]+/g, '-').replace(/^[.\s]+/, '').trim().slice(0, 100) || 'Untitled show';
-const joinPath = (folder, name) => (folder ? folder + '/' : '') + name;
-/** A path in a folder that no other open show has: the name, or "name (2)", … (the server checks again) */
-function freeShowPath(folder, name, except = null) {
-  const taken = new Set(compositions.filter((c) => c !== except).map((c) => (showPaths.get(c) || '').toLowerCase()));
-  for (let i = 1; ; i++) { const p = joinPath(folder, showSafe(name) + (i > 1 ? ` (${i})` : '')); if (!taken.has(p.toLowerCase())) return p; }
-}
-async function fetchShows() {
-  const r = await fetch('/api/shows');
-  if (!r.ok) throw new Error('the server said ' + r.status);
-  return r.json();
-}
-// the server answered but the shows didn't come (it is restarting, say): no show is written from this page until it is reloaded,
-// so a stand-in (this browser's copy, or a new first show) can never land on the server next to the real ones
-let showsUnloaded = false, trashedShows = new Set();
-if (store.online) {
-  for (let i = 0; i < 12 && !compositions; i++) { // (a restart takes a second or two)
-    try { const got = await fetchShows(); trashedShows = new Set(got.trashed || []); setCompositions(got.shows.map((x) => { showPaths.set(x.comp, x.path); showStamp.set(x.comp, x.modified); return x.comp; })); }
-    catch (e) { if (i === 11) { console.warn('[shows] not loaded from the server:', e.message); showsUnloaded = true; } else await new Promise((r) => setTimeout(r, 500)); }
-  }
-}
-let browserCopy = null;
-// the ids of every show this browser has seen on the server (kept, never trimmed): one of those missing from the server was deleted there, not lost
-const LOCAL_SEEN = 'puppetmaster.showsSeen';
-function readSeen() { try { const v = JSON.parse(localStorage.getItem(LOCAL_SEEN)); return Array.isArray(v) ? v : []; } catch { return []; } }
-function markSeen(ids) { const all = new Set(readSeen()); const n = all.size; for (const id of ids) if (id) all.add(id); if (all.size !== n) try { localStorage.setItem(LOCAL_SEEN, JSON.stringify([...all])); } catch { /* full */ } }
-try { browserCopy = JSON.parse(localStorage.getItem(LOCAL_SHOWS)); } catch { /* none */ }
-if (!compositions) setCompositions(browserCopy); // the server is away (or didn't send the shows): this browser's copy
-else if (Array.isArray(browserCopy) && !showsUnloaded) { // shows this browser has that the server never had (made while it was away): they come back, and get files
-  // not one the server has had (seen here before) or has in its trash: that was deleted, or moved by another page
-  const seen = new Set(readSeen());
-  const back = browserCopy.filter((c) => c && c.id && Array.isArray(c.scenes) && !compositions.some((x) => x.id === c.id) && !seen.has(c.id) && !trashedShows.has(c.id));
-  if (back.length) { compositions.push(...back); console.info(`[shows] ${back.length} show(s) only in this browser, saved to the server now:`, back.map((c) => c.name)); }
-}
-if (!Array.isArray(compositions)) setCompositions([]);
-if (!compositions.length && (store.get('scripts') || []).length) {
-  // a browser from before shows: its saved scripts become the scenes of a first composition (the scripts themselves stay saved too)
-  const scripts = store.get('scripts');
-  const edgar = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, voiceFrom(scripts[0] || settings));
-  const scenes = scripts.map((sc) => newScene(sc.name, sc.text, edgar.id));
-  setCompositions([{ id: uid(), name: 'My first show', cast: [edgar], scenes, tracks: [], created: Date.now() }]);
-}
-/** A new, empty show: Edgar and one scene. */
-function blankShow(voice = voiceFrom(settings)) {
-  const ed = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, voice);
-  return { id: uid(), name: 'Untitled show', cast: [ed], scenes: [newScene('Scene 1', '', ed.id)], tracks: [], created: Date.now() };
-}
-// the show open in this tab (kept for the tab, in sessionStorage): a reload opens it again; a new tab or window, or no show open, starts at the start screen
-const OPEN_SHOW = 'puppetmaster.openShow';
-const openInTab = (() => { try { return sessionStorage.getItem(OPEN_SHOW); } catch { return null; } })();
-setComp(compositions.find((c) => c.id === openInTab) || null);
-const startAtLoad = !comp;
-if (!comp) setComp(blankShow()); // a stand-in under the start screen: not one of the shows, so never saved
-for (const c of compositions) { c.cast ||= []; c.scenes ||= []; c.tracks ||= []; migrateScenes(c); cleanComposition(c); clipComposition(c); }
-for (const c of compositions) if (showPaths.get(c)) showSaved.set(c, showKey(c)); // (as its file has it: written again only once it changes here)
-markSeen(compositions.filter((c) => showPaths.get(c)).map((c) => c.id));
-if (compositions.some((c) => !showPaths.get(c))) setTimeout(() => save(), 0); // (a first show, or shows from this browser's copy: they get files)
-
-const saveStatus = $('#save-status');
-const overwriteOk = new WeakSet(); // shows the user said may replace what is at their path (Save As over another show)
-/** A show as its content, for telling whether it changed (its updated time aside). */
-function showKey(c) { const { updated, ...rest } = c; return JSON.stringify(rest); } // (a declaration: the shows are loaded above this line)
-function save() {
-  noteHistory();
-  try { localStorage.setItem(LOCAL_SHOWS, JSON.stringify(compositions)); } catch { /* full */ }
-  saveStatus.textContent = 'Saving…';
-  clearTimeout(saveT);
-  setSaveT(setTimeout(() => { setSaving(saving.then(writeShows)); }, 400));
-}
+await setupShows(); // shows.mjs
 // ---- undo / redo: snapshots of the open show ----
 // Every change goes through save(), so that is where a step starts: the show as it was before is kept. Changes that come
 // close together (a slider dragged, a keyframe moved, typing) make one step, which ends after a quiet half second.
@@ -203,7 +131,7 @@ const hist = { undo: [], redo: [], base: null, open: false, t: 0, busy: false };
 const histSnap = () => JSON.stringify(comp);
 /** Start a fresh history for the show just opened. */
 function resetHistory() { clearTimeout(hist.t); hist.undo = []; hist.redo = []; hist.open = false; hist.base = comp ? histSnap() : null; }
-function noteHistory() {
+export function noteHistory() {
   if (hist.busy || !comp) return;
   if (hist.base == null) { hist.base = histSnap(); return; }
   if (!hist.open) { hist.undo.push(hist.base); if (hist.undo.length > HISTORY_MAX) hist.undo.shift(); hist.redo = []; hist.open = true; }
@@ -260,7 +188,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'y' && e.ctrlKey && !e.metaKey) { e.preventDefault(); redo(); }
 });
 /** Write every show whose file is out of date, each to its path (a renamed or moved show moves its file). */
-async function writeShows(keepalive = false) {
+export async function writeShows(keepalive = false) {
   if (!store.online) { saveStatus.textContent = 'Saved in this browser (server offline)'; return; }
   if (showsUnloaded) { saveStatus.textContent = 'Your shows didn\'t load from the server: reload the page (nothing here is saved)'; return; }
   let ok = true;
