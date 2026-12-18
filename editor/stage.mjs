@@ -10,7 +10,7 @@ import {
   transFilter,
 } from '../app.js';
 import { fireStageEvent } from './stage-events.mjs';
-import { fxFilter, fxReflect, setArtVisible, showArt } from './svg-filters.mjs';
+import { fxFilter, fxReflect, fxUrl, pixelFilter, setArtVisible, showArt } from './svg-filters.mjs';
 import { artEls, sceneLayers } from './art.mjs';
 import { ttsNote } from './library.mjs';
 import { applyPresence } from './layers.mjs';
@@ -571,10 +571,10 @@ export function playSceneTrans(tr, ghost) {
   endSceneTrans();
   const ms = tr.dur * 1000, ease = 'cubic-bezier(.45,.05,.35,1)', N = actorsEl, type = tr.type, dir = tr.dir || 'right';
   const off = { right: '100%, 0', left: '-100%, 0', bottom: '0, 100%', top: '0, -100%' }[dir], away = { right: '-100%, 0', left: '100%, 0', bottom: '0, -100%', top: '0, 100%' }[dir];
-  const below = ['wipe', 'split', 'cover', 'shape', 'clock', 'ink'].includes(type); // the new scene comes in over the old
+  const below = ['wipe', 'split', 'cover', 'shape', 'clock', 'ink', 'blinds'].includes(type); // the new scene comes in over the old
   if (!stageEl.contains(ghost)) stageEl.appendChild(ghost);
   ghost.classList.toggle('below', below);
-  if (below || ['push', 'zoom', 'whip'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
+  if (below || ['push', 'zoom', 'whip', 'flip', 'crosszoom', 'pixelate'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
   const anims = [], opt = { duration: ms, easing: ease, fill: 'both' }, extra = [];
   let raf = 0;
   if (type === 'fade') anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { ...opt, easing: 'ease-in-out' }));
@@ -597,6 +597,16 @@ export function playSceneTrans(tr, ghost) {
     const b = Math.max(8, stageEl.clientWidth * 0.04).toFixed(0), wopt = { ...opt, easing: 'cubic-bezier(.75,0,.25,1)' };
     anims.push(ghost.animate([{ transform: 'none', filter: 'blur(0)' }, { transform: `translate(${away})`, filter: `blur(${b}px)` }], wopt),
       N.animate([{ transform: `translate(${off})`, filter: `blur(${b}px)` }, { transform: 'none', filter: 'blur(0)' }], wopt));
+  } else if (type === 'flip') { // the old scene turns edge-on, and the new one turns round from its back
+    const P = 'perspective(1800px)';
+    anims.push(ghost.animate([{ transform: `${P} rotateY(0deg) scale(1)`, easing: 'cubic-bezier(.5,0,.9,.6)' }, { transform: `${P} rotateY(90deg) scale(.88)`, offset: 0.5 }, { transform: `${P} rotateY(90deg) scale(.88)` }], { ...opt, easing: 'linear' }),
+      N.animate([{ transform: `${P} rotateY(-90deg) scale(.88)` }, { transform: `${P} rotateY(-90deg) scale(.88)`, offset: 0.5, easing: 'cubic-bezier(.1,.4,.5,1)' }, { transform: `${P} rotateY(0deg) scale(1)` }], { ...opt, easing: 'linear' }),
+      ghost.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(.5)', offset: 0.5 }, { filter: 'brightness(.5)' }], { ...opt, easing: 'linear' }),
+      N.animate([{ filter: 'brightness(.5)' }, { filter: 'brightness(.5)', offset: 0.5 }, { filter: 'brightness(1)' }], { ...opt, easing: 'linear' }));
+  } else if (type === 'crosszoom') { // a zoom blur into the old scene that carries on into the new one
+    const b = Math.max(6, stageEl.clientWidth * 0.018).toFixed(0);
+    anims.push(ghost.animate([{ transform: 'scale(1)', filter: 'blur(0) brightness(1)', opacity: 1 }, { transform: 'scale(1.5)', filter: `blur(${b}px) brightness(1.4)`, opacity: 1, offset: 0.45 }, { transform: 'scale(2.2)', filter: `blur(${b}px) brightness(1.8)`, opacity: 0, offset: 0.6 }, { transform: 'scale(2.2)', opacity: 0 }], { ...opt, easing: 'cubic-bezier(.6,0,.4,1)' }),
+      N.animate([{ transform: 'scale(.45)', filter: `blur(${b}px) brightness(1.8)` }, { transform: 'scale(.6)', filter: `blur(${b}px) brightness(1.6)`, offset: 0.45 }, { transform: 'scale(1)', filter: 'blur(0) brightness(1)' }], { ...opt, easing: 'cubic-bezier(.3,0,.2,1)' }));
   } else if (type === 'page') { // the old scene, as a page, turns over its left edge, shading as it goes
     const shade = Object.assign(document.createElement('div'), { className: 'scene-ghost' });
     shade.style.background = 'linear-gradient(90deg, rgba(0,0,0,.05), rgba(0,0,0,.55))';
@@ -612,7 +622,7 @@ export function playSceneTrans(tr, ghost) {
       sceneTransEnd = null; cancelAnimationFrame(raf);
       anims.forEach((an) => an.cancel());
       ghost.remove(); extra.forEach((x) => x.remove());
-      N.style.background = ''; N.style.maskImage = N.style.webkitMaskImage = ''; N.style.filter = '';
+      N.style.background = ''; N.style.maskImage = N.style.webkitMaskImage = ''; N.style.filter = ''; N.style.clipPath = ''; ghost.style.filter = '';
       done();
     };
     sceneTransEnd = finish;
@@ -627,6 +637,25 @@ export function playSceneTrans(tr, ghost) {
         let d = '';
         for (let i = 0; i < n; i++) if (!gone.has(i)) d += `M0 ${(i * H) / n}H${W}V${((i + 1) * H) / n + 0.5}H0Z`;
         ghost.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
+        raf = requestAnimationFrame(step);
+      };
+      step();
+    } else if (type === 'blinds' || type === 'pixelate') { // drawn frame by frame: slats of the new scene opening, or big pixels
+      const t0 = performance.now(), W = stageEl.clientWidth, H = stageEl.clientHeight, n = 10, big = Math.max(8, Math.round(W * 0.06));
+      const step = () => {
+        const u = (performance.now() - t0) / ms;
+        if (u >= 1) { finish(); return; }
+        if (type === 'blinds') {
+          let d = '';
+          const sh = H / n;
+          for (let i = 0; i < n; i++) { const e = EASES.inout(ramp(u, i * 0.025, 0.75 + i * 0.025)); if (e > 0) d += `M0 ${(i * sh).toFixed(1)}H${W}V${(i * sh + e * sh + 0.6).toFixed(1)}H0Z`; }
+          N.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
+        } else { // the old scene breaks up into bigger and bigger pixels, then the new one comes back from them
+          const b1 = Math.round(1 + (big - 1) * EASES.in(ramp(u, 0, 0.5))), b2 = Math.round(1 + (big - 1) * (1 - EASES.out(ramp(u, 0.5, 1))));
+          ghost.style.filter = b1 >= 2 ? fxUrl(pixelFilter(b1)) : '';
+          ghost.style.opacity = String(1 - ramp(u, 0.45, 0.55));
+          N.style.filter = b2 >= 2 ? fxUrl(pixelFilter(b2)) : '';
+        }
         raf = requestAnimationFrame(step);
       };
       step();

@@ -26,7 +26,7 @@ const MOUTHS = [...P.FRAMES.map((f) => 'mouth' + f[0].toUpperCase() + f.slice(1)
 const MOVES = ['move', 'walk', 'glide', 'poof', 'fade', 'teleport', 'beam', 'transport', 'jumpTo', 'instant']; // + a spot
 const APPEAR = ['appear', 'reappear', 'beamIn']; // + a spot, or none (where it was)
 const STAGE_OTHER = ['vanish', 'disappear', 'beamOut', 'grow', 'bigger', 'shrink', 'smaller', 'resetScene', 'reset'];
-// + a number, 0.2..3 (× its strength), optional: each event's own name, then its other [action] names (shake, lightning, flash, zoomPunch, punch)
+// + a number, 0.2..3 (× its strength), optional: each event's own name, then its other [action] names (punch, irisOut, lightsOut, woozy)
 const EVENTS = [...Object.keys(STAGE_EVENTS), ...Object.keys(EVENT_TAGS).filter((k) => !Object.keys(STAGE_EVENTS).some((t) => t.toLowerCase() === k))];
 const SIZE = ['scale', 'size']; // + a number, 0.2..3
 const ART = ['show', 'hide']; // + an art name in the scene
@@ -51,7 +51,7 @@ export const catalog = {
     appear: { names: APPEAR, arg: 'a spot (optional: where it was)', example: '[appear right]' },
     other: { names: STAGE_OTHER, example: '[vanish]', note: '[resetScene] sends everyone home.' },
     size: { names: SIZE, arg: 'a number 0.2-3 (× normal)', example: '[scale 1.5]' },
-    events: { names: EVENTS, arg: 'a number 0.2-3 (× its strength, optional)', example: '[shake 2]', note: 'Happen to the whole stage on that word: [shake] a camera shake, [lightning] a bolt, a flash and thunder, [flash] a white flash, [zoomPunch] the camera punches in and back. To place one at a time on the scene instead (with its own settings): update_scene events.' },
+    events: { names: EVENTS, arg: 'a number 0.2-3 (× its strength, optional)', example: '[shake 2]', note: 'Happen to the whole stage on that word: [shake] a camera shake, [lightning] a bolt, a flash and thunder, [flash] a white flash, [zoomPunch] the camera punches in and back, [iris] a black circle closes in on a spot and opens again, [blackout] the lights go out and come back, [glitch] the picture breaks up like a bad signal, [dizzy] the stage sways and blurs. To place one at a time on the scene instead (with its own settings): update_scene events.' },
     spots: SPOTS,
   },
   art: { names: ART, arg: 'the name of a piece of art in the scene', example: '[show sign]' },

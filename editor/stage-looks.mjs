@@ -18,12 +18,15 @@ import { evLast, renderStageEvents } from './stage-events.mjs';
 // They are drawn in a layer over the puppets and art (#stage-fx): grain, vignette, scanlines and rays as overlays, and the colour changes as
 // a backdrop filter of what is behind it. They aren't keyframed: a scene has its look, and the next scene can have another.
 export var STAGE_FX_GROUPS = [['film', 'Film look'], ['tv', 'Old TV'], ['rays', 'Light rays'], ['rain', 'Rain'], ['snow', 'Snow'], ['leaves', 'Falling leaves'], ['confetti', 'Confetti'],
-  ['fog', 'Fog'], ['water', 'Underwater'], ['tod', 'Time of day'], ['letterbox', 'Letterbox'], ['bokeh', 'Bokeh lights'], ['flare', 'Lens flare'], ['dream', 'Dream']];
+  ['fog', 'Fog'], ['water', 'Underwater'], ['tod', 'Time of day'], ['letterbox', 'Letterbox'], ['bokeh', 'Bokeh lights'], ['flare', 'Lens flare'], ['dream', 'Dream'],
+  ['fireflies', 'Fireflies'], ['embers', 'Embers'], ['dust', 'Dust motes'], ['lamp', 'Stage spotlight']];
 export var STAGE_FX_HELP = { film: 'Grain, flicker, a vignette and a faded tint, like old film', tv: 'Scanlines, a rounded glass screen and a rolling bar, like an old television', rays: 'Beams of light spilling across the stage from a window or a lamp',
   rain: 'Slanting rain streaking down, and the light a little greyer', snow: 'Snowflakes drifting down and swaying', leaves: 'Leaves or petals tumbling down on the wind',
   confetti: 'Coloured confetti fluttering down: a party, a win', fog: 'Fog drifting across, thickest near the ground', water: 'A blue-green tint, rippling light and rising bubbles',
   tod: 'The light of an hour of the day: dawn, golden afternoon, sunset or night', letterbox: 'Black bars top and bottom, like a wide cinema screen',
-  bokeh: 'Soft circles of out-of-focus light floating in front', flare: 'A camera lens catching a bright light: a glow, a streak and rings', dream: 'Soft focus and a hazy glow round the edges: a dream or a memory' };
+  bokeh: 'Soft circles of out-of-focus light floating in front', flare: 'A camera lens catching a bright light: a glow, a streak and rings', dream: 'Soft focus and a hazy glow round the edges: a dream or a memory',
+  fireflies: 'Little lights wandering and blinking in the dark: a summer night, a magic wood', embers: 'Sparks rising on the heat, with the glow of a fire below: a campfire, a forge, a burning city',
+  dust: 'Specks of dust hanging and turning in the light: an attic, an old library, a sunbeam', lamp: 'A pool of light on the stage with the rest in the dark: a follow-spot, a solo, a torch' };
 /** A canvas over the stage, w × h px, redrawn about 60 times a second by draw(ctx, seconds) while it is on the page. */
 function particleLayer(host, w, h, draw, css = '') {
   const dpr = Math.min(2, devicePixelRatio || 1), cv = document.createElement('canvas');
@@ -183,6 +186,58 @@ function stageFxMore(host, fx, w, h, layer, filters, on) {
       layer(`backdrop-filter: blur(${(d * 9 * k).toFixed(1)}px); -webkit-backdrop-filter: blur(${(d * 9 * k).toFixed(1)}px); -webkit-mask-image: ${m}; mask-image: ${m}`);
     }
     if (e > 0) layer(`background: radial-gradient(ellipse at center, transparent ${(55 - 35 * e).toFixed(0)}%, ${c} 100%); mix-blend-mode: screen; opacity: ${(0.85 * e).toFixed(3)}`);
+  }
+  if (on('dust') && v('dust') > 0) {
+    const c = hex2(col('dustColor')), ds = rnd(Math.round(20 + 220 * v('dust')), 'dust', (r) => ({ x: r(), y: r(), z: 0.3 + r() * 0.9, p: Array.from({ length: 4 }, () => r() * 6.3), tw: 0.3 + r() * 1.2 }));
+    const size = sval(fx, 'dustSize') / 35, drift = 0.15 + sval(fx, 'dustDrift') / 60;
+    particleLayer(host, w, h, (ctx, t) => {
+      for (const d of ds) { // (each drifts on slow waves of its own and catches the light now and then)
+        const T = t * drift, x = wrapTo(d.x * w + (Math.sin(T * 0.31 + d.p[0]) * 60 + Math.sin(T * 0.77 + d.p[1]) * 18 + T * 6) * d.z * k, w), y = wrapTo(d.y * h + (Math.sin(T * 0.23 + d.p[2]) * 40 + Math.sin(T * 0.61 + d.p[3]) * 14 - T * 3) * d.z * k, h);
+        const a = (0.25 + 0.55 * Math.max(0, Math.sin(t * d.tw + d.p[0])) ** 2) * (0.5 + 0.5 * d.z), R = Math.max(0.5, d.z * 1.5 * size * k);
+        ctx.fillStyle = `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a.toFixed(3)})`; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+  }
+  if (on('embers') && v('embers') > 0) {
+    const c = col('embersColor'), cr = hex2(c), glow = v('embersGlow');
+    if (glow > 0) { // (a warm light from below: tinted, then lit)
+      layer(`background: linear-gradient(to top, ${c}, transparent 45%); opacity: ${(0.35 * glow).toFixed(3)}; animation: stagefx-flick 1.7s ease-in-out infinite alternate`);
+      layer(`background: linear-gradient(to top, ${c}, transparent 65%); mix-blend-mode: screen; opacity: ${Math.min(1, 1.1 * glow).toFixed(3)}; animation: stagefx-flick 2.3s ease-in-out infinite alternate-reverse`);
+    }
+    const es = rnd(Math.round(10 + 150 * v('embers')), 'embers', (r) => ({ x: r(), y: r(), sp: 0.5 + r() * 0.9, s: 0.5 + r() * 1.1, ph: r() * 6.3, wg: 0.8 + r() * 2.2, fl: 4 + r() * 9 }));
+    const wind = sval(fx, 'embersWind');
+    particleLayer(host, w, h, (ctx, t) => {
+      ctx.globalCompositeOperation = 'lighter';
+      for (const e of es) { // (they rise, wiggle on the heat, flicker, and die away towards the top)
+        const span = h * 1.1, rise = wrapTo(e.y * span + t * e.sp * 90 * k, span), y = h + 10 * k - rise, life = rise / span;
+        const x = wrapTo(e.x * (w + 120 * k) + rise * wind * 0.006 + Math.sin(t * e.wg + e.ph) * 9 * k, w + 120 * k) - 60 * k;
+        const a = Math.min(1, 1.3 * (1 - life) ** 1.2 * (0.6 + 0.4 * Math.sin(t * e.fl + e.ph))), R = Math.max(1, e.s * 3.8 * k * (1 - 0.5 * life));
+        if (a < 0.02) continue;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, R * 2.5);
+        g.addColorStop(0, `rgba(255, 240, 200, ${a.toFixed(3)})`); g.addColorStop(0.3, `rgba(${cr[0]}, ${cr[1]}, ${cr[2]}, ${(a * 0.8).toFixed(3)})`); g.addColorStop(1, `rgba(${cr[0]}, ${cr[1]}, ${cr[2]}, 0)`);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 2.5, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+  }
+  if (on('fireflies') && v('fireflies') > 0) {
+    const c = hex2(col('firefliesColor')), fs = rnd(Math.round(4 + 56 * v('fireflies')), 'fireflies', (r) => ({ x: r(), y: 0.15 + r() * 0.8, p: Array.from({ length: 5 }, () => r() * 6.3), bl: 0.25 + r() * 0.5, z: 0.6 + r() * 0.6 }));
+    const size = sval(fx, 'firefliesSize') / 45, sp = 0.1 + sval(fx, 'firefliesSpeed') / 70;
+    particleLayer(host, w, h, (ctx, t) => {
+      for (const f of fs) { // (wandering on slow loops, each glowing up and fading on its own beat)
+        const T = t * sp, x = f.x * w + (Math.sin(T * 0.9 + f.p[0]) * 70 + Math.sin(T * 2.1 + f.p[1]) * 22) * k, y = f.y * h + (Math.sin(T * 0.7 + f.p[2]) * 45 + Math.sin(T * 1.9 + f.p[3]) * 16) * k;
+        const a = Math.max(0, Math.sin(t * f.bl * 2.4 + f.p[4])) ** 1.6, R = Math.max(4, 24 * f.z * size * k);
+        if (a < 0.02) continue;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+        g.addColorStop(0, `rgba(255, 255, 235, ${a.toFixed(3)})`); g.addColorStop(0.16, `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${(a * 0.95).toFixed(3)})`); g.addColorStop(0.45, `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${(a * 0.25).toFixed(3)})`); g.addColorStop(1, `rgba(${c[0]}, ${c[1]}, ${c[2]}, 0)`);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+      }
+    }, 'mix-blend-mode: screen');
+  }
+  if (on('lamp') && v('lamp') > 0) { // a pool of light: dark round it, a little of its colour in it
+    const x = (sval(fx, 'lampX') / 100) * w, y = (sval(fx, 'lampY') / 100) * h, R = Math.max(2, (sval(fx, 'lampSize') / 100) * w), s2 = v('lampSoft'), c = col('lampColor');
+    const r0 = R * (1 - 0.85 * s2), r1 = R * (1 + 0.6 * s2) + 1, at = `circle at ${x.toFixed(1)}px ${y.toFixed(1)}px`;
+    layer(`background: radial-gradient(${at}, transparent ${r0.toFixed(1)}px, rgba(0, 0, 0, ${(0.97 * v('lamp')).toFixed(3)}) ${r1.toFixed(1)}px)`);
+    layer(`background: radial-gradient(${at}, ${c} 0, transparent ${r1.toFixed(1)}px); mix-blend-mode: soft-light; opacity: 0.7`);
   }
   if (on('letterbox') && v('letterbox') > 0) { // (last: over everything)
     const c = col('letterboxColor'), bh = (v('letterbox') * 100).toFixed(2);

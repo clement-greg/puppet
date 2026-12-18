@@ -1,7 +1,7 @@
 // SVG filters: layer effects that work on the pixels (graphs of filter primitives), for what CSS filters can't do.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
-import { LIMITS, XPROPS } from '../shared/catalog.mjs';
+import { EASES, LIMITS, XPROPS } from '../shared/catalog.mjs';
 import { colour, seeded, uid } from './util.mjs';
 import { anchorOf, clampR, cleanAnchor, fxProps, hex2, isAnimated, keysOf, roundTo, transClip } from './animation.mjs';
 import { boxOf, coverWidth, madeKind } from './draw.mjs';
@@ -33,7 +33,7 @@ const R10 = { x: '-10%', y: '-10%', width: '120%', height: '120%' };
 const LUM = '0.2126 0.7152 0.0722 0 0';
 const LUM_MATRIX = `${LUM}  ${LUM}  ${LUM}  0 0 0 1 0`;
 const rgb01 = (c, dflt) => hex2(colour(c, dflt)).map((v) => v / 255);
-const fxUrl = (id) => `url(#${id})`;
+export const fxUrl = (id) => `url(#${id})`;
 function makeFilter(id, region, inner) {
   if (!svgFx.defs) {
     svgFx.defs = document.createElementNS(SVGNS, 'svg');
@@ -211,7 +211,7 @@ function bevelFilter(el, depth, angle) {
   }, { d: +Math.max(0.5, depth).toFixed(2), angle: +angle.toFixed(1) });
 }
 /** Pixelate: one colour per b × b block (a pixel picked from each block, grown to fill it). */
-function pixelFilter(b) {
+export function pixelFilter(b) {
   b = Math.max(2, Math.round(b));
   return sharedFilter(`pixel-${b}`, {}, `<feFlood x="${Math.floor(b / 2)}" y="${Math.floor(b / 2)}" width="1" height="1" flood-color="#000"/>
     <feComposite width="${b}" height="${b}"/><feTile result="dots"/>
@@ -348,27 +348,29 @@ export function pixelsFilter(el, have) {
     f.querySelector('feMorphology').setAttribute('radius', (v.B / 2).toFixed(1));
   }, { big, B, t: +t.toFixed(4) });
 }
-/** Burn or ink blot on el: have (0 to 1) of it shows. A ragged front sweeps across it (burn: from the bottom up; ink: out from its middle),
- *  with a charred edge and glowing embers (burn) or a rim of ink (ink) just beyond it. */
+/** Burn, ink blot or brush stroke on el: have (0 to 1) of it shows. A ragged front sweeps across it (burn: from the bottom up; ink: out from its
+ *  middle; brush: from the left, streaked like bristles), with a charred edge and glowing embers (burn), a rim of ink (ink) or a faint dry edge (brush) beyond it. */
 export function threshFilter(el, kind, have) {
   const W = el.offsetWidth || 1, H = el.offsetHeight || 1, E = 0.045, S = 40, t = -0.1 + have * 1.12;
   const grad = kind === 'burn'
     ? '<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>'
+    : kind === 'brush' ? '<linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>'
     : '<radialGradient id="g" r="0.71"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></radialGradient>';
   const img = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 1 1" preserveAspectRatio="none">${grad}<rect width="1" height="1" fill="url(#g)"/></svg>`)}`;
   const m = (th) => `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${-S} 0 0 0 ${(S * th).toFixed(3)}`;
-  const [c1, c2] = kind === 'burn' ? ['#1c0f08', '#ff7a1a'] : ['#0d0b14', '#2a2440'];
-  return ownFilter(el, kind, { x: '-5%', y: '-5%', width: '110%', height: '110%' }, `<feTurbulence type="fractalNoise" numOctaves="3" seed="${kind === 'burn' ? 5 : 13}" result="n"/>
+  const [c1, c2, o1, o2] = kind === 'burn' ? ['#1c0f08', '#ff7a1a', 1, 1] : kind === 'brush' ? ['#000000', '#000000', 0.22, 0] : ['#0d0b14', '#2a2440', 1, 1];
+  const nk = kind === 'brush' ? 0.3 : 0.4; // (how ragged the front is)
+  return ownFilter(el, kind, { x: '-5%', y: '-5%', width: '110%', height: '110%' }, `<feTurbulence type="fractalNoise" numOctaves="3" seed="${kind === 'burn' ? 5 : kind === 'brush' ? 21 : 13}" result="n"/>
     <feImage href="${img}" preserveAspectRatio="none" result="gr"/>
-    <feComposite in="n" in2="gr" operator="arithmetic" k1="0" k2="0.4" k3="0.6" k4="0" result="v"/>
+    <feComposite in="n" in2="gr" operator="arithmetic" k1="0" k2="${nk}" k3="${1 - nk}" k4="0" result="v"/>
     <feColorMatrix in="v" type="matrix" result="m"/><feColorMatrix in="v" type="matrix" result="m2"/><feColorMatrix in="v" type="matrix" result="m3"/>
     <feComposite in="SourceGraphic" in2="m" operator="in" result="keep"/>
     <feComposite in="m2" in2="m" operator="out" result="b1"/><feComposite in="b1" in2="SourceAlpha" operator="in" result="b1s"/>
     <feComposite in="m3" in2="m2" operator="out" result="b2"/><feComposite in="b2" in2="SourceAlpha" operator="in" result="b2s"/>
-    <feFlood flood-color="${c1}"/><feComposite in2="b1s" operator="in" result="e1"/>
-    <feFlood flood-color="${c2}"/><feComposite in2="b2s" operator="in" result="e2"/><feGaussianBlur in="e2" stdDeviation="${kind === 'burn' ? 2.5 : 0.6}" result="e2g"/>
+    <feFlood flood-color="${c1}" flood-opacity="${o1}"/><feComposite in2="b1s" operator="in" result="e1"/>
+    <feFlood flood-color="${c2}" flood-opacity="${o2}"/><feComposite in2="b2s" operator="in" result="e2"/><feGaussianBlur in="e2" stdDeviation="${kind === 'burn' ? 2.5 : 0.6}" result="e2g"/>
     <feMerge><feMergeNode in="e2g"/><feMergeNode in="e2"/><feMergeNode in="e1"/><feMergeNode in="keep"/></feMerge>`, (f, v) => {
-    f.querySelector('feTurbulence').setAttribute('baseFrequency', (5 / Math.max(v.W, v.H, 1)).toFixed(5));
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', kind === 'brush' ? `${(1.5 / v.W).toFixed(5)} ${(22 / v.H).toFixed(5)}` : (5 / Math.max(v.W, v.H, 1)).toFixed(5)); // (a brush: long streaks along the stroke)
     const im = f.querySelector('feImage');
     for (const [a, x] of Object.entries({ x: 0, y: 0, width: v.W, height: v.H })) im.setAttribute(a, x);
     const [a, b, c] = f.querySelectorAll('feColorMatrix');
@@ -455,7 +457,7 @@ export function shatterFilter(el, s) {
   return mapFilter(el, 'shatter', url, W, H, S);
 }
 /** RGB split: the red pulled d px one way and the blue the other (angle: 0 is across, 90 up and down), screened back over the green. */
-function rgbFilter(d, angle) {
+export function rgbFilter(d, angle) {
   const a = (angle * Math.PI) / 180, dx = (Math.cos(a) * d).toFixed(2), dy = (-Math.sin(a) * d).toFixed(2);
   return sharedFilter(`rgb-${dx}-${dy}`, R10, `<feOffset in="SourceGraphic" dx="${-dx}" dy="${-dy}" result="a"/><feOffset in="SourceGraphic" dx="${dx}" dy="${dy}" result="b"/>
     <feColorMatrix in="a" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
@@ -506,7 +508,7 @@ function echoFilter(el, n, gap, angle, fade) {
   }, { gap: +gap.toFixed(1), angle: +angle.toFixed(1), fade: +fade.toFixed(3) });
 }
 /** A number from -1 to 1 that is the same for the same i and salt. */
-const hashN = (i, salt) => { const x = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+export const hashN = (i, salt) => { const x = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
 /** Jitter: the whole layer jumps up to a px about, rate times a second. */
 function jitterFilter(a, rate) {
   const id = sharedFilter(`jitter-${a}-${rate}`, { x: '-20%', y: '-20%', width: '140%', height: '140%' }, '<feOffset in="SourceGraphic"/>');
@@ -534,6 +536,138 @@ function sketchFilter(a, line, ink) {
     <feMerge result="sk"><feMergeNode in="paper"/><feMergeNode in="inked"/></feMerge>
     <feComposite in="sk" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
 }
+/** Glitch (a layer effect): now and then (rate, 0 to 1 of the time) bands of it jump up to a px sideways and its red and blue split apart. */
+function glitchFxFilter(a, rate) {
+  const id = sharedFilter(`glitchfx-${a}-${rate}`, { x: '-15%', y: '-5%', width: '130%', height: '110%' },
+    `<feTurbulence type="fractalNoise" baseFrequency="0 0.035" numOctaves="1" seed="1" result="n"/>
+    <feComponentTransfer in="n" result="q"><feFuncR type="discrete" tableValues="0.5 0.5 0.1 0.5 0.5 0.9 0.5 0.3 0.5 0.5 0.75 0.5"/><feFuncG type="discrete" tableValues="0.5"/></feComponentTransfer>
+    <feDisplacementMap in="SourceGraphic" in2="q" scale="0" xChannelSelector="R" yChannelSelector="G" result="d"/>
+    <feOffset in="d" result="a"/><feOffset in="d" result="b"/>
+    <feColorMatrix in="a" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+    <feColorMatrix in="d" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+    <feColorMatrix in="b" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="bb"/>
+    <feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="bb" mode="screen"/>`);
+  const f = svgFx.shared.get(id);
+  if (!svgFx.anims.has(f)) {
+    const turb = f.querySelector('feTurbulence'), dm = f.querySelector('feDisplacementMap'), [oa, ob] = f.querySelectorAll('feOffset');
+    let last = -1;
+    animate(f, (now) => {
+      const fr = Math.floor(now / 60);
+      if (fr === last) return;
+      last = fr;
+      const on = (hashN(fr, 3) + 1) / 2 < rate, s = on ? 0.35 + 0.65 * Math.abs(hashN(fr, 4)) : 0;
+      dm.setAttribute('scale', (a * 2 * s).toFixed(2));
+      if (on) { turb.setAttribute('seed', String((fr % 997) + 1)); turb.setAttribute('baseFrequency', `0 ${(0.012 + 0.05 * Math.abs(hashN(fr, 5))).toFixed(4)}`); }
+      const d = on ? a * 0.35 * (0.5 + 0.5 * Math.abs(hashN(fr, 6))) : 0;
+      oa.setAttribute('dx', (-d).toFixed(2)); ob.setAttribute('dx', d.toFixed(2));
+    });
+  }
+  return id;
+}
+/** Neon tube: a bright tube of light w px wide round its edge, glowing glow px in a colour; fill (0 to 1) of the picture inside still shows; flicker 0 to 1. */
+function neonFilter(w, glow, color, fill, flicker) {
+  const id = sharedFilter(`neon-${w}-${glow}-${color}-${fill}-${flicker}`, { x: '-40%', y: '-40%', width: '180%', height: '180%' },
+    `<feMorphology in="SourceAlpha" operator="erode" radius="${w.toFixed(2)}" result="er"/>
+    <feComposite in="SourceAlpha" in2="er" operator="out" result="edge"/>
+    <feGaussianBlur in="edge" stdDeviation="${(w * 0.3).toFixed(2)}" result="es"/>
+    <feFlood flood-color="${color}"/><feComposite in2="es" operator="in" result="tube"/>
+    <feGaussianBlur in="tube" stdDeviation="${(glow * 0.3).toFixed(2)}" result="g1"/><feGaussianBlur in="tube" stdDeviation="${glow.toFixed(2)}" result="g2"/>
+    <feMerge result="gl"><feMergeNode in="g2"/><feMergeNode in="g1"/><feMergeNode in="g1"/></feMerge>
+    <feComponentTransfer in="gl" result="glf"><feFuncA type="linear" slope="1"/></feComponentTransfer>
+    <feMorphology in="edge" operator="erode" radius="${(w * 0.3).toFixed(2)}" result="ce"/><feGaussianBlur in="ce" stdDeviation="${(w * 0.2).toFixed(2)}" result="cs"/>
+    <feFlood flood-color="#ffffff" flood-opacity="0.85"/><feComposite in2="cs" operator="in" result="core"/>
+    <feComponentTransfer in="SourceGraphic" result="dim"><feFuncR type="linear" slope="${fill}"/><feFuncG type="linear" slope="${fill}"/><feFuncB type="linear" slope="${fill}"/></feComponentTransfer>
+    <feMerge><feMergeNode in="dim"/><feMergeNode in="glf"/><feMergeNode in="tube"/><feMergeNode in="core"/></feMerge>`);
+  const f = svgFx.shared.get(id);
+  if (flicker > 0 && !svgFx.anims.has(f)) {
+    const fa = f.querySelector('feComponentTransfer[result="glf"] feFuncA');
+    let last = -1;
+    animate(f, (now) => { // (mostly steady, with a dip now and then: more often and deeper as flicker goes up)
+      const fr = Math.floor(now / 70);
+      if (fr === last) return;
+      last = fr;
+      const dip = (hashN(fr, 8) + 1) / 2 < flicker * 0.35;
+      fa.setAttribute('slope', (dip ? 1 - flicker * (0.5 + 0.5 * Math.abs(hashN(fr, 9))) : 1 - 0.08 * flicker * Math.abs(hashN(fr, 10))).toFixed(3));
+    });
+  }
+  return id;
+}
+/** Watercolour: the paint runs bleed px past its lines, pools darker at its edges (edge 0 to 1) and dries paler in a paper grain, a of the way. */
+function wcolorFilter(a, bleed, edge) {
+  return sharedFilter(`wcolor-${a}-${bleed}-${edge}`, { x: '-10%', y: '-10%', width: '120%', height: '120%' },
+    `<feTurbulence type="fractalNoise" baseFrequency="${(1 / (bleed * 5)).toFixed(4)}" numOctaves="3" seed="4" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="${(bleed * 1.6).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="d"/>
+    <feGaussianBlur in="d" stdDeviation="${(bleed * 0.18).toFixed(2)}" result="s"/>
+    <feGaussianBlur in="s" stdDeviation="${(bleed * 0.7).toFixed(2)}" result="sb"/>
+    <feComposite in="s" in2="sb" operator="arithmetic" k1="0" k2="${(1 + 1.2 * edge).toFixed(3)}" k3="${(-1.2 * edge).toFixed(3)}" k4="0" result="w"/>
+    <feComponentTransfer in="w" result="p"><feFuncR type="linear" slope="0.84" intercept="0.14"/><feFuncG type="linear" slope="0.84" intercept="0.14"/><feFuncB type="linear" slope="0.84" intercept="0.14"/></feComponentTransfer>
+    <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="3" seed="9" result="pn"/>
+    <feColorMatrix in="pn" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.7 0 0 0 0.55" result="pm"/>
+    <feComposite in="p" in2="pm" operator="in" result="pg"/>
+    <feComposite in="pg" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
+}
+/** A data URL of an SVG w × h with svg inside it (for an feImage). */
+const svgUrl = (w, h, inner, attrs = '') => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"${attrs}>${inner}</svg>`)}`;
+/** Flag wave on el: waves amp px high and len px long run along it towards angle (90: to the right), speed × about once a second.
+ *  The side they come from is held still, like a flag on its pole. */
+function waveFilter(el, amp, len, speed, angle) {
+  const W = el ? el.offsetWidth || 1 : 1000, H = el ? el.offsetHeight || 1 : 1000;
+  const id = useFilter(el, 'wave', { x: '-12%', y: '-12%', width: '124%', height: '124%' }, `<feImage preserveAspectRatio="none" result="wv"/>
+    <feImage preserveAspectRatio="none" result="ramp"/>
+    <feComposite in="wv" in2="ramp" operator="arithmetic" k1="1" k2="0" k3="-0.5" k4="0.5" result="m"/>
+    <feDisplacementMap in="SourceGraphic" in2="m" xChannelSelector="R" yChannelSelector="G"/>`, (f, v) => {
+    const [ux, uy] = dirVec(v.angle), [px, py] = [-uy, ux], L = v.len, cx = v.W / 2, cy = v.H / 2, N = 16;
+    const IW = Math.ceil(v.W * 1.24 + 2 * L), IH = Math.ceil(v.H * 1.24 + 2 * L), ox = IW / 2, oy = IH / 2;
+    let stops = '';
+    for (let i = 0; i <= N; i++) { const sn = Math.sin((i / N) * Math.PI * 2), c = (q) => Math.round(255 * (0.5 + 0.5 * sn * q)); stops += `<stop offset="${(i / N).toFixed(4)}" stop-color="rgb(${c(px)},${c(py)},128)"/>`; }
+    const [wv, rp] = f.querySelectorAll('feImage');
+    wv.setAttribute('href', svgUrl(IW, IH, `<linearGradient id="g" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="${ox}" y1="${oy}" x2="${(ox + ux * L).toFixed(2)}" y2="${(oy + uy * L).toFixed(2)}">${stops}</linearGradient><rect width="${IW}" height="${IH}" fill="url(#g)"/>`));
+    for (const [k, x] of Object.entries({ width: IW, height: IH })) wv.setAttribute(k, x);
+    wv._o = { x: cx - ox, y: cy - oy, ux, uy, L, sp: v.speed };
+    // the ramp: no wave on the side they come from (the pole), all of it from 0.1 of the way past the middle; it covers the whole region, opaque
+    const P = (q) => [(ox + ux * q * v.W).toFixed(1), (oy + uy * q * v.H).toFixed(1)], [x1, y1] = P(-0.5), [x2, y2] = P(0.1);
+    rp.setAttribute('href', svgUrl(IW, IH, `<linearGradient id="r" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><rect width="${IW}" height="${IH}" fill="url(#r)"/>`));
+    for (const [k, x] of Object.entries({ x: (cx - ox).toFixed(1), y: (cy - oy).toFixed(1), width: IW, height: IH })) rp.setAttribute(k, x);
+    f.querySelector('feDisplacementMap').setAttribute('scale', (v.amp * 2).toFixed(2));
+    wv.setAttribute('x', wv._o.x.toFixed(1)); wv.setAttribute('y', wv._o.y.toFixed(1));
+  }, { W: Math.round(W), H: Math.round(H), amp: +amp.toFixed(1), len: Math.round(len), speed: +speed.toFixed(2), angle: Math.round(angle) });
+  const f = document.getElementById(id);
+  if (f && !svgFx.anims.has(f)) {
+    const wv = f.querySelector('feImage');
+    animate(f, (now) => { const o = wv._o; if (!o || !o.sp) return; const ph = ((now / 1000) * o.sp * o.L) % o.L; wv.setAttribute('x', (o.x - o.ux * ph).toFixed(1)); wv.setAttribute('y', (o.y - o.uy * ph).toFixed(1)); });
+  }
+  return id;
+}
+/** Chalk / crayon on el: streaky grain (grain px, strokes towards angle) breaks up the colour so the paper shows through, chalky and pale, a of the way. */
+function chalkFilter(el, a, grain, angle) {
+  const W = el ? el.offsetWidth || 1 : 1000, H = el ? el.offsetHeight || 1 : 1000;
+  return useFilter(el, 'chalk', { x: '-3%', y: '-3%', width: '106%', height: '106%' }, `<feImage x="0" y="0" preserveAspectRatio="none" result="n"/>
+    <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  3.4 0 0 0 -1.05" result="holes"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" xChannelSelector="R" yChannelSelector="G" result="rough"/>
+    <feComposite in="rough" in2="holes" operator="in" result="c"/>
+    <feComponentTransfer in="c" result="pastel"><feFuncR type="linear" slope="0.8" intercept="0.2"/><feFuncG type="linear" slope="0.8" intercept="0.2"/><feFuncB type="linear" slope="0.8" intercept="0.2"/></feComponentTransfer>
+    <feComposite in="pastel" in2="SourceGraphic" operator="arithmetic" k1="0" k3="0" k4="0"/>`, (f, v) => {
+    const D = Math.max(v.W, v.H), im = f.querySelector('feImage');
+    im.setAttribute('href', svgUrl(v.W, v.H, `<filter id="f" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${(1 / (v.g * 7)).toFixed(4)} ${(1 / v.g).toFixed(4)}" numOctaves="3" seed="7"/><feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1"/></filter><rect x="${-D}" y="${-D}" width="${v.W + 2 * D}" height="${v.H + 2 * D}" filter="url(#f)" transform="rotate(${v.angle} ${v.W / 2} ${v.H / 2})"/>`));
+    im.setAttribute('width', v.W); im.setAttribute('height', v.H);
+    f.querySelector('feDisplacementMap').setAttribute('scale', (v.g * 1.2).toFixed(2));
+    const last = f.lastElementChild;
+    last.setAttribute('k2', v.a); last.setAttribute('k3', +(1 - v.a).toFixed(3));
+  }, { W: Math.round(W), H: Math.round(H), a: +a.toFixed(2), g: +grain.toFixed(2), angle: Math.round(angle) });
+}
+/** Shine sweep: a band of light width % of it wide, leaning angle degrees, sweeps across it every every seconds, at strength s (0 to 1). */
+function shineFilter(s, width, every, angle, color) {
+  const band = svgUrl(100, 100, `<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="${(50 - width / 2).toFixed(2)}" y1="50" x2="${(50 + width / 2).toFixed(2)}" y2="50" gradientTransform="rotate(${angle} 50 50)"><stop offset="0" stop-color="${color}" stop-opacity="0"/><stop offset="0.3" stop-color="${color}" stop-opacity="${+(s * 0.55).toFixed(3)}"/><stop offset="0.5" stop-color="${color}" stop-opacity="${s}"/><stop offset="0.7" stop-color="${color}" stop-opacity="${+(s * 0.55).toFixed(3)}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient><rect x="-50" y="-50" width="200" height="200" fill="url(#g)"/>`, ' preserveAspectRatio="none"');
+  const id = sharedFilter(`shine-${s}-${width}-${every}-${angle}-${color}`, { primitiveUnits: 'objectBoundingBox' }, `<feImage href="${band}" x="-1" y="0" width="1" height="1" preserveAspectRatio="none" result="b"/>
+    <feComposite in="b" in2="SourceAlpha" operator="in" result="bi"/>
+    <feComposite in="bi" in2="SourceGraphic" operator="arithmetic" k1="0" k2="1" k3="1" k4="0"/>`); // (added: a glint, not a tint)
+  const f = svgFx.shared.get(id);
+  if (!svgFx.anims.has(f)) {
+    const im = f.querySelector('feImage'), sd = Math.min(0.8, every * 0.8);
+    animate(f, (now) => { const ph = (now / 1000) % every; im.setAttribute('x', (ph < sd ? -1 + 2 * EASES.inout(ph / sd) : -1).toFixed(4)); });
+  }
+  return id;
+}
 /** The -webkit-box-reflect of a layer's Reflection (fx), or ''. k: px per px on a 1000 px stage; below: px of empty box under the drawn part. */
 export function fxReflect(fx = {}, kk = null, below = 0) {
   if (!fxProps('reflect').some((q) => fx[q] !== undefined)) return '';
@@ -548,6 +682,8 @@ export function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el:
   if (on('jitter') && v('jitter') > 0) f.push(fxUrl(jitterFilter(+(v('jitter') * k).toFixed(1), Math.round(v('jitterRate')))));
   if (fx.boil > 0) f.push(fxUrl(boilFilter(+(fx.boil * k).toFixed(1), +((fx.boilSize ?? 30) * k).toFixed(0), Math.round(fx.boilRate ?? 8))));
   if (on('ripple') && v('ripple') > 0) f.push(fxUrl(rippleFilter(+(v('ripple') * k).toFixed(1), +Math.max(2, v('rippleSize') * k).toFixed(0), +v('rippleSpeed').toFixed(1))));
+  if (on('wave') && v('wave') > 0) f.push(fxUrl(waveFilter(el, v('wave') * k, Math.max(8, v('waveLen') * k), v('waveSpeed'), v('waveAngle'))));
+  if (on('glitchfx') && v('glitchfx') > 0 && v('glitchRate') > 0) f.push(fxUrl(glitchFxFilter(+(v('glitchfx') * k).toFixed(1), +(v('glitchRate') / 100).toFixed(2))));
   if (el && on('shock')) f.push(fxUrl(shockFilter(el, fx, k)));
   if (on('mblur') && v('mblur') > 0) f.push(fxUrl(mblurFilter(el, v('mblur') * k, v('mblurAngle'))));
   if (on('toon')) f.push(fxUrl(toonFilter(v('toon'))));
@@ -556,11 +692,15 @@ export function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el:
   if (on('duo')) f.push(fxUrl(duoFilter(el, v('duo') / 100, colour(fx.duoDark, XPROPS.duoDark.dflt), colour(fx.duoLight, XPROPS.duoLight.dflt))));
   if (on('holo')) f.push(fxUrl(holoFilter(+(v('holo') / 100).toFixed(2), colour(fx.holoColor, XPROPS.holoColor.dflt))));
   if (on('sketch') && v('sketch') > 0) f.push(fxUrl(sketchFilter(+(v('sketch') / 100).toFixed(2), Math.round(v('sketchLine')), colour(fx.sketchInk, XPROPS.sketchInk.dflt))));
+  if (on('wcolor') && v('wcolor') > 0) f.push(fxUrl(wcolorFilter(+(v('wcolor') / 100).toFixed(2), +Math.max(0.5, v('wcolorBleed') * k).toFixed(1), +(v('wcolorEdge') / 100).toFixed(2))));
+  if (on('chalk') && v('chalk') > 0) f.push(fxUrl(chalkFilter(el, v('chalk') / 100, Math.max(0.4, v('chalkGrain') * k), v('chalkAngle'))));
   if (on('overlay') && v('overlay') > 0) f.push(fxUrl(overlayFilter(+(v('overlay') / 100).toFixed(2), colour(fx.overlayColor, XPROPS.overlayColor.dflt), colour(fx.overlayColor2, XPROPS.overlayColor2.dflt), Math.round(v('overlayAngle')), +(v('overlayShade') / 100).toFixed(2))));
   if (on('rgb') && v('rgb') > 0) f.push(fxUrl(rgbFilter(v('rgb') * k, v('rgbAngle'))));
   if (on('silhouette')) f.push(fxUrl(silFilter(el, v('silhouette') / 100, colour(fx.silColor, XPROPS.silColor.dflt))));
   if (on('texture') && v('texture') > 0) f.push(fxUrl(textureFilter(v('texture') / 100, v('textureSize') * k)));
   if (on('bevel') && v('bevel') > 0) f.push(fxUrl(bevelFilter(el, v('bevel') * k, v('bevelAngle'))));
+  if (on('shine') && v('shine') > 0) f.push(fxUrl(shineFilter(+(v('shine') / 100).toFixed(2), Math.round(v('shineWidth')), +v('shineEvery').toFixed(1), Math.round(v('shineAngle')), colour(fx.shineColor, XPROPS.shineColor.dflt))));
+  if (on('neon')) f.push(fxUrl(neonFilter(+Math.max(0.3, v('neon') * k).toFixed(1), +(v('neonGlow') * k).toFixed(1), colour(fx.neonColor, XPROPS.neonColor.dflt), +(v('neonFill') / 100).toFixed(2), +(v('neonFlicker') / 100).toFixed(2))));
   if (on('rim') && v('rim') > 0) f.push(fxUrl(rimFilter(el, v('rim') * k, v('rimAngle'), colour(fx.rimColor, XPROPS.rimColor.dflt))));
   if (on('sticker')) { const r = +(v('sticker') * k).toFixed(1); if (r > 0) f.push(fxUrl(stickerFilter(colour(fx.stickerColor, '#ffffff'), r))); }
   if (el && on('spot')) f.push(fxUrl(spotFilter(el, fx)));

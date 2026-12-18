@@ -111,6 +111,28 @@ export const XPROPS = {
   sketch: { label: 'Amount', type: 'num', fx: 'sketch', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'How far it is turned into an ink drawing on paper' },
   sketchLine: { label: 'Lines', type: 'num', fx: 'sketch', dflt: 60, lim: [0, 100], step: 1, unit: '%', help: 'How strongly the edges are inked' },
   sketchInk: { label: 'Ink', type: 'color', fx: 'sketch', dflt: '#2a2620', help: 'The colour of the lines' },
+  glitchfx: { label: 'Strength', type: 'num', fx: 'glitchfx', dflt: 14, lim: [0, 120], step: 1, unit: 'px', help: 'How far the bands of the picture jump sideways when it glitches' + PXH },
+  glitchRate: { label: 'How often', type: 'num', fx: 'glitchfx', dflt: 30, lim: [0, 100], step: 1, unit: '%', help: 'How much of the time it is glitching: a little for a faulty screen, 100 for a picture breaking up. Keyframe it up for a moment of trouble' },
+  neon: { label: 'Tube width', type: 'num', fx: 'neon', dflt: 3, lim: [0.5, 30], step: 0.5, unit: 'px', help: 'How thick the bright tube round its edge is' + PXH },
+  neonGlow: { label: 'Glow', type: 'num', fx: 'neon', dflt: 16, lim: [0, 120], step: 1, unit: 'px', help: 'How far the coloured light spreads from the tube' + PXH },
+  neonColor: { label: 'Colour', type: 'color', fx: 'neon', dflt: '#ff3df0', help: 'The colour of the light' },
+  neonFill: { label: 'Inside', type: 'num', fx: 'neon', dflt: 20, lim: [0, 100], step: 1, unit: '%', help: 'How much of the picture inside the tube still shows: 0 is just the glowing outline in the dark' },
+  neonFlicker: { label: 'Flicker', type: 'num', fx: 'neon', dflt: 15, lim: [0, 100], step: 1, unit: '%', help: 'How unsteady the light is: 0 is steady, more is a sign on the blink' },
+  wcolor: { label: 'Amount', type: 'num', fx: 'wcolor', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'How far it is turned into a watercolour painting' },
+  wcolorBleed: { label: 'Bleed', type: 'num', fx: 'wcolor', dflt: 8, lim: [1, 60], step: 0.5, unit: 'px', help: 'How far the paint runs past its lines' + PXH },
+  wcolorEdge: { label: 'Wet edges', type: 'num', fx: 'wcolor', dflt: 60, lim: [0, 100], step: 1, unit: '%', help: 'How much the paint pools darker where each colour ends, as it does when it dries' },
+  wave: { label: 'Height', type: 'num', fx: 'wave', dflt: 16, lim: [0, 120], step: 0.5, unit: 'px', help: 'How far it waves up and down: a flag, a banner, a reflection in water' + PXH },
+  waveLen: { label: 'Wavelength', type: 'num', fx: 'wave', dflt: 180, lim: [20, 1200], step: 1, unit: 'px', help: 'How long each wave is, from crest to crest' + PXH },
+  waveSpeed: { label: 'Speed', type: 'num', fx: 'wave', dflt: 1, lim: [0, 6], step: 0.1, unit: '×', help: 'How fast the waves run along it: 0 holds them still' },
+  waveAngle: { label: 'Runs', type: 'num', fx: 'wave', dflt: 90, lim: [-360, 360], step: 1, unit: '°', help: 'Which way the waves travel: 90 is to the right (a flag on a pole at its left), 270 to the left, 0 up (it waves side to side)' },
+  chalk: { label: 'Amount', type: 'num', fx: 'chalk', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'How far it looks drawn in chalk or crayon' },
+  chalkGrain: { label: 'Grain', type: 'num', fx: 'chalk', dflt: 3, lim: [0.5, 30], step: 0.5, unit: 'px', help: 'How coarse the gaps in the strokes are: small is fine chalk, larger is a waxy crayon on rough paper' + PXH },
+  chalkAngle: { label: 'Strokes', type: 'num', fx: 'chalk', dflt: 30, lim: [-360, 360], step: 1, unit: '°', help: 'Which way the strokes run: 0 is up and down, 90 across' },
+  shine: { label: 'Strength', type: 'num', fx: 'shine', dflt: 80, lim: [0, 100], step: 1, unit: '%', help: 'How bright the glint is: a polished logo, a sword, a new car, a gold coin' },
+  shineWidth: { label: 'Width', type: 'num', fx: 'shine', dflt: 18, lim: [2, 80], step: 1, unit: '%', help: 'How wide the band of light is, as a percent of its width' },
+  shineEvery: { label: 'Every', type: 'num', fx: 'shine', dflt: 3, lim: [0.4, 30], step: 0.1, unit: 's', help: 'How often the glint sweeps across (it takes 0.8 s, or less when this is shorter)' },
+  shineAngle: { label: 'Slant', type: 'num', fx: 'shine', dflt: 25, lim: [-60, 60], step: 1, unit: '°', help: 'How far the band leans from upright' },
+  shineColor: { label: 'Colour', type: 'color', fx: 'shine', dflt: '#ffffff', help: 'The colour of the glint' },
 };
 /** Does a look property belong to this kind of art? (on: a kind, or a list of kinds) */
 export const onType = (d, type) => (Array.isArray(d.on) ? d.on.includes(type) : d.on === type);
@@ -123,15 +145,18 @@ export const TRANSITIONS = [['fade', 'Fade'], ['smoke', 'Puff of smoke'], ['beam
   ['rise', 'Rise'], ['zoom', 'Zoom'], ['fly-left', 'Fly (left)'], ['fly-right', 'Fly (right)'], ['fly-top', 'Fly (top)'], ['fly-bottom', 'Fly (bottom)'],
   ['drop', 'Drop and bounce'], ['spin', 'Spin'], ['flip', 'Flip'], ['boing', 'Boing'], ['wipe-up', 'Wipe up'], ['wipe-down', 'Wipe down'], ['iris', 'Iris'],
   ['sparkle', 'Magic sparkles'], ['glitch', 'Glitch'], ['dissolve', 'Dissolve'], ['melt', 'Melt'], ['pixels', 'Pixel burst'],
-  ['slam', 'Slam'], ['zip-left', 'Zip (left)'], ['zip-right', 'Zip (right)'], ['neon', 'Neon flicker'], ['swirl', 'Swirl'], ['burn', 'Burn'], ['ink', 'Ink blot'], ['shatter', 'Shatter']];
+  ['slam', 'Slam'], ['zip-left', 'Zip (left)'], ['zip-right', 'Zip (right)'], ['neon', 'Neon flicker'], ['swirl', 'Swirl'], ['burn', 'Burn'], ['ink', 'Ink blot'], ['shatter', 'Shatter'],
+  ['blinds', 'Blinds'], ['roll-left', 'Roll (left)'], ['roll-right', 'Roll (right)'], ['stretch', 'Elastic stretch'], ['brush', 'Brush stroke']];
 export const TRANS_DUR = { fade: 0.6, smoke: 0.9, beam: 1.6, pop: 0.5, blur: 0.8, wipe: 0.8, rise: 0.7, zoom: 0.6, 'fly-left': 0.8, 'fly-right': 0.8, 'fly-top': 0.8, 'fly-bottom': 0.8,
   drop: 1.1, spin: 0.9, flip: 0.7, boing: 0.9, 'wipe-up': 0.8, 'wipe-down': 0.8, iris: 0.8, sparkle: 1.2, glitch: 0.7, dissolve: 1.4, melt: 1.6, pixels: 1,
-  slam: 0.7, 'zip-left': 0.6, 'zip-right': 0.6, neon: 1.2, swirl: 1, burn: 1.6, ink: 1.2, shatter: 1.1 };
+  slam: 0.7, 'zip-left': 0.6, 'zip-right': 0.6, neon: 1.2, swirl: 1, burn: 1.6, ink: 1.2, shatter: 1.1,
+  blinds: 0.9, 'roll-left': 1, 'roll-right': 1, stretch: 1, brush: 1 };
 
 // ---- Scene transitions (sc.transition = { type, dur, dir }) ----
 export const SCENE_TRANS = [['none', 'None'], ['fade', 'Fade'], ['black', 'Fade through black'], ['push', 'Push'], ['wipe', 'Wipe'], ['split', 'Split'], ['reveal', 'Reveal'], ['cover', 'Cover'], ['shape', 'Shape'], ['bars', 'Random bars'], ['zoom', 'Zoom'],
-  ['clock', 'Clock wipe'], ['page', 'Page turn'], ['whip', 'Whip pan'], ['glitch', 'Glitch cut'], ['ink', 'Ink spread']];
-export const SCENE_TRANS_DUR = { fade: 0.7, black: 1, push: 0.8, wipe: 1, split: 1, reveal: 1, cover: 0.8, shape: 1.2, bars: 1, zoom: 0.8, clock: 1.2, page: 1.1, whip: 0.5, glitch: 0.8, ink: 1.4 };
+  ['clock', 'Clock wipe'], ['page', 'Page turn'], ['whip', 'Whip pan'], ['glitch', 'Glitch cut'], ['ink', 'Ink spread'],
+  ['pixelate', 'Pixelate'], ['flip', 'Card flip'], ['crosszoom', 'Cross zoom'], ['blinds', 'Blinds']];
+export const SCENE_TRANS_DUR = { fade: 0.7, black: 1, push: 0.8, wipe: 1, split: 1, reveal: 1, cover: 0.8, shape: 1.2, bars: 1, zoom: 0.8, clock: 1.2, page: 1.1, whip: 0.5, glitch: 0.8, ink: 1.4, pixelate: 1.2, flip: 1, crosszoom: 0.9, blinds: 1 };
 export const SCENE_DIRS = [['right', 'From the right'], ['left', 'From the left'], ['bottom', 'From the bottom'], ['top', 'From the top']];
 
 // ---- Stage events (sc.events), and the [action] names that fire them ----
@@ -150,9 +175,22 @@ export const STAGE_EVENTS = {
     amount: { label: 'Amount', dflt: 18, lim: [2, 100], unit: '%', help: 'How far it zooms in' },
     x: { label: 'Towards X', dflt: 50, lim: [0, 100], unit: '%', help: 'Where it zooms towards, across the stage' },
     y: { label: 'Towards Y', dflt: 45, lim: [0, 100], unit: '%', help: 'Where it zooms towards, down the stage' } } },
+  iris: { label: 'Iris out', icon: '◉', dur: 2, help: 'A black circle closes in on one spot, holds, and opens again: the cartoon ending, or a "look at this"', props: {
+    x: { label: 'On X', dflt: 50, lim: [0, 100], unit: '%', help: 'Where the circle closes in on, across the stage' },
+    y: { label: 'On Y', dflt: 40, lim: [0, 100], unit: '%', help: 'Where the circle closes in on, down the stage' },
+    size: { label: 'Held open', dflt: 12, lim: [0, 60], unit: '%', help: 'How big the circle stays while it holds: 0 closes it right up' },
+    color: { label: 'Colour', type: 'color', dflt: '#000000', help: 'The colour round the circle' } } },
+  blackout: { label: 'Blackout', icon: '◼', dur: 1.6, help: 'The lights go out, stay out a moment, and come back: a power cut, a scare, a hidden swap', props: {
+    strength: { label: 'Darkness', dflt: 95, lim: [0, 100], unit: '%', help: 'How dark it goes' },
+    flicker: { label: 'Flicker', dflt: 40, lim: [0, 100], unit: '%', help: 'How much the lights stutter as they go and come back: 0 is a clean fade' } } },
+  glitch: { label: 'Glitch', icon: '▚', dur: 0.7, help: 'The whole picture breaks up for a moment like a bad video signal: jumps, colour shifts and split colours', props: {
+    strength: { label: 'Strength', dflt: 60, lim: [1, 100], unit: '%', help: 'How hard it glitches' } } },
+  dizzy: { label: 'Dizzy', icon: '꩜', dur: 2.5, help: 'The stage sways and swims out of focus, then steadies: a bump on the head, a potion, waking up', props: {
+    strength: { label: 'Strength', dflt: 50, lim: [1, 100], unit: '%', help: 'How far it sways and how blurred it gets' },
+    speed: { label: 'Speed', dflt: 0.7, lim: [0.1, 4], unit: 'Hz', help: 'How fast it sways' } } },
 };
 /** The [action] names that fire a stage event (lower case) → its type. */
-export const EVENT_TAGS = { shake: 'shake', lightning: 'lightning', flash: 'flash', zoompunch: 'zoomPunch', punch: 'zoomPunch' };
+export const EVENT_TAGS = { shake: 'shake', lightning: 'lightning', flash: 'flash', zoompunch: 'zoomPunch', punch: 'zoomPunch', iris: 'iris', irisout: 'iris', blackout: 'blackout', lightsout: 'blackout', glitch: 'glitch', dizzy: 'dizzy', woozy: 'dizzy' };
 
 // ---- Built-in fonts and shapes (art the editor draws itself) ----
 export const FONTS = [['sans', 'Sans', 'system-ui, -apple-system, "Segoe UI", sans-serif'], ['rounded', 'Rounded', '"Arial Rounded MT Bold", "Nunito", system-ui, sans-serif'],
@@ -215,6 +253,24 @@ export const SPROPS = {
   dream: { g: 'dream', label: 'Soft focus', dflt: 55, lim: [0, 100], help: 'How soft and glowing the picture is' },
   dreamEdge: { g: 'dream', label: 'Hazy edge', dflt: 60, lim: [0, 100], help: 'How far a hazy glow comes in from the edges' },
   dreamColor: { g: 'dream', label: 'Colour', type: 'color', dflt: '#fff0f8', help: 'The colour of the haze' },
+  fireflies: { g: 'fireflies', label: 'Amount', dflt: 40, lim: [0, 100], help: 'How many fireflies drift about' },
+  firefliesSize: { g: 'fireflies', label: 'Size', dflt: 45, lim: [5, 100], help: 'How big their glow is' },
+  firefliesSpeed: { g: 'fireflies', label: 'Wander', dflt: 35, lim: [0, 100], help: 'How fast they wander' },
+  firefliesColor: { g: 'fireflies', label: 'Colour', type: 'color', dflt: '#d8ff6a', help: 'The colour of their light: yellow-green fireflies, blue for magic, gold for wishes' },
+  embers: { g: 'embers', label: 'Amount', dflt: 45, lim: [0, 100], help: 'How many sparks rise' },
+  embersWind: { g: 'embers', label: 'Wind', dflt: 15, lim: [-100, 100], help: 'How much they blow sideways as they rise: negative to the left' },
+  embersGlow: { g: 'embers', label: 'Fire glow', dflt: 45, lim: [0, 100], help: 'A warm, flickering light from below, as if a fire were just off the stage' },
+  embersColor: { g: 'embers', label: 'Colour', type: 'color', dflt: '#ff8a2a', help: 'The colour of the sparks and the glow' },
+  dust: { g: 'dust', label: 'Amount', dflt: 45, lim: [0, 100], help: 'How many specks of dust hang in the air' },
+  dustSize: { g: 'dust', label: 'Size', dflt: 35, lim: [5, 100], help: 'How big the specks are' },
+  dustDrift: { g: 'dust', label: 'Drift', dflt: 30, lim: [0, 100], help: 'How fast they float about' },
+  dustColor: { g: 'dust', label: 'Colour', type: 'color', dflt: '#fff3d6', help: 'Their colour: warm sunlight in an attic, grey in a cellar' },
+  lamp: { g: 'lamp', label: 'Darkness', dflt: 70, lim: [0, 100], help: 'How dark the stage is outside the pool of light' },
+  lampX: { g: 'lamp', label: 'X', dflt: 50, lim: [-50, 150], help: 'Where the pool of light is, across the stage. Keyframe it to follow a puppet' },
+  lampY: { g: 'lamp', label: 'Y', dflt: 55, lim: [-50, 150], help: 'Where the pool of light is, down the stage' },
+  lampSize: { g: 'lamp', label: 'Size', dflt: 22, lim: [2, 100], help: 'How wide the pool of light is, as a percent of the stage\'s width' },
+  lampSoft: { g: 'lamp', label: 'Softness', dflt: 35, lim: [0, 100], help: 'How gradual the edge of the pool is: 0 is a hard theatre follow-spot' },
+  lampColor: { g: 'lamp', label: 'Colour', type: 'color', dflt: '#fff1cf', help: 'The colour of the light: warm white for a spotlight, blue for moonlight' },
 };
 
 /** The scene transitions that come in from a side (sc.transition.dir). */

@@ -12,7 +12,7 @@ import { running, sceneTok } from './playback.mjs';
 import { fmtT, grab, r1, renderTimeline, setPlayhead, tl } from './timeline.mjs';
 import { applyPresence } from './layers.mjs';
 import { toast } from './scenes-panel.mjs';
-import { SVGNS } from './svg-filters.mjs';
+import { SVGNS, fxUrl, hashN, rgbFilter } from './svg-filters.mjs';
 import { applyLookAnim, applyLookTimes, fxControl } from './stage-looks.mjs';
 import { openEffectExplorer } from './effect-explorer.mjs';
 
@@ -39,14 +39,27 @@ export function applyEventLook(look, cam, over, w, h) {
   cam.style.transform = look && (look.dx || look.dy || look.rot || look.scale !== 1)
     ? `translate(${(look.dx * k).toFixed(2)}px, ${(look.dy * k).toFixed(2)}px) rotate(${look.rot.toFixed(3)}deg) scale(${look.scale.toFixed(4)})` : '';
   cam.style.transformOrigin = look && look.scale !== 1 ? `${look.ox}% ${look.oy}%` : '';
+  const cf = []; // (a glitch splits the colours and shifts them; dizzy blurs)
+  if (look?.glitch > 0.01) { const g = look.glitch, j = (s) => hashN(look.frame, s); cf.push(fxUrl(rgbFilter(Math.round(18 * g * k * (0.5 + 0.5 * Math.abs(j(1)))), j(2) > 0 ? 0 : 180)), `hue-rotate(${(j(3) * 70 * g).toFixed(0)}deg) contrast(${(1 + 0.4 * g).toFixed(2)}) saturate(${(1 + 0.8 * g).toFixed(2)})`); }
+  if (look?.blur > 0.2) cf.push(`blur(${(look.blur * k).toFixed(1)}px)`);
+  if (cf.length || cam._evFilter) { cam.style.filter = cf.join(' '); cam._evFilter = cf.length > 0; }
   if (!over) return;
-  let fl = over._flash, bo = over._bolt;
+  let fl = over._flash, bo = over._bolt, dk = over._dark, ir = over._iris;
   if (!fl) {
     fl = over._flash = Object.assign(document.createElement('div'), { className: 'ev-flash' });
     bo = over._bolt = document.createElementNS(SVGNS, 'svg');
     bo.setAttribute('class', 'ev-bolt');
-    over.append(fl, bo);
+    dk = over._dark = Object.assign(document.createElement('div'), { className: 'ev-dark' });
+    ir = over._iris = Object.assign(document.createElement('div'), { className: 'ev-iris' });
+    over.append(dk, fl, bo, ir);
   }
+  const d = look?.dark.filter((x) => x.a > 0.003) || [];
+  dk.style.opacity = d.length ? String(Math.min(1, Math.max(...d.map((x) => x.a))).toFixed(3)) : '0';
+  if (d.length) dk.style.background = d[0].color;
+  if (look?.iris) { // a circle r % of the stage's width round x, y; the rest covered
+    const { x, y, r, color } = look.iris, R = (r / 100) * w;
+    Object.assign(ir.style, { display: 'block', background: `radial-gradient(circle at ${((x / 100) * w).toFixed(1)}px ${((y / 100) * h).toFixed(1)}px, transparent ${R.toFixed(1)}px, ${color} ${(R + 1).toFixed(1)}px)` });
+  } else ir.style.display = 'none';
   const f = look?.flash.filter((x) => x.a > 0.003) || [];
   fl.style.opacity = f.length ? String(Math.min(1, f.reduce((a, x) => a + x.a, 0)).toFixed(3)) : '0';
   if (f.length) fl.style.background = f.reduce((a, x) => (x.a > a.a ? x : a)).color;
@@ -114,7 +127,7 @@ function thunderSound(delay = 0.4, strength = 0.8) {
 export function stageEventMenu(anchor) {
   if (!scene) { toast('Select a scene first.'); return; }
   menuAt(anchor, [
-    { note: `Add at the playhead (${fmtT(tl.t)}). It happens to the whole stage; or put [shake], [lightning], [flash] or [zoomPunch] in a line to have it on a word.` },
+    { note: `Add at the playhead (${fmtT(tl.t)}). It happens to the whole stage; or put [shake], [lightning], [flash], [zoomPunch], [iris], [blackout], [glitch] or [dizzy] in a line to have it on a word.` },
     ...Object.entries(STAGE_EVENTS).map(([type, d]) => ({ label: `${d.icon}  ${d.label}`, run: () => addStageEvent(type, tl.t) })),
     null,
     { label: '✨ Explore stage events…', run: () => openEffectExplorer({ tab: 'events' }) },
