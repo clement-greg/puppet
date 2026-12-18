@@ -44,6 +44,9 @@ import {
 import {
   OPEN_SHOW, blankShow, fetchShows, freeShowPath, joinPath, markSeen, overwriteOk, save, saveStatus, setupShows, showBase, showFolder, showKey, showPaths, showSafe, showSaved, showStamp, showsUnloaded, startAtLoad,
 } from './editor/shows.mjs';
+import {
+  freshenShow, renderShowPath, resetHistory, setupHistory, writeShows,
+} from './editor/history.mjs';
 
 
 setupLightbox(); // lightbox.mjs
@@ -123,151 +126,7 @@ const puppetProps = (L, t) => {
 const editorLook = (tl) => (!tl || running ? tl : { ...tl, ...(tl.op !== undefined ? { op: Math.max(0.2, tl.op) } : {}), ...(tl.dissolve !== undefined ? { dissolve: Math.max(0.2, tl.dissolve) } : {}), ...(tl.pixels !== undefined ? { pixels: Math.max(0.2, tl.pixels) } : {}) });
 
 await setupShows(); // shows.mjs
-// ---- undo / redo: snapshots of the open show ----
-// Every change goes through save(), so that is where a step starts: the show as it was before is kept. Changes that come
-// close together (a slider dragged, a keyframe moved, typing) make one step, which ends after a quiet half second.
-const HISTORY_MAX = 100;
-const hist = { undo: [], redo: [], base: null, open: false, t: 0, busy: false };
-const histSnap = () => JSON.stringify(comp);
-/** Start a fresh history for the show just opened. */
-function resetHistory() { clearTimeout(hist.t); hist.undo = []; hist.redo = []; hist.open = false; hist.base = comp ? histSnap() : null; }
-export function noteHistory() {
-  if (hist.busy || !comp) return;
-  if (hist.base == null) { hist.base = histSnap(); return; }
-  if (!hist.open) { hist.undo.push(hist.base); if (hist.undo.length > HISTORY_MAX) hist.undo.shift(); hist.redo = []; hist.open = true; }
-  clearTimeout(hist.t);
-  hist.t = setTimeout(closeHistoryStep, 500);
-}
-/** End the step being made: the show now is the base of the next one (a step that changed nothing after all is dropped). */
-function closeHistoryStep() {
-  clearTimeout(hist.t);
-  if (!hist.open) return;
-  hist.open = false;
-  const now = histSnap();
-  if (hist.undo[hist.undo.length - 1] === now) hist.undo.pop();
-  hist.base = now;
-}
-/** Put the open show back as a snapshot has it, keeping the scene, the playhead and the selection where they still exist. */
-function restoreSnap(s) {
-  const keepScene = scene?.id, keepSel = tl.sel, keepMulti = [...tl.multi], keepT = tl.t;
-  hist.busy = true;
-  try {
-    stopAll();
-    for (const k of Object.keys(comp)) delete comp[k];
-    Object.assign(comp, JSON.parse(s));
-    compName.value = comp.name;
-    setSelectedTrack(null);
-    syncActors(); resetStage(); palette.render();
-    selectScene(comp.scenes.find((x) => x.id === keepScene) || comp.scenes[0] || null);
-    renderPuppetRows(); renderTrackEdit();
-    if (scene) setPlayhead(keepT);
-    if (keepSel && scene && layerOf(scene, keepSel)) selectLayer(keepSel);
-    else if (keepMulti.length && scene) selectLayers(keepMulti);
-    save();
-  } finally { hist.busy = false; }
-  hist.base = s;
-}
-function undo() {
-  if (running) return;
-  editorFlush(); closeHistoryStep();
-  if (!hist.undo.length) { toast('Nothing to undo.'); return; }
-  hist.redo.push(hist.base);
-  restoreSnap(hist.undo.pop());
-}
-function redo() {
-  if (running) return;
-  editorFlush(); closeHistoryStep();
-  if (!hist.redo.length) { toast('Nothing to redo.'); return; }
-  hist.undo.push(hist.base);
-  restoreSnap(hist.redo.pop());
-}
-document.addEventListener('keydown', (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || typing(e) || document.body.classList.contains('presenting')) return; // (in a text field: its own undo)
-  const k = e.key.toLowerCase();
-  if (k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
-  else if (k === 'y' && e.ctrlKey && !e.metaKey) { e.preventDefault(); redo(); }
-});
-/** Write every show whose file is out of date, each to its path (a renamed or moved show moves its file). */
-export async function writeShows(keepalive = false) {
-  if (!store.online) { saveStatus.textContent = 'Saved in this browser (server offline)'; return; }
-  if (showsUnloaded) { saveStatus.textContent = 'Your shows didn\'t load from the server: reload the page (nothing here is saved)'; return; }
-  let ok = true;
-  for (const c of compositions) {
-    const key = showKey(c);
-    if (showSaved.get(c) === key) continue;
-    c.updated = Date.now();
-    const body = JSON.stringify(c);
-    if (!showPaths.get(c)) showPaths.set(c, freeShowPath('', c.name, c));
-    const p = showPaths.get(c);
-    try {
-      const base = showStamp.get(c) || 0;
-      const r = await fetch(`/api/shows?path=${encodeURIComponent(p)}${overwriteOk.has(c) ? '&overwrite=1' : ''}${base ? '&base=' + base : ''}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: keepalive && body.length < 60000 });
-      if (r.status === 409) {
-        const why = await r.json().catch(() => ({}));
-        if (why.stale) { ok = false; if (!keepalive) staleShow(c); continue; } // saved in another window since this one loaded it: ask
-        showPaths.set(c, freeShowPath(showFolder(p), showBase(p) + ' (2)', c)); ok = false; setTimeout(save, 0); continue; // (someone put a show there meanwhile: next to it)
-      }
-      if (!r.ok) throw new Error('the server said ' + r.status);
-      const got = await r.json().catch(() => ({}));
-      showSaved.set(c, key); overwriteOk.delete(c); if (got.modified) showStamp.set(c, got.modified); markSeen([c.id]);
-    } catch (e) { ok = false; console.warn(`[shows] "${p}" not saved:`, e.message); }
-  }
-  setSaveFailed(!ok);
-  saveStatus.textContent = ok ? 'All changes saved' : 'Not saved to the server yet (it will try again)';
-  if (!ok) { clearTimeout(saveT); setSaveT(setTimeout(() => { setSaving(saving.then(writeShows)); }, 5000)); }
-  renderShowPath();
-}
-/** Take the server's copy of a show (x: from fetchShows) in place of this page's c. */
-function replaceShow(c, x) {
-  const i = compositions.indexOf(c), n = x.comp;
-  n.cast ||= []; n.scenes ||= []; n.tracks ||= []; migrateScenes(n); cleanComposition(n); clipComposition(n);
-  showPaths.set(n, x.path); showStamp.set(n, x.modified); showSaved.set(n, showKey(n));
-  if (i >= 0) compositions[i] = n; else compositions.push(n);
-  if (comp === c) openComposition(n);
-}
-/** Back to this page (its tab or window shown or focused again): if the open show was saved somewhere else meanwhile and nothing here is waiting to
- *  be saved, quietly take that version, so the next change here doesn't run into it. (With changes here too, saving asks, as before.) */
-let freshening = false;
-async function freshenShow() {
-  const c = comp;
-  if (freshening || !c || running || pen || staleAsking || !store.online || showsUnloaded || document.hidden) return;
-  if (showSaved.get(c) !== showKey(c) || saveFailed) return; // (changes here not saved yet)
-  freshening = true;
-  try {
-    const x = (await fetchShows()).shows.find((y) => y.comp.id === c.id);
-    const base = showStamp.get(c) || 0;
-    if (!x || !base || !(x.modified > base + 1) || comp !== c || showSaved.get(c) !== showKey(c) || running) return;
-    if (showKey(x.comp) === showKey(c)) { showStamp.set(c, x.modified); return; } // (the same show: just its time)
-    replaceShow(c, x);
-    toast(`"${c.name}" was changed in another window or tab: this is now that version.`);
-  } catch { /* offline: saving will tell */ }
-  finally { freshening = false; }
-}
-// (its listeners are added at the very end of this file, once everything it reads exists)
-/** A show was saved in another window or tab after this one loaded it: load that version, or keep this one (which then replaces it). Asked once at a time. */
-let staleAsking = null;
-async function staleShow(c) {
-  if (staleAsking) return;
-  staleAsking = c;
-  try {
-    const load = await ui.confirm(`"${c.name}" was changed in another window or tab after this one opened it.\n\nLoad that version (what you did to it here since is dropped), or keep this one (it replaces the other)?`, { title: 'Changed somewhere else', ok: 'Load the other version', cancel: 'Keep this one' });
-    if (!load) { showStamp.delete(c); save(); return; } // (no base: it overwrites)
-    const x = (await fetchShows()).shows.find((y) => y.comp.id === c.id);
-    if (!x) { showStamp.delete(c); save(); return; } // (gone there: this one is saved again)
-    replaceShow(c, x);
-    saveStatus.textContent = 'All changes saved';
-  } catch (e) { ui.alert('The other version could not be loaded: ' + e.message, 'Changed somewhere else'); }
-  finally { staleAsking = null; }
-}
-function renderShowPath() {
-  const p = comp && showPaths.get(comp), f = showFolder(p || '');
-  const el = $('#comp-folder');
-  if (!el) return;
-  el.textContent = f ? f.split('/').join(' / ') + ' /' : '';
-  el.hidden = !f;
-  $('#comp-name').title = p ? `Saved on the server as data/shows/${p}.json. Type to rename it.` : 'Composition name';
-}
-
+setupHistory(); // history.mjs
 // ============================================ the stage and its puppets ============================================
 const stageEl = $('#stage'), stageFrame = $('#stage-frame'), actorsEl = $('#actors');
 const TEMPLATE_SVG = $('#puppet-template').content.firstElementChild;
@@ -600,7 +459,7 @@ function makeActor(cast) {
 }
 
 /** Make the stage match the cast: add new puppets, drop removed ones, refresh colours. */
-function syncActors() {
+export function syncActors() {
   for (const [id, a] of actors) if (!comp.cast.includes(a.cast)) { a.puppet.stop(); a.wrap.remove(); actors.delete(id); }
   for (const c of comp.cast) {
     let a = actors.get(c.id);
@@ -659,7 +518,7 @@ function syncOver(sc, { place = false } = {}) {
   }
 }
 /** Everyone home, neutral and still. animate: puppets that aren't home fade there. */
-function resetStage({ animate = false } = {}) {
+export function resetStage({ animate = false } = {}) {
   for (const a of actors.values()) {
     if (!animate) a.puppet.stop();
     resetLook(a);
@@ -961,7 +820,7 @@ function beamSound(ms, dir) {
 // ============================================ playing scenes and the show ============================================
 let runToken = 0;          // bumps when everything stops
 let sceneTok = { alive: false };  // the scene playing now: { alive, done, t0 (performance.now at its start), sleepers, sc, end }
-let running = null;        // { present, index } while a run is going
+export let running = null;        // { present, index } while a run is going
 const artLive = new Map(); // art id → shown? while scenes play ([show …] / [hide …]); empty in the editor
 const mimeMode = () => $('#mime-mode').checked;
 
@@ -1150,7 +1009,7 @@ function sendInput(dir) {
   const w = inputWaiter; inputWaiter = null; w?.(dir);
 }
 
-function stopAll() {
+export function stopAll() {
   runToken++;
   endSceneTrans();
   stopScene();
@@ -1258,7 +1117,7 @@ function exitPresent() {
 }
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) exitPresent(); });
 
-const typing = (e) => e.target.closest?.('input, textarea, select, [contenteditable="true"]');
+export const typing = (e) => e.target.closest?.('input, textarea, select, [contenteditable="true"]');
 /** Space plays (on a loop) or stops the selected scene while the Timeline panel is the one last clicked. */
 let inTimeline = false;
 document.addEventListener('pointerdown', (e) => { inTimeline = !!e.target.closest?.('[data-panel="timeline"]'); }, true);
@@ -1362,7 +1221,7 @@ const audio = (() => {
 const sceneIndex = () => Math.max(0, comp.scenes.indexOf(scene));
 const castOf = (id) => comp.cast.find((c) => c.id === id);
 const unfollowAll = () => laneEds.forEach((x) => x.ed.unfollow());
-const palette = createActionPalette($('#palette'), {
+export const palette = createActionPalette($('#palette'), {
   catalog: ACTION,
   groups: ACTION.paletteGroups,
   spots: STAGE_SPOTS,
@@ -1381,7 +1240,7 @@ const palette = createActionPalette($('#palette'), {
     a.puppet.act(raw);
   },
 });
-function editorFlush() {
+export function editorFlush() {
   let changed = false;
   for (const x of laneEds) if (x.clip && x.clip.text !== x.ed.value) { x.clip.text = x.ed.value; changed = true; }
   if (changed) save();
@@ -1392,7 +1251,7 @@ function activateLane(x) {
 }
 
 // timeline state: t = the playhead the editor shows, now = scene time while a scene plays, pps = pixels per second (0: fit)
-const tl = { t: 0, sel: null, clip: null, fit: 0, pps: +settings.tlZoom || 0, cur: { end: 5, view: 8, pps: 40 }, raf: 0, open: new Set(), keys: new Map(), multi: new Set(), anchor: null }; // multi: the layers selected when there are several (then sel is null); anchor: where a Shift-click selects from; open: layers unfolded to their properties; keys: the selected keyframes (key → { L, prop }); clip: the selected clip of the selected puppet
+export const tl = { t: 0, sel: null, clip: null, fit: 0, pps: +settings.tlZoom || 0, cur: { end: 5, view: 8, pps: 40 }, raf: 0, open: new Set(), keys: new Map(), multi: new Set(), anchor: null }; // multi: the layers selected when there are several (then sel is null); anchor: where a Shift-click selects from; open: layers unfolded to their properties; keys: the selected keyframes (key → { L, prop }); clip: the selected clip of the selected puppet
 const TL_NAME_W = 262, TL_ROW = 28, TL_PROP = 24, TL_CLIP = 26, TL_RULER = 26;
 /** The time the stage and the readouts show: the playhead, or the clock of the scene that plays. */
 const playT = () => (running ? tl.live ?? 0 : tl.t);
@@ -1434,7 +1293,7 @@ function settleEnd(sc) {
 }
 const runLen = (sc) => (sc.duration > 0 ? +sc.duration : Math.max(5, autoLen(sc)));
 
-const layerOf = (sc, key) => sceneLayers(sc).find((x) => x.key === key) || null;
+export const layerOf = (sc, key) => sceneLayers(sc).find((x) => x.key === key) || null;
 /** Locked layers (item.locked, saved on the lane or the piece of art) can be selected, scrubbed and played, but nothing in the editor changes them. Every path that
  *  changes a layer asks canEdit first (and the controls are disabled in a .locked fieldset, so a new one can't forget). */
 const isLocked = (L) => !!L?.item?.locked;
@@ -2177,7 +2036,7 @@ function scrub(e, ruler) {
   const up = () => { ruler.removeEventListener('pointermove', at); ruler.removeEventListener('pointerup', up); ruler.removeEventListener('pointercancel', up); };
   ruler.addEventListener('pointermove', at); ruler.addEventListener('pointerup', up); ruler.addEventListener('pointercancel', up);
 }
-function setPlayhead(t, follow = false) {
+export function setPlayhead(t, follow = false) {
   tl.t = t;
   updatePlayhead(t, follow);
   applyPresence();
@@ -2688,7 +2547,7 @@ function renameLayer(L, nm) {
   for (const ev of ['click', 'dblclick', 'mousedown', 'pointerdown']) inp.addEventListener(ev, (e) => e.stopPropagation());
 }
 
-function selectLayer(key) {
+export function selectLayer(key) {
   const L = key && layerOf(scene, key);
   if (L) tl.anchor = key;
   tl.multi.clear(); // (drawArtSel, below, takes their outlines off the stage)
@@ -2717,7 +2576,7 @@ const selKeys = () => (tl.multi.size ? [...tl.multi] : tl.sel ? [tl.sel] : []);
 const isPicked = (key) => tl.sel === key || tl.multi.has(key);
 const multiLayers = () => (scene ? [...tl.multi].map((k) => layerOf(scene, k)).filter(Boolean) : []);
 /** Select these layers: none or one (as a click does), or several. */
-function selectLayers(keys) {
+export function selectLayers(keys) {
   keys = [...new Set(keys)].filter((k) => scene && layerOf(scene, k));
   if (keys.length < 2) { selectLayer(keys[0] || null); return; }
   const anchor = tl.anchor;
@@ -3216,7 +3075,7 @@ function applyPresence(sc = scene, t = tl.t) {
   drawTransFx(sc && sc === artShown ? sc : null, t);
 }
 
-function selectScene(s) {
+export function selectScene(s) {
   editorFlush();
   if (tl.clip && !tl.clip.text.trim()) dropClip(tl.clip); // (a new clip left empty)
   setScene(s || comp.scenes[0] || null);
@@ -3544,7 +3403,7 @@ function filterAssets() {
 }
 $('#asset-filter').addEventListener('input', filterAssets);
 /** A short message that fades by itself. */
-function toast(text) {
+export function toast(text) {
   $('.toast')?.remove();
   const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: text });
   document.body.appendChild(t);
@@ -3770,7 +3629,7 @@ function puppetThumb(c) {
   const dot = document.createElement('i'); dot.className = 'tile-dot'; dot.style.background = puppetColour(c); return dot;
 }
 const KIND_BLURB = (c) => PUPPET_KINDS[kindId(c)]?.label || '';
-function renderPuppetRows() {
+export function renderPuppetRows() {
   const ul = $('#puppet-list');
   ul.innerHTML = '';
   for (const c of comp.cast) {
@@ -4101,7 +3960,7 @@ function addTrack(f, { quiet = false } = {}) { // quiet: leave the panels as the
   setSelectedTrack(t);
   save(); renderTracks(); renderTrackEdit(); renderSoundLib(); renderTimeline(); if (!quiet) focusConfig();
 }
-function renderTrackEdit() {
+export function renderTrackEdit() {
   const box = $('#track-edit');
   const t = comp.tracks.includes(selectedTrack) ? selectedTrack : null;
   renderConfigHead();
@@ -6661,7 +6520,7 @@ $('#mime-mode').checked = !!settings.mime;
 $('#mime-mode').onchange = (e) => remember('mime', e.target.checked);
 
 // ---- compositions: rename, new, open, duplicate, export, import, delete ----
-const compName = $('#comp-name');
+export const compName = $('#comp-name');
 compName.addEventListener('input', () => { comp.name = compName.value; document.title = `${comp.name} – PuppetMaster`; save(); });
 compName.addEventListener('keydown', (e) => { if (e.key === 'Enter') compName.blur(); });
 compName.addEventListener('change', () => { // renamed: its file takes the new name, in the same folder
@@ -6669,7 +6528,7 @@ compName.addEventListener('change', () => { // renamed: its file takes the new n
   if (p && showBase(p) !== showSafe(comp.name)) { showPaths.set(comp, freeShowPath(showFolder(p), comp.name, comp)); save(); }
 });
 /** Open a show to edit. standIn: an empty show that isn't one of the shows (under the start screen): not remembered, and the start screen stays. */
-function openComposition(c, standIn = false) {
+export function openComposition(c, standIn = false) {
   stopAll();
   editorFlush();
   setComp(c);

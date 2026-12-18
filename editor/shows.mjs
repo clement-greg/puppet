@@ -7,8 +7,9 @@ import { cleanComposition } from './animation.mjs';
 import { comp, compositions, saveT, saving, setComp, setCompositions, setSaveT, setSaving } from './state.mjs';
 import { settings, store } from './store.mjs';
 import {
-  newPuppet, noteHistory, writeShows,
+  newPuppet,
 } from '../app.js';
+import { noteHistory, writeShows } from './history.mjs';
 
 // ---- shows: each composition is a file on the server, data/shows/<folders…>/<name>.json; a copy of them all stays in this browser for when the server is away ----
 export const showPaths = new WeakMap(); // composition → its path on the server: 'Folder/Sub/Name' (no .json)
