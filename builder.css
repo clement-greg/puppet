@@ -116,6 +116,12 @@ body.running .art-sel { display: none; }
 .art-size { border-radius: 3px; cursor: nwse-resize; }
 .art-rot { border-radius: 50%; cursor: grab; }
 .art-wrap { width: 8px; height: 22px; margin: -11px 0 0 -4px; border-radius: 4px; cursor: ew-resize; }
+.art-anchor { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border-width: 1.5px; background: rgba(255, 255, 255, .55) linear-gradient(var(--accent, #e07a2e), var(--accent, #e07a2e)) center / 1.5px 100% no-repeat; cursor: move; z-index: 7; }
+.art-anchor::after { content: ''; position: absolute; inset: 0; background: linear-gradient(var(--accent, #e07a2e), var(--accent, #e07a2e)) center / 100% 1.5px no-repeat; }
+.anchor-grid { flex: none; display: inline-grid; grid-template-columns: repeat(3, 6px); gap: 1px; padding: 2px; border: 1px solid var(--line); border-radius: 4px; margin-right: 2px; }
+.anchor-grid button { width: 6px; height: 6px; padding: 0; border: 0; border-radius: 1px; background: var(--line); cursor: pointer; }
+.anchor-grid button:hover:not(:disabled) { background: var(--muted); }
+.anchor-grid button.on { background: var(--accent, #e07a2e); }
 .stage-frame.art-drop { outline: 3px dashed var(--accent, #e07a2e); outline-offset: -3px; }
 .h-note { font-weight: 400; color: var(--muted); font-size: 11px; text-transform: none; letter-spacing: 0; }
 .art-props { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 8px; align-items: center; margin: 0 0 12px; font-size: 13px; }

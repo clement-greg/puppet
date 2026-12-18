@@ -538,6 +538,14 @@ export function createShows(api) {
     if (a.rot !== undefined) { const v = num(a.rot ?? 0, ...LIMITS.rot); if (v === undefined) fail('rot is degrees.'); if (v || art) it.rot = r2(v); else delete it.rot; }
     if (a.opacity !== undefined) { const o = num(a.opacity ?? 100, 0, 100); if (o === undefined) fail('opacity is a percentage, 0-100.'); if (o < 100) it.opacity = r2(o); else delete it.opacity; }
     if (a.flip !== undefined) it.flip = !!a.flip;
+    if (a.anchor !== undefined) {
+      if (a.anchor === null) delete it.anchor;
+      else {
+        const x = num(a.anchor?.x ?? 0.5, -1, 2), y = num(a.anchor?.y ?? 0.5, -1, 2);
+        if (x === undefined || y === undefined) fail('anchor is { x, y }, fractions of the layer\'s box (-1 to 2; 0.5, 0.5 the middle).');
+        if (x === 0.5 && y === 0.5) delete it.anchor; else it.anchor = { x: +x.toFixed(4), y: +y.toFixed(4) };
+      }
+    }
     if (a.in !== undefined) { if (a.in === null || +a.in === 0) delete it.in; else it.in = r2(num(a.in, -3600, 3600)); }
     if (a.out !== undefined) { if (a.out === null) delete it.out; else it.out = r2(num(a.out, 0, 3600)); }
     if (it.in != null && it.out != null && it.out <= it.in) fail('out must be after in.');
@@ -953,7 +961,7 @@ export function createShows(api) {
   function layerSummary(comp, s, L) {
     const it = L.item, opt = (k, v = it[k]) => (v !== undefined && v !== null && v !== '' ? { [k]: v } : {});
     const common = {
-      ...(it.in ? { in: it.in } : {}), ...opt('out'), ...opt('rot', it.rot || undefined), ...opt('opacity'), ...opt('scaleY'),
+      ...(it.in ? { in: it.in } : {}), ...opt('out'), ...opt('rot', it.rot || undefined), ...opt('opacity'), ...opt('scaleY'), ...opt('anchor'),
       ...(it.trans?.in ? { enter: it.trans.in } : {}), ...(it.trans?.out ? { exit: it.trans.out } : {}),
       ...opt('blend'), ...(it.fx ? { effects: it.fx } : {}), ...(it.off ? { visible: false } : {}), ...(it.locked ? { locked: true } : {}),
       ...(it.anim ? { keyframes: it.anim } : {}),
