@@ -3613,7 +3613,7 @@ function openVoiceList(anchor, { inherit, onPick }) {
       b.disabled = true; b.textContent = 'Adding…';
       const res = await fetch('/api/voices/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerId: v.ownerId, voiceId: v.id, name: v.name }) });
       const out = await res.json().catch(() => ({}));
-      if (!res.ok) { b.disabled = false; b.textContent = 'Add & use'; $('.vl-sec .hint', box).textContent = out.error || 'Could not add it'; return; }
+      if (!res.ok) { b.disabled = false; b.textContent = 'Add & use'; $('.vl-sec .hint', box).textContent = /voices_write/i.test(out.error || '') ? 'This API key can\'t add voices: in ElevenLabs → API keys, edit the key and set "Voices" to Write (or paste the voice ID below if it\'s already yours).' : out.error || 'Could not add it'; return; }
       if (v.preview) previews[out.id] = v.preview;
       await loadElevenVoices(true);
       toast(`"${v.name.split(/ [-–] /)[0]}" is added to your ElevenLabs voices.`);

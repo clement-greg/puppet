@@ -32,6 +32,7 @@ export const LAYER_TRANSITIONS = ['fade', 'smoke', 'beam', 'pop', 'blur', 'wipe'
 export const SCENE_TRANSITIONS = ['none', 'fade', 'black', 'push', 'wipe', 'split', 'reveal', 'cover', 'shape', 'bars', 'zoom'];
 export const SCENE_TRANSITION_DIRS = ['right', 'left', 'bottom', 'top']; // push, wipe, reveal, cover
 export const TRIGGERS = ['click', 'auto', 'delay'];
+export const CHART_TYPES = ['bar', 'stacked', 'line', 'pie', 'doughnut']; // (charts.js's CHART_TYPES)
 export const FRAMES = P.FRAMES;
 
 export const catalog = {
