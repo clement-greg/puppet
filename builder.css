@@ -688,6 +688,8 @@ fieldset.art-props { padding: 8px 10px; }
 .art-sel.locked { border-color: #8d8d8d; border-style: dotted; }
 .script-editor.readonly { background: #faf7f2; color: var(--muted); cursor: default; }
 .pk-vals input[type=number]::-webkit-inner-spin-button, .pk-vals input[type=number]::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.pk-vals input[type=number]:not(:focus):not(:disabled) { cursor: ew-resize; } /* drag across it to scrub the value */
+body.pk-scrubbing, body.pk-scrubbing * { cursor: ew-resize !important; user-select: none; }
 
 /* ---- the selected scene's (or track's) settings, pinned under the scene cards ---- */
 .scene-config { flex: none; max-height: 64%; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: #fafaf9; container-type: inline-size; }

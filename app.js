@@ -2694,11 +2694,55 @@ function propControl(L, prop, { reset = false, label: shown } = {}) {
   add.onclick = () => toggleKeyHere(L, prop);
   prev.onclick = () => jumpKey(L, prop, -1); next.onclick = () => jumpKey(L, prop, 1);
   if (rst) rst.onclick = () => resetProp(L, prop);
-  for (const inp of inputs) {
-    if (isCol) { inp.oninput = inp.onchange = () => setProp(L, prop, inp.value); continue; }
-    inp.onchange = () => { const nums = inputs.map((x) => parseFloat(x.value)); if (nums.every(Number.isFinite)) setProp(L, prop, fromUI(prop, nums)); else sync(); };
-    inp.onkeydown = (e) => { if (e.key === 'Enter') inp.blur(); else if (e.key === 'Escape') { e.stopPropagation(); sync(); inp.blur(); } };
-  }
+  const step = +inputs[0]?.step || 1, places = (String(step).split('.')[1] || '').length + 1;
+  const rnd = (x) => +x.toFixed(places);
+  const nudgeBy = (e) => step * (e.shiftKey ? 10 : e.altKey || e.metaKey || e.ctrlKey ? 0.1 : 1); // Shift: ×10, Alt / ⌘: ×0.1
+  /** Set the value with input i at v (the others as they show). A new keyframe redraws the timeline, and with it this
+   *  box: the focus goes to the box that takes its place, so the arrow keys keep working on it (not on the layer). */
+  const commit = (i, v, nums = inputs.map((x) => parseFloat(x.value))) => {
+    nums = [...nums]; nums[i] = rnd(v);
+    if (!nums.every(Number.isFinite)) { sync(); return; }
+    const inp = inputs[i], had = document.activeElement === inp, where = inp.closest('.tl-prop') ? 'tl' : 'panel';
+    inp.value = nums[i];
+    setProp(L, prop, fromUI(prop, nums));
+    if (had && !inp.isConnected) {
+      const twin = [...document.querySelectorAll(`input[data-pk="${CSS.escape(`${L.key}|${prop}|${i}`)}"]`)].find((x) => (x.closest('.tl-prop') ? 'tl' : 'panel') === where);
+      twin?.focus();
+    }
+  };
+  inputs.forEach((inp, i) => {
+    if (isCol) { inp.oninput = inp.onchange = () => setProp(L, prop, inp.value); return; }
+    inp.dataset.pk = `${L.key}|${prop}|${i}`;
+    inp.onchange = () => commit(i, parseFloat(inp.value));
+    inp.onkeydown = (e) => {
+      if (e.key === 'Enter') inp.blur();
+      else if (e.key === 'Escape') { e.stopPropagation(); sync(); inp.blur(); }
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { // (ours, not the browser's: the step, ×10 with Shift, and never the layer's nudge)
+        e.preventDefault(); e.stopPropagation();
+        const v = parseFloat(inp.value);
+        if (Number.isFinite(v)) commit(i, v + (e.key === 'ArrowUp' ? 1 : -1) * nudgeBy(e));
+      }
+    };
+    // Drag across the box to scrub its value, as in After Effects: right is up, left is down (Shift ×10, Alt ×0.1). A click without a drag types in it.
+    inp.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || inp.disabled || document.activeElement === inp) return; // (in the box already: select text as usual)
+      e.preventDefault();
+      const x0 = e.clientX, start = inputs.map((x) => parseFloat(x.value)), v0 = start[i];
+      let moved = false, lastX = x0, v = v0;
+      const move = (ev) => {
+        if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+        if (!moved) { moved = true; document.body.classList.add('pk-scrubbing'); }
+        v += (ev.clientX - lastX) * nudgeBy(ev); lastX = ev.clientX;
+        if (Number.isFinite(v)) commit(i, v, start);
+      };
+      const up = () => {
+        removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+        document.body.classList.remove('pk-scrubbing');
+        if (!moved) { inp.focus(); inp.select(); }
+      };
+      addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    });
+  });
   propViews.add({ el: watch, sync });
   sync();
   return [watch, label, vals, nav, ...(rst ? [rst] : [])];
