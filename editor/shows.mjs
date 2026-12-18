@@ -46,7 +46,7 @@ export function blankShow(voice = voiceFrom(settings)) {
 // the show open in this tab (kept for the tab, in sessionStorage): a reload opens it again; a new tab or window, or no show open, starts at the start screen
 export const OPEN_SHOW = 'puppetmaster.openShow';
 const openInTab = (() => { try { return sessionStorage.getItem(OPEN_SHOW); } catch { return null; } })();
-export const startAtLoad = !comp;
+export let startAtLoad = true; // no show of this tab's to open again: the start screen shows (set in setupShows)
 
 export const saveStatus = $('#save-status');
 export const overwriteOk = new WeakSet(); // shows the user said may replace what is at their path (Save As over another show)
@@ -85,6 +85,7 @@ export async function setupShows() {
     setCompositions([{ id: uid(), name: 'My first show', cast: [edgar], scenes, tracks: [], created: Date.now() }]);
   }
   setComp(compositions.find((c) => c.id === openInTab) || null);
+  startAtLoad = !comp;
   if (!comp) setComp(blankShow()); // a stand-in under the start screen: not one of the shows, so never saved
   for (const c of compositions) { c.cast ||= []; c.scenes ||= []; c.tracks ||= []; migrateScenes(c); cleanComposition(c); clipComposition(c); }
   for (const c of compositions) if (showPaths.get(c)) showSaved.set(c, showKey(c)); // (as its file has it: written again only once it changes here)
