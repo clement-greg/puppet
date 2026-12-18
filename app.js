@@ -850,15 +850,24 @@ else if (Array.isArray(browserCopy) && !showsUnloaded) { // shows this browser h
   if (back.length) { compositions.push(...back); console.info(`[shows] ${back.length} show(s) only in this browser, saved to the server now:`, back.map((c) => c.name)); }
 }
 if (!Array.isArray(compositions)) compositions = [];
-if (!compositions.length) {
-  // first run: the saved scripts become the scenes of a first composition (the scripts themselves stay saved too)
-  const scripts = store.get('scripts') || [];
+if (!compositions.length && (store.get('scripts') || []).length) {
+  // a browser from before shows: its saved scripts become the scenes of a first composition (the scripts themselves stay saved too)
+  const scripts = store.get('scripts');
   const edgar = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, voiceFrom(scripts[0] || settings));
   const scenes = scripts.map((sc) => newScene(sc.name, sc.text, edgar.id));
-  if (!scenes.length) scenes.push(newScene('Hello', settings.text || '[wave] Hi there! My name is Edgar. [happy] Pretty cool, right?', edgar.id));
   compositions = [{ id: uid(), name: 'My first show', cast: [edgar], scenes, tracks: [], created: Date.now() }];
 }
-comp = compositions.find((c) => c.id === settings.composition) || compositions[0];
+/** A new, empty show: Edgar and one scene. */
+function blankShow(voice = voiceFrom(settings)) {
+  const ed = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, voice);
+  return { id: uid(), name: 'Untitled show', cast: [ed], scenes: [newScene('Scene 1', '', ed.id)], tracks: [], created: Date.now() };
+}
+// the show open in this tab (kept for the tab, in sessionStorage): a reload opens it again; a new tab or window, or no show open, starts at the start screen
+const OPEN_SHOW = 'puppetmaster.openShow';
+const openInTab = (() => { try { return sessionStorage.getItem(OPEN_SHOW); } catch { return null; } })();
+comp = compositions.find((c) => c.id === openInTab) || null;
+const startAtLoad = !comp;
+if (!comp) comp = blankShow(); // a stand-in under the start screen: not one of the shows, so never saved
 for (const c of compositions) { c.cast ||= []; c.scenes ||= []; c.tracks ||= []; migrateScenes(c); cleanComposition(c); clipComposition(c); }
 for (const c of compositions) if (showPaths.get(c)) showSaved.set(c, showKey(c)); // (as its file has it: written again only once it changes here)
 markSeen(compositions.filter((c) => showPaths.get(c)).map((c) => c.id));
@@ -6659,11 +6668,16 @@ compName.addEventListener('change', () => { // renamed: its file takes the new n
   const p = showPaths.get(comp);
   if (p && showBase(p) !== showSafe(comp.name)) { showPaths.set(comp, freeShowPath(showFolder(p), comp.name, comp)); save(); }
 });
-function openComposition(c) {
+/** Open a show to edit. standIn: an empty show that isn't one of the shows (under the start screen): not remembered, and the start screen stays. */
+function openComposition(c, standIn = false) {
   stopAll();
   editorFlush();
   comp = c;
-  remember('composition', c.id);
+  if (!standIn) {
+    remember('composition', c.id);
+    try { sessionStorage.setItem(OPEN_SHOW, c.id); } catch { /* private mode */ }
+    closeStart();
+  }
   compName.value = c.name;
   selectedTrack = null;
   syncActors();
@@ -6673,8 +6687,8 @@ function openComposition(c) {
   const want = c.scenes.find((s) => s.id === settings.scene);
   selectScene(want || c.scenes[0] || null);
   renderPuppetRows(); renderTrackEdit();
-  document.title = `${c.name} – PuppetMaster`;
-  remember('recent', [c.id, ...(settings.recent || []).filter((id) => id !== c.id)].slice(0, 6));
+  document.title = standIn ? 'PuppetMaster' : `${c.name} – PuppetMaster`;
+  if (!standIn) remember('recent', [c.id, ...(settings.recent || []).filter((id) => id !== c.id)].slice(0, 6));
   renderShowPath();
 }
 /** A show from the server, ready to open: the one already loaded if it is (it may be newer than its file), else cleaned and added. */
@@ -6819,12 +6833,7 @@ $('#btn-comp-menu').onclick = (e) => menuAt(e.currentTarget, [
   { label: 'Recent', sub: (settings.recent || []).map((id) => compositions.find((c) => c.id === id)).filter(Boolean).slice(0, 8)
     .map((c) => ({ label: (c === comp ? '✓ ' : '\u2003') + c.name + (showFolder(showPaths.get(c) || '') ? `  — ${showFolder(showPaths.get(c))}` : ''), current: c === comp, run: () => openComposition(c) })) },
   null,
-  { label: 'New composition', run: () => {
-    const ed = newPuppet('Edgar', 0, { spot: 'center', scale: 1, hidden: false }, structuredClone(comp.cast[0]?.voice || voiceFrom(settings)));
-    const c = { id: uid(), name: 'Untitled show', cast: [ed], scenes: [newScene('Scene 1', '', ed.id)], tracks: [], created: Date.now() };
-    showPaths.set(c, freeShowPath(showHere(), c.name));
-    compositions.push(c); save(); openComposition(c); compName.focus(); compName.select();
-  } },
+  { label: 'New composition', run: newShow },
   { label: 'Duplicate this composition', run: () => {
     const c = { ...structuredClone(comp), id: uid(), name: comp.name + ' (copy)', created: Date.now() };
     showPaths.set(c, freeShowPath(showHere(), c.name));
@@ -6834,15 +6843,81 @@ $('#btn-comp-menu').onclick = (e) => menuAt(e.currentTarget, [
   { label: 'Import…', run: () => $('#comp-import').click() },
   null,
   { label: 'Delete this composition…', danger: true, run: async () => {
-    if (compositions.length < 2) return ui.alert('This is the only composition. Make a new one first, then delete this one.', 'Delete composition');
     if (!(await ui.confirm(`Delete "${comp.name}" and its scenes? Its file goes to data/shows/.trash on the server.`, { title: 'Delete composition', ok: 'Delete', danger: true }))) return;
     const gone = comp, p = showPaths.get(gone);
     compositions = compositions.filter((c) => c !== gone);
     if (p) fetch(`/api/shows?path=${encodeURIComponent(p)}`, { method: 'DELETE' }).catch(() => {});
     remember('recent', (settings.recent || []).filter((id) => id !== gone.id));
-    save(); openComposition(compositions.find((c) => (settings.recent || []).includes(c.id)) || compositions[0]);
+    save(); showStart();
   } },
 ]);
+/** A new show (Edgar and one scene), in the folder of the one open, opened with its name ready to type. */
+function newShow() {
+  const c = blankShow(structuredClone(comp.cast[0]?.voice || voiceFrom(settings)));
+  showPaths.set(c, freeShowPath(showHere(), c.name));
+  compositions.push(c); save(); openComposition(c); compName.focus(); compName.select();
+}
+
+// ---- the start screen: pick a show to open, or start a new one (a new tab or window, and after the open show is deleted) ----
+let startEl = null;
+function showStart() {
+  // under it: an empty stand-in, so nothing there edits a show (the deleted one included)
+  openComposition(blankShow(), true);
+  try { sessionStorage.removeItem(OPEN_SHOW); } catch { /* private mode */ }
+  closeStart();
+  for (const el of [$('.topbar'), $('#dock')]) el.inert = true;
+  startEl = document.createElement('div');
+  startEl.className = 'start-screen';
+  startEl.innerHTML = `<div class="start-card">
+      <h1><span class="brand">PuppetMaster</span></h1>
+      <div class="start-actions">
+        <button type="button" class="primary st-new">+ New show</button>
+        <button type="button" class="st-browse" title="The shows on the server, by folder">Browse folders…</button>
+        <button type="button" class="st-import" title="Open a show exported to a .json file">Import…</button>
+      </div>
+      <div class="start-head"><h2>Open a show</h2><input class="st-find" type="search" placeholder="Find a show…" spellcheck="false" autocomplete="off"></div>
+      <div class="start-list"></div>
+    </div>`;
+  document.body.appendChild(startEl);
+  const list = $('.start-list', startEl), find = $('.st-find', startEl);
+  const when = (c) => c.updated || showStamp.get(c) || c.created || 0;
+  const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+  const all = [...compositions].sort((a, b) => when(b) - when(a));
+  find.hidden = all.length < 7;
+  function render() {
+    const q = find.value.trim().toLowerCase();
+    const shown = all.filter((c) => !q || `${c.name} ${showPaths.get(c) || ''}`.toLowerCase().includes(q));
+    list.innerHTML = '';
+    for (const c of shown) {
+      const n = (c.scenes || []).length, f = showFolder(showPaths.get(c) || '');
+      const row = Object.assign(document.createElement('button'), { type: 'button', className: 'st-row' });
+      row.innerHTML = '<span class="sb-ico">🎭</span><span class="st-nm"><b></b><small></small></span><span class="sb-meta"></span>';
+      $('b', row).textContent = c.name || 'Untitled show';
+      $('small', row).textContent = f ? f.split('/').join(' / ') : '';
+      $('.sb-meta', row).textContent = `${n} scene${n === 1 ? '' : 's'} · ${fmtDate(when(c))}`;
+      row.onclick = () => openComposition(c);
+      list.appendChild(row);
+    }
+    if (!shown.length) list.insertAdjacentHTML('beforeend', `<p class="hint sb-empty">${q ? 'No show has that in its name.' : 'No shows yet. Start a new one.'}</p>`);
+  }
+  find.oninput = render;
+  find.onkeydown = (e) => { if (e.key === 'Enter') $('.st-row', list)?.click(); };
+  $('.st-new', startEl).onclick = newShow;
+  $('.st-browse', startEl).onclick = openShow;
+  $('.st-import', startEl).onclick = () => $('#comp-import').click();
+  render();
+  (find.hidden ? $('.st-row', list) || $('.st-new', startEl) : find).focus();
+}
+function closeStart() {
+  if (!startEl) return;
+  startEl.remove(); startEl = null;
+  for (const el of [$('.topbar'), $('#dock')]) el.inert = false;
+}
+// while it is up, the editor's keys (Delete, space, F5, copy and paste…) don't reach the empty show under it
+window.addEventListener('keydown', (e) => {
+  if (!startEl || e.target.closest?.('dialog') || (e.target instanceof HTMLInputElement && startEl.contains(e.target))) return; // (its own find box, and a dialog over it, keep theirs)
+  e.stopPropagation();
+}, true);
 const importIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/json,.json', hidden: true, id: 'comp-import' });
 document.body.appendChild(importIn);
 importIn.onchange = async () => {
@@ -7009,7 +7084,7 @@ $('#btn-add-text').onclick = () => (scene ? addMade('text') : toast('Select a sc
 $('#btn-add-shape').onclick = (e) => (scene ? shapeMenu(e.currentTarget) : toast('Select a scene first.'));
 $('#btn-add-chart').onclick = (e) => (scene ? chartMenu(e.currentTarget) : toast('Select a scene first.'));
 compName.value = comp.name;
-document.title = `${comp.name} – PuppetMaster`;
+document.title = startAtLoad ? 'PuppetMaster' : `${comp.name} – PuppetMaster`;
 renderShowPath();
 syncActors();
 layoutActors();
@@ -7018,6 +7093,7 @@ selectScene(comp.scenes.find((s) => s.id === settings.scene) || comp.scenes[0] |
 
 saveStatus.textContent = showsUnloaded ? 'Your shows didn\'t load from the server: reload the page (nothing here is saved)' : store.online ? 'All changes saved' : 'Server offline: saving in this browser';
 refreshCache();
+if (startAtLoad) showStart();
 loadArt().then(convertAllBackgrounds);
 loadSounds();
 loadElevenVoices();
