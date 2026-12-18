@@ -25,12 +25,15 @@ const MOUTHS = [...P.FRAMES.map((f) => 'mouth' + f[0].toUpperCase() + f.slice(1)
 const MOVES = ['move', 'walk', 'glide', 'poof', 'fade', 'teleport', 'beam', 'transport', 'jumpTo', 'instant']; // + a spot
 const APPEAR = ['appear', 'reappear', 'beamIn']; // + a spot, or none (where it was)
 const STAGE_OTHER = ['vanish', 'disappear', 'beamOut', 'grow', 'bigger', 'shrink', 'smaller', 'resetScene', 'reset'];
+const EVENTS = ['shake', 'lightning', 'flash', 'zoomPunch', 'punch']; // + a number, 0.2..3 (× its strength), optional (app.js EVENT_TAGS)
 const SIZE = ['scale', 'size']; // + a number, 0.2..3
 const ART = ['show', 'hide']; // + an art name in the scene
 
-export const LAYER_TRANSITIONS = ['fade', 'smoke', 'beam', 'pop', 'blur', 'wipe', 'rise', 'zoom', 'fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing', 'wipe-up', 'wipe-down', 'iris', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels'];
-export const SCENE_TRANSITIONS = ['none', 'fade', 'black', 'push', 'wipe', 'split', 'reveal', 'cover', 'shape', 'bars', 'zoom'];
-export const SCENE_TRANSITION_DIRS = ['right', 'left', 'bottom', 'top']; // push, wipe, reveal, cover
+export const LAYER_TRANSITIONS = ['fade', 'smoke', 'beam', 'pop', 'blur', 'wipe', 'rise', 'zoom', 'fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing', 'wipe-up', 'wipe-down', 'iris', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels',
+  'slam', 'zip-left', 'zip-right', 'neon', 'swirl', 'burn', 'ink', 'shatter'];
+export const SCENE_TRANSITIONS = ['none', 'fade', 'black', 'push', 'wipe', 'split', 'reveal', 'cover', 'shape', 'bars', 'zoom', 'clock', 'page', 'whip', 'glitch', 'ink'];
+export const SCENE_TRANSITION_DIRS = ['right', 'left', 'bottom', 'top']; // push, wipe, reveal, cover, whip
+export const DIR_TRANSITIONS = ['push', 'wipe', 'reveal', 'cover', 'whip'];
 export const TRIGGERS = ['click', 'auto', 'delay'];
 export const CHART_TYPES = ['bar', 'stacked', 'line', 'pie', 'doughnut']; // (charts.js's CHART_TYPES)
 export const FRAMES = P.FRAMES;
@@ -47,19 +50,20 @@ export const catalog = {
     appear: { names: APPEAR, arg: 'a spot (optional: where it was)', example: '[appear right]' },
     other: { names: STAGE_OTHER, example: '[vanish]', note: '[resetScene] sends everyone home.' },
     size: { names: SIZE, arg: 'a number 0.2-3 (× normal)', example: '[scale 1.5]' },
+    events: { names: EVENTS, arg: 'a number 0.2-3 (× its strength, optional)', example: '[shake 2]', note: 'Happen to the whole stage on that word: [shake] a camera shake, [lightning] a bolt, a flash and thunder, [flash] a white flash, [zoomPunch] the camera punches in and back. To place one at a time on the scene instead (with its own settings): update_scene events.' },
     spots: SPOTS,
   },
   art: { names: ART, arg: 'the name of a piece of art in the scene', example: '[show sign]' },
   timing: { names: ['pause'], arg: 'seconds (optional, default 0.5)', example: '[pause 2]' },
   layerTransitions: LAYER_TRANSITIONS,
-  sceneTransitions: { types: SCENE_TRANSITIONS, dirs: SCENE_TRANSITION_DIRS, note: 'dir is for push, wipe, reveal and cover.' },
+  sceneTransitions: { types: SCENE_TRANSITIONS, dirs: SCENE_TRANSITION_DIRS, note: 'dir is for push, wipe, reveal, cover and whip.' },
   triggers: { types: TRIGGERS, note: 'How the show moves on after a scene: click (wait for a click), auto (at once), delay (after `delay` seconds).' },
 };
 
 const lower = (list) => new Map(list.map((n) => [n.toLowerCase(), n]));
 const KNOWN = {
   bare: lower([...GESTURES, ...POSES, 'release', ...EXPRESSIONS, ...EYES, ...GAZE, ...MOUTHS, ...STAGE_OTHER]),
-  move: lower(MOVES), appear: lower(APPEAR), size: lower(SIZE), art: lower([...ART, 'bg', 'background']),
+  move: lower(MOVES), appear: lower(APPEAR), size: lower(SIZE), art: lower([...ART, 'bg', 'background']), events: lower(EVENTS),
 };
 const SPOT_SET = new Set([...SPOTS, ...SPOT_ALIASES].map((s) => s.replace(/[-_\s]/g, '').toLowerCase()));
 const TAG_RE = /^\[([A-Za-z]+)(?:[ :]+([\w.-]+))?((?:\s*\+\s*[A-Za-z]+(?:[ :]+[\w.-]+)?)*)\s*\]$/; // the puppet's own (parseTags in puppet.js)
@@ -72,6 +76,7 @@ function checkAction(name, arg, artNames) {
   if (KNOWN.bare.has(n)) return arg ? `[${name} ${arg}] takes nothing after the name` : null;
   if (KNOWN.move.has(n)) return !arg ? `[${name}] needs a spot, like [${name} left] (spots: ${SPOTS.join(', ')})` : !SPOT_SET.has(arg.toLowerCase()) ? `[${name} ${arg}]: "${arg}" is not a spot (${SPOTS.join(', ')})` : null;
   if (KNOWN.appear.has(n)) return arg && !SPOT_SET.has(arg.toLowerCase()) ? `[${name} ${arg}]: "${arg}" is not a spot (${SPOTS.join(', ')})` : null;
+  if (KNOWN.events.has(n)) { const v = parseFloat(arg); return arg && !(v >= 0.2 && v <= 3) ? `[${name} ${arg}]: the number after it is × its strength, from 0.2 to 3` : null; }
   if (KNOWN.size.has(n)) { const v = parseFloat(arg); return !(v >= 0.2 && v <= 3) ? `[${name} ${arg || ''}] needs a size from 0.2 to 3` : null; }
   if (KNOWN.art.has(n)) {
     if (!arg) return `[${name}] needs the name of a piece of art`;

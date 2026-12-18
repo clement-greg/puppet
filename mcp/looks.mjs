@@ -38,6 +38,8 @@ export const FONTS = literal('FONTS').map(([k]) => k);
 export const TRANS_DUR = literal('TRANS_DUR');
 export const LIMITS = literal('LIMITS');
 export const EASES = Object.keys(literal('EASES'));
+/** { type: { label, dur, props: { setting: { dflt, lim?, type? } } } } (app.js STAGE_EVENTS) */
+export const STAGE_EVENTS = Object.fromEntries(Object.entries(literal('STAGE_EVENTS')).map(([k, { label, dur, props }]) => [k, { label, dur, props: strip(props) }]));
 
 /** Effect groups: { shadow: ['shadowColor', 'shadowAlpha', …], … } */
 export const FX_GROUPS = Object.entries(XPROPS).reduce((o, [k, d]) => { if (d.fx) (o[d.fx] ||= []).push(k); return o; }, {});
@@ -53,8 +55,12 @@ export const looksCatalog = {
     groups: Object.fromEntries(Object.entries(FX_GROUPS).map(([g, keys]) => [g, Object.fromEntries(keys.map((k) => [k, XPROPS[k].type === 'color' ? XPROPS[k].dflt : { default: XPROPS[k].dflt, range: XPROPS[k].lim }]))])),
   },
   blends: BLENDS,
+  stageEvents: {
+    note: 'update_scene events: [{ t (seconds), type, dur?, setting: value… }], replacing them all. Moments that happen to the whole stage at a time (a marker on the scene\'s timeline). Or [shake] / [lightning] / [flash] / [zoomPunch] in a clip, on its word.',
+    types: Object.fromEntries(Object.entries(STAGE_EVENTS).map(([k, d]) => [k, { dur: d.dur, settings: Object.fromEntries(Object.entries(d.props).map(([q, p]) => [q, p.type === 'color' ? p.dflt : { default: p.dflt, range: p.lim }])) }])),
+  },
   stageLooks: {
-    note: 'update_scene looks: { film | tv | rays: true | false | { setting: value } }. Over the whole stage, for the scene; not keyframed.',
+    note: `update_scene looks: { ${Object.keys(LOOK_GROUPS).join(' | ')}: true | false | { setting: value } }. Over the whole stage, for the scene; not keyframed.`,
     groups: Object.fromEntries(Object.entries(LOOK_GROUPS).map(([g, keys]) => [g, Object.fromEntries(keys.map((k) => [k, SPROPS[k].type === 'color' ? SPROPS[k].dflt : { default: SPROPS[k].dflt, range: SPROPS[k].lim }]))])),
   },
   keyframes: {
