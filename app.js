@@ -967,6 +967,7 @@ function makeActor(cast) {
   const show = (on, ms = 150) => {
     wrap.style.transition = (wrap.style.transition && wrap.style.transition !== 'none' ? wrap.style.transition + ', ' : '') + `opacity ${ms}ms ease`;
     wrap.style.opacity = on ? '' : '0';
+    if (on) offstage(false);
   };
   function figRect(t) {
     const W = wrap.clientWidth, H = wrap.clientHeight, f = figureBox();
@@ -1086,6 +1087,12 @@ function makeActor(cast) {
     place(target(st.spot, S()));
     wrap.style.transition = 'none';
     wrap.style.opacity = st.hidden ? '0' : '';
+    offstage(st.hidden);
+  }
+  /** Starts off stage: the editor shows it as a faint, outlined ghost (CSS, only while nothing plays), so it can be found and placed. */
+  function offstage(on) {
+    wrap.classList.toggle('offstage', on);
+    wrap.title = on ? `${cast.name} starts off stage: [appear] or [beamIn] brings them on (Edit ${cast.name}… to change)` : '';
   }
   /** Whether it is in the scene right now: 'on', a faint 'ghost' (the editor shows it outside its in / out) or 'off'. It has
    *  a layer of its own (the svg's opacity), apart from the wrapper's, which the poof, fade and beam effects use. */
@@ -2058,6 +2065,7 @@ function renderTimeline() {
     $('.tl-label', nm).textContent = layerName(L);
     if (art && !madeKind(L.art) && !artFile(L.art.file)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
     else if (art && L.art.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
+    else if (!art && L.cast?.home?.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts off stage</small>');
     nm.onclick = (e) => {
       if (e.target.closest('.tl-x, .tl-twirl, .tl-lock, .tl-rename')) return;
       if (art && e.target.closest('.tl-label') && tl.sel === L.key && e.detail === 1) { renameLayer(L, nm); return; } // (the name of the layer already selected)
@@ -3577,7 +3585,7 @@ function castCard(c, title) {
     onPick: (id) => { v.elevenVoice = id; save(); renderTimeline(); },
   }));
   q('.v-model').onchange = () => { v.model = q('.v-model').value; save(); };
-  const home = () => { c.home = { spot: q('.h-spot').value, scale: Math.min(3, Math.max(0.2, parseFloat(q('.h-scale').value) || 1)), hidden: q('.h-hidden').checked }; save(); if (!running) actors.get(c.id)?.goHome(); };
+  const home = () => { c.home = { spot: q('.h-spot').value, scale: Math.min(3, Math.max(0.2, parseFloat(q('.h-scale').value) || 1)), hidden: q('.h-hidden').checked }; save(); if (!running) actors.get(c.id)?.goHome(); renderTimeline(); };
   q('.h-spot').onchange = home; q('.h-scale').onchange = home; q('.h-hidden').onchange = home;
   q('.cast-test').onclick = (e) => {
     const a = actors.get(c.id);
