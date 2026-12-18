@@ -1,0 +1,152 @@
+// The render sheet: copies of one puppet side by side, each in a pose, a face or a mouth, as one picture.
+// The MCP server (mcp/render.mjs) opens render.html in a headless browser and calls
+//   await renderSheet({ puppet: '<installed id>' | 'edgar', svg: '<drawing, instead of puppet>', view, cells, hue, cell: { w, h }, columns })
+// which resolves to { width, height, problems } once every copy is drawn and frozen. Opened by hand, ?puppet=&view= does the same.
+(function () {
+  'use strict';
+  const SETTLE = 900; // ms: faces, held poses and the eyes ease into place; then every copy is frozen
+
+  // A cell: { label, gesture, at (0..1 of the gesture), pose, expression, mouth, eyes, look: [x, y], zoom: 'full' | 'head' }
+  const VIEWS = {
+    poses: {
+      columns: 4, cell: { w: 260, h: 320 },
+      cells: [
+        { label: 'rest' }, { label: 'wave', gesture: 'wave', at: 0.3 }, { label: 'point right', pose: 'pointR' }, { label: 'point left', pose: 'pointL' },
+        { label: 'hands up', pose: 'handsUp' }, { label: 'shrug', pose: 'shrug' }, { label: 'hips', pose: 'hips' }, { label: 'tada', pose: 'tada' },
+        { label: 'fist shake', gesture: 'fistShake', at: 0.3 }, { label: 'kick', gesture: 'kick', at: 0.4 }, { label: 'march', gesture: 'march', at: 0.2 }, { label: 'clap', gesture: 'clap', at: 0.25 },
+      ],
+    },
+    face: {
+      columns: 4, cell: { w: 220, h: 220 },
+      cells: [
+        ...Object.keys(EdgarPuppet.EXPRESSIONS).map((e) => ({ label: e, expression: e, zoom: 'head' })),
+        { label: 'eyes closed', eyes: 'closed', zoom: 'head' }, { label: 'look left', look: [-0.9, 0], zoom: 'head' },
+      ],
+    },
+    mouths: { columns: 4, cell: { w: 220, h: 200 }, cells: EdgarPuppet.FRAMES.map((m) => ({ label: 'mouth-' + m, mouth: m, zoom: 'head' })) },
+    gestures: { columns: 6, cell: { w: 180, h: 230 }, cells: Object.keys(EdgarPuppet.GESTURES).map((g) => ({ label: g, gesture: g, at: 0.35 })) },
+  };
+
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const styleHolder = document.createElementNS(SVGNS, 'svg');
+  styleHolder.setAttribute('width', 0); styleHolder.setAttribute('height', 0); styleHolder.style.position = 'absolute';
+  document.body.prepend(styleHolder);
+
+  /** Each copy's ids carry its own prefix, and url(#…) / href="#…" follow (as the app does: see prefixIds in app.js). */
+  function prefixIds(root, p) {
+    const ids = new Set();
+    root.querySelectorAll('[id]').forEach((el) => { ids.add(el.id); el.id = p + el.id; });
+    const fix = (v) => v.replace(/url\(#([^)]+)\)/g, (m, id) => (ids.has(id) ? `url(#${p}${id})` : m));
+    for (const el of root.querySelectorAll('*')) {
+      for (const a of [...el.attributes]) {
+        if ((a.name === 'href' || a.name === 'xlink:href') && a.value.startsWith('#') && ids.has(a.value.slice(1))) el.setAttribute(a.name, '#' + p + a.value.slice(1));
+        else if (a.value.includes('url(#')) el.setAttribute(a.name, fix(a.value));
+      }
+    }
+  }
+
+  async function loadSvg({ puppet, svg }) {
+    let text = svg;
+    if (!text && puppet === 'edgar') {
+      const html = await (await fetch('/')).text();
+      const t = new DOMParser().parseFromString(html, 'text/html').querySelector('#puppet-template');
+      if (!t) throw new Error('Edgar\'s drawing was not found in index.html');
+      return document.importNode(t.content.firstElementChild, true);
+    }
+    if (!text) {
+      const r = await fetch(`/puppets/${encodeURIComponent(puppet)}/puppet.svg`, { cache: 'no-store' });
+      if (!r.ok) throw new Error(`There is no puppet "${puppet}" (HTTP ${r.status})`);
+      text = await r.text();
+    }
+    const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+    const el = doc.documentElement;
+    if (el.nodeName !== 'svg' || doc.querySelector('parsererror')) throw new Error('The drawing is not a well-formed SVG: ' + (doc.querySelector('parsererror')?.textContent || '').slice(0, 300));
+    el.querySelectorAll('script, foreignObject').forEach((x) => x.remove()); // (the MCP server refuses these before it gets here; belt and braces)
+    // its <style> goes to the shared holder once, as in the app
+    el.querySelectorAll('style').forEach((st) => styleHolder.appendChild(document.importNode(st, true)));
+    el.querySelectorAll('style').forEach((st) => st.remove());
+    return document.importNode(el, true);
+  }
+
+  /** The head's box in the drawing's units (before any pose), padded: the view for faces and mouths. */
+  function headBox(svg, prefix) {
+    const head = svg.querySelector(`#${prefix}head`) || svg.querySelector(`#${prefix}face`);
+    const vb = svg.viewBox.baseVal;
+    try {
+      const b = head.getBBox();
+      if (b.width > 0 && b.height > 0) {
+        const pad = Math.max(b.width, b.height) * 0.12;
+        return [b.x - pad, b.y - pad, b.width + 2 * pad, b.height + 2 * pad];
+      }
+    } catch { /* not drawn */ }
+    return [vb.x, vb.y, vb.width, vb.height * 0.45];
+  }
+
+  window.renderSheet = async function renderSheet(opts = {}) {
+    const view = VIEWS[opts.view] || VIEWS.poses;
+    const cells = Array.isArray(opts.cells) && opts.cells.length ? opts.cells : view.cells;
+    const cellSize = { ...view.cell, ...(opts.cell || {}) };
+    const columns = Math.max(1, Math.min(cells.length, opts.columns || view.columns));
+    const problems = [];
+    const sheet = document.getElementById('sheet');
+    sheet.innerHTML = '';
+    styleHolder.innerHTML = '';
+    sheet.style.gridTemplateColumns = `repeat(${columns}, ${cellSize.w}px)`;
+    sheet.style.gridAutoRows = `${cellSize.h}px`;
+
+    const template = await loadSvg(opts);
+    const puppets = [];
+    cells.forEach((c, i) => {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      const fig = document.createElement('div');
+      fig.className = 'fig';
+      const label = document.createElement('div');
+      label.className = 'label';
+      label.textContent = c.label || [c.gesture, c.pose, c.expression, c.mouth && 'mouth-' + c.mouth, c.eyes && 'eyes ' + c.eyes].filter(Boolean).join(' + ') || 'rest';
+      cell.append(fig, label);
+      sheet.appendChild(cell);
+      const svg = template.cloneNode(true), prefix = `c${i}-`;
+      svg.removeAttribute('id');
+      svg.removeAttribute('width'); svg.removeAttribute('height');
+      prefixIds(svg, prefix);
+      if (opts.hue) svg.style.filter = `hue-rotate(${+opts.hue}deg)`;
+      fig.appendChild(svg);
+      try {
+        const p = EdgarPuppet.create(svg, { idPrefix: prefix, autoBlink: false, idle: false });
+        if (c.zoom === 'head') svg.setAttribute('viewBox', headBox(svg, prefix).map((v) => v.toFixed(1)).join(' '));
+        if (c.expression) p.setExpression(c.expression);
+        if (c.pose) p.hold(c.pose);
+        if (c.mouth) p.setMouth(c.mouth);
+        if (c.eyes) p.setEyes(c.eyes);
+        p.lookAt(...(c.look || [0, 0]));
+        if (c.gesture && !EdgarPuppet.GESTURES[c.gesture]) throw new Error('Unknown gesture: ' + c.gesture);
+        puppets.push({ p, c });
+      } catch (e) {
+        cell.classList.add('error');
+        fig.textContent = e.message;
+        problems.push(`${label.textContent}: ${e.message}`);
+      }
+    });
+
+    // each gesture starts so that it is `at` of the way through when everything freezes
+    const t0 = performance.now();
+    for (const { p, c } of puppets) {
+      if (!c.gesture) continue;
+      const dur = EdgarPuppet.GESTURES[c.gesture].dur || 1000, into = Math.min(0.98, Math.max(0, c.at ?? 0.35)) * dur;
+      const start = () => { p.gesture(c.gesture).catch(() => {}); if (p._gesture) p._gesture.t0 = t0 + SETTLE - into; };
+      if (SETTLE - into > 0) setTimeout(start, SETTLE - into); else start();
+    }
+    await new Promise((r) => setTimeout(r, SETTLE));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const until = performance.now() + 1e9; // (not Infinity: the puppet's thaw timer would treat that as no delay at all)
+    for (const { p } of puppets) p.freezeUntil = until;
+    await new Promise((r) => requestAnimationFrame(r));
+    const box = sheet.getBoundingClientRect();
+    return { width: Math.ceil(box.width), height: Math.ceil(box.height), problems };
+  };
+
+  // opened by hand
+  const q = new URLSearchParams(location.search);
+  if (q.get('puppet')) window.renderSheet({ puppet: q.get('puppet'), view: q.get('view') || 'poses', hue: +q.get('hue') || 0 }).then((r) => { if (r.problems.length) console.warn(r.problems); });
+})();
