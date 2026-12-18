@@ -8,9 +8,7 @@ import { comp, compositions, pen, saveFailed, saveT, saving, scene, setSaveFaile
 import { store } from './store.mjs';
 import { ui } from './lightbox.mjs';
 import { fetchShows, freeShowPath, markSeen, overwriteOk, save, saveStatus, showBase, showFolder, showKey, showPaths, showSaved, showStamp, showsUnloaded } from './shows.mjs';
-import {
-  compName, openComposition,
-} from '../app.js';
+import { compName, openComposition } from './shows-menu.mjs';
 import { renderTrackEdit } from './library.mjs';
 import { renderPuppetRows } from './voices.mjs';
 import { toast } from './scenes-panel.mjs';
