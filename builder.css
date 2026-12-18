@@ -1047,3 +1047,25 @@ dialog.pick-dlg { width: min(560px, 94vw); }
 .tb-check { display: flex; align-items: center; gap: 6px; margin: 0 4px; color: var(--ink); font-size: 13px; white-space: nowrap; cursor: pointer; }
 .tb-check input { margin: 0; }
 #btn-pen.on { background: var(--accent); color: #fff; border-color: transparent; }
+
+/* + Add puppet: the puppets, with pictures */
+dialog.lightbox.puppet-picker { width: min(880px, 94vw); max-height: 86vh; display: flex; flex-direction: column; padding-bottom: 14px; }
+dialog.lightbox.puppet-picker:not([open]) { display: none; }
+.puppet-picker .pp-head { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+.puppet-picker .pp-head h2 { margin: 0; white-space: nowrap; }
+.puppet-picker .pp-head .pp-filter { margin: 0; max-width: 260px; margin-left: auto; padding: 6px 10px; font-size: 14px; }
+.puppet-picker .pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; overflow-y: auto; padding: 2px; min-height: 0; }
+.puppet-picker .pp-card {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 8px 10px; margin: 0;
+  border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); cursor: pointer; text-align: center; font: inherit;
+}
+.puppet-picker .pp-card:hover, .puppet-picker .pp-card:focus-visible { border-color: var(--accent); background: #fff6ee; outline: none; box-shadow: 0 0 0 2px rgba(232, 119, 34, .25); }
+.puppet-picker .pp-card[hidden] { display: none; }
+.puppet-picker .pp-pic { width: 100%; height: 150px; display: flex; align-items: center; justify-content: center; border-radius: 7px; background: #f6f1ea; margin-bottom: 6px; overflow: hidden; }
+.puppet-picker .pp-pic > img, .puppet-picker .pp-pic > svg { max-width: 92%; max-height: 92%; width: auto; height: 100%; object-fit: contain; }
+.puppet-picker .pp-card b { font-size: 14px; }
+.puppet-picker .pp-card span { color: var(--muted); font-size: 12px; line-height: 1.3; }
+.puppet-picker .pp-in { position: absolute; top: 12px; right: 12px; font-style: normal; font-size: 10.5px; padding: 1px 6px; border-radius: 8px; background: var(--accent); color: #fff; }
+.puppet-picker .pp-none { margin: 12px 0; }
+.puppet-picker .pp-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.puppet-picker .pp-foot .grow { flex: 1; }
