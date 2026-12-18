@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "bob",
+  "name": "Bob",
+  "rig": "cutout",
+  "about": "weary man in a brown suit",
+  "description": "A tired, rumpled middle-aged man in a baggy brown suit, striped shirt and loose tie, with messy greying hair and heavy-lidded eyes. Long-suffering, dry and quietly resigned.",
+  "author": "",
+  "license": "",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 1,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Low, gravelly and slow; a tired sigh in every line."
+    }
+  }
+}
