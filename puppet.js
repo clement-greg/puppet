@@ -668,8 +668,17 @@
           resolve();
         };
         audio.addEventListener('ended', done, { once: true });
-        audio.addEventListener('error', done, { once: true });
-        audio.play().catch((e) => { this._emit('error', e); done(); });
+        // the line goes on silently either way, so say why (the app logs these as [voice] warnings), once: a clip that can't be
+        // decoded fails both ways
+        let told = false;
+        const fail = (msg) => { if (!told) { told = true; this._emit('error', new Error(`${msg}: acted out silently`)); } done(); };
+        audio.addEventListener('error', () => {
+          const m = audio.error;
+          fail(`the line's audio could not be played${m ? ` (${m.message || `media error ${m.code}`})` : ''}`);
+        }, { once: true });
+        audio.play().catch((e) => fail(e?.name === 'NotAllowedError'
+          ? 'the browser blocked the sound (it plays sound only after a click or key press on the page)'
+          : `the line's audio did not start (${e?.name || 'Error'}: ${e?.message || e})`));
       });
     }
 

@@ -931,8 +931,7 @@ async function freshenShow() {
   } catch { /* offline: saving will tell */ }
   finally { freshening = false; }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) freshenShow(); });
-window.addEventListener('focus', () => freshenShow());
+// (its listeners are added at the very end of this file, once everything it reads exists)
 /** A show was saved in another window or tab after this one loaded it: load that version, or keep this one (which then replaces it). Asked once at a time. */
 let staleAsking = null;
 async function staleShow(c) {
@@ -7193,3 +7192,8 @@ function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   showTab(tab);
   raf = requestAnimationFrame(loop);
 }
+
+// Back to this page: take a newer copy of the open show (freshenShow). Added last: startup waits (the puppets load) partway through
+// this file, and a focus during that wait used to reach freshenShow before `running` and `pen` existed (a ReferenceError).
+document.addEventListener('visibilitychange', () => { if (!document.hidden) freshenShow(); });
+window.addEventListener('focus', () => freshenShow());
