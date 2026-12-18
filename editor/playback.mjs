@@ -11,8 +11,9 @@ import { artShown, comp, laneEds, scene, soundFiles } from './state.mjs';
 import { save } from './shows.mjs';
 import { ac, actors, drawTransFx, effects, endSceneTrans, homeOf, layoutActors, playSceneTrans, resetLook, resetStage, sameSpot, stageEl, stageFrame, stageSnapshot, syncOver } from './stage.mjs';
 import {
-  drawStageEvents, puppetProps,
+  puppetProps,
 } from '../app.js';
+import { drawStageEvents } from './stage-events.mjs';
 import { placeArt, setArtLive, showArt } from './svg-filters.mjs';
 import { artAt, artEls, sceneLayers } from './art.mjs';
 import { markPlaying } from './scenes-panel.mjs';

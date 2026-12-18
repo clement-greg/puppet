@@ -12,8 +12,9 @@ import { running } from './playback.mjs';
 import { editLookTime, fmtT, lookSettingCtl, removeLook, renderTimeline, tl } from './timeline.mjs';
 import { animate } from './svg-filters.mjs';
 import {
-  evLast, openEffectExplorer, renderStageEvents,
+  openEffectExplorer,
 } from '../app.js';
+import { evLast, renderStageEvents } from './stage-events.mjs';
 
 // ---- stage looks: effects over the whole stage, a scene's own (scene.stageFx = { prop: value }; a look is on while it has a value there) ----
 // They are drawn in a layer over the puppets and art (#stage-fx): grain, vignette, scanlines and rays as overlays, and the colour changes as
