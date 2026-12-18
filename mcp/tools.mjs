@@ -49,15 +49,16 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'list_library',
-      description: 'What the theatre has to use: the installed puppets (id, name, about), the art library (pictures and videos, for add_art) and the sound files.',
+      description: 'What the theatre has to use: the installed puppets (id, name, about), the art library (pictures and videos, for add_art), the sound files and the added fonts (for a text\'s style.font). upload_asset adds more.',
       inputSchema: obj({}),
       annotations: READ,
       run: async () => {
-        const [puppets, art, audio] = await Promise.all([S.installedPuppets(), api('/api/art'), api('/api/audio')]);
+        const [puppets, art, audio, fonts] = await Promise.all([S.installedPuppets(), api('/api/art'), api('/api/audio'), api('/api/fonts')]);
         return {
           puppets: puppets.map((p) => ({ id: p.id, name: p.name, about: p.about || '', description: p.description || '' })),
           art: art.data.map((a) => ({ file: a.file, name: a.name, kind: a.kind, ...(a.w ? { size: `${a.w}×${a.h}` } : {}) })),
           audio: audio.data.map((a) => ({ file: a.file, name: a.name })),
+          fonts: fonts.data.map((f) => ({ family: f.family, from: f.source })),
         };
       },
     },
@@ -251,6 +252,37 @@ export function createTools({ api, render = true, site = api.base }) {
       }, ['show', 'scene', 'edits']),
       annotations: WRITE,
       run: ({ show, scene, edits }) => S.changeShow(show, (comp) => S.editClips(comp, scene, edits)),
+    },
+    {
+      name: 'upload_asset',
+      description: 'Add a file of your own to the theatre\'s library, through the same checks as the editor\'s upload. kind "art": a picture (PNG, JPEG, WebP, GIF, SVG) or video (MP4, WebM, MOV), for add_art (backdrop: true fills the stage). kind "sound": an MP3, WAV, OGG, M4A or AAC file. kind "font": a TTF, OTF, WOFF or WOFF2 file (Bold / Italic in its name makes it that face of the family), or google: a Google Fonts family to fetch, for a text\'s style.font. Give the file as base64 (data), or an SVG drawing as text (svg); up to about 8 MB through here. name names it (a free name is picked if it is taken). Puppets go in with install_puppet.',
+      inputSchema: obj({
+        kind: str('What it is.', { enum: ['art', 'sound', 'font'] }),
+        name: str('What to call it, e.g. "beach", "crowd-cheer" or "Fancy Bold". For a google font: not needed.'),
+        data: str('The file\'s bytes, base64-encoded.'),
+        svg: str('kind "art": an SVG drawing, as text (instead of data).'),
+        google: str('kind "font": a Google Fonts family to fetch instead of a file, e.g. "Lobster".'),
+      }, ['kind']),
+      annotations: WRITE,
+      run: async ({ kind, name, data, svg, google }) => {
+        if (!['art', 'sound', 'font'].includes(kind)) throw new Error('kind must be art, sound or font.');
+        if (google) {
+          if (kind !== 'font') throw new Error('google is for kind "font".');
+          if (data || svg) throw new Error('Give a google family or a file, not both.');
+          const { data: f } = await api('/api/fonts/google', { method: 'POST', body: { family: String(google) } });
+          return { kind, family: f.family, faces: f.faces?.length, next: `style: { font: "${f.family}" } on a text in add_art` };
+        }
+        if (svg && kind !== 'art') throw new Error('svg is for kind "art"; give a sound or font file as data.');
+        if (!data === !svg) throw new Error(kind === 'art' ? 'Give the file as data (base64) or an SVG drawing as svg, one of them.' : 'Give the file as data (base64).');
+        if (!name) throw new Error('Give it a name.');
+        const bytes = svg ? Buffer.from(String(svg), 'utf8') : Buffer.from(String(data).replace(/^data:[^,]*,/, ''), 'base64');
+        if (!bytes.length) throw new Error('That file is empty (is data base64?).');
+        const route = { art: '/api/art', sound: '/api/audio', font: '/api/fonts' }[kind];
+        const { data: r } = await api(`${route}?name=${encodeURIComponent(name)}`, { method: 'POST', body: bytes });
+        if (kind === 'font') return { kind, family: r.family, faces: r.faces.map((f) => `${f.weight}${f.style === 'italic' ? ' italic' : ''}`), next: `style: { font: "${r.family}" } on a text in add_art` };
+        if (kind === 'sound') return { kind, file: r.file, name: r.name, ...(r.bytes ? { bytes: r.bytes } : {}) };
+        return { kind, file: r.file, name: r.name, type: r.kind, ...(r.w ? { size: `${r.w}×${r.h}` } : {}), bytes: r.bytes, next: `add_art with file: "${r.file}" (backdrop: true to fill the stage)` };
+      },
     },
     {
       name: 'add_art',
