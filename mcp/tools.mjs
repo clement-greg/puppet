@@ -253,6 +253,23 @@ export function createTools({ api, render = true, site = api.base }) {
       run: ({ show, scene, edits }) => S.changeShow(show, (comp) => S.editClips(comp, scene, edits)),
     },
     {
+      name: 'upload_art',
+      description: 'Add a picture or video to the art library, for add_art (e.g. as a backdrop): its bytes as base64 (data), or an SVG drawing as text (svg). Pictures: PNG, JPEG, WebP, GIF or SVG; videos: MP4, WebM or MOV; up to about 8 MB through here. The server checks what the file really is. name names it (a free name is picked if it is taken); the answer gives the file to use in add_art.',
+      inputSchema: obj({
+        name: str('What to call it, e.g. "beach" (lower case, dashes).'),
+        data: str('The file\'s bytes, base64-encoded.'),
+        svg: str('An SVG drawing, as text (instead of data).'),
+      }, ['name']),
+      annotations: WRITE,
+      run: async ({ name, data, svg }) => {
+        if (!data === !svg) throw new Error('Give the file as data (base64) or an SVG drawing as svg, one of them.');
+        const bytes = svg ? Buffer.from(String(svg), 'utf8') : Buffer.from(String(data).replace(/^data:[^,]*,/, ''), 'base64');
+        if (!bytes.length) throw new Error('That file is empty (is data base64?).');
+        const { data: art } = await api(`/api/art?name=${encodeURIComponent(name)}`, { method: 'POST', body: bytes });
+        return { file: art.file, name: art.name, kind: art.kind, ...(art.w ? { size: `${art.w}×${art.h}` } : {}), bytes: art.bytes, next: `add_art with file: "${art.file}" (backdrop: true to fill the stage)` };
+      },
+    },
+    {
       name: 'add_art',
       description: 'Put art in a scene: a picture or video from the art library (file), a text, or a chart (bar, stacked, line, pie, doughnut; flat or 3D) that grows in as it comes on: bars rise one after another, a line draws itself, a pie sweeps round. backdrop: true makes it fill the stage at the back. x, y: its middle as fractions of the stage; w: its width as a fraction of it. in / out: when it is there (seconds). name: what [show name] / [hide name] call it.',
       inputSchema: obj({

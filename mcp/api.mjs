@@ -9,10 +9,11 @@ export function createApi({ base, headers = {} }) {
   base = String(base).replace(/\/+$/, '');
   async function api(path, { method = 'GET', body, raw = false } = {}) {
     const h = { ...headers };
-    if (body !== undefined) h['Content-Type'] = 'application/json';
+    const bytes = body instanceof Uint8Array; // (a file's bytes, e.g. an upload: sent as they are)
+    if (body !== undefined) h['Content-Type'] = bytes ? 'application/octet-stream' : 'application/json';
     let r;
     try {
-      r = await fetch(base + path, { method, headers: h, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
+      r = await fetch(base + path, { method, headers: h, body: body === undefined ? undefined : bytes || typeof body === 'string' ? body : JSON.stringify(body) });
     } catch (e) {
       throw new Error(`The PuppetMaster server at ${base} is not answering (${e.cause?.code || e.message}). Start it with "node server.mjs" in the project folder, or set PUPPET_URL.`);
     }
