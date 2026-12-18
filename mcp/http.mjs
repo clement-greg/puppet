@@ -11,7 +11,7 @@
 import { createHandler } from './protocol.mjs';
 import { createApi } from './api.mjs';
 import { createTools } from './tools.mjs';
-import { canRender, installChromium } from './render.mjs';
+import { canRender, installChromium, renderOffered } from './render.mjs';
 
 const MAX_BODY = 12 * 1024 * 1024; // (a puppet's drawing can be up to 10 MB)
 
@@ -44,7 +44,7 @@ export function createMcpHttp({ auth, oauth, port, readRaw }) { // port(): the l
       base: `http://127.0.0.1:${port()}`,
       headers: auth.enabled ? { 'X-Puppet-Internal': auth.internalKey, 'X-Puppet-As': who.email } : {},
     });
-    const handleMsg = createHandler(createTools({ api, render: canRender(), site: oauth.base(req) })); // (not the internal address the tools call)
+    const handleMsg = createHandler(createTools({ api, render: renderOffered(), site: oauth.base(req) })); // (not the internal address the tools call)
     const one = async (m) => {
       if (m?.method === 'tools/call') console.log(`[mcp] ${who.email} → ${m.params?.name}`);
       return handleMsg(m);
