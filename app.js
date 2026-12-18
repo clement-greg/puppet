@@ -32,8 +32,8 @@ const ACTION = (() => {
   const eyes = ['open', 'half', 'closed', 'blink', 'wink'];
   const gaze = ['lookLeft', 'lookRight', 'lookUp', 'lookDown', 'lookCenter'];
   const mouths = [...EdgarPuppet.FRAMES.map((f) => 'mouth' + f[0].toUpperCase() + f.slice(1)), 'mouthAuto'];
-  const stageVerbs = ['move', 'poof', 'fade', 'teleport', 'jumpTo', 'vanish', 'appear', 'beamOut', 'beamIn', 'scale', 'grow', 'shrink', 'resetScene'];
-  const stageOther = lower(['vanish', 'disappear', 'appear', 'reappear', 'beamOut', 'beamIn', 'scale', 'size', 'grow', 'bigger', 'shrink', 'smaller', 'resetScene', 'reset']);
+  const stageVerbs = ['move', 'poof', 'fade', 'teleport', 'jumpTo', 'vanish', 'appear', 'beamOut', 'beamIn', 'scale', 'grow', 'shrink', 'resetScene', 'shake', 'lightning', 'flash', 'zoomPunch'];
+  const stageOther = lower(['vanish', 'disappear', 'appear', 'reappear', 'beamOut', 'beamIn', 'scale', 'size', 'grow', 'bigger', 'shrink', 'smaller', 'resetScene', 'reset', 'shake', 'lightning', 'flash', 'zoomPunch', 'punch']);
   const G = lower([...gestures, ...poses, 'release']), F = lower([...expressions, ...eyes, ...gaze, ...mouths]);
   const words = (x) => String(x).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
   const castNames = () => (comp?.cast || []).map((c) => c.name);
@@ -55,6 +55,7 @@ const ACTION = (() => {
     if (n === 'pause') return arg ? `pause ${arg}s` : 'pause';
     if (n === 'show' || n === 'hide') return arg ? `${n}: ${arg}` : `${n} art`;
     if (n === 'scale' || n === 'size') return arg ? `size ×${arg}` : 'size';
+    if (['shake', 'lightning', 'flash', 'zoompunch', 'punch'].includes(n)) return words(name) + (arg ? ` ×${arg}` : '');
     if (STAGE_SPOTS.includes(arg)) return `${words(name)} ${SPOT_ARROWS[arg]} ${words(arg)}`;
     return words(name) + (arg ? ' ' + arg : '');
   }
@@ -65,6 +66,7 @@ const ACTION = (() => {
     if (STAGE_MOVES[n]) return { type: 'choice', options: STAGE_SPOTS };
     if (['appear', 'reappear', 'beamin'].includes(n)) return { type: 'choice', options: STAGE_SPOTS, optional: true, optionalLabel: 'where it was' };
     if (n === 'scale' || n === 'size') return { type: 'number', min: 0.2, max: 3, step: 0.05, placeholder: '1', label: '× normal' };
+    if (['shake', 'lightning', 'flash', 'zoompunch', 'punch'].includes(n)) return { type: 'number', min: 0.2, max: 3, step: 0.1, placeholder: '1', label: '× strength' };
     if (n === 'show' || n === 'hide') return { type: 'choice', options: artNames() };
     return null;
   }
@@ -83,6 +85,7 @@ const ACTION = (() => {
       { title: 'Disappear and appear', items: ['[vanish]', `[appear ${spot}]`, '[beamOut]', `[beamIn ${spot}]`] },
       { title: 'Size', items: T(['scale 0.5', 'scale 0.75', 'scale 1', 'scale 1.5', 'grow', 'shrink']) },
       { title: 'Everyone', items: ['[resetScene]'] },
+      { title: 'Stage events (the whole stage, on this word)', items: ['[shake]', '[shake 2]', '[lightning]', '[flash]', '[zoomPunch]'] },
     ] },
     { id: 'pause', kind: 'pause', label: 'Timing', items: () => [{ title: 'Silence', items: T(['pause', 'pause 1', 'pause 2', 'pause 3', 'pause 5']) }] },
   ];
@@ -493,10 +496,34 @@ const XPROPS = {
   rimAngle: { label: 'Light from', type: 'num', fx: 'rim', dflt: 45, lim: [-360, 360], step: 1, unit: '°', help: 'Where the light comes from: 0 is above, 90 the right, 270 the left. Keyframe it to follow a spotlight' },
   rimColor: { label: 'Colour', type: 'color', fx: 'rim', dflt: '#fff1c2', help: 'The colour of the light' },
   boilRate: { label: 'Rate', type: 'num', fx: 'boil', dflt: 8, lim: [1, 30], step: 1, unit: 'fps', help: 'How many times a second the lines are traced again (animators boil at about 8 to 12)' },
+  rgb: { label: 'Split', type: 'num', fx: 'rgb', dflt: 6, lim: [0, 80], step: 0.5, unit: 'px', help: 'How far the red and blue are pulled apart from the green: a little for a lens or a cheap screen, more for a glitch. Animate it for a hit' + PXH },
+  rgbAngle: { label: 'Angle', type: 'num', fx: 'rgb', dflt: 0, lim: [-360, 360], step: 1, unit: '°', help: 'Which way they are pulled apart: 0 is across, 90 up and down' },
+  overlay: { label: 'Amount', type: 'num', fx: 'overlay', dflt: 70, lim: [0, 100], step: 1, unit: '%', help: 'How strongly the colour covers it' },
+  overlayColor: { label: 'Colour', type: 'color', fx: 'overlay', dflt: '#ff6a3d', help: 'The colour at the start of the gradient' },
+  overlayColor2: { label: 'Colour 2', type: 'color', fx: 'overlay', dflt: '#7a3dff', help: 'The colour at the end of the gradient: make it the same as Colour for one flat tint' },
+  overlayAngle: { label: 'Angle', type: 'num', fx: 'overlay', dflt: 90, lim: [-360, 360], step: 1, unit: '°', help: 'Which way the gradient runs: 0 is bottom to top, 90 left to right' },
+  overlayShade: { label: 'Keep shading', type: 'num', fx: 'overlay', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: '100 keeps its lights and darks under the colour (a tint); 0 fills it flat' },
+  reflect: { label: 'Strength', type: 'num', fx: 'reflect', dflt: 40, lim: [0, 100], step: 1, unit: '%', help: 'How clear the mirror image is. It hangs under the layer, so give it room: art or a puppet standing above the bottom of the stage' },
+  reflectLen: { label: 'Length', type: 'num', fx: 'reflect', dflt: 45, lim: [5, 100], step: 1, unit: '%', help: 'How much of it the reflection shows before it fades away, as a percent of its height' },
+  reflectGap: { label: 'Gap', type: 'num', fx: 'reflect', dflt: 0, lim: [-400, 400], step: 1, unit: 'px', help: 'Space between it and its reflection (negative pulls the reflection up)' + PXH },
+  long: { label: 'Length', type: 'num', fx: 'long', dflt: 60, lim: [0, 400], step: 1, unit: 'px', help: 'How far the solid shadow reaches: a flat-design long shadow, or a figure\'s shadow stretched by a low sun' + PXH },
+  longAngle: { label: 'Falls towards', type: 'num', fx: 'long', dflt: 135, lim: [-360, 360], step: 1, unit: '°', help: 'Which way the shadow falls: 0 is up, 90 right, 180 down, 270 left' },
+  longColor: { label: 'Colour', type: 'color', fx: 'long', dflt: '#000000', help: 'The shadow\'s colour' },
+  longAlpha: { label: 'Strength', type: 'num', fx: 'long', dflt: 35, lim: [0, 100], step: 1, unit: '%', help: 'How dark the shadow is' },
+  echo: { label: 'Copies', type: 'num', fx: 'echo', dflt: 4, lim: [1, 10], step: 1, unit: '', help: 'How many ghost copies trail behind it' },
+  echoGap: { label: 'Spacing', type: 'num', fx: 'echo', dflt: 18, lim: [0, 200], step: 1, unit: 'px', help: 'How far apart the copies are: animate it up as it moves fast, back to 0 as it stops' + PXH },
+  echoAngle: { label: 'Trails towards', type: 'num', fx: 'echo', dflt: 270, lim: [-360, 360], step: 1, unit: '°', help: 'Which way the trail goes: behind where it is heading (0 is up, 90 right, 180 down, 270 left)' },
+  echoFade: { label: 'Fade', type: 'num', fx: 'echo', dflt: 50, lim: [0, 95], step: 1, unit: '%', help: 'How much fainter each copy is than the one in front' },
+  jitter: { label: 'Amount', type: 'num', fx: 'jitter', dflt: 3, lim: [0, 60], step: 0.5, unit: 'px', help: 'How far it shivers: cold, scared, angry, or a buzzing machine' + PXH },
+  jitterRate: { label: 'Rate', type: 'num', fx: 'jitter', dflt: 14, lim: [1, 30], step: 1, unit: 'fps', help: 'How many times a second it jumps' },
+  sketch: { label: 'Amount', type: 'num', fx: 'sketch', dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'How far it is turned into an ink drawing on paper' },
+  sketchLine: { label: 'Lines', type: 'num', fx: 'sketch', dflt: 60, lim: [0, 100], step: 1, unit: '%', help: 'How strongly the edges are inked' },
+  sketchInk: { label: 'Ink', type: 'color', fx: 'sketch', dflt: '#2a2620', help: 'The colour of the lines' },
 };
 const FX_GROUPS = [['shadow', 'Drop shadow'], ['glow', 'Glow'], ['blur', 'Blur'], ['brightness', 'Brightness'], ['contrast', 'Contrast'], ['saturate', 'Saturation'], ['hue', 'Hue shift'], ['grayscale', 'Greyscale'], ['sepia', 'Sepia'], ['invert', 'Invert'], ['boil', 'Boiling line'], ['sticker', 'Sticker outline'], ['spot', 'Spotlight'],
   ['texture', 'Felt / paper texture'], ['silhouette', 'Silhouette'], ['ripple', 'Ripple / heat haze'], ['rim', 'Rim light'], ['toon', 'Toon'], ['duo', 'Duotone'],
-  ['bevel', 'Emboss / bevel'], ['pixel', 'Pixelate'], ['halftone', 'Halftone dots'], ['holo', 'Hologram'], ['mblur', 'Motion blur'], ['shock', 'Shockwave']];
+  ['bevel', 'Emboss / bevel'], ['pixel', 'Pixelate'], ['halftone', 'Halftone dots'], ['holo', 'Hologram'], ['mblur', 'Motion blur'], ['shock', 'Shockwave'],
+  ['rgb', 'RGB split'], ['overlay', 'Colour overlay'], ['reflect', 'Reflection'], ['long', 'Long shadow'], ['echo', 'Echo trail'], ['jitter', 'Jitter'], ['sketch', 'Ink sketch']];
 /** What each effect does, in a line (the effect explorer shows it). */
 const FX_GROUP_HELP = {
   shadow: 'A shadow under it, as if it stood in front of the stage', glow: 'A soft halo of light round its edge', blur: 'Out of focus',
@@ -509,6 +536,10 @@ const FX_GROUP_HELP = {
   duo: 'The lights and darks swapped for two colours: night, sunset or a flashback', bevel: 'Raised edges lit from one side, like clay or carved wood',
   pixel: 'Big square pixels: a retro game, or something censored', halftone: 'Printed dots, like a newspaper or an old comic',
   holo: 'A flickering, scanlined projection', mblur: 'Smeared along a line, as if moving fast', shock: 'A ring of bent space spreading out: an impact, a blast, a spell',
+  rgb: 'Red and blue pulled apart, like a cheap lens or a glitching screen', overlay: 'Tinted with a colour or a gradient, keeping its shading',
+  reflect: 'A fading mirror image underneath: a shiny floor, ice or water', long: 'A solid shadow stretched out to one side: flat design, or a low sun',
+  echo: 'Ghost copies trailing behind: speed, a dash, a dream', jitter: 'A nervous shiver: cold, fear, rage, or a rattling machine',
+  sketch: 'Inked edges on paper, like a pencil-and-ink drawing',
 };
 /** Does a look property belong to this kind of art? (on: a kind, or a list of kinds) */
 const onType = (d, type) => (Array.isArray(d.on) ? d.on.includes(type) : d.on === type);
@@ -553,28 +584,170 @@ function fxAt(L, t) {
 const TRANSITIONS = [['fade', 'Fade'], ['smoke', 'Puff of smoke'], ['beam', 'Transporter beam'], ['pop', 'Pop'], ['blur', 'Blur'], ['wipe', 'Wipe'],
   ['rise', 'Rise'], ['zoom', 'Zoom'], ['fly-left', 'Fly (left)'], ['fly-right', 'Fly (right)'], ['fly-top', 'Fly (top)'], ['fly-bottom', 'Fly (bottom)'],
   ['drop', 'Drop and bounce'], ['spin', 'Spin'], ['flip', 'Flip'], ['boing', 'Boing'], ['wipe-up', 'Wipe up'], ['wipe-down', 'Wipe down'], ['iris', 'Iris'],
-  ['sparkle', 'Magic sparkles'], ['glitch', 'Glitch'], ['dissolve', 'Dissolve'], ['melt', 'Melt'], ['pixels', 'Pixel burst']];
+  ['sparkle', 'Magic sparkles'], ['glitch', 'Glitch'], ['dissolve', 'Dissolve'], ['melt', 'Melt'], ['pixels', 'Pixel burst'],
+  ['slam', 'Slam'], ['zip-left', 'Zip (left)'], ['zip-right', 'Zip (right)'], ['neon', 'Neon flicker'], ['swirl', 'Swirl'], ['burn', 'Burn'], ['ink', 'Ink blot'], ['shatter', 'Shatter']];
 /** The transitions in groups, for the pickers. */
-const TRANS_GROUPS = [['Simple', ['fade', 'pop', 'blur', 'rise', 'zoom']], ['Moves', ['fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing']],
-  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels']]];
+const TRANS_GROUPS = [['Simple', ['fade', 'pop', 'blur', 'rise', 'zoom']], ['Moves', ['fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing', 'slam', 'zip-left', 'zip-right']],
+  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris', 'ink']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels', 'neon', 'swirl', 'burn', 'shatter']]];
 const TRANS_DUR = { fade: 0.6, smoke: 0.9, beam: 1.6, pop: 0.5, blur: 0.8, wipe: 0.8, rise: 0.7, zoom: 0.6, 'fly-left': 0.8, 'fly-right': 0.8, 'fly-top': 0.8, 'fly-bottom': 0.8,
-  drop: 1.1, spin: 0.9, flip: 0.7, boing: 0.9, 'wipe-up': 0.8, 'wipe-down': 0.8, iris: 0.8, sparkle: 1.2, glitch: 0.7, dissolve: 1.4, melt: 1.6, pixels: 1 };
+  drop: 1.1, spin: 0.9, flip: 0.7, boing: 0.9, 'wipe-up': 0.8, 'wipe-down': 0.8, iris: 0.8, sparkle: 1.2, glitch: 0.7, dissolve: 1.4, melt: 1.6, pixels: 1,
+  slam: 0.7, 'zip-left': 0.6, 'zip-right': 0.6, neon: 1.2, swirl: 1, burn: 1.6, ink: 1.2, shatter: 1.1 };
 // ---- scene transitions (like a slide show's): how a scene comes in from the one before it ----
 // sc.transition = { type, dur (seconds), dir (where the new scene comes from: right, left, bottom, top) }. When the show moves on to a scene, a still
 // copy of the stage as it was (stageSnapshot) is laid over or under it, and the two are animated: the old one fades, slides or is wiped away, or the
 // new one slides, wipes or opens in. The new scene's clock starts once its transition has finished. Presenting, the first scene comes in from black.
-const SCENE_TRANS = [['none', 'None'], ['fade', 'Fade'], ['black', 'Fade through black'], ['push', 'Push'], ['wipe', 'Wipe'], ['split', 'Split'], ['reveal', 'Reveal'], ['cover', 'Cover'], ['shape', 'Shape'], ['bars', 'Random bars'], ['zoom', 'Zoom']];
-const SCENE_TRANS_ICON = { none: '⊘', fade: '◐', black: '●', push: '⇤', wipe: '▧', split: '⇹', reveal: '↤', cover: '↦', shape: '◯', bars: '☰', zoom: '⤢' };
+const SCENE_TRANS = [['none', 'None'], ['fade', 'Fade'], ['black', 'Fade through black'], ['push', 'Push'], ['wipe', 'Wipe'], ['split', 'Split'], ['reveal', 'Reveal'], ['cover', 'Cover'], ['shape', 'Shape'], ['bars', 'Random bars'], ['zoom', 'Zoom'],
+  ['clock', 'Clock wipe'], ['page', 'Page turn'], ['whip', 'Whip pan'], ['glitch', 'Glitch cut'], ['ink', 'Ink spread']];
+const SCENE_TRANS_ICON = { none: '⊘', fade: '◐', black: '●', push: '⇤', wipe: '▧', split: '⇹', reveal: '↤', cover: '↦', shape: '◯', bars: '☰', zoom: '⤢', clock: '◔', page: '❐', whip: '⇶', glitch: '▚', ink: '✺' };
 const SCENE_TRANS_HELP = {
   none: 'No transition: art that is in both scenes glides to its new place, the rest fades', fade: 'The new scene fades in over the old one',
   black: 'The old scene fades to black, then the new one fades up', push: 'The new scene pushes the old one off the stage',
   wipe: 'The new scene is wiped across the old one', split: 'The new scene opens out from the middle', reveal: 'The old scene slides away, uncovering the new one',
   cover: 'The new scene slides in over the old one', shape: 'The new scene opens in a circle from the middle', bars: 'The old scene breaks up in random bars',
   zoom: 'The old scene zooms towards you and fades as the new one settles in',
+  clock: 'The new scene sweeps round like the hand of a clock', page: 'The old scene turns over like the page of a book',
+  whip: 'A fast, blurred pan from the old scene to the new one', glitch: 'The old scene breaks up like a bad video signal',
+  ink: 'The new scene spreads over the old one in blots of ink',
 };
-const SCENE_TRANS_DUR = { fade: 0.7, black: 1, push: 0.8, wipe: 1, split: 1, reveal: 1, cover: 0.8, shape: 1.2, bars: 1, zoom: 0.8 };
+const SCENE_TRANS_DUR = { fade: 0.7, black: 1, push: 0.8, wipe: 1, split: 1, reveal: 1, cover: 0.8, shape: 1.2, bars: 1, zoom: 0.8, clock: 1.2, page: 1.1, whip: 0.5, glitch: 0.8, ink: 1.4 };
 const SCENE_DIRS = [['right', 'From the right'], ['left', 'From the left'], ['bottom', 'From the bottom'], ['top', 'From the top']];
-const transHasDir = (type) => ['push', 'wipe', 'reveal', 'cover'].includes(type);
+const transHasDir = (type) => ['push', 'wipe', 'reveal', 'cover', 'whip'].includes(type);
+// ---- stage events: moments that happen to the whole stage, a shake, a flash of lightning, a punch of the camera ----
+// sc.events = [{ id, t (seconds), type, dur, ...its settings }], placed on the scene's timeline (a marker on the ruler); or fired from a line by an
+// [action] of the same name ([shake], [lightning 2]: a number is × its strength). Like the properties they are worked out from the scene's clock
+// (eventLook), so the editor scrubs through them. They move the puppets and art (as a camera would), not the stage looks over them.
+const STAGE_EVENTS = {
+  shake: { label: 'Camera shake', icon: '〰', dur: 0.8, help: 'The stage shakes and settles: an impact, a stomp, an earthquake', props: {
+    strength: { label: 'Strength', dflt: 18, lim: [1, 120], unit: 'px', help: 'How far it shakes (px on a 1000 px wide stage)' },
+    speed: { label: 'Speed', dflt: 16, lim: [2, 40], unit: 'Hz', help: 'How fast it shakes: low rolls, high rattles' } } },
+  lightning: { label: 'Lightning', icon: '⚡', dur: 1, help: 'A bolt of lightning and a flickering flash of light, with a roll of thunder', props: {
+    x: { label: 'Bolt X', dflt: 68, lim: [0, 100], unit: '%', help: 'Where the bolt strikes, across the stage' },
+    strength: { label: 'Strength', dflt: 80, lim: [0, 100], unit: '%', help: 'How bright the flash is' },
+    color: { label: 'Colour', type: 'color', dflt: '#dfe8ff', help: 'The colour of the light' } } },
+  flash: { label: 'Flash', icon: '✷', dur: 0.5, help: 'The stage flashes a colour and fades back: a camera, a blast, a spell, a hit', props: {
+    strength: { label: 'Strength', dflt: 85, lim: [0, 100], unit: '%', help: 'How strong the flash is' },
+    color: { label: 'Colour', type: 'color', dflt: '#ffffff', help: 'The colour it flashes: white, red for a hit, gold for magic' } } },
+  zoomPunch: { label: 'Zoom punch', icon: '⤢', dur: 0.6, help: 'The camera punches in fast and eases back: a punchline, a shock, a reveal', props: {
+    amount: { label: 'Amount', dflt: 18, lim: [2, 100], unit: '%', help: 'How far it zooms in' },
+    x: { label: 'Towards X', dflt: 50, lim: [0, 100], unit: '%', help: 'Where it zooms towards, across the stage' },
+    y: { label: 'Towards Y', dflt: 45, lim: [0, 100], unit: '%', help: 'Where it zooms towards, down the stage' } } },
+};
+/** The [action] names that fire a stage event (lower case) → its type. */
+const EVENT_TAGS = { shake: 'shake', lightning: 'lightning', flash: 'flash', zoompunch: 'zoomPunch', punch: 'zoomPunch' };
+/** A new stage event of a type at t, with its usual settings (times mult for its strength). */
+function newStageEvent(type, t = 0, mult = 1) {
+  const d = STAGE_EVENTS[type], ev = { id: uid(), t: Math.round(Math.max(0, t) * 10) / 10, type, dur: d.dur };
+  for (const [k, p] of Object.entries(d.props)) ev[k] = p.dflt;
+  if (mult !== 1) for (const k of ['strength', 'amount']) if (d.props[k]) ev[k] = Math.min(d.props[k].lim[1], Math.max(d.props[k].lim[0], Math.round(ev[k] * mult)));
+  return ev;
+}
+/** A scene's stage events, checked and in time order. */
+function cleanEvents(sc) {
+  const list = (Array.isArray(sc.events) ? sc.events : []).filter((x) => x && STAGE_EVENTS[x.type] && Number.isFinite(+x.t) && +x.t >= 0).map((x) => {
+    const d = STAGE_EVENTS[x.type], ev = { id: typeof x.id === 'string' && x.id ? x.id : uid(), t: Math.round(+x.t * 10) / 10, type: x.type,
+      dur: Math.round(Math.min(10, Math.max(0.1, +x.dur > 0 ? +x.dur : d.dur)) * 100) / 100 };
+    for (const [k, p] of Object.entries(d.props)) ev[k] = p.type === 'color' ? (/^#[0-9a-f]{6}$/i.test(x[k] || '') ? x[k] : p.dflt) : Number.isFinite(+x[k]) ? Math.min(p.lim[1], Math.max(p.lim[0], +x[k])) : p.dflt;
+    return ev;
+  }).sort((a, b) => a.t - b.t);
+  if (list.length) sc.events = list; else delete sc.events;
+  return list;
+}
+const sceneEvents = (sc) => (Array.isArray(sc?.events) ? sc.events : []);
+/**
+ * What the stage events do at a moment: list [{ ev, at (seconds into it) }] → { dx, dy (px on a 1000 px stage), rot (degrees), scale, ox, oy (% of
+ * the stage: where it zooms towards), flash: [{ color, a }], bolts: [{ ev, a }] }, or null when none is playing.
+ */
+function eventLook(list) {
+  let out = null;
+  for (const { ev, at } of list) {
+    if (!(at >= 0 && at < ev.dur)) continue;
+    out ||= { dx: 0, dy: 0, rot: 0, scale: 1, ox: 50, oy: 50, flash: [], bolts: [] };
+    const u = at / ev.dur, r = seeded(ev.id), p = Array.from({ length: 5 }, () => r() * Math.PI * 2);
+    if (ev.type === 'shake') {
+      const dec = (1 - u) ** 2, w = 2 * Math.PI * ev.speed * at;
+      out.dx += ev.strength * dec * (0.65 * Math.sin(w + p[0]) + 0.35 * Math.sin(w * 1.73 + p[1]));
+      out.dy += ev.strength * dec * (0.65 * Math.sin(w * 1.13 + p[2]) + 0.35 * Math.sin(w * 2.11 + p[3]));
+      out.rot += ev.strength * 0.035 * dec * Math.sin(w * 0.9 + p[4]);
+    } else if (ev.type === 'zoomPunch') {
+      const e = u < 0.18 ? EASES.out(u / 0.18) : 1 - EASES.inout((u - 0.18) / 0.82);
+      out.scale *= 1 + (ev.amount / 100) * e; out.ox = ev.x; out.oy = ev.y;
+    } else if (ev.type === 'flash') {
+      out.flash.push({ color: ev.color, a: (ev.strength / 100) * (at < 0.05 ? at / 0.05 : (1 - u) ** 1.6) });
+    } else if (ev.type === 'lightning') {
+      const a = lerpPts([[0, 0], [0.03, 1], [0.09, 0.12], [0.15, 0.95], [0.21, 0.3], [0.28, 0.8], [0.45, 0.25], [1, 0]], u);
+      out.flash.push({ color: ev.color, a: a * (ev.strength / 100) * 0.85 });
+      if (u < 0.42 && a > 0.45) out.bolts.push({ ev, a });
+    }
+  }
+  return out;
+}
+/** A scene's events playing at time t (and any fired by actions: live, [{ ev, at0 }] against now in seconds). */
+const eventsAt = (sc, t, live = [], now = 0) => [...sceneEvents(sc).map((ev) => ({ ev, at: t - ev.t })), ...live.map((x) => ({ ev: x.ev, at: now - x.at0 }))];
+/** Events fired by [actions] while a scene plays: [{ ev, at0 (performance.now in seconds when it fired) }]. */
+const liveEvents = [];
+/** When a scene's last stage event is over. */
+const eventsEnd = (sc) => Math.max(0, ...sceneEvents(sc).map((ev) => ev.t + ev.dur));
+/** When a stage look is on in a scene: sc.lookTimes[g] = { in?, out?, fadeIn?, fadeOut? } in seconds. With none it is on for the whole scene.
+ *  A look that starts after 0 fades in over 1 s, and one that stops fades out over the 1 s before, unless its fades say otherwise. */
+const LOOK_FADE = 1;
+function lookSpan(sc, g) {
+  const o = sc?.lookTimes?.[g] || {}, a = Math.max(0, +o.in || 0), b = +o.out > a ? +o.out : null;
+  return { a, b, fi: Math.max(0, +(o.fadeIn ?? (a > 0 ? LOOK_FADE : 0)) || 0), fo: b == null ? 0 : Math.max(0, +(o.fadeOut ?? LOOK_FADE) || 0) };
+}
+/** How much of stage look g shows in scene sc at time t: 0 (off) to 1. */
+function lookLevel(sc, g, t) {
+  const { a, b, fi, fo } = lookSpan(sc, g);
+  let k = fi > 0 ? Math.min(1, Math.max(0, (t - a) / fi)) : t >= a - 1e-6 ? 1 : 0;
+  if (b != null) k = Math.min(k, fo > 0 ? Math.min(1, Math.max(0, (b - t) / fo)) : t < b ? 1 : 0);
+  return k;
+}
+const hasLookTimes = (sc) => !!sc?.lookTimes && Object.keys(sc.lookTimes).length > 0;
+/** A scene's look times, checked (looks that aren't on are left to the editor and the MCP, which take their times away with them). */
+function cleanLookTimes(sc) {
+  const out = {}, num = (v, hi) => (v != null && Number.isFinite(+v) && +v >= 0 ? Math.round(Math.min(hi, +v) * 10) / 10 : null);
+  for (const [g, o] of Object.entries(sc.lookTimes && typeof sc.lookTimes === 'object' ? sc.lookTimes : {})) {
+    if (!o || typeof o !== 'object' || !/^\w+$/.test(g)) continue;
+    const x = {}, i = num(o.in, 3600), u = num(o.out, 3600), fi = num(o.fadeIn, 30), fo = num(o.fadeOut, 30);
+    if (i > 0) x.in = i;
+    if (u > (x.in || 0)) x.out = u;
+    if (fi != null) x.fadeIn = fi;
+    if (fo != null) x.fadeOut = fo;
+    if (x.in || x.out || x.fadeIn || x.fadeOut != null) out[g] = x;
+  }
+  if (Object.keys(out).length) sc.lookTimes = out; else delete sc.lookTimes;
+}
+/** Stage-look settings with keyframes: sc.lookAnim = { setting: [{ t, v (a number or '#rrggbb'), ease }] }, sorted. A setting with none has its value
+ *  in sc.stageFx all through the scene (the value there is also kept for a keyframed one: it is what is left when its stopwatch is turned off). */
+const lookKeys = (sc, k) => sc?.lookAnim?.[k] || [];
+const hasLookAnim = (sc) => !!sc?.lookAnim && Object.keys(sc.lookAnim).length > 0;
+function cleanLookAnim(sc) {
+  const out = {};
+  for (const [k, ks] of Object.entries(sc.lookAnim && typeof sc.lookAnim === 'object' ? sc.lookAnim : {})) {
+    if (!/^\w+$/.test(k) || !Array.isArray(ks)) continue;
+    const byT = new Map();
+    for (const x of ks) {
+      if (!x || !Number.isFinite(+x.t) || +x.t < 0 || +x.t > 36000) continue;
+      const v = typeof x.v === 'string' ? (/^#[0-9a-f]{6}$/i.test(x.v) ? x.v : null) : x.v != null && Number.isFinite(+x.v) ? Math.round(+x.v * 100) / 100 : null;
+      if (v == null) continue;
+      const t = Math.round(+x.t * 1000) / 1000;
+      byT.set(t, { t, v, ease: EASES[x.ease] ? x.ease : 'inout' });
+    }
+    const list = [...byT.values()].sort((a, b) => a.t - b.t);
+    if (list.length) out[k] = list;
+  }
+  if (Object.keys(out).length) sc.lookAnim = out; else delete sc.lookAnim;
+}
+/** A scene's stage-look settings at time t: its stageFx, with each keyframed setting (of a look that is on) at its value then. */
+function lookFxAt(sc, t) {
+  const fx = sc?.stageFx;
+  if (!fx || !hasLookAnim(sc)) return fx || {};
+  const out = { ...fx };
+  for (const [k, ks] of Object.entries(sc.lookAnim)) if (k in fx && ks.length) out[k] = sampleKeys(k, ks, t);
+  return out;
+}
+const lookAnimEnd = (sc) => Math.max(0, ...Object.values(sc?.lookAnim || {}).map((ks) => ks[ks.length - 1]?.t || 0));
+/** When the last stage look that stops has stopped. */
+const lookTimesEnd = (sc) => Math.max(0, ...Object.values(sc?.lookTimes || {}).map((o) => +o.out || 0));
 /** A scene's transition in, or null for none. */
 const sceneTrans = (sc) => (SCENE_TRANS_DUR[sc?.transition?.type] ? sc.transition : null);
 
@@ -591,6 +764,10 @@ const TRANS_HELP = {
   glitch: 'Flickers in or out like a bad video signal: jumps, colour shifts and flashes',
   dissolve: 'Burns in or away through ragged holes with a glowing ember edge',
   melt: 'Drips down into a puddle and is gone, or drips back up into shape', pixels: 'Builds up from scattered big pixels, or breaks up into them',
+  slam: 'Slams down from in front of the stage with a squash, or lifts off and flies at you', 'zip-left': 'Zips in from the left with speed lines, or zips off to the left',
+  'zip-right': 'Zips in from the right with speed lines, or zips off to the right', neon: 'Flickers on like a neon sign warming up, or sputters out',
+  swirl: 'Spins out of a whirlpool, or is sucked down into one', burn: 'Burns away from the bottom up with a charred, glowing edge, or un-burns into place',
+  ink: 'Spreads out from its middle like an ink blot, or shrinks back into one', shatter: 'Flies together from shards, or shatters like glass and falls away',
 };
 /** Where a layer's Out transition ends: its Out, or the end of a scene with a set length (null: it has no known end). */
 const transEnd = (item, sc) => (item.out > 0 ? +item.out : sc?.duration > 0 ? +sc.duration : null);
@@ -646,6 +823,31 @@ function transLook(n) {
     case 'dissolve': return { dissolve: EASES.inout(have) };
     case 'melt': { const m = 1 - EASES.inout(have); return { melt: m, op: 1 - ramp(m, 0.6, 1), sy: 1 - 0.25 * m * m, dy: 0.05 * m }; }
     case 'pixels': return { pixels: EASES.inout(have) };
+    case 'slam': {
+      if (comes) {
+        if (u < 0.5) { const e = EASES.in(u / 0.5); return { op: ramp(u, 0, 0.15), scale: 3.2 - 2.2 * e, blur: 10 * (1 - e) }; }
+        const d = (u - 0.5) / 0.5, w = Math.sin(d * Math.PI * 2) * (1 - d) * 0.22; // the squash at the landing, wobbling out
+        return { sx: 1 + w, sy: 1 - w };
+      }
+      if (u < 0.3) { const q = Math.sin((u / 0.3) * Math.PI / 2); return { sx: 1 + 0.14 * q, sy: 1 - 0.14 * q }; }
+      const g = EASES.in((u - 0.3) / 0.7);
+      return { scale: 1 + 2.4 * g, op: 1 - ramp(g, 0.3, 1), blur: 14 * g };
+    }
+    case 'zip-left': case 'zip-right': {
+      const s = n.type === 'zip-left' ? -1 : 1;
+      if (comes) { const f = (1 - u) ** 3; return { dx: s * 1.3 * f, sx: 1 + 0.9 * f, sy: 1 - 0.25 * f, smear: 160 * f }; }
+      if (u < 0.25) { const q = Math.sin((u / 0.25) * Math.PI / 2); return { dx: -s * 0.025 * q, sx: 1 - 0.08 * q }; } // a wind-up, then gone
+      const f = ((u - 0.25) / 0.75) ** 2;
+      return { dx: s * 1.3 * f, sx: 1 + 0.9 * Math.min(1, f * 3), sy: 1 - 0.25 * Math.min(1, f * 3), smear: 160 * Math.min(1, f * 3) };
+    }
+    case 'neon': {
+      const on = lerpPts([[0, 0], [0.08, 0], [0.1, 0.85], [0.14, 0.05], [0.3, 0.05], [0.32, 0.95], [0.38, 0.15], [0.46, 0.15], [0.5, 1], [0.56, 0.4], [0.6, 1], [1, 1]], have);
+      return { op: on, neon: on * lerpPts([[0, 1], [0.6, 1], [1, 0]], have) };
+    }
+    case 'swirl': { const e = EASES.inout(have); return { swirl: 1 - e, op: ramp(have, 0, 0.35), scale: Math.max(0.001, 0.35 + 0.65 * e), rot: (comes ? -1 : 1) * 120 * (1 - e) }; }
+    case 'burn': return { burn: comes ? EASES.inout(u) : 1 - EASES.in(u) };
+    case 'ink': return { ink: EASES.inout(have) };
+    case 'shatter': { const s = comes ? 1 - EASES.out(u) : EASES.in(u); return { shatter: s, op: 1 - ramp(s, 0.65, 1) }; }
     case 'fade': return { op: EASES.inout(have) };
     case 'pop': { const e = EASES.out(have); return { op: ramp(have, 0, 0.35), scale: Math.max(0.001, e + Math.sin(Math.PI * e) * 0.18) }; }
     case 'blur': return { op: EASES.out(have), blur: (1 - EASES.out(have)) * 40 };
@@ -677,6 +879,11 @@ function transFilter(tl, el = null, kk = null) {
   if (tl.dissolve !== undefined) { if (tl.dissolve < 0.005) f.push('opacity(0)'); else if (tl.dissolve < 0.995 && el) f.push(`url(#${dissolveFilter(el, tl.dissolve)})`); }
   if (tl.pixels !== undefined) { if (tl.pixels < 0.005) f.push('opacity(0)'); else if (tl.pixels < 0.995 && el) f.push(`url(#${pixelsFilter(el, tl.pixels)})`); }
   if (tl.melt > 0.002 && el) f.push(`url(#${meltFilter(el, tl.melt)})`);
+  for (const kind of ['burn', 'ink']) if (tl[kind] !== undefined) { if (tl[kind] < 0.005) f.push('opacity(0)'); else if (tl[kind] < 0.995 && el) f.push(`url(#${threshFilter(el, kind, tl[kind])})`); }
+  if (tl.swirl > 0.003 && el) f.push(`url(#${swirlFilter(el, tl.swirl)})`);
+  if (tl.shatter > 0.003 && el) f.push(`url(#${shatterFilter(el, tl.shatter)})`);
+  if (tl.smear > 0.5) f.push(`url(#${mblurFilter(el, tl.smear * k, 0, 'smear')})`);
+  if (tl.neon > 0.01) f.push(`saturate(${(1 + 0.6 * tl.neon).toFixed(3)}) brightness(${(1 + 0.35 * tl.neon).toFixed(3)}) drop-shadow(0 0 ${(4 * k).toFixed(1)}px rgba(255, 255, 255, ${(0.9 * tl.neon).toFixed(3)})) drop-shadow(0 0 ${(14 * k).toFixed(1)}px rgba(255, 90, 210, ${(0.7 * tl.neon).toFixed(3)}))`);
   if (tl.blur > 0.05) f.push(`blur(${(tl.blur * k).toFixed(2)}px)`);
   if (Math.abs(tl.hue || 0) > 0.5) f.push(`hue-rotate(${tl.hue.toFixed(1)}deg) saturate(1.6)`);
   if (tl.glow > 0.01) f.push(`brightness(${(1 + 0.9 * tl.glow).toFixed(3)}) saturate(${(1 - 0.4 * tl.glow).toFixed(3)}) drop-shadow(0 0 ${(10 * k).toFixed(1)}px rgba(150, 230, 255, ${(0.95 * tl.glow).toFixed(3)}))`);
@@ -820,6 +1027,9 @@ function cleanComposition(c) {
   for (const s of c.scenes) {
     cleanSceneTrans(s);
     cleanStops(s);
+    cleanEvents(s);
+    cleanLookTimes(s);
+    cleanLookAnim(s);
     for (const l of s.lanes || []) { if (l.off !== true) delete l.off; cleanAnim(l, 'puppet'); cleanFx(l); if (l.scaleY !== undefined && !Number.isFinite(+l.scaleY)) delete l.scaleY; if (!Number.isFinite(l.rot)) delete l.rot; if (!(l.opacity >= 0 && l.opacity < 100)) delete l.opacity; }
     for (const p of s.art || []) {
       if (p.off !== true) delete p.off;
@@ -1356,6 +1566,7 @@ function makeActor(cast) {
     holder.style.filter = [fxFilter(p.fx || {}, 100, holder), transFilter(tr, holder)].filter(Boolean).join(' ');
     holder.style.mixBlendMode = p.blend || '';
     holder.style.clipPath = transClip(tr, f, holder.offsetWidth, holder.offsetHeight);
+    holder.style.webkitBoxReflect = fxReflect(p.fx, null, (1 - f.y1) * holder.offsetHeight); // (mirrored at the figure's feet, not the bottom of its box)
   }
   /** Where the middle of the figure is (fractions of the stage) at one of the spots (or a free place) and a size. */
   function centreOf(spotArg, s) {
@@ -1379,6 +1590,7 @@ function makeActor(cast) {
     else if (n === 'bg' || n === 'background') console.warn(`[${name}${arg ? ' ' + arg : ''}] backgrounds are art now: put the picture in the scene, send it to the back, and use [show …] / [hide …]`);
     else if (n === 'show' || n === 'hide') setArtVisible(arg, n === 'show');
     else if (n === 'resetscene' || n === 'reset') resetStage({ animate: true });
+    else if (EVENT_TAGS[n]) holdFor(fireStageEvent(EVENT_TAGS[n], parseFloat(arg) > 0 ? Math.min(3, Math.max(0.2, parseFloat(arg))) : 1));
   });
   puppet.on('tts', (e) => ttsNote(e));
   puppet.on('error', (e) => console.warn(`[voice] ${cast.name}:`, e?.message || e));
@@ -1501,6 +1713,19 @@ function sparkleBurst(host, r, ms, random) {
   }
   return { anims };
 }
+/** Speed lines across the stage at a figure's height, for a zip: side -1 is the left, 1 the right; going in, they rush towards the figure's place. */
+function speedLines(host, r, ms, side, dir, random) {
+  const rand = (lo, hi) => lo + random() * (hi - lo), anims = [], W = stageEl.clientWidth || 1000, go = dir === 'in' ? -side : side; // (the way they travel)
+  for (let i = 0; i < 16; i++) {
+    const ln = document.createElement('span'), lw = rand(0.12, 0.35) * W, y = r.cy + rand(-0.45, 0.45) * r.h;
+    Object.assign(ln.style, { width: lw + 'px', height: Math.max(1.5, rand(1, 3.5) * (W / 1000)) + 'px', top: y + 'px', left: (go > 0 ? -lw : W) + 'px' });
+    host.appendChild(ln);
+    const delay = dir === 'in' ? rand(0, ms * 0.5) : rand(ms * 0.25, ms * 0.7), dur = rand(220, 420);
+    anims.push(ln.animate([{ transform: 'translateX(0)', opacity: 0 }, { opacity: 0.9, offset: 0.25 }, { transform: `translateX(${go * (W + lw)}px)`, opacity: 0 }],
+      { duration: dur, delay, easing: 'linear', fill: 'both' }));
+  }
+  return { anims };
+}
 /** A transporter beam column with rising sparkles over a figure, lasting ms. Returns its animations. */
 function beamColumn(host, r, ms, random) {
   const el = document.createElement('div');
@@ -1552,21 +1777,23 @@ function drawTransFx(sc, t = 0) {
     if (!tr) continue;
     for (const dir of ['in', 'out']) {
       const x = tr[dir];
-      if (!x || !['smoke', 'beam', 'sparkle'].includes(x.type)) continue;
+      if (!x || !['smoke', 'beam', 'sparkle', 'zip-left', 'zip-right'].includes(x.type)) continue;
+      const zip = x.type.startsWith('zip');
       const start = dir === 'in' ? rawIn(L.item) : (transEnd(L.item, sc) ?? NaN) - x.dur;
-      const at = t - start, len = x.type === 'smoke' ? 1.7 : x.type === 'sparkle' ? x.dur + 0.6 : x.dur + 0.9;
+      const at = t - start, len = x.type === 'smoke' ? 1.7 : x.type === 'sparkle' ? x.dur + 0.6 : zip ? x.dur + 0.35 : x.dur + 0.9;
       if (!(at >= 0 && at < len)) continue;
       const r = layerRect(L);
       if (!r) continue;
-      const key = L.key + dir, sig = [x.type, x.dur, start, ...[r.cx, r.cy, r.w, r.h].map((v) => Math.round(v / 3))].join();
+      const key = L.key + dir, sig = [x.type, x.dur, start, ...(zip ? [r.cy, r.h] : [r.cx, r.cy, r.w, r.h]).map((v) => Math.round(v / 3))].join(); // (a zip's figure moves: its lines keep to its height)
       want.add(key);
       let o = transFx.get(key);
       if (o && o.sig !== sig) { o.host.remove(); o = null; }
       if (!o) {
         const host = document.createElement('div');
-        host.className = 'trans-fx' + (x.type === 'smoke' ? ' smoke' : x.type === 'sparkle' ? ' sparkle' : '');
+        host.className = 'trans-fx' + (x.type === 'smoke' ? ' smoke' : x.type === 'sparkle' ? ' sparkle' : zip ? ' zip' : '');
         stageEl.appendChild(host);
-        const made = x.type === 'smoke' ? smokeCloud(host, r, seeded(key + start)) : x.type === 'sparkle' ? sparkleBurst(host, r, x.dur * 1000, seeded(key + start)) : beamColumn(host, r, x.dur * 1000, seeded(key + start));
+        const made = x.type === 'smoke' ? smokeCloud(host, r, seeded(key + start)) : x.type === 'sparkle' ? sparkleBurst(host, r, x.dur * 1000, seeded(key + start))
+          : zip ? speedLines(host, r, x.dur * 1000, x.type === 'zip-left' ? -1 : 1, dir, seeded(key + start)) : beamColumn(host, r, x.dur * 1000, seeded(key + start));
         made.anims.forEach((an) => an.pause());
         o = { sig, host, anims: made.anims };
         transFx.set(key, o);
@@ -1614,10 +1841,10 @@ function playSceneTrans(tr, ghost) {
   endSceneTrans();
   const ms = tr.dur * 1000, ease = 'cubic-bezier(.45,.05,.35,1)', N = actorsEl, type = tr.type, dir = tr.dir || 'right';
   const off = { right: '100%, 0', left: '-100%, 0', bottom: '0, 100%', top: '0, -100%' }[dir], away = { right: '-100%, 0', left: '100%, 0', bottom: '0, -100%', top: '0, 100%' }[dir];
-  const below = ['wipe', 'split', 'cover', 'shape'].includes(type); // the new scene comes in over the old
+  const below = ['wipe', 'split', 'cover', 'shape', 'clock', 'ink'].includes(type); // the new scene comes in over the old
   if (!stageEl.contains(ghost)) stageEl.appendChild(ghost);
   ghost.classList.toggle('below', below);
-  if (below || type === 'push' || type === 'zoom') N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
+  if (below || ['push', 'zoom', 'whip'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
   const anims = [], opt = { duration: ms, easing: ease, fill: 'both' }, extra = [];
   let raf = 0;
   if (type === 'fade') anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { ...opt, easing: 'ease-in-out' }));
@@ -1636,13 +1863,26 @@ function playSceneTrans(tr, ghost) {
   } else if (type === 'split') anims.push(N.animate([{ clipPath: 'inset(0 50% 0 50%)' }, { clipPath: 'inset(0 0% 0 0%)' }], opt));
   else if (type === 'shape') anims.push(N.animate([{ clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(75% at 50% 50%)' }], { ...opt, easing: 'ease-in' }));
   else if (type === 'zoom') anims.push(ghost.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.35)', opacity: 0 }], opt), N.animate([{ transform: 'scale(.85)' }, { transform: 'none' }], opt));
+  else if (type === 'whip') {
+    const b = Math.max(8, stageEl.clientWidth * 0.04).toFixed(0), wopt = { ...opt, easing: 'cubic-bezier(.75,0,.25,1)' };
+    anims.push(ghost.animate([{ transform: 'none', filter: 'blur(0)' }, { transform: `translate(${away})`, filter: `blur(${b}px)` }], wopt),
+      N.animate([{ transform: `translate(${off})`, filter: `blur(${b}px)` }, { transform: 'none', filter: 'blur(0)' }], wopt));
+  } else if (type === 'page') { // the old scene, as a page, turns over its left edge, shading as it goes
+    const shade = Object.assign(document.createElement('div'), { className: 'scene-ghost' });
+    shade.style.background = 'linear-gradient(90deg, rgba(0,0,0,.05), rgba(0,0,0,.55))';
+    ghost.appendChild(shade);
+    ghost.style.transformOrigin = 'left center'; ghost.style.backfaceVisibility = 'hidden';
+    anims.push(ghost.animate([{ transform: 'perspective(2200px) rotateY(0deg)' }, { transform: 'perspective(2200px) rotateY(-100deg)' }], { ...opt, easing: 'cubic-bezier(.5,0,.6,1)' }),
+      shade.animate([{ opacity: 0 }, { opacity: 1 }], opt),
+      N.animate([{ filter: 'brightness(.55)' }, { filter: 'brightness(1)' }], opt));
+  }
   return new Promise((done) => {
     const finish = () => {
       if (sceneTransEnd !== finish) return;
       sceneTransEnd = null; cancelAnimationFrame(raf);
       anims.forEach((an) => an.cancel());
       ghost.remove(); extra.forEach((x) => x.remove());
-      N.style.background = '';
+      N.style.background = ''; N.style.maskImage = N.style.webkitMaskImage = ''; N.style.filter = '';
       done();
     };
     sceneTransEnd = finish;
@@ -1657,6 +1897,36 @@ function playSceneTrans(tr, ghost) {
         let d = '';
         for (let i = 0; i < n; i++) if (!gone.has(i)) d += `M0 ${(i * H) / n}H${W}V${((i + 1) * H) / n + 0.5}H0Z`;
         ghost.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
+        raf = requestAnimationFrame(step);
+      };
+      step();
+    } else if (['clock', 'ink', 'glitch'].includes(type)) { // drawn frame by frame: a mask on the new scene, or the old one broken up
+      const t0 = performance.now(), rand = seeded(type + Math.round(t0)), W = stageEl.clientWidth, H = stageEl.clientHeight, diag = Math.hypot(W, H);
+      const blots = type === 'ink' ? Array.from({ length: 9 }, (_, i) => ({ x: i ? rand() * W : W / 2, y: i ? rand() * H : H / 2, at: i ? rand() * 0.5 : 0, span: i ? 0.45 : 0.98, r: (i ? 0.12 + rand() * 0.2 : 0.62) * diag,
+        drops: Array.from({ length: 5 }, () => ({ a: rand() * Math.PI * 2, d: 0.6 + rand() * 0.7, s: 0.05 + rand() * 0.08 })) })) : [];
+      const setMask = (m) => { N.style.maskImage = N.style.webkitMaskImage = m; };
+      const step = () => {
+        const u = (performance.now() - t0) / ms;
+        if (u >= 1) { finish(); return; }
+        if (type === 'clock') { const d = (EASES.inout(u) * 360).toFixed(2); setMask(`conic-gradient(from 0deg at 50% 50%, #000 ${d}deg, transparent ${d}deg)`); }
+        else if (type === 'ink') {
+          const g = [];
+          for (const b of blots) {
+            const e = EASES.inout(ramp(u, b.at, b.at + b.span)), R = b.r * e;
+            if (R < 1) continue;
+            g.push(`radial-gradient(circle at ${b.x.toFixed(0)}px ${b.y.toFixed(0)}px, #000 ${R.toFixed(1)}px, transparent ${(R + 2).toFixed(1)}px)`);
+            for (const dp of b.drops) { const rr = dp.s * b.r * e; g.push(`radial-gradient(circle at ${(b.x + Math.cos(dp.a) * dp.d * R).toFixed(0)}px ${(b.y + Math.sin(dp.a) * dp.d * R).toFixed(0)}px, #000 ${rr.toFixed(1)}px, transparent ${(rr + 1.5).toFixed(1)}px)`); }
+          }
+          setMask(g.length ? g.join(', ') : 'linear-gradient(transparent, transparent)');
+        } else { // glitch: the old scene jumps, splits into bands and shifts colour, more and more of it gone
+          const fr = Math.floor(u * 30), gone = EASES.in(Math.min(1, u / 0.8)), j = (s) => jumpy(fr / 30, s);
+          if ((j(9) + 1) / 2 < gone || u > 0.8) { ghost.style.opacity = '0'; } else {
+            let d = '';
+            for (let i = 0; i < 12; i++) if ((jumpy(fr / 30 + i, 5) + 1) / 2 > gone * 0.8) { const y0 = (i * H) / 12; d += `M${(j(i) * 0.06 * W).toFixed(0)} ${y0}h${W}v${H / 12 + 0.5}h${-W}Z`; }
+            Object.assign(ghost.style, { opacity: '1', clipPath: d ? `path('${d}')` : 'inset(50%)', transform: `translateX(${(j(2) * 0.04 * W).toFixed(1)}px)`, filter: `hue-rotate(${(j(3) * 160).toFixed(0)}deg) saturate(1.8)` });
+          }
+          N.style.filter = u < 0.85 && (j(4) + 1) / 2 > 0.7 ? `hue-rotate(${(j(6) * 90).toFixed(0)}deg) contrast(1.4)` : '';
+        }
         raf = requestAnimationFrame(step);
       };
       step();
@@ -1804,8 +2074,9 @@ async function playScene(sc, { intro = null } = {}) { // intro: a scene transiti
       placeArt(el, L.art, t, g < 1 ? { ...v, x: pv.x + (v.x - pv.x) * g, y: pv.y + (v.y - pv.y) * g, w: pv.w + (v.w - pv.w) * g, rot: pv.rot + (v.rot - pv.rot) * g } : v);
     }
     drawTransFx(sc, t);
+    drawStageEvents(sc, t);
   };
-  const animated = lays.some((L) => moves(L.item) || growsIn(L.art));
+  const animated = lays.some((L) => moves(L.item) || growsIn(L.art)) || sceneEvents(sc).length > 0 || hasLookTimes(sc) || hasLookAnim(sc);
   const tick = () => { if (!tok.alive || tok.done) return; frame(fixed ? Math.min(tok.now(), fixed) : tok.now()); requestAnimationFrame(tick); };
   if (animated) requestAnimationFrame(tick);
   // who is on stage when it starts: no lane, gone; in at 0, stays as it is if it is there, or comes on; in later, gone until then
@@ -1892,7 +2163,7 @@ async function playScene(sc, { intro = null } = {}) { // intro: a scene transiti
     if (measured) { save(); if (sc === scene) renderTimeline(); }
   }
 }
-function stopScene() { stopWaiter = null; markStop(null); sceneTok.alive = false; sceneTok.sleepers?.forEach((f) => f()); sceneTok.sleepers?.clear(); unfollowAll(); for (const a of actors.values()) a.puppet.stop(); }
+function stopScene() { liveEvents.length = 0; drawStageEvents(null); stopWaiter = null; markStop(null); sceneTok.alive = false; sceneTok.sleepers?.forEach((f) => f()); sceneTok.sleepers?.clear(); unfollowAll(); for (const a of actors.values()) a.puppet.stop(); }
 
 // user input while a run is going: next / prev
 let inputWaiter = null;
@@ -2188,7 +2459,7 @@ function settleEnd(sc) {
     for (const ks of Object.values(x.anim || {})) for (const k of ks || []) if (k.t > t) t = +k.t;
     if (growsIn(x)) t = Math.max(t, spanIn(x) + (x.build ?? 1.5));
   }
-  return t;
+  return Math.max(t, eventsEnd(sc), lookTimesEnd(sc), lookAnimEnd(sc));
 }
 const runLen = (sc) => (sc.duration > 0 ? +sc.duration : Math.max(5, autoLen(sc)));
 
@@ -2277,8 +2548,9 @@ function renderTimeline() {
   const lines = rows.flatMap((L) => [{ L }, ...(L.kind === 'puppet' && tl.open.has(L.key) ? CLIP_ROWS.map((clip) => ({ L, clip })) : []), ...(tl.open.has(L.key) ? rowProps(L).map((prop) => ({ L, prop })) : [])]); // every row of the grid: a layer, then when it is unfolded a puppet's dialog and actions, and its properties
   const el = (cls, parent = grid, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
   const tracks = sceneTracks(sc), body = Math.max(lines.length, 1); // the show's audio tracks that play under this scene: rows under the layers
+  const looks = scenesLooks(sc).flatMap(([g, label]) => [{ g, label }, ...(tl.open.has('look:' + g) ? stageFxProps(g).map((k) => ({ g, k })) : [])]); // its stage looks: a row each (unfolded: a row for each setting), between the layers and the audio
   grid.style.gridTemplateColumns = `${TL_NAME_W}px ${Math.ceil(view * pps)}px`;
-  grid.style.gridTemplateRows = `${TL_RULER}px ${lines.length ? lines.map((l) => (l.prop ? TL_PROP : l.clip ? TL_CLIP : TL_ROW) + 'px').join(' ') : TL_ROW + 'px'}${tracks.map(() => ` ${TL_ROW}px`).join('')}`;
+  grid.style.gridTemplateRows = `${TL_RULER}px ${lines.length ? lines.map((l) => (l.prop ? TL_PROP : l.clip ? TL_CLIP : TL_ROW) + 'px').join(' ') : TL_ROW + 'px'}${looks.map((x) => ` ${x.k ? TL_PROP : TL_ROW}px`).join('')}${tracks.map(() => ` ${TL_ROW}px`).join('')}`;
   // the ruler: ticks at a step that suits the zoom, m:ss labels, the end of the run (drag it), the playhead's handle
   const corner = el('tl-corner');
   corner.textContent = rows.length ? `${rows.length} layer${rows.length === 1 ? '' : 's'}, front to back` : '';
@@ -2308,6 +2580,14 @@ function renderTimeline() {
     m.textContent = st.key ? keyLabel(st.key) : '';
     m.title = `Click stop at ${fmtT(st.t)}: the scene holds here until ${st.key ? `${keyLabel(st.key)} is pressed` : 'a click (or →, Space, Enter)'}. Drag to move it; click it for choices.`;
     m.addEventListener('pointerdown', (e) => stopDrag(e, m, st));
+  }
+  for (const ev of sceneEvents(sc)) { // stage events: a band on the ruler from when each starts to when it is over
+    const d = STAGE_EVENTS[ev.type], m = el('tl-ev tl-ev-' + ev.type, ruler);
+    m.dataset.ev = ev.id;
+    Object.assign(m.style, { left: ev.t * pps + 'px', width: Math.max(16, ev.dur * pps) + 'px' });
+    m.textContent = d.icon;
+    m.title = `${d.label} at ${fmtT(ev.t)} for ${ev.dur}s: ${d.help}. Drag to move it; click it to change it or see it.`;
+    m.addEventListener('pointerdown', (e) => evDrag(e, m, ev));
   }
   ruler.addEventListener('pointerdown', (e) => { if (e.target === ruler || e.target.classList.contains('tl-tick')) scrub(e, ruler); });
   ruler.addEventListener('dblclick', (e) => { if (e.target === ruler || e.target.classList.contains('tl-tick')) addStop(timeAtX(e, ruler)); });
@@ -2380,10 +2660,11 @@ function renderTimeline() {
     tr.addEventListener('pointerdown', (e) => layerMarquee(e, tr, L)); // a click selects the layer; a drag selects the layers whose bars it touches
     drawBar(tr, L, item);
   });
-  tracks.forEach((t, k) => drawTrackRow(el, t, body + k + 2, tickCss));
+  looks.forEach((x, i) => (x.k ? drawLookPropRow(el, x.g, x.k, body + i + 2, tickCss) : drawLookRow(el, x.g, x.label, body + i + 2, tickCss)));
+  tracks.forEach((t, k) => drawTrackRow(el, t, body + looks.length + k + 2, tickCss));
   refreshKeySel();
   const over = el('tl-over'); // the part after the end of the run, and the playhead's line
-  over.style.gridRow = `2 / ${body + tracks.length + 2}`;
+  over.style.gridRow = `2 / ${body + looks.length + tracks.length + 2}`;
   el('tl-shade', over).style.left = end * pps + 'px';
   el('tl-line', over).style.left = tl.t * pps + 'px';
   for (const st of sceneStops(sc)) { const ln = el('tl-stopline', over); ln.dataset.stop = st.id; ln.style.left = st.t * pps + 'px'; }
@@ -2455,6 +2736,286 @@ function barDrag(e, bar, L, item) {
     if (changed) { save(); renderTimeline(); renderComposer(); }
   };
   bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+}
+/** The stage looks that are on in scene sc: [[group, label]] ([] before the end of the file, where they are listed, has been read). */
+function scenesLooks(sc) {
+  return typeof stageFxReady !== 'undefined' && stageFxReady && sc?.stageFx ? STAGE_FX_GROUPS.filter(([g]) => stageFxOn(sc.stageFx, g)) : [];
+}
+/** A row for one of the scene's stage looks: its name, and a bar from when it starts to when it stops, with its fades as ramps at the ends. */
+function drawLookRow(el, g, label, row, tickCss) {
+  const nm = el('tl-name tl-look'), tr = el('tl-track tl-ltrack');
+  nm.style.gridArea = `${row} / 1`; tr.style.gridArea = `${row} / 2`;
+  const open = tl.open.has('look:' + g), animated = stageFxProps(g).some((k) => lookKeys(scene, k).length);
+  nm.innerHTML = `<button class="tl-twirl" title="Show or hide its settings, to animate them with keyframes">${open ? '▾' : '▸'}</button><span class="tl-thumb"><b class="tl-T">☁</b></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${animated ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take this look off">✕</button>`;
+  $('.tl-label', nm).textContent = label;
+  $('.tl-twirl', nm).onclick = (e) => { e.stopPropagation(); if (open) tl.open.delete('look:' + g); else tl.open.add('look:' + g); renderTimeline(); };
+  nm.title = `Stage look: ${label}, over the whole stage. Click for when it starts and stops, its fades and its settings. Drag its bar's ends to change when it starts and stops.`;
+  nm.onclick = (e) => { if (!e.target.closest('.tl-x, .tl-twirl')) editLookTime(g); };
+  $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); removeLook(g); };
+  tr.style.backgroundImage = tickCss.map((c) => `repeating-linear-gradient(90deg, ${c})`).join(', ');
+  const { end, pps } = tl.cur, { a, b: b0, fi, fo } = lookSpan(scene, g), b = Math.max(a + 0.1, b0 ?? end), bar = document.createElement('div');
+  bar.className = 'tl-bar look' + (b0 != null && b0 > end + 1e-6 ? ' cut-r' : '');
+  bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
+  bar.innerHTML = '<i class="tl-grip l"></i><span class="tl-bar-label"></span><i class="tl-grip r"></i>';
+  $('.tl-bar-label', bar).textContent = `☁ ${label}`;
+  for (const [dir, f] of [['in', fi], ['out', fo]]) if (f > 0) {
+    const r = document.createElement('i');
+    r.className = 'tl-trans ' + dir;
+    r.style.width = Math.min(b - a, f) * pps + 'px';
+    bar.appendChild(r);
+  }
+  bar.title = `${label}: ${a > 0 ? `starts at ${fmtT(a)}${fi > 0 ? `, fading in over ${fi} s` : ''}` : fi > 0 ? `fades in over ${fi} s from the start` : 'on from the start'}, ${b0 != null ? `stops at ${fmtT(b0)}${fo > 0 ? ` (fading out over ${fo} s before)` : ''}` : 'until the end'}.`
+    + '\nDrag its ends to change when it starts and stops, its middle to move it; click it for its fades and settings.';
+  bar.addEventListener('pointerdown', (e) => lookDrag(e, bar, g));
+  tr.appendChild(bar);
+}
+/** One setting of a stage look, unfolded on the timeline: its stopwatch, its value at the playhead, ◀ ◆ ▶, and its keyframes. */
+function drawLookPropRow(el, g, k, row, tickCss) {
+  const d = SPROPS[k], nm = el('tl-name tl-prop tl-lookprop'), tr = el('tl-track tl-ptrack tl-lookkeys');
+  nm.style.gridArea = `${row} / 1`; tr.style.gridArea = `${row} / 2`;
+  nm.append(...lookPropControl(k));
+  tr.style.backgroundImage = tickCss.map((c) => `repeating-linear-gradient(90deg, ${c})`).join(', ');
+  tr.title = `${d.label}: double-click to put a keyframe there`;
+  tr.addEventListener('dblclick', (e) => { if (e.target !== tr || running) return; const t = timeAtX(e, tr); putLookKey(k, t, lookValAt(scene, k, t)); lookAnimChanged(); });
+  const { end, pps } = tl.cur, ks = lookKeys(scene, k);
+  ks.forEach((a, i) => {
+    const b = ks[i + 1];
+    if (!b) return;
+    const seg = document.createElement('i');
+    seg.className = 'tl-seg' + (a.ease === 'hold' ? ' hold' : '') + (a.t >= end ? ' beyond' : '');
+    seg.style.left = a.t * pps + 'px'; seg.style.width = Math.max(0, b.t - a.t) * pps + 'px';
+    tr.appendChild(seg);
+  });
+  for (const key of ks) {
+    const m = document.createElement('i');
+    m.className = `tl-key e-${key.ease || 'inout'}` + (key.t > end + 1e-6 ? ' beyond' : '');
+    m.style.left = key.t * pps + 'px';
+    m.title = `${d.label}: ${d.type === 'color' ? key.v : `${+(+key.v).toFixed(2)}${d.unit ?? '%'}`} at ${fmtT(key.t)}, ${EASE_LABEL[key.ease || 'inout'].toLowerCase()} after it.\nDrag to move it; click to go to it; right-click for how it changes, or to delete it`;
+    m.addEventListener('pointerdown', (e) => lookKeyDrag(e, m, k, key));
+    m.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); lookKeyMenu(m, k, key); });
+    tr.appendChild(m);
+  }
+}
+/** A stage-look setting's controls, for its row on the timeline: ⏱ (keyframes on or off), its name, its value at the playhead (changing it with the
+ *  stopwatch on sets a keyframe at the playhead), and ◀ ◆ ▶ (the keyframe before, a keyframe here or not, the keyframe after). Kept in step with the playhead. */
+function lookPropControl(k) {
+  const d = SPROPS[k], isCol = d.type === 'color', mk = (tag, cls, text, title = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text, title, ...(tag === 'button' ? { type: 'button' } : {}) });
+  const watch = mk('button', 'pk-watch', '⏱', `Stopwatch: animate ${d.label.toLowerCase()}. On, changing it at a time sets a keyframe there; off, it is the same all through the scene`);
+  const label = mk('span', 'pk-label', d.label, d.help || ''), vals = mk('span', 'pk-vals');
+  const inp = Object.assign(document.createElement('input'), isCol ? { type: 'color', className: 'pk-colour', title: d.help || '' } : { type: 'number', step: d.step || 1, min: d.lim[0], max: d.lim[1], title: d.help || '' });
+  vals.append(inp, mk('span', 'pk-unit', isCol ? '' : d.unit ?? '%'));
+  const nav = mk('span', 'pk-nav'), prev = mk('button', 'pk-prev', '◀', 'Previous keyframe'), add = mk('button', 'pk-add', '◆', 'Add a keyframe at the playhead (with the value it has now); on a keyframe, takes it out'), next = mk('button', 'pk-next', '▶', 'Next keyframe');
+  nav.append(prev, add, next);
+  const sync = () => {
+    if (!scene?.stageFx) return;
+    const t = playT(), v = lookValAt(scene, k, t), ks = lookKeys(scene, k);
+    if (document.activeElement !== inp || isCol) inp.value = isCol ? v : +(+v).toFixed((d.step || 1) < 1 ? 2 : 0);
+    inp.disabled = watch.disabled = add.disabled = running;
+    watch.classList.toggle('on', ks.length > 0);
+    add.classList.toggle('on', ks.some((x) => Math.abs(x.t - t) < KEY_EPS));
+    prev.disabled = !ks.some((x) => x.t < t - 0.005); next.disabled = !ks.some((x) => x.t > t + 0.005);
+  };
+  const clampV = (x) => Math.min(d.lim[1], Math.max(d.lim[0], x));
+  watch.onclick = () => toggleLookAnim(k);
+  add.onclick = () => {
+    const ks = lookKeys(scene, k), here = ks.find((x) => Math.abs(x.t - tl.t) < KEY_EPS);
+    if (here) { scene.lookAnim[k] = ks.filter((x) => x !== here); if (!scene.lookAnim[k].length) scene.stageFx[k] = here.v; cleanLookAnim(scene); } else putLookKey(k, tl.t, lookValAt(scene, k, tl.t));
+    lookAnimChanged();
+  };
+  const jump = (dir) => { const t = tl.t, ks = lookKeys(scene, k), to = dir < 0 ? ks.filter((x) => x.t < t - 0.005).pop() : ks.find((x) => x.t > t + 0.005); if (to) setPlayhead(to.t, true); };
+  prev.onclick = () => jump(-1); next.onclick = () => jump(1);
+  if (isCol) inp.oninput = () => setLookVal(k, inp.value);
+  else {
+    inp.onchange = () => { const x = parseFloat(inp.value); if (Number.isFinite(x)) setLookVal(k, clampV(x)); sync(); };
+    inp.onkeydown = (e) => {
+      if (e.key === 'Enter') inp.blur();
+      else if (e.key === 'Escape') { e.stopPropagation(); sync(); inp.blur(); }
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { // (the step, ×10 with Shift; never the layer's nudge)
+        e.preventDefault(); e.stopPropagation();
+        const x = parseFloat(inp.value);
+        if (Number.isFinite(x)) { const v = clampV(x + (e.key === 'ArrowUp' ? 1 : -1) * (d.step || 1) * (e.shiftKey ? 10 : 1)); inp.value = v; setLookVal(k, v); }
+      }
+    };
+  }
+  propViews.add({ el: watch, sync });
+  sync();
+  return [watch, label, vals, nav];
+}
+/** Drag a stage-look keyframe along its row (snaps to 0.05 s); a click without a drag moves the playhead to it. */
+function lookKeyDrag(e, m, k, key) {
+  if (e.button !== 0 || running) return;
+  e.preventDefault(); e.stopPropagation();
+  const { view, pps } = tl.cur, x0 = e.clientX, t0 = key.t;
+  let moved = false;
+  grab(m, e);
+  const move = (ev) => {
+    if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+    moved = true;
+    const t = Math.max(0, Math.min(view, Math.round((t0 + (ev.clientX - x0) / pps) * 20) / 20));
+    if (lookKeys(scene, k).some((x) => x !== key && Math.abs(x.t - t) < 0.01)) return; // (one keyframe to a moment)
+    key.t = t; m.style.left = t * pps + 'px';
+    scene.lookAnim[k].sort((a, b) => a.t - b.t);
+    applyStageFx(scene, false, tl.t); applyPresence();
+  };
+  const up = () => {
+    m.removeEventListener('pointermove', move); m.removeEventListener('pointerup', up); m.removeEventListener('pointercancel', up);
+    if (moved) lookAnimChanged(); else setPlayhead(key.t);
+  };
+  m.addEventListener('pointermove', move); m.addEventListener('pointerup', up); m.addEventListener('pointercancel', up);
+}
+/** A stage-look keyframe's menu: how it changes after it, or delete it. */
+function lookKeyMenu(anchor, k, key) {
+  if (running) return;
+  menuAt(anchor, [
+    { note: `${SPROPS[k].label} at ${fmtT(key.t)}: how it changes after it` },
+    ...Object.keys(EASES).map((id) => ({ label: EASE_LABEL[id], current: id === (key.ease || 'inout'), run: () => { key.ease = id; lookAnimChanged(); } })),
+    null,
+    { label: 'Delete keyframe', danger: true, run: () => { const rest = lookKeys(scene, k).filter((x) => x !== key); scene.lookAnim[k] = rest; if (!rest.length) scene.stageFx[k] = key.v; cleanLookAnim(scene); lookAnimChanged(); } },
+  ]);
+}
+/** The value of stage-look setting k in scene sc at time t. */
+function lookValAt(sc, k, t) { return sampleKeys(k, lookKeys(sc, k), t) ?? sval(sc?.stageFx, k); }
+/** A keyframe for setting k of the selected scene at t (replacing one there). */
+function putLookKey(k, t, v, ease) {
+  const ks = [...lookKeys(scene, k)], i = ks.findIndex((x) => Math.abs(x.t - t) < KEY_EPS), key = { t: Math.round(Math.max(0, t) * 1000) / 1000, v, ease: ease || (i >= 0 ? ks[i].ease : 'inout') };
+  if (i >= 0) ks[i] = key; else ks.push(key);
+  ks.sort((a, b) => a.t - b.t);
+  scene.lookAnim = { ...(scene.lookAnim || {}), [k]: ks };
+}
+/** Set stage-look setting k of the selected scene to v: with its stopwatch on, as a keyframe at the playhead; off, for the whole scene. */
+function setLookVal(k, v) {
+  if (!scene?.stageFx || running) return;
+  if (lookKeys(scene, k).length) { putLookKey(k, tl.t, v); lookAnimChanged(); return; }
+  scene.stageFx[k] = v;
+  save(); applyStageFx(scene, false, tl.t); syncProps();
+}
+/** The stopwatch of setting k: on, it gets a keyframe at the playhead with the value it has there; off, its keyframes go and it keeps the value at the playhead. */
+function toggleLookAnim(k) {
+  if (!scene?.stageFx || running) return;
+  const v = lookValAt(scene, k, tl.t);
+  if (lookKeys(scene, k).length) { scene.stageFx[k] = v; delete scene.lookAnim[k]; cleanLookAnim(scene); } else putLookKey(k, tl.t, v);
+  lookAnimChanged();
+}
+/** After a change to the selected scene's look keyframes: saved, and the stage, the timeline and the controls redrawn. */
+function lookAnimChanged() { save(); applyStageFx(scene, true, tl.t); renderTimeline(); syncProps(); }
+/** A stage-look setting as a slider (or colour) with a stopwatch, for the look's light box and the Scenes panel: it shows the value at the playhead,
+ *  and with the stopwatch on, a change sets a keyframe there. Kept in step with the playhead. */
+function lookSettingCtl(k) {
+  const d = SPROPS[k], row = fxControl(d, lookValAt(scene, k, tl.t), (x) => setLookVal(k, x));
+  const w = Object.assign(document.createElement('span'), { className: 'pk-watch lk-watch', textContent: '⏱', role: 'button', tabIndex: 0, title: `Stopwatch: animate ${d.label.toLowerCase()} with keyframes (they show on the timeline: unfold the look's row). On, a change sets a keyframe at the playhead` });
+  const toggle = (e) => { e.preventDefault(); e.stopPropagation(); toggleLookAnim(k); };
+  w.addEventListener('click', toggle);
+  w.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); });
+  row.classList.add('lk-anim'); row.prepend(w);
+  const ins = [...row.querySelectorAll('input')];
+  const sync = () => {
+    if (!scene?.stageFx) return;
+    const v = lookValAt(scene, k, playT());
+    for (const i of ins) if (document.activeElement !== i) i.value = d.type === 'color' ? v : +(+v).toFixed((d.step || 1) < 1 ? 2 : 0);
+    w.classList.toggle('on', lookKeys(scene, k).length > 0);
+  };
+  propViews.add({ el: w, sync });
+  sync();
+  return row;
+}
+/** Drag a stage look's bar: its ends set when it starts and stops, its middle moves it. Snaps to 0.1 s. A click (no drag) opens its settings. */
+function lookDrag(e, bar, g) {
+  if (e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  if (running) return;
+  const { end, view, pps } = tl.cur, s0 = lookSpan(scene, g), a0 = s0.a, b0 = Math.max(a0 + 0.1, s0.b ?? end), x0 = e.clientX;
+  const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move';
+  const clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  grab(bar, e);
+  let moved = false;
+  const move = (ev) => {
+    if (!moved && Math.abs(ev.clientX - x0) < 4) return;
+    moved = true;
+    const dx = (ev.clientX - x0) / pps;
+    let a = a0, b = b0;
+    if (mode === 'l') a = clampTo(r1(a0 + dx), 0, b0 - 0.1);
+    else if (mode === 'r') b = clampTo(r1(b0 + dx), a0 + 0.1, view);
+    else { const len = b0 - a0; a = clampTo(r1(a0 + dx), 0, view - len); b = r1(a + len); }
+    setLookSpan(g, a, b);
+    bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
+    applyPresence();
+  };
+  const up = () => {
+    bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
+    if (moved) lookTimesChanged(); else editLookTime(g);
+  };
+  bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+}
+/** Set when stage look g starts (a) and stops (b) in the selected scene: 0 is the start, the scene's end is "until the end" (not saved). */
+function setLookSpan(g, a, b) {
+  const o = { ...(scene.lookTimes?.[g] || {}) }, end = runLen(scene);
+  if (a > 0.04) o.in = r1(a); else delete o.in;
+  if (b != null && Math.abs(b - end) >= 0.04) o.out = r1(b); else delete o.out;
+  scene.lookTimes = { ...(scene.lookTimes || {}), [g]: o };
+  cleanLookTimes(scene);
+}
+/** After a change to when the selected scene's looks are on: saved, and the timeline, the Scenes panel and the stage redrawn. */
+function lookTimesChanged() { save(); renderTimeline(); renderStageFx(); applyPresence(); }
+/** Take stage look g off the selected scene (its settings and its times). */
+function removeLook(g) {
+  if (!scene?.stageFx || running) return;
+  for (const k of stageFxProps(g)) delete scene.stageFx[k];
+  if (!Object.keys(scene.stageFx).length) delete scene.stageFx;
+  if (scene.lookTimes) { delete scene.lookTimes[g]; cleanLookTimes(scene); }
+  if (scene.lookAnim) { for (const k of stageFxProps(g)) delete scene.lookAnim[k]; cleanLookAnim(scene); }
+  save(); applyStageFx(scene, true); renderStageFx(); renderTimeline(); applyPresence();
+}
+/** Put stage look g on the selected scene with its defaults, starting at time t (0: from the start). */
+function addLook(g, t = 0) {
+  if (!scene || running) return;
+  scene.stageFx ||= {};
+  for (const k of stageFxProps(g)) if (scene.stageFx[k] === undefined) scene.stageFx[k] = SPROPS[k].dflt;
+  if (t > 0.04) setLookSpan(g, t, lookSpan(scene, g).b);
+  save(); applyStageFx(scene, true); renderStageFx(); renderTimeline(); applyPresence();
+}
+/** The ☁ Stage look menu on the timeline: a look to start at the playhead, or one already on to start or stop there. */
+function lookMenu(anchor) {
+  if (!scene) { toast('Select a scene first.'); return; }
+  const on = scenesLooks(scene), t = tl.t;
+  menuAt(anchor, [
+    { note: `Over the whole stage, from the playhead (${fmtT(t)}). Drag its bar's ends on the timeline to change when it starts and stops; click it for its fades and settings.` },
+    ...STAGE_FX_GROUPS.filter(([g]) => !on.some(([h]) => h === g)).map(([g, label]) => ({ label, run: () => addLook(g, t) })),
+    ...(on.length ? [null, { note: 'Already on' }] : []),
+    ...on.flatMap(([g, label]) => [
+      { label: `${label}: start it here`, run: () => { setLookSpan(g, t, lookSpan(scene, g).b); lookTimesChanged(); } },
+      { label: `${label}: stop it here`, run: () => { const a = lookSpan(scene, g).a; if (t <= a + 0.05) { toast(`${label} starts at ${fmtT(a)}: stop it after that.`); return; } setLookSpan(g, a, t); lookTimesChanged(); } },
+    ]),
+    null,
+    { label: '✨ Explore stage looks…', run: () => openEffectExplorer({ tab: 'stage' }) },
+  ]);
+}
+/** When stage look g is on in the selected scene, its fades, and its settings, in a light box. */
+function editLookTime(g) {
+  if (!scene || running) return;
+  $('dialog.ev-edit')?.remove();
+  const label = STAGE_FX_GROUPS.find(([h]) => h === g)?.[1] || g, dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox ev-edit' });
+  dlg.innerHTML = `<h2></h2><p class="hint"></p><h4>When</h4><div class="fxx-ctls lk-when"></div><h4>Settings <small>⏱ animates one with keyframes, on the timeline</small></h4><div class="fxx-ctls lk-set"></div>
+    <div class="row lb-buttons"><button type="button" class="lk-all" title="On from the start to the end, with no fades">Whole scene</button><button type="button" class="lk-del danger">Take it off</button><span class="spacer"></span><button type="button" class="primary ev-done">Done</button></div>`;
+  $('h2', dlg).textContent = `☁ ${label}`;
+  $('.hint', dlg).textContent = STAGE_FX_HELP[g] || '';
+  const when = $('.lk-when', dlg), set = $('.lk-set', dlg), end = runLen(scene), top = Math.max(Math.ceil(tl.cur.view || end + 3), Math.ceil(lookSpan(scene, g).b ?? 0));
+  const drawWhen = () => {
+    when.replaceChildren();
+    const sp = lookSpan(scene, g), o = () => ({ ...(scene.lookTimes?.[g] || {}) }), put = (x) => { scene.lookTimes = { ...(scene.lookTimes || {}), [g]: x }; cleanLookTimes(scene); lookTimesChanged(); };
+    when.appendChild(fxControl({ label: 'Starts at', lim: [0, top], step: 0.1, unit: 's', help: 'When it starts, in seconds from the start of the scene: 0 for from the start' }, sp.a, (x) => { setLookSpan(g, x, lookSpan(scene, g).b); lookTimesChanged(); }));
+    when.appendChild(fxControl({ label: 'Fade in', lim: [0, 10], step: 0.1, unit: 's', help: 'How long it takes to come in, from when it starts: 0 to cut straight in' }, sp.fi, (x) => put({ ...o(), fadeIn: x })));
+    when.appendChild(fxControl({ label: 'Stops at', lim: [0, top], step: 0.1, unit: 's', help: `When it has gone, in seconds from the start of the scene. At the scene's end (${fmtT(end)}) it stays on until the end` }, sp.b ?? end, (x) => { setLookSpan(g, lookSpan(scene, g).a, Math.max(x, lookSpan(scene, g).a + 0.1)); lookTimesChanged(); }));
+    when.appendChild(fxControl({ label: 'Fade out', lim: [0, 10], step: 0.1, unit: 's', help: 'How long it takes to go, before it stops: 0 to cut straight out. (With no stop it stays to the end.)' }, +(scene.lookTimes?.[g]?.fadeOut ?? LOOK_FADE), (x) => put({ ...o(), fadeOut: x })));
+  };
+  drawWhen();
+  for (const k of stageFxProps(g)) set.appendChild(lookSettingCtl(k));
+  document.body.appendChild(dlg);
+  const close = () => { dlg.close(); dlg.remove(); };
+  $('.lk-all', dlg).onclick = () => { if (scene.lookTimes) { delete scene.lookTimes[g]; cleanLookTimes(scene); } lookTimesChanged(); drawWhen(); };
+  $('.lk-del', dlg).onclick = () => { close(); removeLook(g); };
+  $('.ev-done', dlg).onclick = close;
+  dlg.addEventListener('mousedown', (e2) => { if (e2.target === dlg) close(); });
+  dlg.showModal();
 }
 /** The show's audio tracks that play under scene sc. */
 function sceneTracks(sc) {
@@ -3616,6 +4177,8 @@ $('#tl-auto').addEventListener('change', (e) => {
 });
 $('#tl-zoom').addEventListener('input', (e) => { tl.pps = +e.target.value; remember('tlZoom', tl.pps); renderTimeline(); });
 $('#btn-tl-stop').onclick = () => addStop(tl.t);
+$('#btn-tl-ev').onclick = (e) => stageEventMenu(e.currentTarget);
+$('#btn-tl-look').onclick = (e) => lookMenu(e.currentTarget);
 $('#btn-tl-fit').onclick = () => { tl.pps = tl.fit = 0; remember('tlZoom', 0); renderTimeline(); };
 $('#btn-tl-lock').onclick = (e) => menuAt(e.currentTarget, [{ label: '🔒 Lock all layers', run: () => lockAll(true) }, { label: '🔓 Unlock all layers', run: () => lockAll(false) }]);
 new ResizeObserver(() => { if (!tl.pps && scene) { clearTimeout(tl.fitT); tl.fitT = setTimeout(() => { tl.fit = 0; renderTimeline(); }, 120); } }).observe($('#tl-scroll'));
@@ -3629,6 +4192,7 @@ function applyPresence(sc = scene, t = tl.t) {
     a.setPresence(!sc ? 'on' : !lane ? 'off' : t >= spanIn(lane) - 1e-6 && (!(lane.out > 0) || t < lane.out) ? 'on' : 'ghost');
   }
   for (const [id, el] of artEls) { const p = artShown?.art?.find((q) => q.id === id); if (p) { artLook(el, p); placeArt(el, p, t); } }
+  drawStageEvents(sc, t);
   for (const a of actors.values()) { // what the properties make of each puppet at this time
     const lane = laneOf(sc, a.cast.id);
     a.setProps(lane ? puppetProps({ kind: 'puppet', cast: a.cast, item: lane }, t) : {});
@@ -5247,12 +5811,12 @@ function holoFilter(s, color) {
 }
 /** Motion blur: copies smeared len px along a line (angle: 0 is across, 90 is up and down). */
 const MB_TAPS = 9;
-function mblurFilter(el, len, angle) {
+function mblurFilter(el, len, angle, kind = 'mblur') {
   let inner = '', acc = 'o0';
   for (let i = 0; i < MB_TAPS; i++) inner += `<feOffset in="SourceGraphic" result="o${i}"/>`;
   for (let i = 1; i < MB_TAPS; i++) { inner += `<feComposite in="${acc}" in2="o${i}" operator="arithmetic" k1="0" k2="${(i / (i + 1)).toFixed(4)}" k3="${(1 / (i + 1)).toFixed(4)}" k4="0" result="a${i}"/>`; acc = `a${i}`; }
   inner += `<feGaussianBlur in="${acc}"/>`;
-  return useFilter(el, 'mblur', { x: '-25%', y: '-25%', width: '150%', height: '150%' }, inner, (f, v) => {
+  return useFilter(el, kind, { x: '-25%', y: '-25%', width: '150%', height: '150%' }, inner, (f, v) => {
     const a = (v.angle * Math.PI) / 180, cs = Math.cos(a), sn = -Math.sin(a);
     f.querySelectorAll('feOffset').forEach((o, i) => { const d = (i / (MB_TAPS - 1) - 0.5) * v.len; o.setAttribute('dx', (d * cs).toFixed(2)); o.setAttribute('dy', (d * sn).toFixed(2)); });
     f.querySelector('feGaussianBlur').setAttribute('stdDeviation', (v.len / MB_TAPS / 2).toFixed(2));
@@ -5331,10 +5895,204 @@ function pixelsFilter(el, have) {
     f.querySelector('feMorphology').setAttribute('radius', (v.B / 2).toFixed(1));
   }, { big, B, t: +t.toFixed(4) });
 }
+/** Burn or ink blot on el: have (0 to 1) of it shows. A ragged front sweeps across it (burn: from the bottom up; ink: out from its middle),
+ *  with a charred edge and glowing embers (burn) or a rim of ink (ink) just beyond it. */
+function threshFilter(el, kind, have) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1, E = 0.045, S = 40, t = -0.1 + have * 1.12;
+  const grad = kind === 'burn'
+    ? '<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>'
+    : '<radialGradient id="g" r="0.71"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></radialGradient>';
+  const img = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 1 1" preserveAspectRatio="none">${grad}<rect width="1" height="1" fill="url(#g)"/></svg>`)}`;
+  const m = (th) => `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${-S} 0 0 0 ${(S * th).toFixed(3)}`;
+  const [c1, c2] = kind === 'burn' ? ['#1c0f08', '#ff7a1a'] : ['#0d0b14', '#2a2440'];
+  return ownFilter(el, kind, { x: '-5%', y: '-5%', width: '110%', height: '110%' }, `<feTurbulence type="fractalNoise" numOctaves="3" seed="${kind === 'burn' ? 5 : 13}" result="n"/>
+    <feImage href="${img}" preserveAspectRatio="none" result="gr"/>
+    <feComposite in="n" in2="gr" operator="arithmetic" k1="0" k2="0.4" k3="0.6" k4="0" result="v"/>
+    <feColorMatrix in="v" type="matrix" result="m"/><feColorMatrix in="v" type="matrix" result="m2"/><feColorMatrix in="v" type="matrix" result="m3"/>
+    <feComposite in="SourceGraphic" in2="m" operator="in" result="keep"/>
+    <feComposite in="m2" in2="m" operator="out" result="b1"/><feComposite in="b1" in2="SourceAlpha" operator="in" result="b1s"/>
+    <feComposite in="m3" in2="m2" operator="out" result="b2"/><feComposite in="b2" in2="SourceAlpha" operator="in" result="b2s"/>
+    <feFlood flood-color="${c1}"/><feComposite in2="b1s" operator="in" result="e1"/>
+    <feFlood flood-color="${c2}"/><feComposite in2="b2s" operator="in" result="e2"/><feGaussianBlur in="e2" stdDeviation="${kind === 'burn' ? 2.5 : 0.6}" result="e2g"/>
+    <feMerge><feMergeNode in="e2g"/><feMergeNode in="e2"/><feMergeNode in="e1"/><feMergeNode in="keep"/></feMerge>`, (f, v) => {
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', (5 / Math.max(v.W, v.H, 1)).toFixed(5));
+    const im = f.querySelector('feImage');
+    for (const [a, x] of Object.entries({ x: 0, y: 0, width: v.W, height: v.H })) im.setAttribute(a, x);
+    const [a, b, c] = f.querySelectorAll('feColorMatrix');
+    a.setAttribute('values', m(v.t)); b.setAttribute('values', m(v.t + E)); c.setAttribute('values', m(v.t + 2 * E));
+  }, { W, H, t: +t.toFixed(4) });
+}
+/**
+ * A displacement map (with its own mask) as a data URL: fn(x, y) → [dx, dy, shown] for each point of a W × H box (dx, dy: where, from x, y, to take
+ * what is drawn there, in px, at most S; shown 0 to 1). Kept for reuse (a transition comes back to the same moments as it is scrubbed).
+ */
+const dispMaps = new Map();
+function dispMap(key, W, H, S, fn, N = 160) {
+  if (dispMaps.has(key)) return dispMaps.get(key);
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = N;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(N, N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const [dx, dy, a] = fn(((i + 0.5) / N) * W, ((j + 0.5) / N) * H), o = (j * N + i) * 4;
+    img.data[o] = 128 + 127 * Math.max(-1, Math.min(1, dx / S)); img.data[o + 1] = 128 + 127 * Math.max(-1, Math.min(1, dy / S)); img.data[o + 2] = 255 * a; img.data[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const url = cv.toDataURL();
+  if (dispMaps.size > 160) dispMaps.delete(dispMaps.keys().next().value);
+  dispMaps.set(key, url);
+  return url;
+}
+/** el's own filter that moves its pixels by a dispMap (the map's blue is what shows). */
+function mapFilter(el, kind, url, W, H, S) {
+  return ownFilter(el, kind, {}, `<feImage preserveAspectRatio="none" result="m"/>
+    <feDisplacementMap in="SourceGraphic" in2="m" xChannelSelector="R" yChannelSelector="G" result="d"/>
+    <feColorMatrix in="m" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0" result="a"/>
+    <feComposite in="d" in2="a" operator="in"/>`, (f, v) => {
+    const im = f.querySelector('feImage');
+    im.setAttribute('href', v.url);
+    for (const [a, x] of Object.entries({ x: 0, y: 0, width: v.W, height: v.H })) im.setAttribute(a, x);
+    f.querySelector('feDisplacementMap').setAttribute('scale', (v.S * 2).toFixed(1));
+  }, { url, W, H, S });
+}
+/** Swirl on el: s (0 none to 1 a whirlpool) of a twist about its middle, strongest at the middle. */
+function swirlFilter(el, s) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1, q = Math.round(s * 60) / 60, R = Math.hypot(W, H) / 2, S = R * 2, cx = W / 2, cy = H / 2;
+  const url = dispMap(`swirl-${q}-${Math.round(W)}x${Math.round(H)}`, W, H, S, (x, y) => {
+    const px = x - cx, py = y - cy, r = Math.hypot(px, py) / R;
+    if (r >= 1) return [0, 0, 1];
+    const th = -q * 5 * Math.PI * (1 - r) ** 2, c = Math.cos(th), sn = Math.sin(th);
+    return [cx + px * c - py * sn - x, cy + px * sn + py * c - y, 1];
+  });
+  return mapFilter(el, 'swirl', url, W, H, S);
+}
+/** Shards: the same for every layer (seeded), cut as cells round 20 points, each flying off its own way. */
+const SHARDS = (() => {
+  const r = seeded('shatter'), pts = [];
+  for (let i = 0; i < 20; i++) pts.push({ x: 0.08 + r() * 0.84, y: 0.06 + r() * 0.88, sp: 0.25 + r() * 0.6, spin: (r() * 2 - 1) * 2.4, wob: r() * 2 - 1 });
+  return pts;
+})();
+/** Shatter on el: s (0 whole to 1 scattered) of the way to flying apart in shards and falling. */
+function shatterFilter(el, s) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1, q = Math.round(s * 50) / 50, big = Math.max(W, H), S = big * 1.4, n = SHARDS.length, G = 64;
+  const url = dispMap(`shatter-${q}-${Math.round(W)}x${Math.round(H)}`, W, H, S, (() => {
+    // which shard each point of the whole picture belongs to, and how far inside it (for the cracks)
+    const cell = new Int8Array(G * G), edge = new Float32Array(G * G);
+    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+      const x = (i + 0.5) / G, y = (j + 0.5) / G;
+      let a = 1e9, b = 1e9, k = 0;
+      SHARDS.forEach((p, m) => { const d = Math.hypot((x - p.x) * W, (y - p.y) * H); if (d < a) { b = a; a = d; k = m; } else if (d < b) b = d; });
+      cell[j * G + i] = k; edge[j * G + i] = (b - a) / 2;
+    }
+    const moves = SHARDS.map((p) => {
+      const ang = Math.atan2(p.y - 0.55, p.x - 0.5) + p.wob * 0.4, d = p.sp * q * big;
+      return { cx: p.x * W, cy: p.y * H, dx: Math.cos(ang) * d, dy: Math.sin(ang) * d + q * q * 0.5 * H, th: p.spin * q };
+    });
+    const gap = 1 + q * 0.02 * big;
+    return (x, y) => {
+      for (let m = 0; m < n; m++) {
+        const v = moves[m], c = Math.cos(-v.th), sn = Math.sin(-v.th), ux = x - v.cx - v.dx, uy = y - v.cy - v.dy;
+        const sx = v.cx + ux * c - uy * sn, sy = v.cy + ux * sn + uy * c; // where this point was before shard m moved
+        if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+        const g = Math.floor((sy / H) * G) * G + Math.floor((sx / W) * G);
+        if (cell[g] === m && edge[g] > gap) return [sx - x, sy - y, 1];
+      }
+      return [0, 0, 0];
+    };
+  })());
+  return mapFilter(el, 'shatter', url, W, H, S);
+}
+/** RGB split: the red pulled d px one way and the blue the other (angle: 0 is across, 90 up and down), screened back over the green. */
+function rgbFilter(d, angle) {
+  const a = (angle * Math.PI) / 180, dx = (Math.cos(a) * d).toFixed(2), dy = (-Math.sin(a) * d).toFixed(2);
+  return sharedFilter(`rgb-${dx}-${dy}`, R10, `<feOffset in="SourceGraphic" dx="${-dx}" dy="${-dy}" result="a"/><feOffset in="SourceGraphic" dx="${dx}" dy="${dy}" result="b"/>
+    <feColorMatrix in="a" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+    <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+    <feColorMatrix in="b" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="bb"/>
+    <feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="bb" mode="screen"/>`);
+}
+/** Colour overlay: a gradient from c1 to c2 (angle: 0 bottom to top, 90 left to right) laid over the shape, a of the way, keeping shade of its shading. */
+function overlayFilter(a, c1, c2, angle, shade) {
+  const grad = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" preserveAspectRatio="none"><linearGradient id="g" x1="50" y1="100" x2="50" y2="0" gradientUnits="userSpaceOnUse" gradientTransform="rotate(${angle} 50 50)"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient><rect x="-50" y="-50" width="200" height="200" fill="url(#g)"/></svg>`)}`;
+  return sharedFilter(`overlay-${a}-${c1}-${c2}-${angle}-${shade}`, { primitiveUnits: 'objectBoundingBox' }, `<feImage href="${grad}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="c"/>
+    <feComposite in="c" in2="SourceAlpha" operator="in" result="ci"/>
+    <feBlend in="ci" in2="SourceGraphic" mode="color" result="tint"/>
+    <feComposite in="tint" in2="ci" operator="arithmetic" k1="0" k2="${shade}" k3="${+(1 - shade).toFixed(3)}" k4="0" result="t2"/>
+    <feComposite in="t2" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
+}
+/** Unit vector of a direction in degrees: 0 is up, 90 right, 180 down (screen y grows down). */
+const dirVec = (deg) => { const a = (deg * Math.PI) / 180; return [Math.sin(a), -Math.cos(a)]; };
+/** Long shadow: the shape's outline swept len px towards angle, filled with a colour, under it. */
+const LONG_TAPS = 24;
+function longFilter(el, len, angle, color, alpha) {
+  let inner = '';
+  for (let i = 0; i < LONG_TAPS; i++) inner += `<feOffset in="SourceAlpha" result="o${i}"/>`;
+  inner += `<feMerge result="m">${Array.from({ length: LONG_TAPS }, (_, i) => `<feMergeNode in="o${i}"/>`).join('')}</feMerge>
+    <feComponentTransfer in="m" result="m2"><feFuncA type="linear" slope="4"/></feComponentTransfer>
+    <feFlood/><feComposite in2="m2" operator="in" result="s"/>
+    <feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>`;
+  return useFilter(el, 'long', { x: '-60%', y: '-60%', width: '220%', height: '220%' }, inner, (f, v) => {
+    const [ux, uy] = dirVec(v.angle);
+    f.querySelectorAll('feOffset').forEach((o, i) => { const d = ((i + 1) / LONG_TAPS) * v.len; o.setAttribute('dx', (ux * d).toFixed(2)); o.setAttribute('dy', (uy * d).toFixed(2)); });
+    const fl = f.querySelector('feFlood');
+    fl.setAttribute('flood-color', v.c); fl.setAttribute('flood-opacity', v.a);
+  }, { len: +len.toFixed(1), angle: +angle.toFixed(1), c: color, a: +alpha.toFixed(3) });
+}
+/** Echo trail: n ghost copies gap px apart towards angle, each fade fainter than the one in front, behind it. */
+function echoFilter(el, n, gap, angle, fade) {
+  n = Math.max(1, Math.min(10, Math.round(n)));
+  let inner = '';
+  for (let i = n; i >= 1; i--) inner += `<feOffset in="SourceGraphic" result="o${i}"/><feComponentTransfer in="o${i}" result="e${i}"><feFuncA type="linear"/></feComponentTransfer>`;
+  inner += `<feMerge>${Array.from({ length: n }, (_, k) => `<feMergeNode in="e${n - k}"/>`).join('')}<feMergeNode in="SourceGraphic"/></feMerge>`;
+  return useFilter(el, `echo${n}`, { x: '-150%', y: '-150%', width: '400%', height: '400%' }, inner, (f, v) => {
+    const [ux, uy] = dirVec(v.angle);
+    for (let i = 1; i <= n; i++) {
+      const o = f.querySelector(`feOffset[result="o${i}"]`);
+      o.setAttribute('dx', (ux * v.gap * i).toFixed(2)); o.setAttribute('dy', (uy * v.gap * i).toFixed(2));
+      f.querySelector(`feComponentTransfer[result="e${i}"] feFuncA`).setAttribute('slope', ((1 - v.fade) ** i * 0.85).toFixed(3));
+    }
+  }, { gap: +gap.toFixed(1), angle: +angle.toFixed(1), fade: +fade.toFixed(3) });
+}
+/** A number from -1 to 1 that is the same for the same i and salt. */
+const hashN = (i, salt) => { const x = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+/** Jitter: the whole layer jumps up to a px about, rate times a second. */
+function jitterFilter(a, rate) {
+  const id = sharedFilter(`jitter-${a}-${rate}`, { x: '-20%', y: '-20%', width: '140%', height: '140%' }, '<feOffset in="SourceGraphic"/>');
+  const f = svgFx.shared.get(id);
+  if (!svgFx.anims.has(f)) {
+    const o = f.firstElementChild;
+    let last = -1;
+    animate(f, (now) => { const fr = Math.floor((now / 1000) * rate); if (fr !== last) { last = fr; o.setAttribute('dx', (hashN(fr, 1) * a).toFixed(2)); o.setAttribute('dy', (hashN(fr, 2) * a).toFixed(2)); } });
+  }
+  return id;
+}
+/** Ink sketch: the edges of its lights and darks (and its outline) inked in one colour on pale paper, a of the way. */
+function sketchFilter(a, line, ink) {
+  const g = (2 + line * 0.14).toFixed(2), K = '-1 -1 -1 -1 8 -1 -1 -1 -1', NK = '1 1 1 1 -8 1 1 1 1';
+  return sharedFilter(`sketch-${a}-${line}-${ink}`, {}, `<feColorMatrix in="SourceGraphic" type="matrix" values="${LUM_MATRIX}" result="g"/>
+    <feConvolveMatrix in="g" order="3" kernelMatrix="${K}" preserveAlpha="true" result="e1"/>
+    <feConvolveMatrix in="g" order="3" kernelMatrix="${NK}" preserveAlpha="true" result="e2"/>
+    <feComposite in="e1" in2="e2" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="e"/>
+    <feColorMatrix in="e" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${g} 0 0 0 0" result="ea"/>
+    <feComposite in="ea" in2="SourceAlpha" operator="in" result="lines"/>
+    <feFlood flood-color="${ink}"/><feComposite in2="lines" operator="in" result="inked"/>
+    <feFlood flood-color="#fbf7ee" result="w"/>
+    <feComposite in="SourceGraphic" in2="w" operator="arithmetic" k1="0" k2="0.18" k3="0.82" k4="0" result="pt"/>
+    <feComposite in="pt" in2="SourceAlpha" operator="in" result="paper"/>
+    <feMerge result="sk"><feMergeNode in="paper"/><feMergeNode in="inked"/></feMerge>
+    <feComposite in="sk" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
+}
+/** The -webkit-box-reflect of a layer's Reflection (fx), or ''. k: px per px on a 1000 px stage; below: px of empty box under the drawn part. */
+function fxReflect(fx = {}, kk = null, below = 0) {
+  if (!fxProps('reflect').some((q) => fx[q] !== undefined)) return '';
+  const k = kk ?? (stageEl.clientWidth || 1000) / 1000, s = (fx.reflect ?? 40) / 100, len = fx.reflectLen ?? 45;
+  if (s <= 0) return '';
+  return `below ${((fx.reflectGap ?? 0) * k - 2 * below).toFixed(1)}px linear-gradient(to bottom, transparent ${(100 - len).toFixed(1)}%, rgba(0, 0, 0, ${s.toFixed(3)}))`;
+}
 function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el: the element it is for, which some need; kk: px per px on a 1000 px stage)
   const k = kk ?? (stageEl.clientWidth || 1000) / 1000, f = [], px = (v) => +(v * k).toFixed(2) + 'px';
   const on = (g) => fxProps(g).some((q) => fx[q] !== undefined), v = (q) => fx[q] ?? XPROPS[q].dflt;
   // distortions first (so the looks and outlines below follow the bent shape), then looks, then lighting and outlines, then the CSS ones
+  if (on('jitter') && v('jitter') > 0) f.push(fxUrl(jitterFilter(+(v('jitter') * k).toFixed(1), Math.round(v('jitterRate')))));
   if (fx.boil > 0) f.push(fxUrl(boilFilter(+(fx.boil * k).toFixed(1), +((fx.boilSize ?? 30) * k).toFixed(0), Math.round(fx.boilRate ?? 8))));
   if (on('ripple') && v('ripple') > 0) f.push(fxUrl(rippleFilter(+(v('ripple') * k).toFixed(1), +Math.max(2, v('rippleSize') * k).toFixed(0), +v('rippleSpeed').toFixed(1))));
   if (el && on('shock')) f.push(fxUrl(shockFilter(el, fx, k)));
@@ -5344,12 +6102,17 @@ function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el: the el
   if (on('halftone')) f.push(fxUrl(halftoneFilter(v('halftone') * k)));
   if (on('duo')) f.push(fxUrl(duoFilter(el, v('duo') / 100, colour(fx.duoDark, XPROPS.duoDark.dflt), colour(fx.duoLight, XPROPS.duoLight.dflt))));
   if (on('holo')) f.push(fxUrl(holoFilter(+(v('holo') / 100).toFixed(2), colour(fx.holoColor, XPROPS.holoColor.dflt))));
+  if (on('sketch') && v('sketch') > 0) f.push(fxUrl(sketchFilter(+(v('sketch') / 100).toFixed(2), Math.round(v('sketchLine')), colour(fx.sketchInk, XPROPS.sketchInk.dflt))));
+  if (on('overlay') && v('overlay') > 0) f.push(fxUrl(overlayFilter(+(v('overlay') / 100).toFixed(2), colour(fx.overlayColor, XPROPS.overlayColor.dflt), colour(fx.overlayColor2, XPROPS.overlayColor2.dflt), Math.round(v('overlayAngle')), +(v('overlayShade') / 100).toFixed(2))));
+  if (on('rgb') && v('rgb') > 0) f.push(fxUrl(rgbFilter(v('rgb') * k, v('rgbAngle'))));
   if (on('silhouette')) f.push(fxUrl(silFilter(el, v('silhouette') / 100, colour(fx.silColor, XPROPS.silColor.dflt))));
   if (on('texture') && v('texture') > 0) f.push(fxUrl(textureFilter(v('texture') / 100, v('textureSize') * k)));
   if (on('bevel') && v('bevel') > 0) f.push(fxUrl(bevelFilter(el, v('bevel') * k, v('bevelAngle'))));
   if (on('rim') && v('rim') > 0) f.push(fxUrl(rimFilter(el, v('rim') * k, v('rimAngle'), colour(fx.rimColor, XPROPS.rimColor.dflt))));
   if (on('sticker')) { const r = +(v('sticker') * k).toFixed(1); if (r > 0) f.push(fxUrl(stickerFilter(colour(fx.stickerColor, '#ffffff'), r))); }
   if (el && on('spot')) f.push(fxUrl(spotFilter(el, fx)));
+  if (on('long') && v('long') > 0 && v('longAlpha') > 0) f.push(fxUrl(longFilter(el, v('long') * k, v('longAngle'), colour(fx.longColor, XPROPS.longColor.dflt), v('longAlpha') / 100)));
+  if (on('echo') && v('echoGap') > 0) f.push(fxUrl(echoFilter(el, v('echo'), v('echoGap') * k, v('echoAngle'), v('echoFade') / 100)));
   const rgba = (c, a) => { const [r, g, b] = hex2(colour(c, '#000000')); return `rgba(${r}, ${g}, ${b}, ${+(a / 100).toFixed(3)})`; };
   if (fx.blur > 0) f.push(`blur(${px(fx.blur)})`);
   for (const n of ['brightness', 'contrast']) if (fx[n] !== undefined) f.push(`${n}(${fx[n]}%)`);
@@ -5372,6 +6135,7 @@ function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
     filter: [fxFilter(v.fx, v.opacity * (tr.op ?? 1), el), transFilter(tr, el)].filter(Boolean).join(' '),
     clipPath: transClip(tr, undefined, el.offsetWidth, el.offsetHeight),
     mixBlendMode: p.blend || '',
+    webkitBoxReflect: fxReflect(v.fx),
   });
   if (madeKind(p)) drawMade(el, { ...p, ...(v.look || {}), _w: v.w });
 }
@@ -5774,7 +6538,7 @@ function fitTextBox(p, L) {
 artRotEl.addEventListener('pointerdown', (e) => artDrag(e, 'rot'));
 // ---- the pen tool (P): click for corner points, click and drag for smooth curves, like Illustrator. Click the first point to close the
 // shape; Enter, Esc or a double-click ends an open line. Shift keeps a segment or a handle to 45°. Backspace takes the last point back.
-// Editing points (double-click a line, or Edit points in its Properties): drag a point or a handle (Alt-drag a handle to break a smooth point),
+// Editing points (the Direct selection tool, the Pen on a selected line, double-click, or Edit points in the layer menu): drag a point or a handle (Alt-drag a handle to break a smooth point),
 // Alt-click a point to make it a corner or smooth, click the line to add a point, Delete takes the selected point out; Enter or Esc is done.
 const PEN_STYLE = 'puppetmaster.penStyle';
 const penStyle = () => { try { return { stroke: '#1d1a17', strokeW: 6, cap: 'round', join: 'round', ...JSON.parse(localStorage.getItem(PEN_STYLE) || '{}') }; } catch { return { stroke: '#1d1a17', strokeW: 6, cap: 'round', join: 'round' }; } };
@@ -6542,14 +7306,11 @@ function madeProps(slot, p, L) {
       <label title="Its height, as a percent of its width">Height <input type="number" id="mk-aspect" min="20" max="200" step="1"> %</label></div>
     <div class="mk-row"><label title="When the scene plays, the chart grows in over this many seconds from when it comes on (0: it is there at once). Keyframing Grow, below, times it yourself instead">Grow in over <input type="number" id="mk-build" min="0" max="30" step="0.1"> s</label></div>`
   : p.type === 'vector' ? `
-    <div class="mk-row"><button type="button" class="small" id="mk-edit" title="Move its points and handles on the stage (or double-click it)">✎ Edit points</button>
-      <button type="button" class="small" id="mk-drawon" title="Keyframe Trim end from 0 to 100 % over a second from the playhead, so every line draws itself on">✎ Draw on</button></div>
     <div class="mk-row hint" id="mk-vinfo"></div>
     <div class="vx-list" title="Each shape's fill, line colour and line width (lines scale with the layer)"></div>`
   : p.type === 'path' ? `
-    <div class="mk-row"><button type="button" class="small" id="mk-edit" title="Move its points and handles on the stage (or double-click the line)">✎ Edit points</button>
-      <label class="check" title="Join the last point to the first"><input type="checkbox" id="mk-closed"${p.closed ? ' checked' : ''}> Closed</label>
-      <button type="button" class="small" id="mk-drawon" title="Keyframe Trim end from 0 to 100 % over a second from the playhead, so the line draws itself on">✎ Draw on</button></div>
+    <div class="mk-row"><label class="check" title="Join the last point to the first"><input type="checkbox" id="mk-closed"${p.closed ? ' checked' : ''}> Closed</label>
+</div>
     <div class="mk-row"><label title="Solid, or a pattern of dashes or dots">Style <select id="mk-dash">${opt([...DASHES.map(([k, l]) => [k, l]), ...(dashKind(p) === 'custom' ? [['custom', 'Custom']] : [])], dashKind(p))}</select></label>
       <span class="mk-dashlen"${dashKind(p) === 'solid' ? ' hidden' : ''}><label title="How long each dash is, in line widths (0 with round ends: dots)">Dash <input type="number" id="mk-dashA" min="0" max="200" step="0.5"></label>
       <label title="The gap between dashes, in line widths">Gap <input type="number" id="mk-dashB" min="0" max="200" step="0.5"></label></span></div>
@@ -6607,19 +7368,6 @@ function madeProps(slot, p, L) {
   }
   slot.appendChild(look);
 }
-/** Keyframe Trim end from 0 to 100 % over a second from the playhead: the line (or every line of a group) draws itself on.
- *  The second is kept inside the layer's time on stage: with the playhead at (or near) the end, it ends there instead of
- *  running past it, which would leave the line at 0 %, drawn nowhere, for the whole scene. */
-function drawOn(L) {
-  if (!canEdit(L)) return;
-  const p = L.art, it = L.item;
-  const a = Math.max(0, rawIn(it)), b = Math.max(a, it.out > 0 ? +it.out : tl.cur.end);
-  const len = Math.min(1, b - a) || 1, t0 = Math.min(Math.max(tl.t, a), b - len);
-  putKey(L, 'trimEnd', t0, 0); putKey(L, 'trimEnd', t0 + len, 100);
-  if (!isAnimated(p, 'trimStart')) delete p.trimStart;
-  propChanged(L, { keys: true }); renderArtProps();
-  toast('Trim end keyframed from 0 to 100 % over a second: play or scrub to see it draw on. Drag the keyframes to change the timing.');
-}
 /** Take one shape out of a group, and the sub-paths only it drew (from its shape and every Path keyframe). */
 function removeShape(L, n) {
   const p = L?.art;
@@ -6646,13 +7394,11 @@ function flashShape(L, n, on) {
   const subs = subsOf(L.art, valueAt(L, 'pts', tl.t)), d = it.subs.map((i) => subs[i] && pathD(subs[i].pts, subs[i].closed)).filter(Boolean).join(' ');
   svg.insertAdjacentHTML('beforeend', `<path class="vx-flash" d="${d}" fill="rgba(232,119,34,.25)" stroke="#e87722" stroke-width="2" vector-effect="non-scaling-stroke"/>`);
 }
-/** Shapes made from a vector layer: Edit points, Draw on, and each shape's fill, line colour and width (not keyframed). */
+/** Shapes made from a vector layer: each shape's fill, line colour and width (not keyframed). */
 function vectorSettings(slot, p, L) {
   const q = (id) => $('#' + id, slot), can = () => canEdit(L);
   const redraw = () => { showLayerNow(L); saveSoon(); renderTimeline(); };
-  q('mk-edit').onclick = () => editPoints(p.id);
-  q('mk-drawon').onclick = () => drawOn(L);
-  q('mk-vinfo').textContent = `${p.items.length} shape${p.items.length === 1 ? '' : 's'} · ${ptCount(p.pts)} points. Trim, Path keyframes and Draw on work on every line at once.`;
+  q('mk-vinfo').textContent = `${p.items.length} shape${p.items.length === 1 ? '' : 's'} · ${ptCount(p.pts)} points. Trim and Path keyframes work on every line at once.`;
   const list = $('.vx-list', slot), MAX = 60;
   p.items.slice(0, MAX).forEach((it, n) => {
     const row = document.createElement('div');
@@ -6680,9 +7426,7 @@ function pathSettings(slot, p, L) {
   const q = (id) => $('#' + id, slot);
   const redraw = () => { showLayerNow(L); drawArtSel(); saveSoon(); rememberPenStyle(p); };
   const can = () => canEdit(L);
-  q('mk-edit').onclick = () => editPoints(p.id);
   q('mk-closed').onchange = (e) => { if (!can()) return; if (e.target.checked) p.closed = true; else delete p.closed; normPath(p); redraw(); $('.art-name b', slot.closest('.art-props')).textContent = artName(p); renderTimeline(); };
-  q('mk-drawon').onclick = () => drawOn(L);
   const dashFields = () => { const d = p.dash || []; q('mk-dashA').value = d[0] ?? 4; q('mk-dashB').value = d[1] ?? 2; $('.mk-dashlen', slot).hidden = !p.dash; };
   dashFields();
   q('mk-dash').onchange = (e) => { if (!can()) return; const d = DASHES.find(([k]) => k === e.target.value)?.[2]; if (d) p.dash = [...d]; else if (e.target.value === 'solid') delete p.dash; dashFields(); redraw(); };
@@ -7463,7 +8207,7 @@ importIn.onchange = async () => {
 addEventListener('pagehide', () => { editorFlush(); store.flush(); clearTimeout(saveT); writeShows(true); });
 
 // ---- [action] autocomplete in the scene editor ----
-const ACTION_KINDS = { cast: 'wait for this puppet', gesture: 'gesture', pose: 'pose · held', expression: 'expression', eyes: 'eyes', other: 'release pose', pause: 'silence · 0.5s', pause2: 'silence · seconds', gaze: 'eyes · look', gazeReset: 'eyes · glance freely', mouth: 'mouth frame · held', mouthAuto: 'mouth · back to lip sync', art: 'art · fades', stage: 'stage · move', stageFx: 'stage · effect', stageScale: 'stage · size', stageReset: 'everyone home' };
+const ACTION_KINDS = { cast: 'wait for this puppet', gesture: 'gesture', pose: 'pose · held', expression: 'expression', eyes: 'eyes', other: 'release pose', pause: 'silence · 0.5s', pause2: 'silence · seconds', gaze: 'eyes · look', gazeReset: 'eyes · glance freely', mouth: 'mouth frame · held', mouthAuto: 'mouth · back to lip sync', art: 'art · fades', stage: 'stage · move', stageFx: 'stage · effect', stageScale: 'stage · size', stageReset: 'everyone home', stageEvent: 'stage · event (whole stage)' };
 function allActions() {
   const seen = new Set();
   return [
@@ -7483,6 +8227,7 @@ function allActions() {
     ...['0.5', '0.75', '1', '1.5', '2'].map((n) => ({ name: 'scale ' + n, kind: 'stageScale' })),
     { name: 'grow', kind: 'stageScale' }, { name: 'shrink', kind: 'stageScale' },
     { name: 'resetScene', kind: 'stageReset' },
+    { name: 'shake', kind: 'stageEvent' }, { name: 'shake 2', kind: 'stageEvent' }, { name: 'lightning', kind: 'stageEvent' }, { name: 'flash', kind: 'stageEvent' }, { name: 'zoomPunch', kind: 'stageEvent' },
     ...artNames().flatMap((n) => [{ name: 'show ' + n, kind: 'art' }, { name: 'hide ' + n, kind: 'art' }]),
   ].filter((a) => !seen.has(a.name.toLowerCase()) && seen.add(a.name.toLowerCase()));
 }
@@ -7707,9 +8452,217 @@ var SPROPS = {
   raysCount: { g: 'rays', label: 'Rays', dflt: 14, lim: [3, 40], unit: '', help: 'How many rays there are' },
   raysSway: { g: 'rays', label: 'Sway', dflt: 40, lim: [0, 100], help: 'How much the rays slowly swing' },
   raysColor: { g: 'rays', label: 'Colour', type: 'color', dflt: '#fff2c8', help: 'The colour of the light' },
+  rain: { g: 'rain', label: 'Amount', dflt: 55, lim: [0, 100], help: 'How hard it rains: a drizzle to a downpour' },
+  rainWind: { g: 'rain', label: 'Wind', dflt: 12, lim: [-60, 60], unit: '°', help: 'How slanted the rain falls: negative blows it to the left' },
+  rainSpeed: { g: 'rain', label: 'Speed', dflt: 60, lim: [10, 100], help: 'How fast the drops fall' },
+  rainColor: { g: 'rain', label: 'Colour', type: 'color', dflt: '#b4cde8', help: 'The colour of the drops' },
+  snow: { g: 'snow', label: 'Amount', dflt: 50, lim: [0, 100], help: 'How thick the snow is: a few flakes to a blizzard' },
+  snowSize: { g: 'snow', label: 'Flake size', dflt: 40, lim: [5, 100], help: 'How big the flakes are' },
+  snowWind: { g: 'snow', label: 'Wind', dflt: 15, lim: [-100, 100], help: 'How much the flakes blow sideways: negative to the left' },
+  snowColor: { g: 'snow', label: 'Colour', type: 'color', dflt: '#ffffff', help: 'The colour of the flakes' },
+  leaves: { g: 'leaves', label: 'Amount', dflt: 35, lim: [0, 100], help: 'How many leaves are falling' },
+  leavesSize: { g: 'leaves', label: 'Size', dflt: 50, lim: [5, 100], help: 'How big the leaves are' },
+  leavesWind: { g: 'leaves', label: 'Wind', dflt: 30, lim: [-100, 100], help: 'How much they blow sideways: negative to the left' },
+  leavesColor: { g: 'leaves', label: 'Colour', type: 'color', dflt: '#d9792b', help: 'Their colour (each leaf is a little different): orange for autumn, pink for blossom, green for spring' },
+  confetti: { g: 'confetti', label: 'Amount', dflt: 55, lim: [0, 100], help: 'How much confetti is falling' },
+  confettiSize: { g: 'confetti', label: 'Size', dflt: 45, lim: [5, 100], help: 'How big the pieces are' },
+  confettiSpeed: { g: 'confetti', label: 'Speed', dflt: 50, lim: [5, 100], help: 'How fast it falls' },
+  fog: { g: 'fog', label: 'Density', dflt: 55, lim: [0, 100], help: 'How thick the fog is' },
+  fogHeight: { g: 'fog', label: 'Height', dflt: 55, lim: [10, 100], help: 'How high it rises: low for mist on the ground, 100 to fill the stage' },
+  fogSpeed: { g: 'fog', label: 'Drift', dflt: 35, lim: [0, 100], help: 'How fast it drifts across' },
+  fogColor: { g: 'fog', label: 'Colour', type: 'color', dflt: '#e6ebf0', help: 'The fog\'s colour: white, grey, or green for a swamp' },
+  water: { g: 'water', label: 'Tint', dflt: 60, lim: [0, 100], help: 'How deep under the water it looks' },
+  waterLight: { g: 'water', label: 'Light patterns', dflt: 55, lim: [0, 100], help: 'The rippling light from the surface (caustics)' },
+  waterBubbles: { g: 'water', label: 'Bubbles', dflt: 35, lim: [0, 100], help: 'How many bubbles rise' },
+  waterColor: { g: 'water', label: 'Colour', type: 'color', dflt: '#1d8fb0', help: 'The water\'s colour' },
+  todHour: { g: 'tod', label: 'Hour', dflt: 19, lim: [0, 24], step: 0.25, unit: 'h', help: 'The time of day the light says: about 6 is dawn, 12 noon (no change), 18.5 sunset, 22 to 4 night' },
+  todAmount: { g: 'tod', label: 'Strength', dflt: 80, lim: [0, 100], help: 'How strongly the light is changed' },
+  letterbox: { g: 'letterbox', label: 'Bars', dflt: 12, lim: [0, 40], help: 'How tall each bar is, as a percent of the stage\'s height: 12 is a wide cinema screen' },
+  letterboxColor: { g: 'letterbox', label: 'Colour', type: 'color', dflt: '#000000', help: 'The bars\' colour' },
+  bokeh: { g: 'bokeh', label: 'Amount', dflt: 45, lim: [0, 100], help: 'How many out-of-focus lights float in front' },
+  bokehSize: { g: 'bokeh', label: 'Size', dflt: 50, lim: [5, 100], help: 'How big the circles of light are' },
+  bokehDrift: { g: 'bokeh', label: 'Drift', dflt: 30, lim: [0, 100], help: 'How fast they float about' },
+  bokehColor: { g: 'bokeh', label: 'Colour', type: 'color', dflt: '#ffd9a0', help: 'The colour of the lights: warm for fairy lights, cool for a city at night' },
+  flare: { g: 'flare', label: 'Strength', dflt: 60, lim: [0, 100], help: 'How bright the flare is' },
+  flareX: { g: 'flare', label: 'From X', dflt: 80, lim: [-50, 150], help: 'Where the light is, across the stage' },
+  flareY: { g: 'flare', label: 'From Y', dflt: 16, lim: [-50, 150], help: 'Where the light is, down the stage' },
+  flareColor: { g: 'flare', label: 'Colour', type: 'color', dflt: '#ffdca0', help: 'The colour of the light' },
+  dream: { g: 'dream', label: 'Soft focus', dflt: 55, lim: [0, 100], help: 'How soft and glowing the picture is' },
+  dreamEdge: { g: 'dream', label: 'Hazy edge', dflt: 60, lim: [0, 100], help: 'How far a hazy glow comes in from the edges' },
+  dreamColor: { g: 'dream', label: 'Colour', type: 'color', dflt: '#fff0f8', help: 'The colour of the haze' },
 };
-var STAGE_FX_GROUPS = [['film', 'Film look'], ['tv', 'Old TV'], ['rays', 'Light rays']];
-var STAGE_FX_HELP = { film: 'Grain, flicker, a vignette and a faded tint, like old film', tv: 'Scanlines, a rounded glass screen and a rolling bar, like an old television', rays: 'Beams of light spilling across the stage from a window or a lamp' };
+var STAGE_FX_GROUPS = [['film', 'Film look'], ['tv', 'Old TV'], ['rays', 'Light rays'], ['rain', 'Rain'], ['snow', 'Snow'], ['leaves', 'Falling leaves'], ['confetti', 'Confetti'],
+  ['fog', 'Fog'], ['water', 'Underwater'], ['tod', 'Time of day'], ['letterbox', 'Letterbox'], ['bokeh', 'Bokeh lights'], ['flare', 'Lens flare'], ['dream', 'Dream']];
+var STAGE_FX_HELP = { film: 'Grain, flicker, a vignette and a faded tint, like old film', tv: 'Scanlines, a rounded glass screen and a rolling bar, like an old television', rays: 'Beams of light spilling across the stage from a window or a lamp',
+  rain: 'Slanting rain streaking down, and the light a little greyer', snow: 'Snowflakes drifting down and swaying', leaves: 'Leaves or petals tumbling down on the wind',
+  confetti: 'Coloured confetti fluttering down: a party, a win', fog: 'Fog drifting across, thickest near the ground', water: 'A blue-green tint, rippling light and rising bubbles',
+  tod: 'The light of an hour of the day: dawn, golden afternoon, sunset or night', letterbox: 'Black bars top and bottom, like a wide cinema screen',
+  bokeh: 'Soft circles of out-of-focus light floating in front', flare: 'A camera lens catching a bright light: a glow, a streak and rings', dream: 'Soft focus and a hazy glow round the edges: a dream or a memory' };
+/** A canvas over the stage, w × h px, redrawn about 60 times a second by draw(ctx, seconds) while it is on the page. */
+function particleLayer(host, w, h, draw, css = '') {
+  const dpr = Math.min(2, devicePixelRatio || 1), cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.max(1, Math.round(h * dpr));
+  cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;' + css;
+  host.appendChild(cv);
+  const ctx = cv.getContext('2d');
+  animate(cv, (now) => { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h); draw(ctx, now / 1000); });
+  return cv;
+}
+const wrapTo = (v, m) => ((v % m) + m) % m;
+/** A colour lighter (f > 0) or darker (f < 0) by f, as rgb(). */
+const shadeHex = (c, f) => `rgb(${hex2(c).map((v) => Math.round(f > 0 ? v + (255 - v) * f : v * (1 + f))).join(', ')})`;
+/** A seamless tile (as a data URL) of soft noise in colour c, for fog (soft) or caustics (bright ridges). */
+var noiseTiles = new Map();
+function noiseTile(kind, c, W, H) {
+  const id = `${kind}|${c}|${W}|${H}`;
+  if (!noiseTiles.has(id)) { if (noiseTiles.size > 60) noiseTiles.clear(); noiseTiles.set(id, makeNoiseTile(kind, c, W, H)); }
+  return noiseTiles.get(id);
+}
+function makeNoiseTile(kind, c, W, H) {
+  const [r, g, b] = hex2(c).map((v) => (v / 255).toFixed(3));
+  const f = kind === 'fog' ? `<feTurbulence type="fractalNoise" baseFrequency="${(4 / W).toFixed(4)} ${(5 / H).toFixed(4)}" numOctaves="4" stitchTiles="stitch" seed="3"/><feColorMatrix type="matrix" values="0 0 0 0 ${r}  0 0 0 0 ${g}  0 0 0 0 ${b}  1.9 0 0 0 -0.6"/>`
+    : `<feTurbulence type="turbulence" baseFrequency="${(6 / W).toFixed(4)}" numOctaves="2" stitchTiles="stitch" seed="8"/><feColorMatrix type="matrix" values="0 0 0 0 ${r}  0 0 0 0 ${g}  0 0 0 0 ${b}  -4 0 0 0 1.1"/>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><filter id="f" x="0" y="0" width="100%" height="100%">${f}</filter><rect width="100%" height="100%" filter="url(#f)"/></svg>`)}")`;
+}
+/** The weather, lights and grades among a scene's looks (stageFxInto draws the rest): into host, a layer over a w × h stage. Adds backdrop filters to filters. */
+function stageFxMore(host, fx, w, h, layer, filters, on) {
+  const v = (k) => sval(fx, k) / 100, k = w / 1000, col = (key) => colour(fx[key], SPROPS[key].dflt);
+  const rnd = (n, salt, make) => { const r = seeded(salt); return Array.from({ length: n }, () => make(r)); };
+  if (on('tod')) { // the light of an hour: warm near dawn and sunset, dark blue at night, none at midday
+    const hr = sval(fx, 'todHour'), a = v('todAmount'), dist = (x) => Math.min(Math.abs(hr - x), 24 - Math.abs(hr - x));
+    const night = Math.max(0, Math.min(1, (6 - dist(0)) / 3)), gold = Math.max(Math.exp(-(((hr - 6.5) / 1.6) ** 2)), Math.exp(-(((hr - 18.3) / 1.8) ** 2))) * (1 - night);
+    if (night + gold > 0.01) {
+      filters.push(`brightness(${(1 - 0.45 * night * a + 0.04 * gold * a).toFixed(3)}) saturate(${(1 - 0.45 * night * a + 0.2 * gold * a).toFixed(3)})`);
+      if (night > 0.01) layer(`background: #1b2f78; mix-blend-mode: multiply; opacity: ${(0.55 * night * a).toFixed(3)}`);
+      if (gold > 0.01) layer(`background: linear-gradient(to bottom, #ff6a3d, #ffb14a 55%, #ffd9a0); mix-blend-mode: soft-light; opacity: ${(0.85 * gold * a).toFixed(3)}`);
+      if (night > 0.2) layer(`background: radial-gradient(ellipse at center, transparent 50%, rgba(5, 10, 30, ${(0.55 * night * a).toFixed(3)}) 100%)`);
+    }
+  }
+  if (on('water')) {
+    const c = col('waterColor');
+    if (v('water') > 0) {
+      filters.push(`saturate(${(1 - 0.25 * v('water')).toFixed(3)})`);
+      layer(`background: ${c}; mix-blend-mode: color; opacity: ${(0.32 * v('water')).toFixed(3)}`);
+      layer(`background: linear-gradient(to bottom, transparent 20%, ${c}); mix-blend-mode: multiply; opacity: ${(0.4 * v('water')).toFixed(3)}`);
+    }
+    if (v('waterLight') > 0) for (const [i, sc, dur] of [[0, 1, 14], [1, 1.6, 21]]) {
+      const tw = Math.round(420 * k * sc), th = Math.round(300 * k * sc);
+      layer(`background: ${noiseTile('caustic', '#e9fbff', tw, th)} 0 0 / ${tw}px ${th}px; mix-blend-mode: soft-light; opacity: ${(0.9 * v('waterLight')).toFixed(3)};
+        -webkit-mask-image: linear-gradient(to bottom, #000, transparent 85%); mask-image: linear-gradient(to bottom, #000, transparent 85%);
+        --dx: ${i ? -tw : tw}px; --dy: ${i ? th : -th}px; animation: stagefx-drift ${dur}s linear infinite`);
+    }
+    if (v('waterBubbles') > 0) {
+      const bs = rnd(Math.round(4 + 40 * v('waterBubbles')), 'bubbles', (r) => ({ x: r(), y: r(), sp: 0.5 + r(), s: 0.5 + r() * 1.6, ph: r() * 6.3 }));
+      particleLayer(host, w, h, (ctx, t) => {
+        ctx.strokeStyle = 'rgba(235, 252, 255, .75)'; ctx.fillStyle = 'rgba(235, 252, 255, .18)'; ctx.lineWidth = Math.max(0.6, 1.1 * k);
+        for (const b of bs) {
+          const R = b.s * 4 * k, y = h + R - wrapTo(b.y * (h + 2 * R) + t * b.sp * 70 * k, h + 2 * R), x = b.x * w + Math.sin(t * 2.2 + b.ph) * 6 * k;
+          ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
+      });
+    }
+  }
+  if (on('fog') && v('fog') > 0) {
+    const top = 100 - sval(fx, 'fogHeight'), c = col('fogColor'), mask = `linear-gradient(to bottom, transparent ${Math.max(0, top - 10)}%, #000 ${Math.min(100, top + 35)}%)`;
+    for (const [i, sc, sp] of [[0, 1, 1], [1, 1.7, 0.6]]) {
+      const tw = Math.round(900 * k * sc), th = Math.round(360 * k * sc), pxs = Math.max(1, sval(fx, 'fogSpeed')) * 0.6 * k * sp;
+      layer(`background: ${noiseTile('fog', c, tw, th)} 0 ${i ? 20 : 0}% / ${tw}px ${th}px repeat; opacity: ${(0.95 * v('fog') * (i ? 0.7 : 1)).toFixed(3)};
+        -webkit-mask-image: ${mask}; mask-image: ${mask}; --dx: ${i ? tw : -tw}px; --dy: 0px; animation: stagefx-drift ${(tw / pxs).toFixed(1)}s linear infinite`);
+    }
+    layer(`background: linear-gradient(to bottom, transparent ${top}%, ${c}); opacity: ${(0.45 * v('fog')).toFixed(3)}`);
+  }
+  if (on('rain') && v('rain') > 0) {
+    filters.push(`brightness(${(1 - 0.12 * v('rain')).toFixed(3)}) saturate(${(1 - 0.25 * v('rain')).toFixed(3)})`);
+    const drops = rnd(Math.round(30 + 420 * v('rain')), 'rain', (r) => ({ x: r(), y: r(), sp: 0.75 + r() * 0.5, len: 0.6 + r() * 0.8, a: 0.25 + r() * 0.5 }));
+    const tan = Math.tan((sval(fx, 'rainWind') * Math.PI) / 180), speed = (450 + 14 * sval(fx, 'rainSpeed')) * k, c = col('rainColor'), span = h * Math.abs(tan) + 40 * k;
+    particleLayer(host, w, h, (ctx, t) => {
+      ctx.strokeStyle = c; ctx.lineWidth = Math.max(0.6, 1.3 * k); ctx.lineCap = 'round';
+      for (const d of drops) {
+        const L = d.len * 26 * k, dist = d.sp * speed * t, y = wrapTo(d.y * (h + L) + dist, h + L), x = wrapTo(d.x * (w + span) + dist * tan, w + span) - span / 2;
+        const len = Math.hypot(1, tan);
+        ctx.globalAlpha = d.a; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - (tan / len) * L, y - L / len); ctx.stroke();
+      }
+    });
+  }
+  if (on('snow') && v('snow') > 0) {
+    const flakes = rnd(Math.round(20 + 300 * v('snow')), 'snow', (r) => ({ x: r(), y: r(), z: 0.4 + r() * 0.9, ph: r() * 6.3, sw: 0.6 + r() * 0.9 }));
+    const size = sval(fx, 'snowSize') / 40, wind = sval(fx, 'snowWind'), c = col('snowColor');
+    particleLayer(host, w, h, (ctx, t) => {
+      ctx.fillStyle = c;
+      for (const f of flakes) {
+        const R = Math.max(0.6, f.z * 2.2 * size * k), y = wrapTo(f.y * (h + 4 * R) + t * f.z * 55 * k, h + 4 * R) - 2 * R;
+        const x = wrapTo(f.x * (w + 40 * k) + t * wind * 0.8 * f.z * k + Math.sin(t * f.sw + f.ph) * 14 * k, w + 40 * k) - 20 * k;
+        ctx.globalAlpha = 0.55 + 0.4 * (f.z - 0.4); ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+  }
+  if (on('leaves') && v('leaves') > 0) {
+    const base = col('leavesColor'), cs = [base, shadeHex(base, 0.25), shadeHex(base, -0.25), shadeHex(base, 0.1), shadeHex(base, -0.4)];
+    const ls = rnd(Math.round(4 + 46 * v('leaves')), 'leaves', (r) => ({ x: r(), y: r(), z: 0.5 + r() * 0.8, ph: r() * 6.3, sw: 0.5 + r() * 0.7, spin: (r() * 2 - 1) * 2.2, fl: 1 + r() * 2.5, c: (r() * cs.length) | 0 }));
+    const size = sval(fx, 'leavesSize') / 50, wind = sval(fx, 'leavesWind');
+    particleLayer(host, w, h, (ctx, t) => {
+      for (const l of ls) {
+        const L = 9 * l.z * size * k, y = wrapTo(l.y * (h + 6 * L) + t * l.z * 70 * k, h + 6 * L) - 3 * L;
+        const x = wrapTo(l.x * (w + 80 * k) + t * wind * 1.1 * l.z * k + Math.sin(t * l.sw + l.ph) * 40 * k, w + 80 * k) - 40 * k;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(l.ph + t * l.spin); ctx.scale(Math.cos(t * l.fl + l.ph), 1);
+        ctx.fillStyle = cs[l.c]; ctx.beginPath(); ctx.moveTo(0, -L); ctx.quadraticCurveTo(L * 0.75, 0, 0, L); ctx.quadraticCurveTo(-L * 0.75, 0, 0, -L); ctx.fill();
+        ctx.strokeStyle = 'rgba(0, 0, 0, .25)'; ctx.lineWidth = Math.max(0.5, 0.08 * L); ctx.beginPath(); ctx.moveTo(0, -L * 0.85); ctx.lineTo(0, L * 1.15); ctx.stroke();
+        ctx.restore();
+      }
+    });
+  }
+  if (on('confetti') && v('confetti') > 0) {
+    const pal = ['#ff4f6d', '#ffc93c', '#3cc8ff', '#7d5cff', '#3ddc84', '#ff8a3d', '#ffffff'];
+    const ps = rnd(Math.round(15 + 220 * v('confetti')), 'confetti', (r) => ({ x: r(), y: r(), z: 0.6 + r() * 0.7, ph: r() * 6.3, sw: 1 + r() * 2, spin: (r() * 2 - 1) * 4, fl: 3 + r() * 6, c: pal[(r() * pal.length) | 0] }));
+    const size = sval(fx, 'confettiSize') / 45, speed = (40 + 2.4 * sval(fx, 'confettiSpeed')) * k;
+    particleLayer(host, w, h, (ctx, t) => {
+      for (const p of ps) {
+        const s = 5 * p.z * size * k, y = wrapTo(p.y * (h + 8 * s) + t * p.z * speed, h + 8 * s) - 4 * s, x = wrapTo(p.x * w + Math.sin(t * p.sw + p.ph) * 18 * k, w);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(p.ph + t * p.spin); ctx.scale(1, Math.cos(t * p.fl + p.ph));
+        ctx.fillStyle = p.c; ctx.fillRect(-s * 0.6, -s, s * 1.2, s * 2); ctx.restore();
+      }
+    });
+  }
+  if (on('bokeh') && v('bokeh') > 0) {
+    const c = hex2(col('bokehColor')), bs = rnd(Math.round(4 + 36 * v('bokeh')), 'bokeh', (r) => ({ x: r(), y: r(), r: 0.5 + r(), ph: r() * 6.3, vx: r() * 2 - 1, vy: r() * 2 - 1, tint: r() * 0.35 }));
+    const size = sval(fx, 'bokehSize') / 50, drift = sval(fx, 'bokehDrift') * 0.5 * k;
+    particleLayer(host, w, h, (ctx, t) => {
+      for (const b of bs) {
+        const R = b.r * 38 * size * k, x = wrapTo(b.x * (w + 2 * R) + t * drift * b.vx, w + 2 * R) - R, y = wrapTo(b.y * (h + 2 * R) + t * drift * b.vy * 0.6, h + 2 * R) - R;
+        const a = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(t * 0.8 + b.ph)), [rr, gg, bb] = c.map((q, i) => Math.round(q + (255 - q) * b.tint * (i === 2 ? 1 : 0.4)));
+        const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+        g.addColorStop(0, `rgba(${rr}, ${gg}, ${bb}, ${(a * 0.7).toFixed(3)})`); g.addColorStop(0.82, `rgba(${rr}, ${gg}, ${bb}, ${a.toFixed(3)})`); g.addColorStop(0.92, `rgba(${rr}, ${gg}, ${bb}, ${(a * 1.25).toFixed(3)})`); g.addColorStop(1, `rgba(${rr}, ${gg}, ${bb}, 0)`);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+      }
+    }, 'mix-blend-mode: screen; filter: blur(' + (1.5 * k).toFixed(1) + 'px)');
+  }
+  if (on('flare') && v('flare') > 0) {
+    const fx0 = (sval(fx, 'flareX') / 100) * w, fy0 = (sval(fx, 'flareY') / 100) * h, c = col('flareColor'), a = v('flare');
+    const g = layer(`mix-blend-mode: screen; opacity: ${a.toFixed(3)}; animation: stagefx-pulse 3.2s ease-in-out infinite alternate`);
+    const blob = (x, y, d, bg) => { const e = document.createElement('div'); e.style.cssText = `position:absolute;left:${(x - d / 2).toFixed(1)}px;top:${(y - d / 2).toFixed(1)}px;width:${d.toFixed(1)}px;height:${d.toFixed(1)}px;border-radius:50%;background:${bg}`; g.appendChild(e); return e; };
+    blob(fx0, fy0, 0.55 * w, `radial-gradient(circle, rgba(255,255,255,.95) 0, ${c} 7%, transparent 45%)`);
+    const st = blob(fx0, fy0, 1.3 * w, `linear-gradient(90deg, transparent, ${c} 35%, #fff 50%, ${c} 65%, transparent)`);
+    Object.assign(st.style, { height: (0.012 * w).toFixed(1) + 'px', top: (fy0 - 0.006 * w).toFixed(1) + 'px', borderRadius: '50%', opacity: '0.8' });
+    const cx = w / 2, cy = h / 2;
+    for (const [t2, d, ring, hue] of [[0.45, 0.05, false, c], [0.75, 0.11, true, '#9fd8ff'], [1.15, 0.04, false, '#b8ffcf'], [1.4, 0.16, true, c], [1.75, 0.07, false, '#ffb0e0']]) {
+      const x = fx0 + (cx - fx0) * t2 * 1.6, y = fy0 + (cy - fy0) * t2 * 1.6;
+      blob(x, y, d * w, ring ? `radial-gradient(circle, transparent 58%, ${hue} 68%, transparent 72%)` : `radial-gradient(circle, ${hue}, transparent 70%)`).style.opacity = '0.45';
+    }
+  }
+  if (on('dream')) {
+    const d = v('dream'), e = v('dreamEdge'), c = col('dreamColor');
+    if (d > 0) {
+      filters.push(`brightness(${(1 + 0.08 * d).toFixed(3)}) contrast(${(1 - 0.12 * d).toFixed(3)}) saturate(${(1 - 0.12 * d).toFixed(3)})`);
+      const m = `radial-gradient(ellipse at center, transparent ${(60 - 45 * e).toFixed(0)}%, #000 ${(100 - 25 * e).toFixed(0)}%)`;
+      layer(`backdrop-filter: blur(${(d * 9 * k).toFixed(1)}px); -webkit-backdrop-filter: blur(${(d * 9 * k).toFixed(1)}px); -webkit-mask-image: ${m}; mask-image: ${m}`);
+    }
+    if (e > 0) layer(`background: radial-gradient(ellipse at center, transparent ${(55 - 35 * e).toFixed(0)}%, ${c} 100%); mix-blend-mode: screen; opacity: ${(0.85 * e).toFixed(3)}`);
+  }
+  if (on('letterbox') && v('letterbox') > 0) { // (last: over everything)
+    const c = col('letterboxColor'), bh = (v('letterbox') * 100).toFixed(2);
+    layer(`inset: 0 0 auto 0; height: ${bh}%; background: ${c}`); layer(`inset: auto 0 0 0; height: ${bh}%; background: ${c}`);
+  }
+}
 var stageFxProps = (g) => Object.keys(SPROPS).filter((k) => SPROPS[k].g === g);
 var stageFxOn = (fx, g) => stageFxProps(g).some((k) => fx?.[k] !== undefined);
 var sval = (fx, k) => fx?.[k] ?? SPROPS[k].dflt;
@@ -7727,9 +8680,18 @@ function makeGrainTiles() { // (a few tiles of noise, swapped and shifted each f
 /** Draw the stage looks fx into host (a layer over a stage w × h px). */
 function stageFxInto(host, fx, w, h) {
   host.replaceChildren();
-  const layer = (css) => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;pointer-events:none;' + css; host.appendChild(d); return d; };
-  const v = (k) => sval(fx, k) / 100, filters = [];
-  if (stageFxOn(fx, 'film')) {
+  host._k = {}; host._plain = true;
+  const layer = (css) => {
+    const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;pointer-events:none;' + css; host.appendChild(d);
+    if (/animation:/.test(css)) d.style.animationDelay = `${-(performance.now() / 1000).toFixed(3)}s`; // (on the page's clock, so a redraw, as a keyframed setting changes, doesn't jump)
+    return d;
+  };
+  // every layer a look draws is tagged with it (data-g, and its own opacity as _op), so applyLookTimes can fade each look by itself
+  let cur = '';
+  const tag = () => { for (const c of host.children) if (!c.dataset.g) { c.dataset.g = cur; c._op = c.style.opacity === '' ? 1 : +c.style.opacity; } };
+  const on = (g) => { if (!stageFxOn(fx, g)) return false; tag(); cur = g; return true; };
+  const v = (k) => sval(fx, k) / 100, filters = { list: [], push: (f) => filters.list.push([cur, f]) };
+  if (on('film')) {
     if (v('filmTone') > 0) filters.push(`sepia(${(v('filmTone') * 0.8).toFixed(2)}) contrast(${(1 + 0.12 * v('filmTone')).toFixed(3)})`);
     if (v('filmVignette') > 0) layer(`background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,${(0.85 * v('filmVignette')).toFixed(3)}) 100%)`);
     if (v('filmGrain') > 0) {
@@ -7740,17 +8702,18 @@ function stageFxInto(host, fx, w, h) {
     }
     if (v('filmFlicker') > 0) {
       const fl = layer('background: #000; opacity: 0'), a = v('filmFlicker');
+      fl._dyn = true; // (sets its own opacity: applyLookTimes leaves it, and it follows host._k.film)
       let last = 0;
-      animate(fl, (now) => { if (now - last < 42) return; last = now; fl.style.opacity = (Math.random() * 0.14 * a).toFixed(3); });
+      animate(fl, (now) => { if (now - last < 42) return; last = now; fl.style.opacity = (Math.random() * 0.14 * a * (host._k?.film ?? 1)).toFixed(3); });
     }
   }
-  if (stageFxOn(fx, 'tv')) {
+  if (on('tv')) {
     if (v('tvGlow') > 0) filters.push(`saturate(${(1 + 0.6 * v('tvGlow')).toFixed(2)}) contrast(${(1 + 0.15 * v('tvGlow')).toFixed(2)}) brightness(${(1 + 0.08 * v('tvGlow')).toFixed(2)})`);
     if (v('tvLines') > 0) { const lh = Math.max(2, h / 180); layer(`background: repeating-linear-gradient(to bottom, rgba(0,0,0,${(0.45 * v('tvLines')).toFixed(3)}) 0 ${(lh / 2).toFixed(1)}px, transparent ${(lh / 2).toFixed(1)}px ${lh.toFixed(1)}px)`); }
     if (v('tvRoll') > 0) layer(`inset: auto 0; top: -25%; height: 22%; background: linear-gradient(to bottom, transparent, rgba(255,255,255,${(0.1 * v('tvRoll')).toFixed(3)}) 50%, transparent); animation: stagefx-roll 6s linear infinite`);
     if (v('tvCurve') > 0) { const c = v('tvCurve'); layer(`border-radius: ${(c * 7).toFixed(1)}% / ${(c * 11).toFixed(1)}%; box-shadow: 0 0 0 ${Math.max(w, h)}px #000, inset 0 0 ${(c * w * 0.08).toFixed(0)}px rgba(0,0,0,.75)`); }
   }
-  if (stageFxOn(fx, 'rays')) {
+  if (on('rays')) {
     const n = Math.round(sval(fx, 'raysCount')), step = 360 / n, lit = step * 0.35, col = colour(fx.raysColor, SPROPS.raysColor.dflt);
     const ox = (sval(fx, 'raysX') + 50) / 2, oy = (sval(fx, 'raysY') + 50) / 2; // (in the ray layer, which is twice the stage and centred on it, so it can swing)
     const mask = `radial-gradient(circle at ${ox}% ${oy}%, #000 0, transparent 45%)`;
@@ -7758,23 +8721,59 @@ function stageFxInto(host, fx, w, h) {
       -webkit-mask-image: ${mask}; mask-image: ${mask}; filter: blur(${(w * 0.006).toFixed(1)}px); mix-blend-mode: screen; opacity: ${(0.7 * v('rays')).toFixed(3)};
       transform-origin: ${ox}% ${oy}%; --sway: ${(v('raysSway') * 4).toFixed(2)}deg; animation: stagefx-sway 9s ease-in-out infinite alternate`);
   }
-  if (filters.length) { const b = layer(`backdrop-filter: ${filters.join(' ')}; -webkit-backdrop-filter: ${filters.join(' ')}`); host.prepend(b); } // (under the others)
+  stageFxMore(host, fx, w, h, layer, filters, on);
+  tag();
+  const byLook = new Map();
+  for (const [g, f] of filters.list) byLook.set(g, [...(byLook.get(g) || []), f]);
+  for (const [g, fs] of [...byLook].reverse()) { // (under the others: one layer per look, so each can fade by itself)
+    const b = layer(`backdrop-filter: ${fs.join(' ')}; -webkit-backdrop-filter: ${fs.join(' ')}`);
+    b.dataset.g = g; b._op = 1; host.prepend(b);
+  }
+}
+/** Fade each stage look on the stage to how much of it shows in scene sc at time t (sc.lookTimes): its layers' opacity, hidden at 0. */
+function applyLookTimes(sc, t = 0) {
+  const host = document.getElementById('stage-fx');
+  if (!host) return;
+  const timed = hasLookTimes(sc);
+  if (!timed && host._plain) return;
+  host._plain = !timed; host._k = {};
+  for (const c of host.children) {
+    const g = c.dataset.g;
+    if (!g) continue;
+    const k = (host._k[g] ??= timed ? lookLevel(sc, g, t) : 1);
+    if (!c._dyn) c.style.opacity = +((c._op ?? 1) * k).toFixed(3);
+    c.style.visibility = k > 0 ? '' : 'hidden';
+  }
 }
 var stageFxKey = '';
 /** Give the stage the looks of scene sc (only when they or the stage's size changed, unless force). */
-function applyStageFx(sc, force = false) {
+function applyStageFx(sc, force = false, t = null) {
   if (!stageFxReady) return; // (showArt runs before this end of the file has been read: it is drawn once it has)
   let host = $('#stage-fx');
   if (!host) { host = Object.assign(document.createElement('div'), { id: 'stage-fx', className: 'stage-fx' }); actorsEl.after(host); }
-  const fx = sc?.stageFx || {}, w = stageEl.clientWidth, h = stageEl.clientHeight, key = `${JSON.stringify(fx)}|${Math.round(w / 40)}x${Math.round(h / 40)}`;
+  if (t == null) t = evLast && evLast.sc === sc ? evLast.t : running ? 0 : tl.t;
+  const fx = lookFxAt(sc, t);
+  for (const k of Object.keys(sc?.lookAnim || {})) if (typeof fx[k] === 'number' && SPROPS[k]) { const st = SPROPS[k].step || 1; fx[k] = Math.round(fx[k] / st) * st; } // (in steps, so a slow change isn't redrawn every frame)
+  const w = stageEl.clientWidth, h = stageEl.clientHeight, key = `${JSON.stringify(fx)}|${Math.round(w / 40)}x${Math.round(h / 40)}`;
   if (!force && key === stageFxKey) return;
   stageFxKey = key;
   stageFxInto(host, fx, w, h);
+  applyLookTimes(sc, t);
+}
+var lookAnimLast = 0;
+/** Redraw the stage looks of scene sc as its keyframed settings are at time t (when they have changed; while it plays, at most 20 times a second). */
+function applyLookAnim(sc, t) {
+  if (!hasLookAnim(sc) || typeof stageFxReady === 'undefined' || !stageFxReady || sc !== artShown) return;
+  const now = performance.now();
+  if (running && now - lookAnimLast < 50) return;
+  lookAnimLast = now;
+  applyStageFx(sc, false, t);
 }
 var stageFxReady = true;
 new ResizeObserver(() => applyStageFx(artShown)).observe(stageEl);
 applyStageFx(artShown);
 renderStageFx();
+renderTimeline(); // (its stage-look rows: it was first drawn before this end of the file had been read)
 /** The stage looks of the selected scene, in the Scenes panel. */
 function renderStageFx() {
   const box = $('#sc-stagefx');
@@ -7785,11 +8784,14 @@ function renderStageFx() {
   if (!on.length) box.innerHTML = '<p class="hint">None: the stage as it is.</p>';
   for (const [g, label] of on) {
     const head = Object.assign(document.createElement('div'), { className: 'fx-head' });
-    head.innerHTML = '<b></b><button type="button" class="pk-reset" title="Take this look off">✕</button>';
+    head.innerHTML = '<b></b><button type="button" class="link lk-when" title="When it starts and stops, and its fades (or drag its bar on the timeline)"></button><button type="button" class="pk-reset" title="Take this look off">✕</button>';
     $('b', head).textContent = label;
-    $('button', head).onclick = () => { for (const k of stageFxProps(g)) delete scene.stageFx[k]; changed(); renderStageFx(); };
+    const sp = lookSpan(scene, g);
+    $('.lk-when', head).textContent = sp.a > 0 || sp.b != null ? `⏱ ${fmtT(sp.a)}–${sp.b != null ? fmtT(sp.b) : 'end'}` : '⏱ whole scene';
+    $('.lk-when', head).onclick = () => editLookTime(g);
+    $('.pk-reset', head).onclick = () => removeLook(g);
     box.appendChild(head);
-    for (const k of stageFxProps(g)) box.appendChild(fxControl(SPROPS[k], sval(fx, k), (x) => { scene.stageFx[k] = x; changed(); }));
+    for (const k of stageFxProps(g)) box.appendChild(lookSettingCtl(k));
   }
   const foot = Object.assign(document.createElement('div'), { className: 'row wrap' });
   const add = Object.assign(document.createElement('button'), { type: 'button', className: 'small', textContent: '+ Add stage look ▾', disabled: !scene });
@@ -7800,6 +8802,7 @@ function renderStageFx() {
   ex.onclick = () => openEffectExplorer({ tab: 'stage' });
   foot.append(add, ex);
   box.appendChild(foot);
+  renderStageEvents();
 }
 /** A slider (with its number) or a colour picker for one setting: def { label, type, lim, step, unit, help }, onInput(value). */
 function fxControl(def, value, onInput) {
@@ -7819,6 +8822,208 @@ function fxControl(def, value, onInput) {
   n.onchange = () => set(n.value);
   row.append(r, n, Object.assign(document.createElement('i'), { textContent: def.unit ?? '%' }));
   return row;
+}
+
+// ---- stage events on the stage (see STAGE_EVENTS): the camera moves the layer of puppets and art; flashes and bolts are drawn over it ----
+/** A jagged lightning bolt (an svg path) from the top of a w × h box at x (0 to 1) down most of the way, with a few forks: the same for the same seed. */
+function boltPath(seed, x, w, h) {
+  const r = seeded('bolt' + seed);
+  const fork = (x0, y0, len, ang, depth) => {
+    let d = `M${x0.toFixed(1)} ${y0.toFixed(1)}`, px = x0, py = y0;
+    const n = depth ? 6 : 14, seg = len / n;
+    for (let i = 0; i < n; i++) {
+      ang += (r() - 0.5) * 0.9;
+      px += Math.sin(ang) * seg; py += Math.cos(ang) * seg;
+      d += `L${px.toFixed(1)} ${py.toFixed(1)}`;
+      if (!depth && i > 2 && r() < 0.3) d += ' ' + fork(px, py, len * (0.2 + r() * 0.25), ang + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.5), 1) + ` M${px.toFixed(1)} ${py.toFixed(1)}`;
+    }
+    return d;
+  };
+  return fork(x * w, -0.02 * h, h * (0.7 + r() * 0.2), (r() - 0.5) * 0.4, 0);
+}
+/** Draw a look from eventLook: the camera on cam (an element whose transform it owns), flashes and bolts in over (a layer over the stage, w × h px). */
+function applyEventLook(look, cam, over, w, h) {
+  const k = w / 1000;
+  cam.style.transform = look && (look.dx || look.dy || look.rot || look.scale !== 1)
+    ? `translate(${(look.dx * k).toFixed(2)}px, ${(look.dy * k).toFixed(2)}px) rotate(${look.rot.toFixed(3)}deg) scale(${look.scale.toFixed(4)})` : '';
+  cam.style.transformOrigin = look && look.scale !== 1 ? `${look.ox}% ${look.oy}%` : '';
+  if (!over) return;
+  let fl = over._flash, bo = over._bolt;
+  if (!fl) {
+    fl = over._flash = Object.assign(document.createElement('div'), { className: 'ev-flash' });
+    bo = over._bolt = document.createElementNS(SVGNS, 'svg');
+    bo.setAttribute('class', 'ev-bolt');
+    over.append(fl, bo);
+  }
+  const f = look?.flash.filter((x) => x.a > 0.003) || [];
+  fl.style.opacity = f.length ? String(Math.min(1, f.reduce((a, x) => a + x.a, 0)).toFixed(3)) : '0';
+  if (f.length) fl.style.background = f.reduce((a, x) => (x.a > a.a ? x : a)).color;
+  const b = look?.bolts || [];
+  if (!b.length) { if (bo.childElementCount) { bo.replaceChildren(); bo._key = ''; } return; }
+  bo.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  const key = b.map((x) => x.ev.id).join() + w + 'x' + h;
+  if (bo._key !== key) {
+    bo._key = key;
+    bo.innerHTML = b.map((x) => { const d = boltPath(x.ev.id, x.ev.x / 100, w, h); return `<path d="${d}" fill="none" stroke="${x.ev.color}" stroke-width="${(14 * k).toFixed(1)}" stroke-linejoin="round" opacity=".7" style="filter: blur(${(7 * k).toFixed(1)}px)"/><path d="${d}" fill="none" stroke="#fff" stroke-width="${(4 * k).toFixed(1)}" stroke-linejoin="round" stroke-linecap="round"/>`; }).join('');
+  }
+  bo.style.opacity = String(Math.min(1, Math.max(...b.map((x) => x.a))).toFixed(3));
+}
+var evLast = { sc: null, t: 0 }, evRaf = 0; // (var: the stage is drawn before this end of the file has been read)
+/** The stage events of scene sc at its time t (and those fired by actions), on the stage. No scene: clear them. */
+function drawStageEvents(sc, t = 0) {
+  if (typeof stageEl === 'undefined' || !stageEl) return;
+  if (sc) { applyLookAnim(sc, t); applyLookTimes(sc, t); }
+  evLast = { sc, t, at: performance.now() };
+  let over = document.getElementById('stage-events');
+  const look = sc || liveEvents.length ? eventLook(eventsAt(sc, t, liveEvents, performance.now() / 1000)) : null;
+  if (!over && !look) { actorsEl.style.transform = ''; return; }
+  if (!over) { over = Object.assign(document.createElement('div'), { id: 'stage-events', className: 'stage-events' }); stageEl.appendChild(over); }
+  applyEventLook(look, actorsEl, over, stageEl.clientWidth, stageEl.clientHeight);
+  if (running && sc && sceneTok.sc === sc) for (const ev of sceneEvents(sc)) { // (thunder for the timeline's lightning, once as each strikes)
+    if (ev.type !== 'lightning' || !(t >= ev.t && t < ev.t + 0.25)) continue;
+    const heard = (sceneTok.thunder ||= new Set());
+    if (!heard.has(ev.id)) { heard.add(ev.id); thunderSound(0.25 + seeded(ev.id)() * 0.5, ev.strength / 100); }
+  }
+}
+/** Fire a stage event now, from an [action] (mult: × its strength). Resolves when it is over. */
+function fireStageEvent(type, mult = 1) {
+  const ev = newStageEvent(type, 0, mult), x = { ev, at0: performance.now() / 1000 };
+  ev.id = uid(); // (a fresh shake each time)
+  liveEvents.push(x);
+  if (type === 'lightning' && (running || tl.previewing)) thunderSound(0.25 + Math.random() * 0.5, ev.strength / 100);
+  const loop = () => {
+    const now = performance.now() / 1000;
+    for (let i = liveEvents.length - 1; i >= 0; i--) if (now - liveEvents[i].at0 > liveEvents[i].ev.dur) liveEvents.splice(i, 1);
+    const playing = running && sceneTok.alive && !sceneTok.done;
+    drawStageEvents(playing ? sceneTok.sc : evLast.sc, playing ? sceneTok.now() : evLast.t);
+    evRaf = liveEvents.length ? requestAnimationFrame(loop) : 0;
+  };
+  if (!evRaf) evRaf = requestAnimationFrame(loop);
+  return wait(ev.dur * 1000);
+}
+/** Thunder, made on the fly: a crack, then low rumbling noise rolling away, after delay seconds. */
+function thunderSound(delay = 0.4, strength = 0.8) {
+  try {
+    const ctx = ac(), t0 = ctx.currentTime + delay, dur = 3.2, len = Math.ceil(ctx.sampleRate * dur), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    let b = 0;
+    for (let i = 0; i < len; i++) { b = 0.985 * b + 0.15 * (Math.random() * 2 - 1); d[i] = b; } // (brown-ish noise: a rumble)
+    const src = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = buf; lp.type = 'lowpass'; lp.frequency.setValueAtTime(1400, t0); lp.frequency.exponentialRampToValueAtTime(140, t0 + 1.2);
+    const v = 0.9 * strength;
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + 0.04); g.gain.exponentialRampToValueAtTime(v * 0.35, t0 + 0.5);
+    g.gain.linearRampToValueAtTime(v * 0.5, t0 + 1.1); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(lp).connect(g).connect(ctx.destination); src.start(t0); src.stop(t0 + dur);
+  } catch (e) { console.warn('[stage] no thunder:', e.message); }
+}
+
+// ---- stage events in the editor: the ⚡ menu, the markers on the ruler, the list in the Scenes panel and the settings of one ----
+/** The ⚡ menu: each kind of stage event, added at the playhead; and the explorer. */
+function stageEventMenu(anchor) {
+  if (!scene) { toast('Select a scene first.'); return; }
+  menuAt(anchor, [
+    { note: `Add at the playhead (${fmtT(tl.t)}). It happens to the whole stage; or put [shake], [lightning], [flash] or [zoomPunch] in a line to have it on a word.` },
+    ...Object.entries(STAGE_EVENTS).map(([type, d]) => ({ label: `${d.icon}  ${d.label}`, run: () => addStageEvent(type, tl.t) })),
+    null,
+    { label: '✨ Explore stage events…', run: () => openEffectExplorer({ tab: 'events' }) },
+  ]);
+}
+/** A stage event of a type at t in the selected scene: added, shown on the stage, and its settings opened. */
+function addStageEvent(type, t = tl.t, vals = null) {
+  if (!scene) return null;
+  const ev = { ...newStageEvent(type, t), ...(vals || {}) };
+  ev.t = r1(Math.max(0, t));
+  (scene.events ||= []).push(ev);
+  stageEventsChanged();
+  previewStageEvent(ev);
+  toast(`${STAGE_EVENTS[type].label} at ${fmtT(ev.t)}`);
+  return ev;
+}
+/** After a change to the selected scene's events: in time order, saved, and the ruler, the panel and the stage redrawn. */
+function stageEventsChanged() {
+  if (!scene) return;
+  if (scene.events) { scene.events.sort((a, b) => a.t - b.t); if (!scene.events.length) delete scene.events; }
+  save(); renderTimeline(); renderStageEvents(); applyPresence();
+}
+/** Play one stage event on the stage, in the editor (not while a scene plays). */
+function previewStageEvent(ev) {
+  if (running || !scene) return;
+  const sc = scene, t0 = performance.now(), my = (previewStageEvent.tok = {});
+  if (ev.type === 'lightning') thunderSound(0.2, ev.strength / 100);
+  const step = () => {
+    if (previewStageEvent.tok !== my || running || scene !== sc) return;
+    const at = (performance.now() - t0) / 1000;
+    if (at > ev.dur) { drawStageEvents(sc, tl.t); return; }
+    applyEventLook(eventLook([{ ev, at }]), actorsEl, document.getElementById('stage-events') || (drawStageEvents(sc, tl.t), document.getElementById('stage-events')), stageEl.clientWidth, stageEl.clientHeight);
+    requestAnimationFrame(step);
+  };
+  drawStageEvents(sc, tl.t);
+  if (!document.getElementById('stage-events')) { const o = Object.assign(document.createElement('div'), { id: 'stage-events', className: 'stage-events' }); stageEl.appendChild(o); }
+  requestAnimationFrame(step);
+}
+/** A stage event's band on the ruler: drag it along, or click it (without moving) for its settings. */
+function evDrag(e, mark, ev) {
+  if (e.button !== 0 || running) return;
+  e.preventDefault(); e.stopPropagation();
+  const { view, pps } = tl.cur, x0 = mark.parentNode.getBoundingClientRect().left, sx = e.clientX, off = e.clientX - mark.getBoundingClientRect().left;
+  let moved = false;
+  grab(mark, e);
+  const move = (ev2) => {
+    if (!moved && Math.abs(ev2.clientX - sx) < 4) return;
+    moved = true;
+    ev.t = Math.max(0, Math.min(view, r1((ev2.clientX - off - x0) / pps)));
+    mark.style.left = ev.t * pps + 'px';
+  };
+  const up = () => {
+    mark.removeEventListener('pointermove', move); mark.removeEventListener('pointerup', up); mark.removeEventListener('pointercancel', up);
+    if (moved) { stageEventsChanged(); return; }
+    editStageEvent(ev);
+  };
+  mark.addEventListener('pointermove', move); mark.addEventListener('pointerup', up); mark.addEventListener('pointercancel', up);
+}
+/** The settings of one stage event of the selected scene, in a light box: when, how long, its own settings; see it, or take it away. */
+function editStageEvent(ev) {
+  $('dialog.ev-edit')?.remove();
+  const d = STAGE_EVENTS[ev.type], dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox ev-edit' });
+  dlg.innerHTML = `<h2></h2><p class="hint"></p><div class="fxx-ctls"></div>
+    <div class="row lb-buttons"><button type="button" class="ev-play">▶ See it</button><button type="button" class="ev-del danger">Remove</button><span class="spacer"></span><button type="button" class="primary ev-done">Done</button></div>`;
+  $('h2', dlg).textContent = `${d.icon} ${d.label}`;
+  $('.hint', dlg).textContent = d.help;
+  const ctls = $('.fxx-ctls', dlg), changed = () => { save(); renderTimeline(); renderStageEvents(); applyPresence(); };
+  ctls.appendChild(fxControl({ label: 'At', lim: [0, Math.max(60, Math.ceil(ev.t + 10))], step: 0.1, unit: 's', help: 'When it happens, in seconds from the start of the scene' }, ev.t, (x) => { ev.t = r1(x); scene.events.sort((a, b) => a.t - b.t); changed(); }));
+  ctls.appendChild(fxControl({ label: 'Length', lim: [0.1, 10], step: 0.05, unit: 's', help: 'How long it lasts' }, ev.dur, (x) => { ev.dur = x; changed(); }));
+  for (const [k, p] of Object.entries(d.props)) ctls.appendChild(fxControl(p, ev[k], (x) => { ev[k] = x; changed(); }));
+  document.body.appendChild(dlg);
+  const close = () => { dlg.close(); dlg.remove(); };
+  $('.ev-play', dlg).onclick = () => previewStageEvent(ev);
+  $('.ev-del', dlg).onclick = () => { scene.events = sceneEvents(scene).filter((x) => x !== ev); close(); stageEventsChanged(); };
+  $('.ev-done', dlg).onclick = close;
+  dlg.addEventListener('mousedown', (e2) => { if (e2.target === dlg) close(); });
+  dlg.showModal();
+}
+/** The selected scene's stage events, in the Scenes panel: each one (click it for its settings, ✕ takes it away), and + to add one. */
+function renderStageEvents() {
+  const box = $('#sc-events');
+  if (!box) return;
+  box.replaceChildren();
+  const list = scene ? sceneEvents(scene) : [];
+  if (!list.length) box.innerHTML = '<p class="hint">None. Shakes, lightning, flashes and zoom punches happen to the whole stage at a time you pick.</p>';
+  for (const ev of list) {
+    const d = STAGE_EVENTS[ev.type], row = Object.assign(document.createElement('div'), { className: 'fx-head ev-row' });
+    row.innerHTML = '<button type="button" class="link ev-open"></button><button type="button" class="pk-reset" title="Take this event away">✕</button>';
+    const open = $('.ev-open', row);
+    open.textContent = `${d.icon} ${d.label} · ${fmtT(ev.t)}`;
+    open.title = 'Its settings, and see it';
+    open.onclick = () => { setPlayhead(ev.t); editStageEvent(ev); };
+    $('.pk-reset', row).onclick = () => { scene.events = sceneEvents(scene).filter((x) => x !== ev); stageEventsChanged(); };
+    box.appendChild(row);
+  }
+  const foot = Object.assign(document.createElement('div'), { className: 'row wrap' });
+  const add = Object.assign(document.createElement('button'), { type: 'button', className: 'small', textContent: '+ Add at playhead ▾', disabled: !scene });
+  add.onclick = (e) => stageEventMenu(e.currentTarget);
+  const ex = Object.assign(document.createElement('button'), { type: 'button', className: 'small', textContent: '✨ Explore…', title: 'See every stage event on a sample, change it, and add it' });
+  ex.onclick = () => openEffectExplorer({ tab: 'events' });
+  foot.append(add, ex);
+  box.appendChild(foot);
 }
 
 // ---- the effect explorer: every layer effect, transition and stage look, live on a sample, to try out and add to a layer or the scene ----
@@ -7843,7 +9048,7 @@ function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   $('dialog.fxx')?.remove();
   const dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox fxx' });
   dlg.innerHTML = `<div class="fxx-head"><h2>Effect explorer</h2>
-      <div class="fxx-tabs" role="tablist"><button type="button" data-tab="layer">Layer effects</button><button type="button" data-tab="trans">Transitions</button><button type="button" data-tab="stage">Stage looks</button></div>
+      <div class="fxx-tabs" role="tablist"><button type="button" data-tab="layer">Layer effects</button><button type="button" data-tab="trans">Transitions</button><button type="button" data-tab="stage">Stage looks</button><button type="button" data-tab="events">Stage events</button></div>
       <span class="spacer"></span><span class="fxx-for"></span><button type="button" class="fxx-close" title="Close (Esc)">✕</button></div>
     <div class="fxx-body"><div class="fxx-grid"></div><aside class="fxx-detail"></aside></div>`;
   document.body.appendChild(dlg);
@@ -7870,9 +9075,16 @@ function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     if (it.kind === 'layer') { // (a shockwave is a moment: while it is looked at, it plays round and round)
       const show = it.key === 'shock' && v.live ? { ...vals, shock: Math.round(((now / 1600) % 1) * 100) } : vals;
       v.item.style.filter = fxFilter(show, 100, v.item, kOf(v));
+      v.item.style.webkitBoxReflect = fxReflect(show, kOf(v));
+      if (it.key === 'reflect') Object.assign(v.item.style, { top: '3%', bottom: '40%' }); // (room under it for the reflection)
       return;
     }
     if (it.kind === 'stage') { const key = JSON.stringify(vals) + v.view.clientWidth; if (v.key !== key) { v.key = key; stageFxInto(v.over, vals, v.view.clientWidth, v.view.clientHeight); } return; }
+    if (it.kind === 'event') { // (round and round while looked at; else a still of its strongest moment)
+      const still = { shake: 0.12, lightning: 0.04, flash: 0.06, zoomPunch: 0.18 }[it.key] * vals.dur, at = v.live ? (now / 1000) % (vals.dur + 0.9) : still;
+      applyEventLook(eventLook([{ ev: vals, at }]), v.item, v.over, v.view.clientWidth, v.view.clientHeight);
+      return;
+    }
     const dur = vals.dur, cyc = dur * 2 + 1.6, t = v.live ? ((now / 1000) % cyc) : dur * 0.55;
     const n = t < dur ? { type: it.key, dir: 'in', u: t / dur } : t < dur + 0.8 ? null : t < dur * 2 + 0.8 ? { type: it.key, dir: 'out', u: (t - dur - 0.8) / dur } : { type: it.key, dir: 'out', u: 1 };
     const tl = transLook(n) || {}, W = v.view.clientWidth, H = v.view.clientHeight;
@@ -7885,11 +9097,12 @@ function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   }
   const loop = (now) => { for (const x of views) if (x.v.live || x.it.kind === 'trans') paint(x.v, x.it, x.vals, now); raf = requestAnimationFrame(loop); };
   const defaults = (it) => (it.kind === 'layer' ? Object.fromEntries(fxProps(it.key).map((k) => [k, XPROPS[k].dflt]))
-    : it.kind === 'stage' ? Object.fromEntries(stageFxProps(it.key).map((k) => [k, SPROPS[k].dflt])) : { dur: TRANS_DUR[it.key] });
+    : it.kind === 'stage' ? Object.fromEntries(stageFxProps(it.key).map((k) => [k, SPROPS[k].dflt])) : it.kind === 'event' ? newStageEvent(it.key, 0) : { dur: TRANS_DUR[it.key] });
   const items = {
     layer: FX_GROUPS.map(([key, label]) => ({ kind: 'layer', key, label, help: FX_GROUP_HELP[key] })),
     trans: TRANSITIONS.map(([key, label]) => ({ kind: 'trans', key, label, help: TRANS_HELP[key] })),
     stage: STAGE_FX_GROUPS.map(([key, label]) => ({ kind: 'stage', key, label, help: STAGE_FX_HELP[key] })),
+    events: Object.entries(STAGE_EVENTS).map(([key, d]) => ({ kind: 'event', key, label: `${d.icon} ${d.label}`, help: d.help })),
   };
   function showTab(t) {
     tab = t;
@@ -7922,6 +9135,10 @@ function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     const repaint = () => paint(v, it, vals, performance.now());
     if (it.kind === 'layer') for (const k of fxProps(it.key)) ctls.appendChild(fxControl(XPROPS[k], vals[k], (x) => { vals[k] = x; repaint(); }));
     else if (it.kind === 'stage') for (const k of stageFxProps(it.key)) ctls.appendChild(fxControl(SPROPS[k], vals[k], (x) => { vals[k] = x; repaint(); }));
+    else if (it.kind === 'event') {
+      ctls.appendChild(fxControl({ label: 'Length', lim: [0.1, 10], step: 0.05, unit: 's', help: 'How long it lasts' }, vals.dur, (x) => { vals.dur = x; }));
+      for (const [k, p] of Object.entries(STAGE_EVENTS[it.key].props)) ctls.appendChild(fxControl(p, vals[k], (x) => { vals[k] = x; }));
+    }
     else ctls.appendChild(fxControl({ label: 'Duration', lim: [0.1, 5], step: 0.1, unit: 's', help: 'How long it takes' }, vals.dur, (x) => { vals.dur = x; }));
     detail.appendChild(ctls);
     const acts = Object.assign(document.createElement('div'), { className: 'row wrap fxx-acts' });
@@ -7941,11 +9158,19 @@ function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
         (L.item.trans ||= {})[dir] = { type: it.key, dur: vals.dur };
         cleanTrans(L.item); relayer(); toast(`${name} ${dir === 'in' ? 'comes in' : 'goes'} with ${it.label}`);
       }, dir === 'in');
+    } else if (it.kind === 'event') {
+      if (scene) btn(`Add at ${fmtT(tl.t)} in ${scene.name || 'this scene'}`, () => {
+        const { id, t, type, ...rest } = vals;
+        addStageEvent(it.key, tl.t, rest);
+      }, true);
+      const tag = `[${it.key}]`;
+      btn(`Copy ${tag}`, () => { navigator.clipboard?.writeText(tag).then(() => toast(`${tag} copied: paste it into a line`), () => toast(tag)); });
+      detail.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: `It goes on the scene's timeline at the playhead (move the playhead first, or drag its marker on the ruler after). Or write ${tag} in a puppet's line to have it on that word; a number after it, like [${it.key} 2], is × its strength.` }));
     } else if (scene) btn(stageFxOn(scene.stageFx, it.key) ? 'Update in this scene' : 'Use in this scene', () => {
       scene.stageFx = { ...(scene.stageFx || {}), ...vals };
       save(); applyStageFx(scene, true); renderStageFx(); toast(`${scene.name || 'This scene'}: ${it.label}`); select(it, card);
     }, true);
-    if (!acts.children.length) acts.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: it.kind === 'stage' ? 'Select a scene to use it.' : 'Select a puppet or a piece of art, then open the explorer from its Effects, to add this to it.' }));
+    if (!acts.children.length) acts.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: it.kind === 'stage' || it.kind === 'event' ? 'Select a scene to use it.' : 'Select a puppet or a piece of art, then open the explorer from its Effects, to add this to it.' }));
     detail.appendChild(acts);
     views.push({ v, it, vals, detail: true });
     requestAnimationFrame(repaint);

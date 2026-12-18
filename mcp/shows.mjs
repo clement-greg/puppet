@@ -3,8 +3,8 @@
 // saves it with base = the time it was loaded, so it never silently overwrites an edit made in the editor meanwhile (it tries again once).
 // An open editor page takes the new version when it is next focused (freshenShow in app.js).
 
-import { SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
-import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GROUPS, LOOK_GROUPS, onType } from './looks.mjs';
+import { SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, DIR_TRANSITIONS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
+import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GROUPS, LOOK_GROUPS, STAGE_EVENTS, onType } from './looks.mjs';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 /** A cast member's name as the editor makes it (app.js slugName): spaces become -, only letters, digits, _ . - are kept, at most 24. */
@@ -15,6 +15,7 @@ const CAPS = ['round', 'butt', 'square'], JOINS = ['round', 'miter', 'bevel'], E
 const isColour = (v) => /^#[0-9a-f]{3,8}$/i.test(v || '');
 
 /** The show functions, working through api (see api.mjs). */
+const LOOK_TIME_KEYS = ['from', 'until', 'fade_in', 'fade_out'];
 export function createShows(api) {
   const r2 = (v) => Math.round(v * 100) / 100;
   const num = (v, lo, hi) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : undefined);
@@ -133,7 +134,7 @@ export function createShows(api) {
     if (!type || type === 'none') { delete s.transition; return; }
     if (!SCENE_TRANSITIONS.includes(type)) fail(`transition must be one of ${SCENE_TRANSITIONS.join(', ')}`);
     const out = { type, dur: num(tr.dur, 0.1, 10) ?? 0.8 };
-    if (['push', 'wipe', 'reveal', 'cover'].includes(type)) out.dir = SCENE_TRANSITION_DIRS.includes(tr.dir) ? tr.dir : 'right';
+    if (DIR_TRANSITIONS.includes(type)) out.dir = SCENE_TRANSITION_DIRS.includes(tr.dir) ? tr.dir : 'right';
     s.transition = out;
   }
   function setDuration(s, d) {
@@ -151,14 +152,14 @@ export function createShows(api) {
     return { scene: i + 1, id: s.id, name: s.name };
   }
 
-  function updateScene(comp, ref, { name, duration, trigger, transition, transition_to_all, looks, click_stops, move_to }) {
+  function updateScene(comp, ref, { name, duration, trigger, transition, transition_to_all, looks, events, click_stops, move_to }) {
     const s = sceneOf(comp, ref);
     if (name) s.name = String(name).slice(0, 80);
     setTrigger(s, trigger); setTransition(s, transition); setDuration(s, duration);
-    setLooks(s, looks); setStops(s, click_stops);
+    setLooks(s, looks); setEvents(s, events); setStops(s, click_stops);
     if (transition_to_all) for (const x of comp.scenes) { if (s.transition) x.transition = { ...s.transition }; else delete x.transition; }
     if (move_to) { comp.scenes.splice(comp.scenes.indexOf(s), 1); comp.scenes.splice(Math.max(0, Math.min(comp.scenes.length, +move_to - 1)), 0, s); }
-    return { scene: comp.scenes.indexOf(s) + 1, id: s.id, name: s.name, ...(s.stageFx ? { looks: s.stageFx } : {}), ...(s.stops ? { clickStops: s.stops.map((x) => (x.key ? { t: x.t, key: x.key } : x.t)) } : {}), ...(transition_to_all ? { transitionToAll: comp.scenes.length } : {}) };
+    return { scene: comp.scenes.indexOf(s) + 1, id: s.id, name: s.name, ...(s.stageFx ? { looks: s.stageFx } : {}), ...(s.lookTimes ? { lookTimes: s.lookTimes } : {}), ...(s.lookAnim ? { lookKeyframes: s.lookAnim } : {}), ...(s.events ? { events: s.events.map(({ id, ...e }) => e) } : {}), ...(s.stops ? { clickStops: s.stops.map((x) => (x.key ? { t: x.t, key: x.key } : x.t)) } : {}), ...(transition_to_all ? { transitionToAll: comp.scenes.length } : {}) };
   }
 
   function deleteScene(comp, ref) {
@@ -661,21 +662,77 @@ export function createShows(api) {
   /** looks: { film | tv | rays: true | false | { setting: value } }; null clears them all. */
   function setLooks(s, looks) {
     if (looks === undefined) return;
-    if (looks === null) { delete s.stageFx; return; }
+    if (looks === null) { delete s.stageFx; delete s.lookTimes; delete s.lookAnim; return; }
     if (typeof looks !== 'object' || Array.isArray(looks)) fail('looks is { film | tv | rays: true | false | { setting: value } }.');
     for (const [g, v] of Object.entries(looks)) {
       const keys = LOOK_GROUPS[g];
       if (!keys) fail(`There is no stage look "${g}". Looks: ${Object.keys(LOOK_GROUPS).join(', ')}.`);
-      if (!v) { for (const k of keys) delete s.stageFx?.[k]; continue; }
+      if (!v) { for (const k of keys) { delete s.stageFx?.[k]; delete s.lookAnim?.[k]; } if (s.lookAnim && !Object.keys(s.lookAnim).length) delete s.lookAnim; if (s.lookTimes) { delete s.lookTimes[g]; if (!Object.keys(s.lookTimes).length) delete s.lookTimes; } continue; }
       s.stageFx ||= {};
       for (const k of keys) if (s.stageFx[k] === undefined) s.stageFx[k] = SPROPS[k].dflt;
+      if (typeof v === 'object') setLookTime(s, g, v);
       if (typeof v === 'object') for (const [k, x] of Object.entries(v)) {
-        if (!keys.includes(k)) fail(`The ${g} look has no "${k}". Its settings: ${keys.join(', ')}.`);
+        if (LOOK_TIME_KEYS.includes(k)) continue;
+        if (!keys.includes(k)) fail(`The ${g} look has no "${k}". Its settings: ${keys.join(', ')}, and when it is on: ${LOOK_TIME_KEYS.join(', ')}.`);
+        if (Array.isArray(x)) { setLookKeys(s, k, x); continue; }
+        if (s.lookAnim?.[k]) { delete s.lookAnim[k]; if (!Object.keys(s.lookAnim).length) delete s.lookAnim; } // (a value: the same all through)
         if (SPROPS[k].type === 'color') { if (!isColour(x)) fail(`${k} must be a #rrggbb colour.`); s.stageFx[k] = x; }
         else { const n = num(x, ...SPROPS[k].lim); if (n === undefined) fail(`${k} is a number, ${SPROPS[k].lim.join(' to ')}.`); s.stageFx[k] = r2(n); }
       }
     }
     if (s.stageFx && !Object.keys(s.stageFx).length) delete s.stageFx;
+  }
+
+  /** Keyframes for a look setting: [{ t (seconds), v, ease? }]; [] takes them away. */
+  function setLookKeys(s, k, list) {
+    const d = SPROPS[k], byT = new Map();
+    for (const [i, x] of list.entries()) {
+      if (!x || typeof x !== 'object') fail(`${k} keyframe ${i + 1}: { t (seconds), v, ease? }.`);
+      const t = num(x.t, 0, 36000);
+      if (t === undefined) fail(`${k} keyframe ${i + 1}: t is a number of seconds.`);
+      let v;
+      if (d.type === 'color') { if (!isColour(x.v)) fail(`${k} keyframe ${i + 1}: v must be a #rrggbb colour.`); v = x.v; }
+      else { v = num(x.v, ...d.lim); if (v === undefined) fail(`${k} keyframe ${i + 1}: v is a number, ${d.lim.join(' to ')}.`); v = r2(v); }
+      if (x.ease !== undefined && !EASES.includes(x.ease)) fail(`${k} keyframe ${i + 1}: ease is one of ${EASES.join(', ')}.`);
+      byT.set(Math.round(t * 1000) / 1000, { t: Math.round(t * 1000) / 1000, v, ease: x.ease || 'inout' });
+    }
+    const keys = [...byT.values()].sort((a, b) => a.t - b.t);
+    if (keys.length) s.lookAnim = { ...(s.lookAnim || {}), [k]: keys };
+    else if (s.lookAnim) { delete s.lookAnim[k]; if (!Object.keys(s.lookAnim).length) delete s.lookAnim; }
+  }
+
+  /** When look g is on: from (seconds; 0 = the start), until (seconds; null = the end), fade_in, fade_out (seconds). Only those given change. */
+  function setLookTime(s, g, v) {
+    if (!LOOK_TIME_KEYS.some((k) => k in v)) return;
+    const o = { ...(s.lookTimes?.[g] || {}) }, secs = (k, hi) => { const n = num(v[k], 0, hi); if (n === undefined) fail(`${g}.${k} is a number of seconds, 0 to ${hi}.`); return Math.round(n * 10) / 10; };
+    if ('from' in v) { const n = v.from == null ? 0 : secs('from', 3600); if (n > 0) o.in = n; else delete o.in; }
+    if ('until' in v) { if (v.until == null) { delete o.out; delete o.fadeOut; } else o.out = secs('until', 3600); }
+    if ('fade_in' in v) o.fadeIn = secs('fade_in', 30);
+    if ('fade_out' in v) o.fadeOut = secs('fade_out', 30);
+    if (o.out != null && o.out <= (o.in || 0)) fail(`${g}: until (${o.out}) must be after from (${o.in || 0}).`);
+    if (o.in || o.out || o.fadeIn || o.fadeOut != null) s.lookTimes = { ...(s.lookTimes || {}), [g]: o }; else if (s.lookTimes) { delete s.lookTimes[g]; if (!Object.keys(s.lookTimes).length) delete s.lookTimes; }
+  }
+
+  /** Stage events: [{ t, type, dur?, setting: value… }], replacing them all; [] or null for none. */
+  function setEvents(s, events) {
+    if (events === undefined) return;
+    if (events === null) { delete s.events; return; }
+    if (!Array.isArray(events)) fail('events is [{ t, type, dur?, setting: value… }].');
+    const list = events.map((x, i) => {
+      const d = STAGE_EVENTS[x?.type], t = +x?.t;
+      if (!d) fail(`event ${i + 1}: type is one of ${Object.keys(STAGE_EVENTS).join(', ')}.`);
+      if (!Number.isFinite(t) || t < 0) fail(`event ${i + 1}: t is seconds from the scene's start.`);
+      const ev = { id: uid(), t: Math.round(t * 10) / 10, type: x.type, dur: r2(num(x.dur, 0.1, 10) ?? d.dur) };
+      for (const [k, p] of Object.entries(d.props)) {
+        const v = x[k];
+        if (v === undefined) { ev[k] = p.dflt; continue; }
+        if (p.type === 'color') { if (!/^#[0-9a-f]{6}$/i.test(v || '')) fail(`event ${i + 1}: ${k} must be a #rrggbb colour.`); ev[k] = v; }
+        else { const n = num(v, ...p.lim); if (n === undefined) fail(`event ${i + 1}: ${k} is a number, ${p.lim.join(' to ')}.`); ev[k] = r2(n); }
+      }
+      for (const k of Object.keys(x)) if (!['t', 'type', 'dur', 'id'].includes(k) && !(k in d.props)) fail(`event ${i + 1}: ${x.type} has no "${k}". Its settings: ${Object.keys(d.props).join(', ')}.`);
+      return ev;
+    }).sort((a, b) => a.t - b.t);
+    if (list.length) s.events = list; else delete s.events;
   }
 
   /** Click stops: the scene waits at each until the presenter clicks (or presses key). [{ t, key? }], replacing them all; [] for none. */
@@ -932,6 +989,9 @@ export function createShows(api) {
       ...(s.transition ? { transition: s.transition } : {}),
       ...(s.stops?.length ? { clickStops: s.stops.map((x) => (x.key ? { t: x.t, key: x.key } : x.t)) } : {}),
       ...(s.stageFx ? { looks: s.stageFx } : {}),
+      ...(s.lookTimes ? { lookTimes: s.lookTimes } : {}),
+      ...(s.lookAnim ? { lookKeyframes: s.lookAnim } : {}),
+      ...(s.events?.length ? { events: s.events.map(({ id, ...e }) => e) } : {}),
       layersBackToFront: layerKeys(comp, s),
       puppets: (s.lanes || []).map((l) => (cast.has(l.who) ? layerSummary(comp, s, { kind: 'puppet', item: l, cast: cast.get(l.who), key: 'p:' + l.who }) : { puppet: `(missing ${l.who})`, clips: l.clips || [] })),
       art: (s.art || []).map((a) => layerSummary(comp, s, { kind: 'art', item: a, key: 'a:' + a.id })),

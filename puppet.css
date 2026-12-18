@@ -67,5 +67,10 @@
 
 /* stage looks (film, old TV, light rays): a layer over the puppets and art, see stageFxInto */
 .stage-fx { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.stage-events { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+.ev-flash { position: absolute; inset: 0; opacity: 0; mix-blend-mode: screen; }
+.ev-bolt { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 @keyframes stagefx-roll { from { top: -25%; } to { top: 100%; } }
 @keyframes stagefx-sway { from { transform: rotate(calc(-1 * var(--sway))); } to { transform: rotate(var(--sway)); } }
+@keyframes stagefx-drift { from { background-position: 0 0; } to { background-position: var(--dx) var(--dy); } }
+@keyframes stagefx-pulse { from { filter: brightness(.92); } to { filter: brightness(1.08); } }
