@@ -11,9 +11,7 @@ import { actorsEl, stageEl } from './stage.mjs';
 import { running } from './playback.mjs';
 import { editLookTime, fmtT, lookSettingCtl, removeLook, renderTimeline, tl } from './timeline.mjs';
 import { animate } from './svg-filters.mjs';
-import {
-  openEffectExplorer,
-} from '../app.js';
+import { openEffectExplorer } from './effect-explorer.mjs';
 import { evLast, renderStageEvents } from './stage-events.mjs';
 
 // ---- stage looks: effects over the whole stage, a scene's own (scene.stageFx = { prop: value }; a look is on while it has a value there) ----

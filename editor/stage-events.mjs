@@ -14,9 +14,7 @@ import { applyPresence } from './layers.mjs';
 import { toast } from './scenes-panel.mjs';
 import { SVGNS } from './svg-filters.mjs';
 import { applyLookAnim, applyLookTimes, fxControl } from './stage-looks.mjs';
-import {
-  openEffectExplorer,
-} from '../app.js';
+import { openEffectExplorer } from './effect-explorer.mjs';
 
 // ---- stage events on the stage (see STAGE_EVENTS): the camera moves the layer of puppets and art; flashes and bolts are drawn over it ----
 /** A jagged lightning bolt (an svg path) from the top of a w × h box at x (0 to 1) down most of the way, with a few forks: the same for the same seed. */

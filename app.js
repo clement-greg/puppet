@@ -98,6 +98,9 @@ import {
 import {
   addStageEvent, applyEventLook,
 } from './editor/stage-events.mjs';
+import {
+  setupEffectExplorer,
+} from './editor/effect-explorer.mjs';
 
 
 setupLightbox(); // lightbox.mjs
@@ -469,166 +472,7 @@ window.theatre = { lanesFromText, clipsFromScripts, playScene, tl, valueAt, valu
 
 // (var: showArt can run before this end of the file has been read)
 setupStageLooks(); // stage-looks.mjs
-// ---- the effect explorer: every layer effect, transition and stage look, live on a sample, to try out and add to a layer or the scene ----
-var SAMPLE_PUPPET = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260"><ellipse cx="100" cy="250" rx="62" ry="8" fill="#000" opacity=".18"/>
-  <path d="M46 150 Q30 190 40 222" stroke="#c85f1d" stroke-width="16" stroke-linecap="round" fill="none"/><path d="M154 150 Q176 120 170 88" stroke="#c85f1d" stroke-width="16" stroke-linecap="round" fill="none"/>
-  <rect x="52" y="120" width="96" height="118" rx="34" fill="#ec7c23"/><rect x="70" y="150" width="60" height="44" rx="12" fill="#ffd28a"/>
-  <circle cx="100" cy="78" r="52" fill="#ffcf9e"/><path d="M50 70 Q60 20 100 24 Q142 20 150 70 Q130 44 100 46 Q70 44 50 70Z" fill="#5a3a22"/>
-  <circle cx="82" cy="80" r="7" fill="#2b1d12"/><circle cx="118" cy="80" r="7" fill="#2b1d12"/><circle cx="84" cy="78" r="2" fill="#fff"/><circle cx="120" cy="78" r="2" fill="#fff"/>
-  <path d="M80 102 Q100 120 120 102" stroke="#2b1d12" stroke-width="5" stroke-linecap="round" fill="none"/><circle cx="68" cy="96" r="7" fill="#f59a8a" opacity=".6"/><circle cx="132" cy="96" r="7" fill="#f59a8a" opacity=".6"/></svg>`;
-/** What the explorer shows effects on: the layer they are for, else a puppet on the stage, else a drawn sample. */
-function explorerSample(L) {
-  let n = null;
-  if (L?.kind === 'puppet') n = actors.get(L.cast.id)?.svg?.cloneNode(true);
-  else if (L?.kind === 'art') { const el = artEls.get(L.art.id); if (el?.tagName === 'IMG') n = el.cloneNode(true); }
-  if (!n) { const t = document.createElement('div'); t.innerHTML = SAMPLE_PUPPET; n = t.firstElementChild; }
-  n.removeAttribute('id');
-  n.removeAttribute('class');
-  n.style.cssText = 'width:100%;height:100%;display:block;object-fit:contain';
-  return n;
-}
-export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
-  $('dialog.fxx')?.remove();
-  const dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox fxx' });
-  dlg.innerHTML = `<div class="fxx-head"><h2>Effect explorer</h2>
-      <div class="fxx-tabs" role="tablist"><button type="button" data-tab="layer">Layer effects</button><button type="button" data-tab="trans">Transitions</button><button type="button" data-tab="stage">Stage looks</button><button type="button" data-tab="events">Stage events</button></div>
-      <span class="spacer"></span><span class="fxx-for"></span><button type="button" class="fxx-close" title="Close (Esc)">✕</button></div>
-    <div class="fxx-body"><div class="fxx-grid"></div><aside class="fxx-detail"></aside></div>`;
-  document.body.appendChild(dlg);
-  const name = L ? layerName(L) : null, sample = explorerSample(L), grid = $('.fxx-grid', dlg), detail = $('.fxx-detail', dlg);
-  $('.fxx-for', dlg).textContent = L ? `For: ${name}` : scene ? `Stage looks go on: ${scene.name || 'this scene'}` : '';
-  let views = [], raf = 0, cur = null;
-  const close = () => { cancelAnimationFrame(raf); dlg.close(); dlg.remove(); };
-  $('.fxx-close', dlg).onclick = close;
-  dlg.addEventListener('close', () => { cancelAnimationFrame(raf); dlg.remove(); });
-  dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) close(); });
-
-  /** A little stage with the sample on it. */
-  function makeView(big) {
-    const view = Object.assign(document.createElement('div'), { className: 'fxx-view' + (big ? ' big' : '') });
-    const item = Object.assign(document.createElement('div'), { className: 'fxx-item' });
-    item.appendChild(sample.cloneNode(true));
-    const over = Object.assign(document.createElement('div'), { className: 'fxx-over' });
-    view.append(item, over);
-    return { view, item, over };
-  }
-  const kOf = (v) => (v.view.clientWidth || 200) / 400; // (the sample fills the little stage, so it is shown as if close up)
-  /** Show the effect on a view: kind layer / trans / stage, at time now (transitions loop through In, a hold, then Out). */
-  function paint(v, it, vals, now) {
-    if (it.kind === 'layer') { // (a shockwave is a moment: while it is looked at, it plays round and round)
-      const show = it.key === 'shock' && v.live ? { ...vals, shock: Math.round(((now / 1600) % 1) * 100) } : vals;
-      v.item.style.filter = fxFilter(show, 100, v.item, kOf(v));
-      v.item.style.webkitBoxReflect = fxReflect(show, kOf(v));
-      if (it.key === 'reflect') Object.assign(v.item.style, { top: '3%', bottom: '40%' }); // (room under it for the reflection)
-      return;
-    }
-    if (it.kind === 'stage') { const key = JSON.stringify(vals) + v.view.clientWidth; if (v.key !== key) { v.key = key; stageFxInto(v.over, vals, v.view.clientWidth, v.view.clientHeight); } return; }
-    if (it.kind === 'event') { // (round and round while looked at; else a still of its strongest moment)
-      const still = { shake: 0.12, lightning: 0.04, flash: 0.06, zoomPunch: 0.18 }[it.key] * vals.dur, at = v.live ? (now / 1000) % (vals.dur + 0.9) : still;
-      applyEventLook(eventLook([{ ev: vals, at }]), v.item, v.over, v.view.clientWidth, v.view.clientHeight);
-      return;
-    }
-    const dur = vals.dur, cyc = dur * 2 + 1.6, t = v.live ? ((now / 1000) % cyc) : dur * 0.55;
-    const n = t < dur ? { type: it.key, dir: 'in', u: t / dur } : t < dur + 0.8 ? null : t < dur * 2 + 0.8 ? { type: it.key, dir: 'out', u: (t - dur - 0.8) / dur } : { type: it.key, dir: 'out', u: 1 };
-    const tl = transLook(n) || {}, W = v.view.clientWidth, H = v.view.clientHeight;
-    Object.assign(v.item.style, {
-      opacity: String(tl.op ?? 1),
-      transform: [tl.dx || tl.dy ? `translate(${((tl.dx || 0) * W).toFixed(1)}px, ${((tl.dy || 0) * H).toFixed(1)}px)` : '', tl.rot ? `rotate(${tl.rot.toFixed(1)}deg)` : '', tl.scale !== undefined ? `scale(${tl.scale.toFixed(3)})` : '', (tl.sx ?? 1) !== 1 || (tl.sy ?? 1) !== 1 ? `scale(${(tl.sx ?? 1).toFixed(3)}, ${(tl.sy ?? 1).toFixed(3)})` : ''].join(' '),
-      filter: transFilter(tl, v.item, kOf(v)),
-      clipPath: transClip(tl, undefined, v.item.offsetWidth, v.item.offsetHeight),
-    });
-  }
-  const loop = (now) => { for (const x of views) if (x.v.live || x.it.kind === 'trans') paint(x.v, x.it, x.vals, now); raf = requestAnimationFrame(loop); };
-  const defaults = (it) => (it.kind === 'layer' ? Object.fromEntries(fxProps(it.key).map((k) => [k, XPROPS[k].dflt]))
-    : it.kind === 'stage' ? Object.fromEntries(stageFxProps(it.key).map((k) => [k, SPROPS[k].dflt])) : it.kind === 'event' ? newStageEvent(it.key, 0) : { dur: TRANS_DUR[it.key] });
-  const items = {
-    layer: FX_GROUPS.map(([key, label]) => ({ kind: 'layer', key, label, help: FX_GROUP_HELP[key] })),
-    trans: TRANSITIONS.map(([key, label]) => ({ kind: 'trans', key, label, help: TRANS_HELP[key] })),
-    stage: STAGE_FX_GROUPS.map(([key, label]) => ({ kind: 'stage', key, label, help: STAGE_FX_HELP[key] })),
-    events: Object.entries(STAGE_EVENTS).map(([key, d]) => ({ kind: 'event', key, label: `${d.icon} ${d.label}`, help: d.help })),
-  };
-  function showTab(t) {
-    tab = t;
-    for (const b of $$('.fxx-tabs button', dlg)) b.classList.toggle('on', b.dataset.tab === t);
-    grid.replaceChildren();
-    views = [];
-    for (const it of items[t]) {
-      const card = Object.assign(document.createElement('button'), { type: 'button', className: 'fxx-card', title: it.help || '' });
-      const v = makeView(false), vals = defaults(it);
-      card.append(v.view, Object.assign(document.createElement('span'), { textContent: it.label }));
-      card.onmouseenter = () => { v.live = true; };
-      card.onmouseleave = () => { v.live = false; paint(v, it, vals, 0); };
-      card.onclick = () => select(it, card);
-      grid.appendChild(card);
-      views.push({ v, it, vals });
-    }
-    requestAnimationFrame(() => { for (const x of views) paint(x.v, x.it, x.vals, 0); });
-    select(items[t][0], grid.firstElementChild);
-  }
-  function select(it, card) {
-    for (const c of grid.children) c.classList.toggle('on', c === card);
-    views = views.filter((x) => !x.detail);
-    const vals = defaults(it), v = makeView(true);
-    v.live = true;
-    cur = { it, vals, v };
-    detail.replaceChildren();
-    detail.append(Object.assign(document.createElement('h3'), { textContent: it.label }), v.view);
-    if (it.help) detail.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: it.help }));
-    const ctls = Object.assign(document.createElement('div'), { className: 'fxx-ctls' });
-    const repaint = () => paint(v, it, vals, performance.now());
-    if (it.kind === 'layer') for (const k of fxProps(it.key)) ctls.appendChild(fxControl(XPROPS[k], vals[k], (x) => { vals[k] = x; repaint(); }));
-    else if (it.kind === 'stage') for (const k of stageFxProps(it.key)) ctls.appendChild(fxControl(SPROPS[k], vals[k], (x) => { vals[k] = x; repaint(); }));
-    else if (it.kind === 'event') {
-      ctls.appendChild(fxControl({ label: 'Length', lim: [0.1, 10], step: 0.05, unit: 's', help: 'How long it lasts' }, vals.dur, (x) => { vals.dur = x; }));
-      for (const [k, p] of Object.entries(STAGE_EVENTS[it.key].props)) ctls.appendChild(fxControl(p, vals[k], (x) => { vals[k] = x; }));
-    }
-    else ctls.appendChild(fxControl({ label: 'Duration', lim: [0.1, 5], step: 0.1, unit: 's', help: 'How long it takes' }, vals.dur, (x) => { vals.dur = x; }));
-    detail.appendChild(ctls);
-    const acts = Object.assign(document.createElement('div'), { className: 'row wrap fxx-acts' });
-    const btn = (label, run, primary) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label, className: primary ? 'primary' : '' }); b.onclick = run; acts.appendChild(b); };
-    const relayer = () => { showLayerNow(L); drawArtSel(); applyPresence(); saveSoon(); if (L.kind === 'art') renderArtProps(); else renderDetail(); renderTimeline(); };
-    if (it.kind === 'layer') {
-      if (L) btn(fxOn(L.item, it.key) ? `Update on ${name}` : `Add to ${name}`, () => {
-        if (!canEdit(L)) return;
-        const p = L.item;
-        p.fx ||= {};
-        for (const k of fxProps(it.key)) { p.fx[k] = vals[k]; if (p.anim) delete p.anim[k]; }
-        relayer(); toast(`${it.label}: on ${name}`); select(it, card);
-      }, true);
-    } else if (it.kind === 'trans') {
-      if (L) for (const dir of ['in', 'out']) btn(`Use as ${dir === 'in' ? 'In' : 'Out'}`, () => {
-        if (!canEdit(L)) return;
-        (L.item.trans ||= {})[dir] = { type: it.key, dur: vals.dur };
-        cleanTrans(L.item); relayer(); toast(`${name} ${dir === 'in' ? 'comes in' : 'goes'} with ${it.label}`);
-      }, dir === 'in');
-    } else if (it.kind === 'event') {
-      if (scene) btn(`Add at ${fmtT(tl.t)} in ${scene.name || 'this scene'}`, () => {
-        const { id, t, type, ...rest } = vals;
-        addStageEvent(it.key, tl.t, rest);
-      }, true);
-      const tag = `[${it.key}]`;
-      btn(`Copy ${tag}`, () => { navigator.clipboard?.writeText(tag).then(() => toast(`${tag} copied: paste it into a line`), () => toast(tag)); });
-      detail.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: `It goes on the scene's timeline at the playhead (move the playhead first, or drag its marker on the ruler after). Or write ${tag} in a puppet's line to have it on that word; a number after it, like [${it.key} 2], is × its strength.` }));
-    } else if (scene) btn(stageFxOn(scene.stageFx, it.key) ? 'Update in this scene' : 'Use in this scene', () => {
-      scene.stageFx = { ...(scene.stageFx || {}), ...vals };
-      save(); applyStageFx(scene, true); renderStageFx(); toast(`${scene.name || 'This scene'}: ${it.label}`); select(it, card);
-    }, true);
-    if (!acts.children.length) acts.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: it.kind === 'stage' || it.kind === 'event' ? 'Select a scene to use it.' : 'Select a puppet or a piece of art, then open the explorer from its Effects, to add this to it.' }));
-    detail.appendChild(acts);
-    views.push({ v, it, vals, detail: true });
-    requestAnimationFrame(repaint);
-  }
-  for (const b of $$('.fxx-tabs button', dlg)) b.onclick = () => showTab(b.dataset.tab);
-  dlg.showModal();
-  showTab(tab);
-  raf = requestAnimationFrame(loop);
-}
-
-// Back to this page: take a newer copy of the open show (freshenShow). Added last: startup waits (the puppets load) partway through
-// this file, and a focus during that wait used to reach freshenShow before `running` and `pen` existed (a ReferenceError).
-document.addEventListener('visibilitychange', () => { if (!document.hidden) freshenShow(); });
-window.addEventListener('focus', () => freshenShow());
-
+setupEffectExplorer(); // effect-explorer.mjs
 // ---- preview zoom and pan ----
 // The stage is laid out at zoom × the size that fits the panel (so it stays sharp and its own pixels stay true for dragging and
 // drawing), centred, then moved by the pan. Presenting always shows it fitted (builder.css). The wheel or a pinch zooms about

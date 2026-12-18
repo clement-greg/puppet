@@ -25,8 +25,9 @@ import { addArt, artLook, drawArtSel, moveLayer, removeArt, selectArt, selectedA
 import { deleteKeys, fitTextBox, propChanged, saveSoon, selectedKeys, setProp, showLayerNow, stageHit } from './property-edit.mjs';
 import { directEdit, directOn, finishPen, inSub, normPath, pathXf, penDraw, penEditHit, penFresh, penShown, penTool, rememberPenStyle, removePoint, restructure, snap45, splitPts, stagePt } from './pen.mjs';
 import {
-  openEffectExplorer, valueAt,
+  valueAt,
 } from '../app.js';
+import { openEffectExplorer } from './effect-explorer.mjs';
 
 // ---- reading an SVG drawing into shapes (Create shapes from vector layer) ----
 /** A computed CSS colour (or an SVG paint: url(#gradient) gives its first stop's colour) as { hex, alpha }, or null for none. */
