@@ -137,29 +137,37 @@ export function createShows(api) {
     if (DIR_TRANSITIONS.includes(type)) out.dir = SCENE_TRANSITION_DIRS.includes(tr.dir) ? tr.dir : 'right';
     s.transition = out;
   }
+  function setRepeat(s, r) {
+    if (r === undefined) return;
+    if (r === null || r === 'once' || r === 1 || r === 0) { s.repeat = undefined; Reflect.deleteProperty(s, 'repeat'); return; }
+    if (r === 'forever' || r === 'loop' || r === -1) { s.repeat = 'forever'; return; }
+    const n = num(r, 2, 999);
+    if (n === undefined) fail('repeat is a number of plays (2-999), "forever", or "once"');
+    s.repeat = Math.round(n);
+  }
   function setDuration(s, d) {
     if (d === undefined) return;
     if (d === null || d === 'auto' || d === 0) delete s.duration;
     else { const v = num(d, 0.5, 3600); if (v === undefined) fail('duration is seconds, or "auto"'); s.duration = r2(v); }
   }
 
-  function addScene(comp, { name, at, duration, trigger, transition, puppets = [] }) {
+  function addScene(comp, { name, at, duration, trigger, repeat, transition, puppets = [] }) {
     const s = { id: uid(), name: String(name || `Scene ${comp.scenes.length + 1}`).slice(0, 80), lanes: [], trigger: { type: 'click', delay: 2 }, tl: 1 };
-    setTrigger(s, trigger); setTransition(s, transition); setDuration(s, duration);
+    setTrigger(s, trigger); setRepeat(s, repeat); setTransition(s, transition); setDuration(s, duration);
     for (const p of puppets) s.lanes.push({ id: uid(), who: castOf(comp, p).id, clips: [] });
     const i = at ? Math.max(0, Math.min(comp.scenes.length, +at - 1)) : comp.scenes.length;
     comp.scenes.splice(i, 0, s);
     return { scene: i + 1, id: s.id, name: s.name };
   }
 
-  function updateScene(comp, ref, { name, duration, trigger, transition, transition_to_all, looks, events, click_stops, move_to }) {
+  function updateScene(comp, ref, { name, duration, trigger, repeat, transition, transition_to_all, looks, events, click_stops, move_to }) {
     const s = sceneOf(comp, ref);
     if (name) s.name = String(name).slice(0, 80);
-    setTrigger(s, trigger); setTransition(s, transition); setDuration(s, duration);
+    setTrigger(s, trigger); setRepeat(s, repeat); setTransition(s, transition); setDuration(s, duration);
     setLooks(s, looks); setEvents(s, events); setStops(s, click_stops);
     if (transition_to_all) for (const x of comp.scenes) { if (s.transition) x.transition = { ...s.transition }; else delete x.transition; }
     if (move_to) { comp.scenes.splice(comp.scenes.indexOf(s), 1); comp.scenes.splice(Math.max(0, Math.min(comp.scenes.length, +move_to - 1)), 0, s); }
-    return { scene: comp.scenes.indexOf(s) + 1, id: s.id, name: s.name, ...(s.stageFx ? { looks: s.stageFx } : {}), ...(s.lookTimes ? { lookTimes: s.lookTimes } : {}), ...(s.lookAnim ? { lookKeyframes: s.lookAnim } : {}), ...(s.events ? { events: s.events.map(({ id, ...e }) => e) } : {}), ...(s.stops ? { clickStops: s.stops.map((x) => (x.key ? { t: x.t, key: x.key } : x.t)) } : {}), ...(transition_to_all ? { transitionToAll: comp.scenes.length } : {}) };
+    return { scene: comp.scenes.indexOf(s) + 1, id: s.id, name: s.name, ...(s.repeat ? { repeat: s.repeat } : {}), ...(s.stageFx ? { looks: s.stageFx } : {}), ...(s.lookTimes ? { lookTimes: s.lookTimes } : {}), ...(s.lookAnim ? { lookKeyframes: s.lookAnim } : {}), ...(s.events ? { events: s.events.map(({ id, ...e }) => e) } : {}), ...(s.stops ? { clickStops: s.stops.map((x) => (x.key ? { t: x.t, key: x.key } : x.t)) } : {}), ...(transition_to_all ? { transitionToAll: comp.scenes.length } : {}) };
   }
 
   function deleteScene(comp, ref) {
@@ -1056,6 +1064,7 @@ export function createShows(api) {
       scene: i + 1, id: s.id, name: s.name,
       duration: s.duration ?? 'auto',
       trigger: s.trigger?.type === 'delay' ? `delay ${s.trigger.delay}s` : s.trigger?.type || 'click',
+      ...(s.repeat ? { repeat: s.repeat } : {}),
       ...(s.transition ? { transition: s.transition } : {}),
       ...(s.stops?.length ? { clickStops: s.stops.map((x) => (x.key ? { t: x.t, key: x.key } : x.t)) } : {}),
       ...(s.stageFx ? { looks: s.stageFx } : {}),

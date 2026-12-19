@@ -109,12 +109,13 @@ export function selectScene(s) {
   renderArtPanel();
   renderTrackEdit();
 }
-export function triggerText(t = { type: 'click' }) {
-  return t.type === 'auto' ? 'then automatically' : t.type === 'delay' ? `then after ${+t.delay || 0}s` : 'then on click';
+export function triggerText(t = { type: 'click' }, repeat) { // repeat: the scene's (a number of plays, or 'forever')
+  if (repeat === 'forever') return 'loops until a click';
+  return (repeat > 1 ? `plays ${repeat}×, ` : '') + (t?.type === 'auto' ? 'then automatically' : t?.type === 'delay' ? `then after ${+t.delay || 0}s` : 'then on click');
 }
 export function renderSceneHead() {
   $('#scene-num').textContent = scene ? `Scene ${sceneIndex() + 1}` : 'No scenes yet';
-  $('#scene-trigger-badge').textContent = scene ? triggerText(scene.trigger) : '';
+  $('#scene-trigger-badge').textContent = scene ? triggerText(scene.trigger, scene.repeat) : '';
 }
 
 

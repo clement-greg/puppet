@@ -240,7 +240,7 @@ export async function run(start, { present = false, only = false, loop = false }
   document.body.classList.add('running');
   if (!tl.raf) tl.raf = requestAnimationFrame(tlTick);
   if (!only) { syncOver(comp.scenes[start]); resetStage(); }
-  let i = start, last = null; // last: the scene on the stage before (a transition comes in from it; presenting, the first comes in from black)
+  let i = start, last = null, plays = 0, playsOf = -1; // plays: times scene playsOf has played through (for its repeat setting); last: the scene on the stage before (a transition comes in from it; presenting, the first comes in from black)
   for (;;) {
   while (token === runToken && i >= 0 && i < comp.scenes.length) {
     const sc = comp.scenes[i];
@@ -260,7 +260,10 @@ export async function run(start, { present = false, only = false, loop = false }
     if (ghost) playSceneTrans(tr, ghost).then(begin);
     const how = await Promise.race([played.then((ok) => (ok ? 'done' : 'stopped')), input]);
     if (token !== runToken) return;
-    if (running.loop && (how === 'done' || how === 'stopped')) { // once more, from the start (a scene with nothing in it doesn't spin)
+    if (playsOf !== i) { playsOf = i; plays = 0; }
+    if (how === 'done') plays++;
+    const again = how === 'done' && (sc.repeat === 'forever' || (sc.repeat > 1 && plays < sc.repeat)); // the scene's own repeat: once more, no transition (a click, Space or → still moves on)
+    if ((running.loop && (how === 'done' || how === 'stopped')) || again) { // once more, from the start (a scene with nothing in it doesn't spin)
       stopScene();
       if (performance.now() - began < 300) { await wait(300); if (token !== runToken) return; }
       continue;
@@ -280,6 +283,7 @@ export async function run(start, { present = false, only = false, loop = false }
     if (go === 'stop') return;
     if (only) break;
     i = go === 'prev' ? Math.max(0, i - 1) : i + 1;
+    playsOf = -1; // (coming back to a scene starts its repeats over)
   }
   if (token !== runToken) return;
   audio.stopAll(only ? 0.8 : 2);
