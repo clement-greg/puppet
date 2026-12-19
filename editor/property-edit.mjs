@@ -20,6 +20,7 @@ import {
 } from '../app.js';
 import { editPoints } from './svg-import.mjs';
 import { directEdit, directOn, rememberPenStyle } from './pen.mjs';
+import { pick3d, render3dSoon, zOf } from './world3d.mjs';
 
 // ---- editing a property: a static value, or (once it has keyframes) a keyframe at the playhead ----
 export const KEY_EPS = 0.04; // a key this close to the playhead is the one there
@@ -59,6 +60,7 @@ export function showLayerNow(L) {
   const h = homeOf(a);
   if (a.hidden) a.goHome(); else a.moveTo(h.spot, 'instant', { scale: h.scale }); // (its place in this scene, then what the keys make of it)
   a.setProps(puppetProps(L, tl.t));
+  if (L.item.is3d) render3dSoon();
 }
 /** The properties changed (a value, or keys): draw it, keep every readout in step, save soon. keys: the keyframes changed too, so the timeline is drawn again. */
 export function propChanged(L, { keys = false } = {}) {
@@ -186,12 +188,14 @@ function artDrag(e, mode) {
 }
 /** What is under the pointer on the stage, front first: a piece of art, or a puppet (its drawn parts, not the empty box around it). */
 export function stageHit(e) {
+  const obj = pick3d(e.clientX, e.clientY); // (a 3D object is drawn on a canvas: found by a ray from the camera, and stacked as its canvas is)
   for (const n of document.elementsFromPoint(e.clientX, e.clientY)) {
     const art = n.closest?.('.stage-art');
-    if (art) return { art: art.dataset.id };
+    if (art && !art.classList.contains('obj3d')) return obj && obj.z > zOf(art) ? { art: obj.id } : { art: art.dataset.id };
     const who = n !== n.ownerSVGElement && n.ownerSVGElement ? [...actors.values()].find((a) => a.svg === n.ownerSVGElement) : null;
-    if (who && laneOf(scene, who.cast.id)) return { puppet: who.cast.id };
+    if (who && laneOf(scene, who.cast.id)) return obj && obj.z > zOf(who.wrap) ? { art: obj.id } : { puppet: who.cast.id };
   }
+  if (obj) return { art: obj.id };
   const s = selectedPuppet(), b = s?.a.box(), r = stageEl.getBoundingClientRect(); // inside the selected puppet's outline: it is still the one
   return b && Math.abs(e.clientX - r.left - b.cx) < b.w / 2 && Math.abs(e.clientY - r.top - b.cy) < b.h / 2 ? { puppet: s.cast.id } : null;
 }

@@ -28,6 +28,7 @@ import { focusConfig, renderComposer, renderTracks, toast } from './scenes-panel
 import { applyPresence, removeLayer, renderSceneHead } from './layers.mjs';
 import { hideMany, isPicked, layerMarquee, lockMany, manyBarDrag, multiLayers, multiMenu, pickLayer, pruneMulti, renameLayer, renderDetail, selectLayer } from './timeline-select.mjs';
 import { CLIP_ROWS, addClip, clipDropZone, drawClips, drawKeys, marquee, propControl, propViews, refreshKeySel, selectClip, syncProps, timeAtX } from './timeline-grid.mjs';
+import { is3dKind } from './space3d.mjs';
 
 // ---- scene editor: a timeline (the scene explorer, one bar per layer) and the details of the selected layer ----
 export const sceneIndex = () => Math.max(0, comp.scenes.indexOf(scene));
@@ -270,13 +271,14 @@ export function renderTimeline() {
     const thumb = $('.tl-thumb', nm);
     if (art && L.art.type === 'text') { thumb.innerHTML = '<b class="tl-T">T</b>'; thumb.firstChild.style.color = colour(L.art.color, '#333'); }
     else if (art && L.art.type === 'chart') thumb.innerHTML = '<b class="tl-T">📊</b>';
+    else if (art && is3dKind(L.art)) { thumb.innerHTML = `<b class="tl-T tl-3d">${{ prim: '◆', text3d: 'T', model: '🧊', camera: '🎥', light: '💡' }[L.art.type]}</b>`; if (L.art.type !== 'model' && L.art.color) thumb.firstChild.style.color = L.art.color; }
     else if (art && L.art.type === 'shape') thumb.innerHTML = shapeSvg({ ...L.art, strokeW: Math.max(4, L.art.strokeW || 0) });
     else if (art && L.art.type === 'vector') thumb.innerHTML = vectorSvg({ ...L.art, trimStart: 0, trimEnd: 100 }, { hit: false, thumb: true });
     else if (art && L.art.type === 'path') thumb.innerHTML = pathSvg({ ...L.art, trimStart: 0, trimEnd: 100, arrowS: '', arrowE: '', dash: null }, { sw: 7, hit: false });
     else if (art) { const f = artFile(L.art.file); if (f?.kind === 'video') thumb.textContent = '▶'; else { thumb.innerHTML = '<img alt="">'; if (f) thumb.firstChild.src = f.url; } }
     else thumb.replaceChildren(puppetThumb(L.cast));
     $('.tl-label', nm).textContent = layerName(L);
-    if (art && !madeKind(L.art) && !artFile(L.art.file)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
+    if (art && !madeKind(L.art) && !(is3dKind(L.art) && L.art.type !== 'model') && !artFile(L.art.file)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
     else if (art && L.art.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
     else if (!art && L.cast?.home?.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts off stage</small>');
     nm.onclick = (e) => {

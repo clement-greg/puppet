@@ -1,7 +1,8 @@
 // How layers change over time: keyframes and eases, effects, layer and scene transitions, stage events and looks, and cleaning what a show file holds.
 // Moved out of app.js: plain functions and data, no DOM and no editor state, so they can be read and tested on their own.
 
-import { BLENDS, DIR_TRANSITIONS, EASES, LIMITS, SCENE_DIRS, SCENE_TRANS_DUR, STAGE_EVENTS, TRANS_DUR, XPROPS, onType } from '../shared/catalog.mjs';
+import { BLENDS, DIR_TRANSITIONS, EASES, LIMITS, SCENE_DIRS, SCENE_TRANS_DUR, STAGE_EVENTS, TRANS_DUR, XPROPS, onType, propOn } from '../shared/catalog.mjs';
+import { is3dLayer } from './space3d.mjs';
 import { colour, seeded, uid } from './util.mjs';
 
 // ---- properties and keyframes -------------------------------------------------------------------------------------------
@@ -54,7 +55,7 @@ export const hasAnim = (item) => Object.keys(item?.anim || {}).some((p) => isAni
 /** Is this effect on (it has a value, or keys)? */
 export const fxOn = (item, g) => fxProps(g).some((k) => item?.fx?.[k] !== undefined || isAnimated(item, k));
 /** The properties a layer has: the four, then (art) how a text or a shape looks, then the effects that are on (any layer, puppets too). */
-export const propsFor = (L) => [...basicProps(L), ...Object.keys(XPROPS).filter((k) => { const d = XPROPS[k]; return d.dim ? false : d.on ? L.kind === 'art' && onType(d, L.art.type) && (!d.d3 || !!L.art.d3) : fxOn(L.item, d.fx); })];
+export const propsFor = (L) => [...basicProps(L), ...Object.keys(XPROPS).filter((k) => { const d = XPROPS[k]; return d.dim ? false : d.l3 ? props3d(L).includes(k) : d.on ? L.kind === 'art' && propOn(d, L.art) && (!d.d3 || !!L.art.d3) : fxOn(L.item, d.fx); })];
 /**
  * A layer's anchor point (item.anchor = { x, y }, fractions of its box: 0, 0 the top left, 1, 1 the bottom right; absent, the middle). Like an
  * anchor point in a motion-graphics program: the layer's position is where its anchor sits on the stage, and it turns, scales and flips about it.
@@ -72,9 +73,11 @@ export function cleanAnchor(item) {
 /** Is a layer's scale split into X and Y (Scale Y has a value or keys)? Linked, Y is the same as X. */
 export const scaleSplit = (item) => item?.scaleY !== undefined || isAnimated(item, 'scaleY');
 /** The four properties, with Scale Y after Scale when the two are split. */
-export const basicProps = (L) => (scaleSplit(L.item) ? ['pos', 'scale', 'scaleY', 'rot', 'opacity'] : PROPS);
+export const basicProps = (L) => (L?.art?.type === 'camera' ? ['pos', 'rot'] : L?.art?.type === 'light' ? ['pos'] : scaleSplit(L.item) ? ['pos', 'scale', 'scaleY', 'rot', 'opacity'] : PROPS); // (the camera: where it is and its roll; a light: where it is)
+/** The 3D properties of a layer in 3D space (Position Z, X and Y rotation): the panel puts them after the four. */
+export const props3d = (L) => (is3dLayer(L) ? (L.art?.type === 'light' ? ['z'] : ['z', 'rotX', 'rotY']) : []);
 /** Its rows in the timeline, unfolded: the four (and Scale Y), and any other property that has keys. */
-export const rowProps = (L) => propsFor(L).filter((k) => basicProps(L).includes(k) || isAnimated(L.item, k));
+export const rowProps = (L) => propsFor(L).filter((k) => basicProps(L).includes(k) || props3d(L).includes(k) || isAnimated(L.item, k));
 /** A scale value kept in range with its sign (negative flips). */
 export const cleanScale = (v, [lo, hi]) => { v = Number.isFinite(+v) ? +v : 1; return roundTo((v < 0 ? -1 : 1) * clampR(Math.abs(v), [lo, hi]), 4); };
 
@@ -506,7 +509,7 @@ export function cleanAnim(item, kind) {
   if (!anim || typeof anim !== 'object') { delete item.anim; return item; }
   const lim = (p) => (p === 'scale' ? (kind === 'art' ? [0.02, 3] : [0.2, 3]) : LIMITS[p]);
   for (const prop of Object.keys(anim)) {
-    if (!(PROPS.includes(prop) || (XPROPS[prop] && (kind === 'art' || XPROPS[prop].fx || XPROPS[prop].dim))) || !Array.isArray(anim[prop])) { delete anim[prop]; continue; }
+    if (!(PROPS.includes(prop) || (XPROPS[prop] && (kind === 'art' || XPROPS[prop].fx || XPROPS[prop].dim || XPROPS[prop].l3))) || !Array.isArray(anim[prop])) { delete anim[prop]; continue; }
     const d = XPROPS[prop];
     const byT = new Map();
     for (const k of anim[prop]) {

@@ -19,6 +19,8 @@ import {
 } from '../app.js';
 import { renderArtProps } from './svg-import.mjs';
 import { drawArtSel, selectArt, showArt } from './svg-filters.mjs';
+import { DEFAULT_ZOOM, is3dKind } from './space3d.mjs';
+import { label3d } from './world3d.mjs';
 
 // ---- scene art: drawings, photos and videos placed on the stage, layered with the puppets -----------------------
 // scene.art    = [{ id, file, x, y, w, rot, flip, hidden?, in?, out? }]  x, y: centre as a fraction of the stage; w: width as a fraction of it
@@ -31,7 +33,7 @@ export const artSelEl = $('#art-sel'), artSizeEl = $('#art-size'), artRotEl = $(
 export const artFile = (file) => artFiles.find((f) => f.file === file);
 export const artName = (p) => p.name || artDefaultName(p);
 /** What a piece of art is called when it has no name of its own: a text's words, the kind of shape or chart, a picture's file. */
-export const artDefaultName = (p) => (madeKind(p) ? madeLabel(p) : artFile(p.file)?.name || String(p.file || 'art').replace(/\.[^.]+$/, ''));
+export const artDefaultName = (p) => (madeKind(p) ? madeLabel(p) : is3dKind(p) && p.type !== 'model' ? label3d(p) : artFile(p.file)?.name || String(p.file || 'art').replace(/\.[^.]+$/, ''));
 
 
 // ---- shapes made from a vector layer (an SVG drawing): one layer, many shapes, like an After Effects shape layer made from an Illustrator file ----
@@ -80,6 +82,38 @@ export function addMade(type, shape = 'round') {
   renderTimeline();
   selectArt(p.id);
   if (type === 'text') setTimeout(() => $('#mk-text')?.select(), 50);
+}
+
+// ---- 3D: objects, the camera and lights (see editor/space3d.mjs and editor/world3d.mjs) ----
+const OBJ_COLOURS = ['#e8742f', '#3d8fd1', '#58a55c', '#d4a72c', '#b55bc4', '#d1495b'];
+/**
+ * Put a new 3D layer in the scene and select it: a primitive (opts.shape), 3D text, a model (opts.file), the camera, or a light (opts.light).
+ * Objects are turned a little, so they look solid at once; the floor lies flat. A new camera starts where the default view is, so nothing jumps.
+ */
+export function add3d(type, opts = {}) {
+  if (!scene) return;
+  const n = (scene.art || []).filter((p) => is3dKind(p)).length, base = { id: uid(), type, x: 0.5, y: 0.5, rot: 0, flip: false };
+  let p;
+  if (type === 'prim') {
+    const shape = opts.shape || 'cube', floor = shape === 'plane';
+    p = { ...base, shape, color: OBJ_COLOURS[n % OBJ_COLOURS.length], metal: 10, rough: 45, w: floor ? 0.9 : 0.2, y: floor ? 0.85 : 0.5, ...(floor ? { rotX: 90, color: '#cdbfa8', rough: 90, z: 10 } : shape === 'sphere' ? {} : { rotX: -20, rotY: 35 }) };
+  } else if (type === 'text3d') p = { ...base, text: '3D Text', font: 'helvetiker', bold: true, color: '#e8742f', metal: 30, rough: 35, depth: 30, bevel: 4, y: 0.35, w: 0.55, rotY: -15 };
+  else if (type === 'model') p = { ...base, file: opts.file, y: 0.55, w: 0.3 };
+  else if (type === 'camera') p = { ...base, name: `Camera ${(scene.art || []).filter((q) => q.type === 'camera').length + 1}`, z: -DEFAULT_ZOOM, zoom: DEFAULT_ZOOM, tx: 50, ty: 50, tz: 0, w: 0.04 };
+  else if (type === 'light') {
+    const light = opts.light || 'spot';
+    p = { ...base, light, color: '#ffffff', w: 0.04, intensity: light === 'ambient' ? 30 : 100, tx: 50, ty: 60, tz: 0,
+      ...(light === 'spot' ? { x: 0.3, y: -0.1, z: -60, cone: 60, feather: 40, shadows: true, shadowDark: 60 } : light === 'parallel' ? { x: 0.2, y: -0.4, z: -80, shadows: true, shadowDark: 50 } : light === 'point' ? { x: 0.5, y: 0.15, z: -40 } : {}) };
+  } else return;
+  if (Number.isFinite(opts.x)) p.x = opts.x;
+  if (Number.isFinite(opts.y)) p.y = opts.y;
+  if (opts.t > 0.04) p.in = Math.round(opts.t * 10) / 10;
+  scene.art = [...(scene.art || []), p];
+  placeLayer(scene, 'a:' + p.id, opts.pos);
+  save();
+  showArt(scene, { fade: 200 });
+  renderTimeline();
+  selectArt(p.id);
 }
 
 // ---- fonts: the six built in, and the ones in fonts/ (added from Google Fonts, or uploaded). A text's font is a built-in key or 'f:<family>'.

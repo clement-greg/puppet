@@ -2,7 +2,9 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { CHART_TYPES, PALETTE } from '../charts.js';
-import { BLENDS, SHAPES, TRANSITIONS, TRANS_DUR, XPROPS, onType } from '../shared/catalog.mjs';
+import { BLENDS, FONTS_3D, LIGHT_TYPES, PRIMS, SHAPES, TRANSITIONS, TRANS_DUR, XPROPS, onType } from '../shared/catalog.mjs';
+import { is3dKind, isObject3d, isRig3d } from './space3d.mjs';
+import { modelClips, props3dOf } from './world3d.mjs';
 import { $, $$, colour, esc, uid } from './util.mjs';
 import { FX_GROUPS, TRANS_GROUPS, TRANS_HELP, cleanTrans, cleanVector, fxOn, fxProps, isAnimated, isNested, keysOf, ptCount, transEnd } from './animation.mjs';
 import { CAPS, DASHES, ENDS, JOINS, boxOf, coverWidth, dashKind, madeKind, pathD, pathPoly, pathSegs, subsOf } from './draw.mjs';
@@ -364,6 +366,55 @@ function madeProps(slot, p, L) {
   }
   slot.appendChild(look);
 }
+/** A 3D layer's own settings: a primitive's shape, 3D text's words and font, a model's animation, the camera's kind, a light's kind and shadows,
+ *  how an object takes light and shadows; then its keyframable looks (colour, metal, roughness, depth, bevel, zoom, intensity, cone…). */
+function props3dPanel(slot, p, L) {
+  const opt = (list, cur) => list.map(([k, label]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(label)}</option>`).join('');
+  const check = (id, on, label, title) => `<label class="check" title="${esc(title)}"><input type="checkbox" id="${id}"${on ? ' checked' : ''}> ${esc(label)}</label>`;
+  const obj = isObject3d(p);
+  slot.innerHTML = (p.type === 'prim' ? `<div class="mk-row"><label title="The kind of solid">Shape <select id="k3-shape">${opt(PRIMS, p.shape || 'cube')}</select></label></div>`
+    : p.type === 'text3d' ? `<textarea id="k3-text" rows="2" spellcheck="true" title="The words. Enter starts a new line."></textarea>
+      <div class="mk-row"><select id="k3-font" title="The typeface of the letters (3D text uses its own fonts)">${opt(FONTS_3D, p.font || 'helvetiker')}</select>${check('k3-bold', p.bold, 'Bold', 'Thicker letters')}</div>`
+    : p.type === 'model' ? `<div class="mk-row"><label title="The animation in the model file to play, from when it comes into the scene (it loops)">Animation <select id="k3-clip"><option value="">Loading…</option></select></label>
+      <label title="How fast it plays: 1 is as made, 2 twice as fast">Speed <input type="number" id="k3-speed" min="0" max="10" step="0.1"> ×</label></div>`
+    : p.type === 'camera' ? `<div class="mk-row"><label title="Two-node: it always aims at its point of interest, so moving it orbits round what it looks at. One-node: it looks where it is turned (X, Y and Z rotation), like a hand-held camera">Kind <select id="k3-aim">${opt([['poi', 'Two-node (aims at a point)'], ['free', 'One-node (free)']], p.aim === 'free' ? 'free' : 'poi')}</select></label></div>
+      <p class="hint">The scene is seen through the front-most camera that is in it at the time. Its point of interest at 50, 50, 0 and Position Z at minus its zoom is the stage seen square on.</p>`
+    : `<div class="mk-row"><label title="Spot: a cone of light from a point. Point: shines every way from a point, like a bulb. Parallel: from far away in one direction, like the sun. Ambient: lights everything evenly, with no direction or shadows">Kind <select id="k3-light">${opt(LIGHT_TYPES, p.light || 'spot')}</select></label>
+      ${(p.light || 'spot') === 'ambient' ? '' : check('k3-shadows', p.shadows, 'Casts shadows', '3D objects cast shadows from this light on each other (puppets and 2D art in 3D are lit, but don\'t cast shadows)')}</div>`)
+    + (obj ? `<div class="mk-row">${check('k3-cast', p.castShadow !== false, 'Casts shadows', 'It casts shadows (from lights with Casts shadows on)')}${check('k3-accept', p.acceptShadow !== false, 'Accepts shadows', 'Shadows fall on it')}${check('k3-lit', !p.unlit, 'Accepts lights', 'Lit by the lights; off, it shows its colour flat, unlit')}</div>` : '');
+  const q = (id) => $('#' + id, slot), can = () => canEdit(L);
+  const redraw = () => { showLayerNow(L); drawArtSel(); saveSoon(); };
+  const set = (k, v, again = false) => { if (!can()) return; if (v === undefined || v === '') delete p[k]; else p[k] = v; redraw(); if (again) { renderArtProps(); renderTimeline(); } };
+  const relabel = () => { $('.art-name b', slot.closest('.art-props')).textContent = artName(p); renderTimeline(); };
+  if (q('k3-shape')) q('k3-shape').onchange = (e) => { set('shape', e.target.value); relabel(); };
+  if (q('k3-text')) { q('k3-text').value = p.text || ''; q('k3-text').oninput = (e) => set('text', e.target.value); q('k3-text').onchange = relabel; }
+  if (q('k3-font')) q('k3-font').onchange = (e) => set('font', e.target.value);
+  if (q('k3-bold')) q('k3-bold').onchange = (e) => set('bold', e.target.checked || undefined);
+  if (q('k3-aim')) q('k3-aim').onchange = (e) => set('aim', e.target.value === 'free' ? 'free' : undefined, true);
+  if (q('k3-light')) q('k3-light').onchange = (e) => { set('light', e.target.value, true); relabel(); };
+  if (q('k3-shadows')) q('k3-shadows').onchange = (e) => set('shadows', e.target.checked || undefined);
+  if (q('k3-cast')) q('k3-cast').onchange = (e) => set('castShadow', e.target.checked ? undefined : false);
+  if (q('k3-accept')) q('k3-accept').onchange = (e) => set('acceptShadow', e.target.checked ? undefined : false);
+  if (q('k3-lit')) q('k3-lit').onchange = (e) => set('unlit', e.target.checked ? undefined : true);
+  if (q('k3-speed')) { q('k3-speed').value = p.clipSpeed ?? 1; q('k3-speed').onchange = (e) => { const v = Math.min(10, Math.max(0, +e.target.value || 0)); e.target.value = v; set('clipSpeed', v === 1 ? undefined : v); }; }
+  if (q('k3-clip')) modelClips(p.file).then((names) => {
+    const sel = q('k3-clip');
+    if (!sel) return;
+    sel.innerHTML = names.length ? opt([['', 'None (still)'], ...names.map((n, i) => [n, n || `Animation ${i + 1}`])], p.clip === '' ? '' : p.clip ?? names[0]) : '<option value="">None in this file</option>';
+    sel.disabled = !names.length;
+    sel.onchange = (e) => set('clip', e.target.value);
+  });
+  // how it looks, keyframed like the four properties
+  const look = document.createElement('div');
+  look.className = 'props look';
+  for (const k of props3dOf(p)) {
+    const row = document.createElement('div');
+    row.className = 'prop-row';
+    row.append(...propControl(L, k, { reset: true }));
+    look.appendChild(row);
+  }
+  if (look.childElementCount) slot.appendChild(look);
+}
 /** Take one shape out of a group, and the sub-paths only it drew (from its shape and every Path keyframe). */
 function removeShape(L, n) {
   const p = L?.art;
@@ -560,7 +611,8 @@ export function renderArtProps() {
   $('.lock-note', box).hidden = !lock;
   $('.art-props-slot', box).appendChild(propsBox(L));
   $('.art-props-slot', box).appendChild(effectsBox(L));
-  if (madeKind(p)) madeProps($('.made-slot', box), p, L); else $('.made-slot', box).remove();
+  if (madeKind(p)) madeProps($('.made-slot', box), p, L); else if (is3dKind(p)) props3dPanel($('.made-slot', box), p, L); else $('.made-slot', box).remove();
+  if (is3dKind(p)) { $('#art-flip').closest('label').hidden = isRig3d(p); $('#art-fill').hidden = true; $('#art-copy').hidden = false; }
   if (/\.svg$/i.test(p.file || '')) { $('#art-shapes').hidden = false; $('#art-shapes').onclick = () => shapesFromVector(p.id); }
   if (p.type === 'text' || p.type === 'chart') { $('#art-flip').closest('label').hidden = true; $('#art-fill').hidden = p.type === 'text'; }
   $('#art-flip').checked = !!p.flip;
@@ -604,7 +656,7 @@ function renderArtGrid() {
   if (!artFiles.length) ul.appendChild(assetEmpty('No art yet: upload a drawing, a photo or a video.'));
   for (const f of artFiles) {
     const video = f.kind === 'video';
-    const thumb = video ? Object.assign(document.createElement('video'), { src: f.url + '#t=0.1', muted: true, loop: true, playsInline: true, preload: 'metadata' }) : Object.assign(document.createElement('img'), { src: f.url, alt: '' });
+    const thumb = f.kind === 'model' ? Object.assign(document.createElement('span'), { className: 'thumb-3d', textContent: '🧊' }) : video ? Object.assign(document.createElement('video'), { src: f.url + '#t=0.1', muted: true, loop: true, playsInline: true, preload: 'metadata' }) : Object.assign(document.createElement('img'), { src: f.url, alt: '' });
     const li = assetRow({
       thumb, name: f.name,
       meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()}${f.w && f.h ? ` · ${Math.round(f.w)}×${Math.round(f.h)}` : ''}`,

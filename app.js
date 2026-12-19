@@ -13,7 +13,7 @@ import { setupEffectsPanel } from './editor/effects-panel.mjs';
 import { initDock } from './dock.js';
 import { chartSvg, newChart, CHART_TYPES, PALETTE } from './charts.js';
 import {
-  BLENDS, DIR_TRANSITIONS, EASES, EVENT_TAGS, FONTS, LIMITS, SCENE_DIRS, SCENE_TRANS, SCENE_TRANS_DUR, SHAPES, SPROPS, STAGE_EVENTS, STAGE_SPOTS, TRANSITIONS, TRANS_DUR, XPROPS, onType,
+  BLENDS, DIR_TRANSITIONS, EASES, EVENT_TAGS, FONTS, LIGHT_TYPES, LIMITS, PRIMS, SCENE_DIRS, SCENE_TRANS, SCENE_TRANS_DUR, SHAPES, SPROPS, STAGE_EVENTS, STAGE_SPOTS, TRANSITIONS, TRANS_DUR, XPROPS, onType,
 } from './shared/catalog.mjs';
 import {
   $, $$, colour, esc, seeded, uid, wait,
@@ -76,7 +76,7 @@ import {
   addPuppet, addTrack, convertAllBackgrounds, convertBackgrounds, fileDrag, importFiles, loadSounds, movedBackgrounds, puppetIn, renderTrackEdit, setupLibrary1, setupLibrary2, setupLibrary3, setupLibrary4, uploadFiles,
 } from './editor/library.mjs';
 import {
-  addMade, artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artSizes, artWrapEl, defaultArtW, drawMade, fontOptions, openFonts, penEl, sceneLayers, setupArt, useFont,
+  add3d, addMade, artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artSizes, artWrapEl, defaultArtW, drawMade, fontOptions, openFonts, penEl, sceneLayers, setupArt, useFont,
 } from './editor/art.mjs';
 import {
   SVGNS, addArt, animate, artLook, dissolveFilter, drawArtSel, fxFilter, fxReflect, mblurFilter, meltFilter, moveLayer, pixelsFilter, placeArt, removeArt, selectArt, selectedArt, selectedPuppet, setupSvgFilters, shatterFilter, showArt, swirlFilter, threshFilter,
@@ -334,7 +334,7 @@ function insertArt() {
   pickAsset({
     title: 'Insert art',
     sections: [{ title: 'Art', empty: 'No art yet: upload a drawing, a photo or a video.', items: artFiles.map((f) => ({
-      thumb: f.kind === 'video' ? Object.assign(document.createElement('video'), { src: f.url + '#t=0.1', muted: true, playsInline: true, preload: 'metadata' }) : Object.assign(document.createElement('img'), { src: f.url, alt: '' }),
+      thumb: f.kind === 'model' ? '🧊' : f.kind === 'video' ? Object.assign(document.createElement('video'), { src: f.url + '#t=0.1', muted: true, playsInline: true, preload: 'metadata' }) : Object.assign(document.createElement('img'), { src: f.url, alt: '' }),
       name: f.name, meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()}${f.w && f.h ? ` · ${Math.round(f.w)}×${Math.round(f.h)}` : ''}`,
       pick: () => addArt(f.file),
     })) }],
@@ -353,6 +353,25 @@ function insertAudio() {
 }
 const chartItems = () => CHART_TYPES.map(([k, label]) => ({ label, run: () => addMade('chart', k) }));
 const shapeItems = () => SHAPES.map(([k, label]) => ({ label, run: () => addMade('shape', k) }));
+/** Insert › 3D: solids, 3D text, a model from the art library, the camera and lights (like After Effects' camera and light layers). */
+const items3d = () => [
+  ...PRIMS.map(([k, label]) => ({ label, run: () => add3d('prim', { shape: k }) })),
+  { label: '3D text', run: () => add3d('text3d') },
+  { label: 'Model…', run: insertModel },
+  null,
+  { label: 'Camera', icon: 'camera', run: () => add3d('camera') },
+  ...LIGHT_TYPES.map(([k, label]) => ({ label: `${label} light`, icon: 'light', run: () => add3d('light', { light: k }) })),
+];
+/** Insert › 3D › Model…: a glTF model (.glb) from the art library. */
+function insertModel() {
+  pickAsset({
+    title: 'Insert a 3D model',
+    sections: [{ title: 'Models', empty: 'No 3D models yet: upload a .glb file (or a .gltf with everything in it) to the art library.', items: artFiles.filter((f) => f.kind === 'model').map((f) => ({
+      thumb: '🧊', name: f.name, meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()} · ${Math.max(1, Math.round(f.bytes / 1024))} KB`, pick: () => add3d('model', { file: f.file }),
+    })) }],
+    extra: [{ label: 'Upload a model…', run: () => $('#art-file').click() }],
+  });
+}
 /** Runs fn when a scene is selected (everything inserted goes into it); else says so. */
 const inScene = (fn) => (...a) => (scene ? fn(...a) : toast('Select a scene first.'));
 $('#btn-insert-menu').onclick = inScene((e) => menuAt(e.currentTarget, [
@@ -363,6 +382,7 @@ $('#btn-insert-menu').onclick = inScene((e) => menuAt(e.currentTarget, [
   { label: 'Text', icon: 'text', run: () => addMade('text') },
   { label: 'Chart', icon: 'chart', sub: chartItems() },
   { label: 'Shape', icon: 'shape', sub: shapeItems() },
+  { label: '3D', icon: 'cube', sub: items3d() },
 ]));
 // ---- the toolbar: its icons, the tools, insert ----
 for (const b of $$('#toolbar [data-icon]')) b.innerHTML = MENU_ICONS[b.dataset.icon] || '';
@@ -372,6 +392,7 @@ $('#tool-hand').onclick = () => setHand(!document.body.classList.contains('hand-
 $('#tb-text').onclick = inScene(() => addMade('text'));
 $('#tb-shape').onclick = inScene((e) => menuAt(e.currentTarget, shapeItems()));
 $('#tb-chart').onclick = inScene((e) => menuAt(e.currentTarget, chartItems()));
+$('#tb-3d').onclick = inScene((e) => menuAt(e.currentTarget, items3d()));
 $('#tb-puppet').onclick = inScene(insertPuppet);
 $('#tb-art').onclick = inScene(insertArt);
 $('#tb-audio').onclick = inScene(insertAudio);

@@ -16,6 +16,7 @@ import { ttsNote } from './library.mjs';
 import { applyPresence } from './layers.mjs';
 import { laneOf, rawIn, tl } from './timeline.mjs';
 import { running } from './playback.mjs';
+import { render3dSoon } from './world3d.mjs';
 
 // ============================================ the stage and its puppets ============================================
 export const stageEl = $('#stage'), stageFrame = $('#stage-frame'), actorsEl = $('#actors');
@@ -363,6 +364,7 @@ export function layoutActors() {
     Object.assign(a.wrap.style, { width: w + 'px', height: h + 'px', left: (SW - w) / 2 + 'px', top: (SH - h) / 2 + 'px' });
     a.relayout();
   }
+  render3dSoon(); // (the stage may have a new size)
 }
 
 export function resetLook(a) {

@@ -13,13 +13,15 @@ import { applyOff, canEdit, isLocked, laneOf, layerOf, playT, r1, renderTimeline
 import { syncProps } from './timeline-grid.mjs';
 import { drawMultiSel, renderDetail, selectLayer } from './timeline-select.mjs';
 import { applyPresence, placeLayer } from './layers.mjs';
-import { artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artWrapEl, defaultArtW, drawMade, sceneLayers } from './art.mjs';
+import { add3d, artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artWrapEl, defaultArtW, drawMade, sceneLayers } from './art.mjs';
 import {
   transFilter, valueAt,
 } from '../app.js';
 import { applyStageFx } from './stage-looks.mjs';
 import { drawPen } from './svg-import.mjs';
 import { propChanged, setProp } from './property-edit.mjs';
+import { is3dKind, is3dLayer, isRig3d } from './space3d.mjs';
+import { box3d, render3d, render3dSoon } from './world3d.mjs';
 
 // ---- SVG filters: effects that work on the pixels (a graph of filter primitives), for what the CSS filter functions can't do ----
 // A shared filter serves everything with the same look (its id spells the look out). An element's own filter has numbers that change as they
@@ -803,9 +805,11 @@ export function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el:
   return f.join(' ');
 }
 /** The time the art on the stage is drawn at: the playhead, or the clock of the scene that plays. Opacity is a filter, so it composes with the fades of [show] / [hide]. */
-const stageT = () => (running ? (sceneTok.alive && !sceneTok.done && sceneTok.sc === artShown ? sceneTok.now() : 0) : tl.t);
+export const stageT = () => (running ? (sceneTok.alive && !sceneTok.done && sceneTok.sc === artShown ? sceneTok.now() : 0) : tl.t);
 export function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
   el._v = v; // (where it is drawn: the next scene glides from here)
+  if (is3dKind(p)) { render3dSoon(); return; } // (3D objects, the camera and lights: editor/world3d.mjs draws them)
+  if (p.is3d) render3dSoon(); // (a card: laid out as in 2D, then put in 3D space round it)
   const tr = v.tr || {}, A = anchorOf(p); // (its anchor point is put at x, y, and it turns and scales about it)
   Object.assign(el.style, {
     left: v.x * 100 + '%', top: v.y * 100 + '%', width: v.w * boxOf(p) * 100 + '%',
@@ -829,11 +833,18 @@ export function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // 
   sceneLayers(sc).forEach((L, i) => {
     const z = String(i + 1);
     if (L.kind === 'puppet') { const a = actors.get(L.cast.id); if (a) a.wrap.style.zIndex = z; return; }
-    const p = L.art, made = madeKind(p), f = made ? null : artFile(p.file);
+    const p = L.art, made = madeKind(p), k3 = is3dKind(p), f = made || (k3 && p.type !== 'model') ? null : artFile(p.file);
     keep.add(p.id);
     let el = artEls.get(p.id);
     const fresh = !el;
-    if (el && (made || f) && el.dataset.kind !== (made || f.kind)) { el.remove(); artEls.delete(p.id); el = null; } // (it was made before the list came, as a picture)
+    if (el && (made || f || k3) && el.dataset.kind !== (made || (k3 ? p.type : f.kind))) { el.remove(); artEls.delete(p.id); el = null; } // (it was made before the list came, as a picture)
+    if (!el && k3) { // a 3D object's stand-in (world3d.mjs draws it on a canvas), or the camera's or a light's badge
+      el = Object.assign(document.createElement('div'), { className: 'stage-art ' + (isRig3d(p) ? 'rig3d' : 'obj3d') });
+      el.dataset.id = p.id; el.dataset.kind = p.type;
+      if (isRig3d(p)) { el.dataset.rig = p.type === 'camera' ? 'camera' : p.light || 'spot'; el.title = p.type === 'camera' ? 'Camera: select it to set where it is and what it looks at' : 'Light: select it to set where it is, where it shines and how bright'; }
+      actorsEl.appendChild(el);
+      artEls.set(p.id, el);
+    }
     if (!el && made) {
       el = Object.assign(document.createElement('div'), { className: 'stage-art stage-made' });
       el.dataset.id = p.id; el.dataset.kind = made;
@@ -851,8 +862,8 @@ export function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // 
       artEls.set(p.id, el);
       if (fade) { el.style.opacity = '0'; requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = `opacity ${fade}ms ease`; el.style.opacity = ''; })); }
     }
-    if (f && el.dataset.src !== f.url) { el.src = f.url; el.dataset.src = f.url; }
-    el.hidden = !f && !made; // its file was deleted
+    if (f && !k3 && el.dataset.src !== f.url) { el.src = f.url; el.dataset.src = f.url; }
+    el.hidden = !f && !made && !(k3 && (p.type !== 'model' || artFile(p.file))); // its file was deleted
     el.style.zIndex = z;
     if (live && !fresh) { el.style.transition = ''; el._prev = el._v; } // (a piece that animated in the scene before had its glide switched off; it glides on from where it was)
     if (jump) { el.style.transition = 'none'; el._prev = null; }
@@ -868,6 +879,7 @@ export function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // 
   }
   if (jump) for (const n of actorsEl.querySelectorAll('.stage-art')) if (!keep.has(n.dataset.id)) n.remove(); // (still fading out from before)
   if (artSel && !keep.has(artSel)) setArtSel(null);
+  render3d(sc, live ? 0 : stageT()); // (3D: the camera, lights and objects, cards, and the stacking of runs of 3D layers)
   drawArtSel();
   applyPresence(sc); // who is in the scene (editor only)
 }
@@ -932,6 +944,7 @@ export function drawArtSel() {
  */
 export function layerBox(L) {
   const SW = stageEl.clientWidth, SH = stageEl.clientHeight;
+  if (is3dLayer(L)) return L.kind === 'art' && L.art.off ? null : box3d(L); // (as the camera sees it: an outline round it, upright)
   let o;
   if (L.kind === 'art') {
     const p = L.art, el = artEls.get(p.id);
@@ -984,6 +997,7 @@ export async function addArt(file, at = {}) {
   if (!scene) return;
   const f = artFile(file), sc = scene;
   if (!f) return;
+  if (f.kind === 'model') return add3d('model', { file, x: at.x, y: at.y, t: at.t, pos: at.pos }); // (a 3D model: an object in the camera's space)
   const size = await artSize(f);
   if (scene !== sc) return; // (the scene was changed while it loaded)
   const w = defaultArtW(size);

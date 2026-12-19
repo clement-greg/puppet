@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>PuppetMaster</title>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <link rel="stylesheet" href="puppet.css">
 <link rel="stylesheet" href="builder.css">
 </head>
@@ -42,6 +43,7 @@
     <button id="tb-text" class="tb-btn" data-icon="text" title="Text: words on the stage, a title, a caption, a sign"></button>
     <button id="tb-shape" class="tb-btn tb-more" data-icon="shape" title="Shape: a rectangle, ellipse, star, heart, arrow or speech bubble"></button>
     <button id="tb-chart" class="tb-btn tb-more" data-icon="chart" title="Chart: bar, stacked bar, line, pie or doughnut"></button>
+    <button id="tb-3d" class="tb-btn tb-more" data-icon="cube" title="3D: a cube, sphere or other solid, 3D text, a model, a camera or a light"></button>
   </div>
   <span class="tb-sep"></span>
   <div class="tb-group">
@@ -205,7 +207,7 @@
           <span class="asset-tools">
           <button id="btn-art-upload" class="small">Upload art…</button>
           </span>
-          <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov" multiple hidden />
+          <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov,.glb,.gltf,model/gltf-binary" multiple hidden />
         </div>
         <ul id="art-list" class="asset-rows"></ul>
       </section>

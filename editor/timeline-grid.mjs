@@ -1,10 +1,11 @@
 // The timeline's rows and grid: property rows (stopwatch, readout, keyframes), clips, keyframe diamonds, and copying and pasting keyframes.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
-import { EASES, XPROPS, onType } from '../shared/catalog.mjs';
+import { EASES, XPROPS, onType, propOn } from '../shared/catalog.mjs';
+import { is3dKind } from './space3d.mjs';
 import { $, $$, uid } from './util.mjs';
 import { clipSecs } from './composition.mjs';
-import { EASE_LABEL, FX_GROUPS, PROPS, PROP_LABEL, anchorOf, basicProps, cleanVal, fxProps, isAnimated, isNested, keyVal, keysOf, ptCount, roundTo, scaleSplit } from './animation.mjs';
+import { EASE_LABEL, FX_GROUPS, PROPS, PROP_LABEL, anchorOf, basicProps, props3d, cleanVal, fxProps, isAnimated, isNested, keyVal, keysOf, ptCount, roundTo, scaleSplit } from './animation.mjs';
 import { dock, laneEds, pen, scene } from './state.mjs';
 import { menuAt, ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
@@ -16,7 +17,7 @@ import {
 import { renderArtProps } from './svg-import.mjs';
 import { rememberPenStyle } from './pen.mjs';
 import { deleteKeys, isDefault, jumpKey, keyAt, propChanged, putKey, resetProp, saveSoon, selectedKeys, setProp, showLayerNow, toggleAnimated, toggleKeyHere } from './property-edit.mjs';
-import { drawArtSel, setAnchor } from './svg-filters.mjs';
+import { drawArtSel, setAnchor, showArt } from './svg-filters.mjs';
 import { voiceName } from './voices.mjs';
 import { clean, renderComposer, toast } from './scenes-panel.mjs';
 import { renderDetail, selectLayer } from './timeline-select.mjs';
@@ -129,9 +130,32 @@ export function propControl(L, prop, { reset = false, label: shown } = {}) {
 export function propsBlock(L) {
   const box = document.createElement('div');
   box.className = 'props';
-  for (const prop of basicProps(L)) { const row = document.createElement('div'); row.className = 'prop-row'; row.append(...propControl(L, prop, { reset: true })); box.appendChild(row); }
-  box.appendChild(anchorRow(L));
+  const kind3 = L.kind === 'art' && is3dKind(L.art);
+  if (!kind3) box.appendChild(switch3dRow(L));
+  for (const prop of [...basicProps(L), ...props3d(L)]) { const row = document.createElement('div'); row.className = 'prop-row'; row.append(...propControl(L, prop, { reset: true })); box.appendChild(row); }
+  if (!kind3) box.appendChild(anchorRow(L)); // (a 3D object turns about its middle; the camera and lights have no box)
   return box;
+}
+/** The 3D switch (After Effects' 3D Layer switch): a puppet or a piece of 2D art in 3D space, seen through the scene's camera and lit by its lights,
+ *  with Position Z and X and Y rotation. Off, it is flat on the stage again (its 3D values are kept, for when it is switched on again). */
+function switch3dRow(L) {
+  const mk = (tag, cls, text, title = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text, title });
+  const help = '3D layer: put it in 3D space, like After Effects\' 3D switch. It gets Position Z and X and Y rotation, the scene\'s camera sees it from where it is, its lights light it, and it is sorted by distance with other 3D layers next to it in the layer order';
+  const row = mk('div', 'prop-row switch3d-row'), pad = mk('span', 'pk-watch', ''), label = mk('span', 'pk-label', '3D layer', help), vals = mk('span', 'pk-vals');
+  pad.style.visibility = 'hidden';
+  const box = Object.assign(document.createElement('input'), { type: 'checkbox', title: help });
+  const sync = () => { box.checked = !!L.item.is3d; box.disabled = !canEdit(L); };
+  box.onchange = () => {
+    if (!canEdit(L)) return sync();
+    if (box.checked) L.item.is3d = true; else delete L.item.is3d;
+    if (scene) showArt(scene);
+    propChanged(L, { keys: true }); renderDetail();
+  };
+  vals.append(box, mk('span', 'pk-unit', 'in the camera\'s space'));
+  row.append(pad, label, vals);
+  propViews.add({ el: row, sync });
+  sync();
+  return row;
 }
 /** The Anchor row: the point of the layer it turns and scales about, and that its position puts on the stage. Nine quick points, or X and Y as
  *  percentages of its box (outside 0 to 100 is outside it). Changing it leaves the layer where it is. Not keyframed. */
@@ -460,7 +484,7 @@ function copyKeys({ cut = false } = {}) {
   return true;
 }
 /** Can a layer have this property keyframed? */
-const takesProp = (L, prop) => PROPS.includes(prop) || prop === 'scaleY' || (XPROPS[prop] && (XPROPS[prop].fx || (L.kind === 'art' && onType(XPROPS[prop], L.art.type))));
+const takesProp = (L, prop) => PROPS.includes(prop) || prop === 'scaleY' || (XPROPS[prop] && (XPROPS[prop].fx || (XPROPS[prop].l3 && props3d(L).includes(prop)) || (L.kind === 'art' && !XPROPS[prop].l3 && propOn(XPROPS[prop], L.art))));
 function pasteKeys() {
   if (!keyClip || !scene) return false;
   const one = keyClip.from.length === 1, target = one ? (tl.sel && layerOf(scene, tl.sel)) : null;

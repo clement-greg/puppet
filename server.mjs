@@ -228,7 +228,7 @@ async function synthesize(text, voiceStr, modelStr) {
 }
 
 // ---- static files ----
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' };
+const TYPES = { '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' };
 function serveStatic(req, res) {
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   const file = path.normalize(path.join(ROOT, url === '/' ? 'index.html' : url));
@@ -356,7 +356,9 @@ async function fontPreview(family) {
 const ART_DIR = path.join(ROOT, 'art');
 const ART_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' };
 const ART_VIDEO_EXT = new Set(['.mp4', '.webm', '.mov']);
-const ART_EXT = new Set(['.svg', '.jpeg', ...Object.values(ART_TYPES)]);
+const ART_MODEL_EXT = new Set(['.glb', '.gltf']); // 3D models (glTF): drawn by three.js in the editor
+const ART_EXT = new Set(['.svg', '.jpeg', ...Object.values(ART_TYPES), ...ART_MODEL_EXT]);
+const ART_MAX_MODEL = 100 * 1024 * 1024;
 const ART_MAX_SVG = 10 * 1024 * 1024;
 const ART_MAX_IMAGE = 20 * 1024 * 1024;
 const ART_MAX_VIDEO = 300 * 1024 * 1024;
@@ -389,7 +391,7 @@ function listArt() {
       const ext = path.extname(f).toLowerCase(), st = fs.statSync(path.join(ART_DIR, f));
       let size = null;
       if (ext === '.svg') try { size = svgSize(fs.readFileSync(path.join(ART_DIR, f), 'utf8').slice(0, 4000)); } catch { /* unreadable */ }
-      return { name: fileSlug(f), file: f, kind: ART_VIDEO_EXT.has(ext) ? 'video' : 'image', url: `/art/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, w: size?.w || null, h: size?.h || null, bytes: st.size, added: st.mtimeMs };
+      return { name: fileSlug(f), file: f, kind: ART_VIDEO_EXT.has(ext) ? 'video' : ART_MODEL_EXT.has(ext) ? 'model' : 'image', url: `/art/${encodeURIComponent(f)}?v=${Math.round(st.mtimeMs)}`, w: size?.w || null, h: size?.h || null, bytes: st.size, added: st.mtimeMs };
     })
     .sort((a, b) => a.added - b.added);
 }
@@ -924,6 +926,16 @@ const appServer = http.createServer(async (req, res) => {
         if (type) {
           if (type.startsWith('image/') && bytes > ART_MAX_IMAGE) throw Object.assign(new Error('That image is too large (max 20 MB)'), { status: 413 });
           ext = ART_TYPES[type];
+        } else if (head.subarray(0, 4).toString('latin1') === 'glTF') { // a binary glTF model (.glb): everything in one file
+          if (bytes > ART_MAX_MODEL) throw Object.assign(new Error('That model is too large (max 100 MB)'), { status: 413 });
+          ext = '.glb';
+        } else if (/\.gltf$/i.test(new URL(req.url, 'http://x').searchParams.get('name') || '')) { // a glTF model as JSON: only if it needs no other files
+          if (bytes > ART_MAX_MODEL) throw Object.assign(new Error('That model is too large (max 100 MB)'), { status: 413 });
+          let g;
+          try { g = JSON.parse(fs.readFileSync(tmp, 'utf8')); } catch { throw Object.assign(new Error('That .gltf file is not valid glTF (JSON).'), { status: 415 }); }
+          if (!g?.asset?.version) throw Object.assign(new Error('That .gltf file is not valid glTF.'), { status: 415 });
+          if ([...(g.buffers || []), ...(g.images || [])].some((b) => b.uri && !/^data:/i.test(b.uri))) throw Object.assign(new Error('That .gltf file uses other files (textures or a .bin). Export it as one .glb file instead.'), { status: 415 });
+          ext = '.gltf';
         } else { // not a picture or a video by its bytes: it has to be an SVG drawing
           if (bytes > ART_MAX_SVG) throw Object.assign(new Error('That drawing is too large (max 10 MB)'), { status: 413 });
           const why = svgProblem(fs.readFileSync(tmp, 'utf8'));

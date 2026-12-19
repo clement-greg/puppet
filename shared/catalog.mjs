@@ -149,7 +149,42 @@ export const XPROPS = {
   rainbowSize: { label: 'Size', type: 'num', fx: 'rainbow', dflt: 80, lim: [10, 300], step: 1, unit: '%', help: 'How wide one rainbow is, as a percent of its width' },
   rainbowSpeed: { label: 'Speed', type: 'num', fx: 'rainbow', dflt: 1, lim: [0, 6], step: 0.1, unit: '×', help: 'How fast the colours run across it: 0 holds them still' },
   rainbowAngle: { label: 'Slant', type: 'num', fx: 'rainbow', dflt: 30, lim: [-60, 60], step: 1, unit: '°', help: 'How far the bands of colour lean from upright' },
+  // ---- 3D (like After Effects' 3D layers, camera and lights; see editor/space3d.mjs). Distances are % of the stage's width; z grows away from you ----
+  // l3: a property of every 3D layer (a 3D object, the camera, a light, or a puppet or piece of art with its 3D switch on)
+  z: { label: 'Position Z', type: 'num', field: 'z', dflt: 0, lim: [-2000, 2000], step: 1, unit: '%', l3: true, help: 'How far away it is, as a percent of the stage\'s width: 0 is the stage itself, more is further away, less comes towards you' },
+  rotX: { label: 'X rotation', type: 'num', field: 'rotX', dflt: 0, lim: [-3600, 3600], step: 1, unit: '°', l3: true, help: 'Tips it forwards or back, about a line across it (degrees)' },
+  rotY: { label: 'Y rotation', type: 'num', field: 'rotY', dflt: 0, lim: [-3600, 3600], step: 1, unit: '°', l3: true, help: 'Turns it left or right, about a line down it (degrees)' },
+  objColor: { label: 'Colour', type: 'color', field: 'color', dflt: '#e8742f', on: ['prim', 'text3d'], help: 'The colour of its surface' },
+  metal: { label: 'Metal', type: 'num', field: 'metal', dflt: 10, lim: [0, 100], step: 1, unit: '%', on: ['prim', 'text3d', 'model'], help: 'How metallic its surface is: 0 is paint or plastic, 100 polished metal that reflects its colour' },
+  rough: { label: 'Roughness', type: 'num', field: 'rough', dflt: 45, lim: [0, 100], step: 1, unit: '%', on: ['prim', 'text3d', 'model'], help: 'How matt its surface is: 0 is glossy with sharp highlights, 100 chalky' },
+  depth3: { label: 'Depth', type: 'num', field: 'depth', dflt: 30, lim: [0, 400], step: 1, unit: '%', on: 'text3d', help: 'How deep the letters are extruded, as a percent of their height' },
+  bevel3: { label: 'Bevel', type: 'num', field: 'bevel', dflt: 4, lim: [0, 30], step: 0.5, unit: '%', on: 'text3d', help: 'How rounded the letters\' edges are, as a percent of their height (0: sharp edges)' },
+  zoom: { label: 'Zoom', type: 'num', field: 'zoom', dflt: 138.9, lim: [10, 1000], step: 0.5, unit: '%', on: 'camera', help: 'The lens: how far from the camera a picture appears at its true size, as a percent of the stage\'s width. Less is a wide angle (more perspective), more a telephoto (flatter). 139 is a 50 mm lens' },
+  tx: { label: 'Point of interest X', type: 'num', field: 'tx', dflt: 50, lim: [-500, 600], step: 0.5, unit: '%', on: ['camera', 'light'], lights: ['spot', 'parallel'], help: 'Where it points, across the stage (% of its width)' },
+  ty: { label: 'Point of interest Y', type: 'num', field: 'ty', dflt: 50, lim: [-500, 600], step: 0.5, unit: '%', on: ['camera', 'light'], lights: ['spot', 'parallel'], help: 'Where it points, down the stage (% of its height)' },
+  tz: { label: 'Point of interest Z', type: 'num', field: 'tz', dflt: 0, lim: [-2000, 2000], step: 1, unit: '%', on: ['camera', 'light'], lights: ['spot', 'parallel'], help: 'How far away the point it aims at is (% of the stage\'s width; 0 is the stage)' },
+  intensity: { label: 'Intensity', type: 'num', field: 'intensity', dflt: 100, lim: [0, 500], step: 1, unit: '%', on: 'light', help: 'How bright the light is' },
+  lightColor: { label: 'Colour', type: 'color', field: 'color', dflt: '#ffffff', on: 'light', help: 'The colour of the light' },
+  cone: { label: 'Cone angle', type: 'num', field: 'cone', dflt: 60, lim: [1, 179], step: 1, unit: '°', on: 'light', lights: ['spot'], help: 'How wide the spotlight\'s beam is' },
+  feather: { label: 'Cone feather', type: 'num', field: 'feather', dflt: 40, lim: [0, 100], step: 1, unit: '%', on: 'light', lights: ['spot'], help: 'How soft the edge of the beam is' },
+  shadowDark: { label: 'Shadow darkness', type: 'num', field: 'shadowDark', dflt: 60, lim: [0, 100], step: 1, unit: '%', on: 'light', lights: ['spot', 'parallel', 'point'], help: 'How dark the shadows it casts are (when Casts shadows is on)' },
 };
+// ---- 3D layers: the kinds, and their choices ----
+/** Kinds of art that are 3D by nature (always in the camera's space). */
+export const KINDS_3D = ['prim', 'text3d', 'model', 'camera', 'light'];
+export const PRIMS = [['cube', 'Cube'], ['sphere', 'Sphere'], ['cylinder', 'Cylinder'], ['cone', 'Cone'], ['torus', 'Torus'], ['pyramid', 'Pyramid'], ['plane', 'Plane (floor or wall)']];
+export const LIGHT_TYPES = [['spot', 'Spot'], ['point', 'Point'], ['parallel', 'Parallel (sun)'], ['ambient', 'Ambient']];
+export const FONTS_3D = [['helvetiker', 'Helvetiker (sans)'], ['optimer', 'Optimer (serif-like)']];
+/** Does a property apply to this item? (its kind, and for lights the kind of light) */
+/** A 3D layer's name when it has none of its own (the timeline's, and what [show …] / [hide …] call it). */
+export function label3d(p) {
+  if (p.type === 'prim') return PRIMS.find(([k]) => k === p.shape)?.[1].replace(/ \(.*\)$/, '') || 'Cube';
+  if (p.type === 'text3d') return String(p.text || '').split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 32) || '3D text';
+  if (p.type === 'camera') return 'Camera';
+  if (p.type === 'light') return `${{ spot: 'Spot', point: 'Point', parallel: 'Parallel', ambient: 'Ambient' }[p.light || 'spot']} light`;
+  return null;
+}
+export const propOn = (d, p) => onType(d, p?.type) && (!d.lights || d.lights.includes(p.light || 'spot'));
 /** Does a look property belong to this kind of art? (on: a kind, or a list of kinds) */
 export const onType = (d, type) => (Array.isArray(d.on) ? d.on.includes(type) : d.on === type);
 

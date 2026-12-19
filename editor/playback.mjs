@@ -17,6 +17,8 @@ import { drawStageEvents } from './stage-events.mjs';
 import { placeArt, setArtLive, showArt } from './svg-filters.mjs';
 import { artAt, artEls, sceneLayers } from './art.mjs';
 import { markPlaying } from './scenes-panel.mjs';
+import { has3d } from './space3d.mjs';
+import { render3d } from './world3d.mjs';
 import { applyPresence, selectScene } from './layers.mjs';
 import { editorFlush, laneOf, markStop, rawIn, renderTimeline, sceneIndex, settleEnd, spanIn, tl, tlTick, unfollowAll } from './timeline.mjs';
 
@@ -112,8 +114,10 @@ export async function playScene(sc, { intro = null } = {}) { // intro: a scene t
     }
     drawTransFx(sc, t);
     drawStageEvents(sc, t);
+    if (is3) render3d(sc, t); // (the camera, lights, objects and cards, every frame: puppets walk, models play their animations)
   };
-  const animated = lays.some((L) => moves(L.item) || growsIn(L.art)) || sceneEvents(sc).length > 0 || hasLookTimes(sc) || hasLookAnim(sc);
+  const is3 = has3d(sc);
+  const animated = is3 || lays.some((L) => moves(L.item) || growsIn(L.art)) || sceneEvents(sc).length > 0 || hasLookTimes(sc) || hasLookAnim(sc);
   const tick = () => { if (!tok.alive || tok.done) return; frame(fixed ? Math.min(tok.now(), fixed) : tok.now()); requestAnimationFrame(tick); };
   if (animated) requestAnimationFrame(tick);
   // who is on stage when it starts: no lane, gone; in at 0, stays as it is if it is there, or comes on; in later, gone until then
