@@ -73,6 +73,7 @@
 .ev-dark { position: absolute; inset: 0; opacity: 0; }
 .ev-iris { position: absolute; inset: 0; display: none; }
 .ev-vig { position: absolute; inset: 0; opacity: 0; }
+.ev-spot { position: absolute; inset: 0; opacity: 0; }
 .ev-bf { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
 @keyframes stagefx-roll { from { top: -25%; } to { top: 100%; } }
 @keyframes stagefx-sway { from { transform: rotate(calc(-1 * var(--sway))); } to { transform: rotate(var(--sway)); } }
