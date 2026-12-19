@@ -430,12 +430,13 @@ export function createShows(api) {
   function apply3d(L, a) {
     const it = L.item, k3 = L.kind === 'art' && KINDS_3D.includes(it.type);
     if (a.is3d !== undefined) { if (k3) fail('A 3D object, camera or light is always 3D.'); if (a.is3d) it.is3d = true; else delete it.is3d; }
-    for (const [arg, field] of [['z', 'z'], ['rot_x', 'rotX'], ['rot_y', 'rotY']]) {
+    for (const [arg, field] of [['z', 'z'], ['scale_z', 'scaleZ'], ['rot_x', 'rotX'], ['rot_y', 'rotY']]) {
       if (a[arg] === undefined) continue;
+      if (field === 'scaleZ' && !(k3 && ['prim', 'text3d', 'model'].includes(it.type))) fail('scale_z is for a 3D object (a solid, 3D text or a model).');
       if (!k3 && !it.is3d) fail(`${arg} is for a 3D layer: pass is3d: true too (or it is a 3D object).`);
       const d = XPROPS[field], v = num(a[arg] ?? 0, ...d.lim);
       if (v === undefined) fail(`${arg} is a number, ${d.lim[0]} to ${d.lim[1]}.`);
-      if (v) it[field] = r2(v); else delete it[field];
+      if (field === 'scaleZ' ? v !== 100 : v) it[field] = r2(v); else delete it[field];
     }
   }
 
@@ -662,7 +663,7 @@ export function createShows(api) {
     const d = XPROPS[prop];
     const basic = ['pos', 'scale', 'scaleY', 'rot', 'opacity'];
     if (!basic.includes(prop) && !d) fail(`There is no property "${prop}". Every layer: ${basic.join(', ')} and effect settings (get_catalog looks.effects); art also has its type's look props (get_catalog looks.keyframes).`);
-    if (d?.l3 && !(it.is3d || (L.kind === 'art' && KINDS_3D.includes(it.type) && !(it.type === 'light' && prop !== 'z')))) fail(`"${prop}" is for a 3D layer (update_layer is3d: true, or a 3D object).`);
+    if (d?.l3 && !(prop === 'scaleZ' ? L.kind === 'art' && ['prim', 'text3d', 'model'].includes(it.type) : it.is3d || (L.kind === 'art' && KINDS_3D.includes(it.type) && !(it.type === 'light' && prop !== 'z')))) fail(`"${prop}" is for a 3D layer (update_layer is3d: true, or a 3D object).`);
     if (d?.on && (L.kind !== 'art' || !propOn(d, { ...it, type: it.type || 'file' }) || (d.d3 && !it.d3))) fail(`"${prop}" is not a property of this ${L.kind === 'art' ? it.type || 'picture' : 'puppet'}.`);
     if (d?.type === 'pts') fail('Path points are keyframed in the editor (double-click the line).');
     if (!['replace', 'merge', 'clear'].includes(mode)) fail('mode is replace, merge or clear.');
@@ -1034,7 +1035,7 @@ export function createShows(api) {
       ...opt('blend'), ...(it.fx ? { effects: it.fx } : {}), ...(it.off ? { visible: false } : {}), ...(it.locked ? { locked: true } : {}),
       ...(it.anim ? { keyframes: it.anim } : {}),
     };
-    if (it.is3d || KINDS_3D.includes(it.type)) for (const k of ['is3d', 'z', 'rotX', 'rotY']) Object.assign(common, opt(k)); // (3D: where it is in depth)
+    if (it.is3d || KINDS_3D.includes(it.type)) for (const k of ['is3d', 'z', 'scaleZ', 'rotX', 'rotY']) Object.assign(common, opt(k)); // (3D: where it is in depth)
     if (L.kind === 'puppet') {
       return {
         puppet: L.cast.name, layer: L.key,

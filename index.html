@@ -213,9 +213,20 @@
           <span class="asset-tools">
           <button id="btn-art-upload" class="small">Upload art…</button>
           </span>
-          <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov,.glb,.gltf,model/gltf-binary" multiple hidden />
+          <input id="art-file" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov" multiple hidden />
         </div>
         <ul id="art-list" class="asset-rows"></ul>
+      </section>
+      <section class="asset-group" data-group="obj3d">
+        <div class="asset-head" title="3D layers, like After Effects': solids, 3D text, models (.glb or .gltf files), a camera and lights. Click one, or drag it onto the stage or the timeline, to add it to this scene. Any puppet or art can be put in 3D too: 3D layer in its Properties.">
+          <button class="asset-fold" title="Fold this list"><span>▾</span> 3D</button>
+          <span class="h-note">click or drag into the scene or onto the timeline</span>
+          <span class="asset-tools">
+          <button id="btn-model-upload" class="small" title="Upload a 3D model: a .glb file, or a .gltf with everything in it">Upload…</button>
+          </span>
+          <input id="model-file" type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" multiple hidden />
+        </div>
+        <ul id="obj3d-list" class="asset-rows"></ul>
       </section>
     </div>
   </section>

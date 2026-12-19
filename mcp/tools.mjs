@@ -35,7 +35,7 @@ const LAYER_PROPS = {
   locked: { type: 'boolean', description: 'Lock (true) or unlock (false) the layer. Locked layers can\'t be changed until unlocked.' },
   order: { type: ['string', 'integer'], description: 'Its place in the stack: front, back, forward, backward, or a position (1 = the very back).' },
   is3d: { type: 'boolean', description: 'The 3D switch (like After Effects\' 3D layer) for a puppet or 2D art: it is placed in 3D space, seen through the scene\'s camera and lit by its lights, and gets z, rot_x and rot_y. 3D objects, cameras and lights are always 3D.' },
-  z: numb('3D layers: Position Z, % of the stage width; positive is further from the camera (-2000 to 2000). 0 is the stage plane.'), rot_x: numb('3D layers: X rotation, degrees (tilts it back).'), rot_y: numb('3D layers: Y rotation, degrees (turns it left / right).'),
+  z: numb('3D layers: Position Z, % of the stage width; positive is further from the camera (-2000 to 2000). 0 is the stage plane.'), scale_z: numb('3D objects: depth, % of its scale (100: in proportion).'), rot_x: numb('3D layers: X rotation, degrees (tilts it back).'), rot_y: numb('3D layers: Y rotation, degrees (turns it left / right).'),
 };
 
 /** A manifest and drawing as the server's check / install want them. */

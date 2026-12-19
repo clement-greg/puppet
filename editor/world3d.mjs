@@ -178,7 +178,7 @@ function dropObject(id) {
 /** Put a 3D object where it is at t, as it looks then. */
 function poseObject(e, L, t, aspect, look) {
   const p = L.art, v = artAt(p, t), s = scaleAt(L, t), lk = v.look || {}, depth = p.type === 'text3d' ? Math.max(0.01, num(lk.depth, 30) / 100) : 1;
-  const m = objectMatrix({ x: v.x, y: v.y, z: valueAt(L, 'z', t), rx: valueAt(L, 'rotX', t), ry: valueAt(L, 'rotY', t), rz: v.rot + (v.tr?.rot || 0), sx: s.x * (p.flip ? -1 : 1) * (v.tr?.scale ?? 1), sy: s.y * (v.tr?.scale ?? 1), sz: s.size * depth * (v.tr?.scale ?? 1) }, aspect);
+  const m = objectMatrix({ x: v.x, y: v.y, z: valueAt(L, 'z', t), rx: valueAt(L, 'rotX', t), ry: valueAt(L, 'rotY', t), rz: v.rot + (v.tr?.rot || 0), sx: s.x * (p.flip ? -1 : 1) * (v.tr?.scale ?? 1), sy: s.y * (v.tr?.scale ?? 1), sz: s.size * depth * (valueAt(L, 'scaleZ', t) / 100) * (v.tr?.scale ?? 1) }, aspect);
   e.root.matrix.fromArray(m);
   e.root.matrixWorldNeedsUpdate = true;
   const op = Math.max(0, Math.min(1, (v.opacity / 100) * (v.tr?.op ?? 1) * (look === 'ghost' ? 0.28 : 1)));

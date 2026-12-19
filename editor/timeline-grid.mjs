@@ -5,7 +5,7 @@ import { EASES, XPROPS, onType, propOn } from '../shared/catalog.mjs';
 import { is3dKind } from './space3d.mjs';
 import { $, $$, uid } from './util.mjs';
 import { clipSecs } from './composition.mjs';
-import { EASE_LABEL, FX_GROUPS, PROPS, PROP_LABEL, anchorOf, basicProps, props3d, cleanVal, fxProps, isAnimated, isNested, keyVal, keysOf, ptCount, roundTo, scaleSplit } from './animation.mjs';
+import { EASE_LABEL, FX_GROUPS, PROPS, PROP_LABEL, anchorOf, basicProps, props3d, transformProps, cleanVal, fxProps, isAnimated, isNested, keyVal, keysOf, ptCount, roundTo, scaleSplit } from './animation.mjs';
 import { dock, laneEds, pen, scene } from './state.mjs';
 import { menuAt, ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
@@ -43,7 +43,8 @@ export function propControl(L, prop, { reset = false, label: shown } = {}) {
   if (def?.type === 'pts') reset = false;
   const mk = (tag, cls, text, title = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text, title, ...(tag === 'button' ? { type: 'button' } : {}) });
   const watch = mk('button', 'pk-watch', '⏱', `Stopwatch: animate ${PROP_LABEL[prop].toLowerCase()}. On, changing the value at a time sets a keyframe there; off, the value is the same all through the scene`);
-  const label = mk('span', 'pk-label', shown || (prop === 'scale' && scaleSplit(it) ? 'Scale X' : PROP_LABEL[prop]), PROP_HELP[prop]);
+  const sub = !shown && def?.sub; // (a 3D axis: indented under Position or Rotation, named by its axis alone)
+  const label = mk('span', 'pk-label' + (sub ? ' pk-sub' : ''), shown || sub || (prop === 'scale' && scaleSplit(it) ? 'Scale X' : PROP_LABEL[prop]), sub ? `${PROP_LABEL[prop]}: ${PROP_HELP[prop]}` : PROP_HELP[prop]);
   const vals = mk('span', 'pk-vals'), inputs = [];
   for (let i = 0; i < n; i++) {
     if (n > 1) vals.appendChild(mk('span', 'pk-xy', 'XY'[i]));
@@ -132,7 +133,7 @@ export function propsBlock(L) {
   box.className = 'props';
   const kind3 = L.kind === 'art' && is3dKind(L.art);
   if (!kind3) box.appendChild(switch3dRow(L));
-  for (const prop of [...basicProps(L), ...props3d(L)]) { const row = document.createElement('div'); row.className = 'prop-row'; row.append(...propControl(L, prop, { reset: true })); box.appendChild(row); }
+  for (const prop of transformProps(L)) { const row = document.createElement('div'); row.className = 'prop-row'; row.append(...propControl(L, prop, { reset: true })); box.appendChild(row); }
   if (!kind3) box.appendChild(anchorRow(L)); // (a 3D object turns about its middle; the camera and lights have no box)
   return box;
 }
