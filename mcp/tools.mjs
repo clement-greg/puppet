@@ -466,7 +466,7 @@ export function createTools({ api, render = true, site = api.base }) {
         flip: { type: 'boolean', description: 'Mirror it left to right.' }, hidden: { type: 'boolean', description: 'It starts hidden: [show name] in a clip brings it in.' },
         shape: obj({
           shape: str('Which shape.', { enum: Object.keys(SHAPES) }), aspect: numb('Height ÷ width (default: the shape\'s own).'),
-          fill: { type: ['string', 'null'], description: '#rrggbb, or null for none.' }, stroke: { type: ['string', 'null'], description: 'The outline, #rrggbb, or null for none.' }, stroke_width: numb('Outline width, hundredths of the shape\'s width (0-20, default 2).'),
+          fill: { type: ['string', 'null'], description: '#rrggbb, or null for none.' }, stroke: { type: ['string', 'null'], description: 'The outline, #rrggbb, or null for none.' }, stroke_width: numb('Outline width, hundredths of the shape\'s width (0-20, default 2).'), corner_radius: numb('A rectangle\'s corner radius, hundredths of its width (0-50, default 0).'),
         }, ['shape'], { description: 'A shape instead of a file.' }),
         path: obj({
           points: { type: 'array', minItems: 2, description: 'The line\'s points on the stage, in order: { x, y } (fractions of the stage, 0,0 top left), with optional in / out: { x, y } Bezier handles for a curve, smooth: true.', items: { type: 'object' } },
@@ -515,7 +515,7 @@ export function createTools({ api, render = true, site = api.base }) {
       description: 'Change a layer that is already in a scene: a puppet (by its name) or a piece of art (by its id, name or file; get_show lists them). '
         + 'Any layer: x, y, rot, opacity, scale_y, in / out, enter / exit transitions, blend, effects, visible, locked, order. '
         + 'A puppet also: spot, scale, reset_home, and its habits blink / idle / follow. Art also: w, flip, hidden, name, and look (its own type\'s settings) or chart (a chart\'s data and style, merged with what it has). '
-        + 'look for a text: text, font, size, color, bold, italic, align, outline, bg, box, spacing, reveal. A shape: shape, aspect, fill, stroke, stroke_width. A path: points (redraws it), closed, stroke, fill, line_width, dash, cap, join, arrow_start, arrow_end, trim_start, trim_end, trim_offset, dash_offset. A picture or video: file (swap it for another). '
+        + 'look for a text: text, font, size, color, bold, italic, align, outline, bg, box, spacing, reveal. A shape: shape, aspect, fill, stroke, stroke_width, corner_radius. A path: points (redraws it), closed, stroke, fill, line_width, dash, cap, join, arrow_start, arrow_end, trim_start, trim_end, trim_offset, dash_offset. A picture or video: file (swap it for another). '
         + 'A locked layer is refused unless you pass locked: false. Returns the layer as it now is.',
       inputSchema: obj({
         show: SHOW, scene: SCENE, layer: str('A puppet\'s name, or a piece of art\'s id, name or file.'),

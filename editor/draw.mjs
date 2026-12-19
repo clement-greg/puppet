@@ -11,7 +11,7 @@ import { colour } from './util.mjs';
 //   { id, type: 'text', text, font, size, color, bold?, italic?, align, outline?, bg?, name?, …the usual x, y, w, rot, in, out, anim… }
 //       size: the letters' height as a percent of the box's width, so the text grows and shrinks with the box (scale)
 //   { id, type: 'shape', shape, aspect, fill?, stroke?, strokeW, name?, … }
-//       aspect: height / width; strokeW: the line's width in hundredths of the shape's; no fill / stroke = none
+//       aspect: height / width; strokeW: the line's width in hundredths of the shape's; corner: a rectangle's corner radius, the same units; no fill / stroke = none
 // name: what [show …] / [hide …] call it (without one: the first line of the text, or the shape's name).
 /** A text's box width, as a multiple of its scale: where its lines wrap, without changing how big the letters are (p.box, absent = 1). */
 export const boxOf = (p) => (p?.type === 'text' && p.box > 0 ? Math.min(20, Math.max(0.05, +p.box)) : 1);
@@ -19,6 +19,14 @@ export const madeKind = (p) => (['text', 'shape', 'chart', 'path', 'vector'].inc
 /** Does a chart grow in by itself when it comes on (while the scene plays)? (Not when its Grow is keyframed: then the keys say.) */
 export const growsIn = (p) => p?.type === 'chart' && (p.build ?? 1.5) > 0 && !isAnimated(p, 'grow');
 export const madeLabel = (p) => (p.type === 'vector' ? 'Shapes' : p.type === 'path' ? (p.closed ? 'Drawn shape' : 'Line') : p.type === 'chart' ? p.title || `${CHART_TYPES.find(([k]) => k === p.chart)?.[1] || 'Bar'} chart` : p.type === 'text' ? String(p.text || '').split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 32) || 'Text' : SHAPES.find(([k]) => k === p.shape)?.[1] || 'Shape');
+/** Does a shape have corners that round (a rectangle; Corner radius)? */
+export const roundable = (p) => p?.type === 'shape' && (!p.shape || p.shape === 'rect' || p.shape === 'round');
+/** A rectangle's corner radius in hundredths of its width (its line's middle), before it is kept to half its shorter side. A rounded rectangle
+ *  made before Corner radius had its own: 18% of its shorter side. */
+export const cornerOf = (p) => (p.corner != null && Number.isFinite(+p.corner) ? Math.max(0, +p.corner) : p.shape === 'round' ? +(Math.min(100, 100 * (p.aspect > 0 ? p.aspect : 0.6)) * 0.18).toFixed(2) : 0);
+/** Each corner's share of Corner radius, top left, top right, bottom right, bottom left (p.cornerF; absent: all of it). The Direct selection tool
+ *  rounds one corner: the largest is then Corner radius, the others a fraction of it, so keyframing Corner radius rounds them all in proportion. */
+export const cornerFs = (p) => (Array.isArray(p?.cornerF) && p.cornerF.length === 4 ? p.cornerF.map((f) => Math.min(1, Math.max(0, +f || 0))) : [1, 1, 1, 1]);
 /** A shape's drawing: an SVG as wide as its box (100 units), as tall as its aspect says. */
 export function shapeSvg(p) {
   const W = 100, H = Math.max(2, 100 * (p.aspect > 0 ? p.aspect : 0.6)), stroke = colour(p.stroke), fill = colour(p.fill);
@@ -37,7 +45,12 @@ export function shapeSvg(p) {
       body = `<path d="M${P(ru, 0)} L${P(1 - ru, 0)} Q${P(1, 0)} ${P(1, rv)} L${P(1, b - rv)} Q${P(1, b)} ${P(1 - ru, b)} L${P(0.42, b)} L${P(0.2, 1)} L${P(0.27, b)} L${P(ru, b)} Q${P(0, b)} ${P(0, b - rv)} L${P(0, rv)} Q${P(0, 0)} ${P(ru, 0)} Z"/>`;
       break;
     }
-    default: { const rx = p.shape === 'round' ? Math.min(W, H) * 0.18 : 0; body = `<rect x="${s}" y="${s}" width="${W - sw}" height="${H - sw}" rx="${rx}"/>`; }
+    default: {
+      const max = (Math.min(W, H) - sw) / 2, R = cornerOf(p), [a, b, c, d] = cornerFs(p).map((f) => +Math.min(R * f, max).toFixed(2));
+      if (a === b && b === c && c === d) { body = `<rect x="${s}" y="${s}" width="${+(W - sw).toFixed(2)}" height="${+(H - sw).toFixed(2)}" rx="${a}"/>`; break; }
+      const x0 = s, y0 = s, x1 = +(W - s).toFixed(2), y1 = +(H - s).toFixed(2), arc = (r, x, y) => (r > 0 ? ` A${r} ${r} 0 0 1 ${+x.toFixed(2)} ${+y.toFixed(2)}` : ` L${+x.toFixed(2)} ${+y.toFixed(2)}`);
+      body = `<path d="M${+(x0 + a).toFixed(2)} ${y0} L${+(x1 - b).toFixed(2)} ${y0}${arc(b, x1, y0 + b)} L${x1} ${+(y1 - c).toFixed(2)}${arc(c, x1 - c, y1)} L${+(x0 + d).toFixed(2)} ${y1}${arc(d, x0, y1 - d)} L${x0} ${+(y0 + a).toFixed(2)}${arc(a, x0 + a, y0)} Z"/>`;
+    }
   }
   return `<svg viewBox="0 0 ${W} ${+H.toFixed(2)}" xmlns="http://www.w3.org/2000/svg" fill="${fill || 'none'}" stroke="${stroke || 'none'}" stroke-width="${sw}" stroke-linejoin="round">${body}</svg>`;
 }

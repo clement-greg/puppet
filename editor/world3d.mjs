@@ -388,6 +388,23 @@ function drawGroups(groups, cam, W, H) {
   for (const e of all) e.root.visible = shown.get(e);
   for (let i = n; i < G.canvases.length; i++) G.canvases[i].remove();
 }
+/** A picture of one 3D object as the camera sees it now, alone and cropped to it (for the effect explorer): a PNG data URL, or null. */
+export function snapshot3d(id) {
+  const e = G.objs.get(id), r = G.renderer, L = artShown && sceneLayers(artShown).find((q) => q.kind === 'art' && q.art.id === id);
+  if (!THREE || !r || !e?.ready || !L) return null;
+  const b = box3d(L);
+  if (!b) return null;
+  const all = [...G.objs.values()], shown = new Map(all.map((o) => [o, o.root.visible]));
+  for (const o of all) o.root.visible = o === e;
+  r.render(G.scene, G.camera);
+  for (const o of all) o.root.visible = shown.get(o);
+  const k = r.domElement.width / (stageEl.clientWidth || 1), pad = 6, x = Math.max(0, (b.cx - b.w / 2 - pad) * k), y = Math.max(0, (b.cy - b.h / 2 - pad) * k);
+  const w = Math.min(r.domElement.width - x, (b.w + pad * 2) * k), h = Math.min(r.domElement.height - y, (b.h + pad * 2) * k);
+  if (!(w > 1 && h > 1)) return null;
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(w), height: Math.round(h) });
+  c.getContext('2d').drawImage(r.domElement, x, y, w, h, 0, 0, c.width, c.height);
+  return c.toDataURL('image/png');
+}
 /** What CSS does to an object with a canvas of its own: its effects, blend mode and transition (moved about its middle on the stage). */
 function styleSolo(cv, g, cam, W, H) {
   const it = g.solo ? g.group[0] : null, v = it?.v, tr = v?.tr || {};

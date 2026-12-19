@@ -12,7 +12,10 @@ import { canEdit, fmtT, layerName, renderTimeline, tl } from './timeline.mjs';
 import { renderDetail } from './timeline-select.mjs';
 import { applyPresence } from './layers.mjs';
 import { toast } from './scenes-panel.mjs';
-import { artEls } from './art.mjs';
+import { artAt, artEls, drawMade } from './art.mjs';
+import { madeKind } from './draw.mjs';
+import { isObject3d } from './space3d.mjs';
+import { snapshot3d } from './world3d.mjs';
 import { drawArtSel, fxFilter, fxReflect } from './svg-filters.mjs';
 import { saveSoon, showLayerNow } from './property-edit.mjs';
 import { renderArtProps } from './svg-import.mjs';
@@ -29,16 +32,41 @@ var SAMPLE_PUPPET = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 26
   <circle cx="100" cy="78" r="52" fill="#ffcf9e"/><path d="M50 70 Q60 20 100 24 Q142 20 150 70 Q130 44 100 46 Q70 44 50 70Z" fill="#5a3a22"/>
   <circle cx="82" cy="80" r="7" fill="#2b1d12"/><circle cx="118" cy="80" r="7" fill="#2b1d12"/><circle cx="84" cy="78" r="2" fill="#fff"/><circle cx="120" cy="78" r="2" fill="#fff"/>
   <path d="M80 102 Q100 120 120 102" stroke="#2b1d12" stroke-width="5" stroke-linecap="round" fill="none"/><circle cx="68" cy="96" r="7" fill="#f59a8a" opacity=".6"/><circle cx="132" cy="96" r="7" fill="#f59a8a" opacity=".6"/></svg>`;
-/** What the explorer shows effects on: the layer they are for, else a puppet on the stage, else a drawn sample. */
+/** What the explorer shows effects on: the layer they are for, as it looks at the playhead (without the effects it has), else a puppet's
+ *  drawing, else a drawn sample. */
 function explorerSample(L) {
   let n = null;
   if (L?.kind === 'puppet') n = actors.get(L.cast.id)?.svg?.cloneNode(true);
-  else if (L?.kind === 'art') { const el = artEls.get(L.art.id); if (el?.tagName === 'IMG') n = el.cloneNode(true); }
+  else if (L?.kind === 'art') n = layerSample(L);
   if (!n) { const t = document.createElement('div'); t.innerHTML = SAMPLE_PUPPET; n = t.firstElementChild; }
+  if (n.classList.contains('fxx-fit')) return n;
   n.removeAttribute('id');
   n.removeAttribute('class');
   n.style.cssText = 'width:100%;height:100%;display:block;object-fit:contain';
   return n;
+}
+/** A piece of art as it is drawn now: a picture as it is; a text, shape, chart or line drawn again (as big as the view lets it be, its own shape); a
+ *  video's frame and a 3D object (as the camera sees it) as pictures. Null: none to show. */
+function layerSample(L) {
+  const p = L.art, el = artEls.get(p.id);
+  const img = (src) => (src ? Object.assign(document.createElement('img'), { src, alt: '' }) : null);
+  if (isObject3d(p)) return img(snapshot3d(p.id));
+  if (!el || el.hidden) return null;
+  if (el.tagName === 'IMG') return el.cloneNode(true);
+  if (el.tagName === 'VIDEO') {
+    if (!el.videoWidth) return null;
+    const c = Object.assign(document.createElement('canvas'), { width: el.videoWidth, height: el.videoHeight });
+    try { c.getContext('2d').drawImage(el, 0, 0); return img(c.toDataURL('image/jpeg', 0.85)); } catch { return null; } // (a video from elsewhere can't be copied)
+  }
+  const kind = madeKind(p);
+  if (!kind) return null;
+  const v = artAt(p, tl.t), d = Object.assign(document.createElement('div'), { className: 'stage-made' });
+  d.dataset.kind = kind;
+  drawMade(d, { ...p, ...(v.look || {}), _w: v.w });
+  const fit = Object.assign(document.createElement('div'), { className: 'fxx-fit' }); // (its own shape, as large as fits: see builder.css)
+  fit.style.setProperty('--ar', String(Math.max(0.02, el.offsetHeight / (el.offsetWidth || 1)) || 0.6));
+  fit.appendChild(d);
+  return fit;
 }
 export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   $('dialog.fxx')?.remove();

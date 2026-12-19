@@ -4,7 +4,7 @@
 import { XPROPS } from '../shared/catalog.mjs';
 import { $ } from './util.mjs';
 import { PROP_LABEL, anchorOf, cleanVal, isAnimated, keysOf, roundTo, scaleSplit } from './animation.mjs';
-import { boxOf, madeKind } from './draw.mjs';
+import { boxOf, cornerFs, cornerOf, madeKind, roundable } from './draw.mjs';
 import { artSel, artShown, scene } from './state.mjs';
 import { ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
@@ -13,14 +13,15 @@ import { running } from './playback.mjs';
 import { canEdit, laneOf, layerMenu, layerOf, menuAtPointer, renderTimeline, setPlayhead, tl } from './timeline.mjs';
 import { syncProps } from './timeline-grid.mjs';
 import { selectLayer } from './timeline-select.mjs';
-import { artAt, artEls, artFile, artRotEl, artSizeEl, artWrapEl, defaultArtW } from './art.mjs';
-import { drawArtSel, placeArt, selectedArt, selectedPuppet } from './svg-filters.mjs';
+import { artAt, artCornerEl, artCornerEls, artEdgeEls, artEls, artFile, artRotEl, artSizeEl, artWrapEl, defaultArtW } from './art.mjs';
+import { CORNER_IN, cornerIndex, drawArtSel, placeArt, selectedArt, selectedPuppet } from './svg-filters.mjs';
 import {
   puppetProps, staticVal, valueAt, valuesAt,
 } from '../app.js';
-import { editPoints } from './svg-import.mjs';
+import { editPoints, renderArtProps } from './svg-import.mjs';
 import { directEdit, directOn, rememberPenStyle } from './pen.mjs';
 import { pick3d, render3dSoon, zOf } from './world3d.mjs';
+import { is3dLayer } from './space3d.mjs';
 
 // ---- editing a property: a static value, or (once it has keyframes) a keyframe at the playhead ----
 export const KEY_EPS = 0.04; // a key this close to the playhead is the one there
@@ -186,6 +187,86 @@ function artDrag(e, mode) {
   target.addEventListener('pointerup', up);
   target.addEventListener('pointercancel', up);
 }
+/** A 2D shape selected on the stage (it has edge handles, and a rectangle a corner radius), with its layer: { p, L }, or null. */
+function selectedShape() {
+  const p = selectedArt(), L = p?.type === 'shape' && layerOf(scene, 'a:' + p.id);
+  return L && !is3dLayer(L) && canEdit(L) ? { p, L } : null;
+}
+/** Where a shape is drawn, to drag its handles: on the screen (client px), upright from its top left. */
+function shapeFrame(p) {
+  const r = stageEl.getBoundingClientRect(), v = artAt(p, tl.t), A = anchorOf(p), th = (v.rot * Math.PI) / 180;
+  const fx = (v.sx ?? 1) * (p.flip ? -1 : 1), fy = v.sy ?? 1, asp = p.aspect > 0 ? p.aspect : 0.6;
+  return { r, v, c: Math.cos(th), s: Math.sin(th), fx, fy, asp, dw: v.w * r.width * Math.abs(fx), dh: v.w * r.width * asp * Math.abs(fy),
+    ax: fx < 0 ? 1 - A.x : A.x, ay: fy < 0 ? 1 - A.y : A.y, P: { x: r.left + v.x * r.width, y: r.top + v.y * r.height } };
+}
+/** Follow a drag from a handle: move(ev) on each step, then the properties panel catches up. */
+function dragWith(e, move) {
+  e.preventDefault(); e.stopPropagation();
+  const target = e.target;
+  try { target.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
+  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); syncProps(); renderArtProps(); };
+  target.addEventListener('pointermove', move); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up);
+}
+/**
+ * A shape's bounding box, as in Illustrator: an edge handle changes its width or its height alone, the corner handle both (Shift: in proportion). The
+ * opposite edge stays put (Alt: its middle does; with its position keyframed, its anchor point does). Its line width and corner radius stay as they
+ * are on the stage, unless Scale is keyframed (then they grow and shrink with it, as they do between the keys). Width is its Scale, height its Height %.
+ */
+function shapeResize(e, edge) {
+  const sel = selectedShape();
+  if (!sel) return;
+  const { p, L } = sel, F = shapeFrame(p), { c, s, dw, dh, ax, ay, asp } = F;
+  if (p.shape === 'round' && p.corner === undefined && !isAnimated(p, 'corner')) p.corner = cornerOf(p);
+  const sideX = /[ew]/.test(edge) ? (edge.includes('e') ? 1 : -1) : 0, sideY = /[ns]/.test(edge) ? (edge.includes('s') ? 1 : -1) : 0;
+  const animPos = isAnimated(p, 'pos'), split = scaleSplit(p), x0 = valueAt(L, 'scale', tl.t), y0 = split ? valueAt(L, 'scaleY', tl.t) : 0;
+  const keep = isAnimated(p, 'scale') ? [] : ['strokeW', 'corner'].map((k) => ({ k, f: XPROPS[k].field, lim: XPROPS[k].lim, keys: isAnimated(p, k) ? keysOf(p, k).map((q) => [q, q.v]) : null, v: p[XPROPS[k].field] }));
+  /** Along one axis: the fraction of the box that stays put, and the new size, from the pointer at l (px from the box's start). */
+  const axis = (side, l, size, a, alt) => {
+    if (!side) return { g: a, n: size };
+    const g = animPos ? a : alt ? 0.5 : side > 0 ? 0 : 1, at = g * size;
+    return { g, n: Math.max(4, side > 0 ? (l - at) / Math.max(0.05, 1 - g) : (at - l) / Math.max(0.05, g)) };
+  };
+  dragWith(e, (ev) => {
+    const ex = ev.clientX - F.P.x, ey = ev.clientY - F.P.y, lx = ax * dw + ex * c + ey * s, ly = ay * dh - ex * s + ey * c; // (the pointer, in the upright box)
+    const X = axis(sideX, lx, dw, ax, ev.altKey), Y = axis(sideY, ly, dh, ay, ev.altKey);
+    if (sideX && sideY && ev.shiftKey) { const k = Math.max(X.n / dw, Y.n / dh); X.n = dw * k; Y.n = dh * k; }
+    // the width: its Scale (and Scale Y with it, when they are apart); the height: its Height %, so the shape itself is drawn that shape
+    setProp(L, 'scale', x0 * (X.n / dw));
+    if (split) setProp(L, 'scaleY', y0 * (X.n / dw));
+    const kx = valueAt(L, 'scale', tl.t) / x0 || 1; // (as far as Scale goes)
+    p.aspect = +Math.min(20, Math.max(0.02, (asp * (Y.n / dh)) / kx)).toFixed(5);
+    for (const o of keep) { // (the line and the corners as they were on the stage)
+      const fit = (v) => roundTo(Math.min(o.lim[1], Math.max(o.lim[0], v / kx)), 2);
+      if (o.keys) for (const [q, v] of o.keys) q.v = fit(v); else if (o.v !== undefined) p[o.f] = fit(o.v);
+    }
+    const nw = dw * kx, nh = (dh * kx * p.aspect) / asp; // (as drawn now)
+    const dlx = (X.g * dw - X.g * nw) + ax * nw - ax * dw, dly = (Y.g * dh - Y.g * nh) + ay * nh - ay * dh; // (how far its anchor point moved, upright)
+    if (!animPos && (dlx || dly)) setProp(L, 'pos', { x: F.v.x + (dlx * c - dly * s) / F.r.width, y: F.v.y + (dlx * s + dly * c) / F.r.height });
+    else propChanged(L);
+    const f = $('#mk-aspect'); if (f) f.value = Math.round(p.aspect * 100);
+  });
+}
+/** A rectangle's corner widgets (Illustrator's live corners): drag one into the shape to round the corners, out to square them. With the Select tool
+ *  (i undefined) every corner keeps its share; with Direct selection, corner i (as drawn: top left, top right, bottom right, bottom left) alone. */
+function cornerDrag(e, i) {
+  const sel = selectedShape();
+  if (!sel || !roundable(sel.p)) return;
+  const { p, L } = sel, F = shapeFrame(p), max = Math.min(F.dw, F.dh) / 2, x = e.clientX, y = e.clientY;
+  if (p.corner === undefined && !isAnimated(p, 'corner')) p.corner = cornerOf(p);
+  const R0 = (cornerOf({ ...p, corner: valueAt(L, 'corner', tl.t) }) / 100) * F.dw, rs = cornerFs(p).map((f) => Math.min(max, R0 * f)); // (px, as drawn)
+  const j = i === undefined ? -1 : cornerIndex(i, F.fx, F.fy), [ix, iy] = i === undefined ? [1, 1] : CORNER_IN[i];
+  const r0 = j < 0 ? Math.min(max, R0) : rs[j];
+  dragWith(e, (ev) => {
+    const ex = ev.clientX - x, ey = ev.clientY - y, d = (ix * (ex * F.c + ey * F.s) + iy * (-ex * F.s + ey * F.c)) / 2; // (along the corner's diagonal, inwards)
+    let r = Math.min(max, Math.max(0, r0 + d));
+    if (r < 1) r = 0;
+    if (j < 0) { setProp(L, 'corner', (r / F.dw) * 100); return; }
+    const now = rs.slice(); now[j] = r;
+    const top = Math.max(...now);
+    if (top > 0 && now.some((v) => Math.abs(v - top) > 0.5)) p.cornerF = now.map((v) => roundTo(v / top, 4)); else delete p.cornerF;
+    setProp(L, 'corner', (top / F.dw) * 100);
+  });
+}
 /** What is under the pointer on the stage, front first: a piece of art, or a puppet (its drawn parts, not the empty box around it). */
 export function stageHit(e) {
   const obj = pick3d(e.clientX, e.clientY); // (a 3D object is drawn on a canvas: found by a ray from the camera, and stacked as its canvas is)
@@ -237,7 +318,10 @@ export function setupPropertyEdit() {
     if (p?.type === 'text') { if (tl.sel !== 'a:' + id) selectLayer('a:' + id); setTimeout(() => $('#mk-text')?.focus(), 30); }
     if (p?.type === 'path' || p?.type === 'vector') editPoints(id);
   });
-  artSizeEl.addEventListener('pointerdown', (e) => artDrag(e, 'size'));
+  artSizeEl.addEventListener('pointerdown', (e) => (selectedShape() ? shapeResize(e, 'se') : artDrag(e, 'size'))); // (a shape: its width and height apart)
+  for (const h of artEdgeEls) h.addEventListener('pointerdown', (e) => shapeResize(e, h.dataset.edge));
+  artCornerEl.addEventListener('pointerdown', (e) => cornerDrag(e));
+  artCornerEls.forEach((h, i) => h.addEventListener('pointerdown', (e) => cornerDrag(e, i)));
   /** A text's right-edge handle: the box gets wider or narrower (the lines wrap again), the letters stay the size they are, and the left edge stays put
    *  (unless its position is keyframed: then it widens about its middle). */
   artWrapEl.addEventListener('pointerdown', (e) => {
