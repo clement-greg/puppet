@@ -571,10 +571,10 @@ export function playSceneTrans(tr, ghost) {
   endSceneTrans();
   const ms = tr.dur * 1000, ease = 'cubic-bezier(.45,.05,.35,1)', N = actorsEl, type = tr.type, dir = tr.dir || 'right';
   const off = { right: '100%, 0', left: '-100%, 0', bottom: '0, 100%', top: '0, -100%' }[dir], away = { right: '-100%, 0', left: '100%, 0', bottom: '0, -100%', top: '0, 100%' }[dir];
-  const below = ['wipe', 'split', 'cover', 'shape', 'clock', 'ink', 'blinds'].includes(type); // the new scene comes in over the old
+  const below = ['wipe', 'split', 'cover', 'shape', 'clock', 'ink', 'blinds', 'checker'].includes(type); // the new scene comes in over the old
   if (!stageEl.contains(ghost)) stageEl.appendChild(ghost);
   ghost.classList.toggle('below', below);
-  if (below || ['push', 'zoom', 'whip', 'flip', 'crosszoom', 'pixelate'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
+  if (below || ['push', 'zoom', 'whip', 'flip', 'crosszoom', 'pixelate', 'spin'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
   const anims = [], opt = { duration: ms, easing: ease, fill: 'both' }, extra = [];
   let raf = 0;
   if (type === 'fade') anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { ...opt, easing: 'ease-in-out' }));
@@ -607,6 +607,25 @@ export function playSceneTrans(tr, ghost) {
     const b = Math.max(6, stageEl.clientWidth * 0.018).toFixed(0);
     anims.push(ghost.animate([{ transform: 'scale(1)', filter: 'blur(0) brightness(1)', opacity: 1 }, { transform: 'scale(1.5)', filter: `blur(${b}px) brightness(1.4)`, opacity: 1, offset: 0.45 }, { transform: 'scale(2.2)', filter: `blur(${b}px) brightness(1.8)`, opacity: 0, offset: 0.6 }, { transform: 'scale(2.2)', opacity: 0 }], { ...opt, easing: 'cubic-bezier(.6,0,.4,1)' }),
       N.animate([{ transform: 'scale(.45)', filter: `blur(${b}px) brightness(1.8)` }, { transform: 'scale(.6)', filter: `blur(${b}px) brightness(1.6)`, offset: 0.45 }, { transform: 'scale(1)', filter: 'blur(0) brightness(1)' }], { ...opt, easing: 'cubic-bezier(.3,0,.2,1)' }));
+  } else if (type === 'curtain') { // the theatre's curtains close on the old scene, and open again on the new one
+    const W = stageEl.clientWidth, fold = Math.max(14, W * 0.045).toFixed(0);
+    const cloth = `repeating-linear-gradient(90deg, rgba(0,0,0,.42) 0, rgba(0,0,0,.08) ${fold * 0.3}px, rgba(255,255,255,.1) ${fold * 0.55}px, rgba(0,0,0,.18) ${fold * 0.8}px, rgba(0,0,0,.42) ${fold}px), linear-gradient(180deg, #8e0f1c, #5e0812 70%, #3d050c)`;
+    const panel = (side) => {
+      const p = Object.assign(document.createElement('div'), { className: 'scene-curtain' });
+      p.style.cssText = `position:absolute;top:0;bottom:0;${side}:0;width:51%;z-index:3;pointer-events:none;background:${cloth};box-shadow:0 0 ${(W * 0.03).toFixed(0)}px rgba(0,0,0,.6)`;
+      stageEl.appendChild(p); extra.push(p);
+      return p;
+    };
+    const L = panel('left'), R = panel('right'), shut = { offset: 0.42, easing: 'linear' }, copt = { ...opt, easing: 'linear' };
+    const swing = (s) => [{ transform: `translateX(${s * 101}%) skewX(${s * -6}deg)`, easing: 'cubic-bezier(.5,0,.3,1)' }, { transform: 'none', ...shut }, { transform: 'none', offset: 0.58, easing: 'cubic-bezier(.6,0,.4,1)' }, { transform: `translateX(${s * 101}%) skewX(${s * -6}deg)` }];
+    L.style.transformOrigin = 'top left'; R.style.transformOrigin = 'top right';
+    anims.push(L.animate(swing(-1), copt), R.animate(swing(1), copt), ghost.animate([{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }], copt));
+  } else if (type === 'spin') { // the old scene spins away to nothing, and the new one spins in out of the dark
+    const blk = Object.assign(document.createElement('div'), { className: 'scene-ghost below' });
+    blk.style.background = '#000';
+    stageEl.insertBefore(blk, N); extra.push(blk);
+    anims.push(ghost.animate([{ transform: 'rotate(0deg) scale(1)', opacity: 1, easing: 'cubic-bezier(.55,0,.9,.5)' }, { transform: 'rotate(200deg) scale(0)', opacity: 0.3, offset: 0.5 }, { transform: 'rotate(200deg) scale(0)', opacity: 0 }], { ...opt, easing: 'linear' }),
+      N.animate([{ transform: 'rotate(-200deg) scale(0)' }, { transform: 'rotate(-200deg) scale(0)', offset: 0.5, easing: 'cubic-bezier(.1,.5,.45,1)' }, { transform: 'none' }], { ...opt, easing: 'linear' }));
   } else if (type === 'page') { // the old scene, as a page, turns over its left edge, shading as it goes
     const shade = Object.assign(document.createElement('div'), { className: 'scene-ghost' });
     shade.style.background = 'linear-gradient(90deg, rgba(0,0,0,.05), rgba(0,0,0,.55))';
@@ -637,6 +656,22 @@ export function playSceneTrans(tr, ghost) {
         let d = '';
         for (let i = 0; i < n; i++) if (!gone.has(i)) d += `M0 ${(i * H) / n}H${W}V${((i + 1) * H) / n + 0.5}H0Z`;
         ghost.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
+        raf = requestAnimationFrame(step);
+      };
+      step();
+    } else if (type === 'checker') { // squares of the new scene growing from their middles, in a sweep from the top left corner
+      const t0 = performance.now(), W = stageEl.clientWidth, H = stageEl.clientHeight, nx = 8, ny = Math.max(3, Math.round((nx * H) / W)), cw = W / nx, ch = H / ny;
+      const step = () => {
+        const u = (performance.now() - t0) / ms;
+        if (u >= 1) { finish(); return; }
+        let d = '';
+        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+          const at = ((i + j) / (nx + ny - 2)) * 0.45 + ((i + j) % 2) * 0.1, e = EASES.inout(ramp(u, at, at + 0.45));
+          if (e <= 0) continue;
+          const hw = (e * cw) / 2 + 0.4, hh = (e * ch) / 2 + 0.4, mx = (i + 0.5) * cw, my = (j + 0.5) * ch;
+          d += `M${(mx - hw).toFixed(1)} ${(my - hh).toFixed(1)}H${(mx + hw).toFixed(1)}V${(my + hh).toFixed(1)}H${(mx - hw).toFixed(1)}Z`;
+        }
+        N.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
         raf = requestAnimationFrame(step);
       };
       step();

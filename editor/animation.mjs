@@ -18,7 +18,8 @@ export const FX_GROUPS = [['shadow', 'Drop shadow'], ['glow', 'Glow'], ['blur', 
   ['texture', 'Felt / paper texture'], ['silhouette', 'Silhouette'], ['ripple', 'Ripple / heat haze'], ['rim', 'Rim light'], ['toon', 'Toon'], ['duo', 'Duotone'],
   ['bevel', 'Emboss / bevel'], ['pixel', 'Pixelate'], ['halftone', 'Halftone dots'], ['holo', 'Hologram'], ['mblur', 'Motion blur'], ['shock', 'Shockwave'],
   ['rgb', 'RGB split'], ['overlay', 'Colour overlay'], ['reflect', 'Reflection'], ['long', 'Long shadow'], ['echo', 'Echo trail'], ['jitter', 'Jitter'], ['sketch', 'Ink sketch'],
-  ['glitchfx', 'Glitch'], ['neon', 'Neon tube'], ['wcolor', 'Watercolour'], ['wave', 'Flag wave'], ['chalk', 'Chalk / crayon'], ['shine', 'Shine sweep']];
+  ['glitchfx', 'Glitch'], ['neon', 'Neon tube'], ['wcolor', 'Watercolour'], ['wave', 'Flag wave'], ['chalk', 'Chalk / crayon'], ['shine', 'Shine sweep'],
+  ['thermal', 'Thermal vision'], ['frost', 'Frosted glass'], ['engrave', 'Engraving'], ['crt', 'CRT screen'], ['rainbow', 'Rainbow shimmer']];
 /** What each effect does, in a line (the effect explorer shows it). */
 export const FX_GROUP_HELP = {
   shadow: 'A shadow under it, as if it stood in front of the stage', glow: 'A soft halo of light round its edge', blur: 'Out of focus',
@@ -40,6 +41,11 @@ export const FX_GROUP_HELP = {
   wcolor: 'Soft, runny paint with darker wet edges, like a watercolour picture-book', wave: 'Waves running along it, like a flag or a banner in the wind',
   chalk: 'Grainy strokes with gaps where the paper shows through: chalk on a board, or crayon',
   shine: 'A glint of light sweeping across it every few seconds: polished, shiny, brand new',
+  thermal: 'False colours of a heat camera, from cold blue to white hot: a spy, a predator\'s eye, a robot\'s view',
+  frost: 'Seen through frosted glass: blurred, scattered and milky, with its outline kept sharp',
+  engrave: 'Shaded with fine lines, crossed in the shadows, like an old banknote, a book plate or a wanted poster',
+  crt: 'On an old screen: scanlines, colours split at the edges, a glow and a faint flicker',
+  rainbow: 'Rainbow colours running across it, like a shiny foil card or a soap bubble',
 };
 export const fxProps = (g) => Object.keys(XPROPS).filter((k) => XPROPS[k].fx === g);
 export const keysOf = (item, prop) => item?.anim?.[prop] || [];
@@ -77,14 +83,14 @@ export const cleanScale = (v, [lo, hi]) => { v = Number.isFinite(+v) ? +v : 1; r
 // end of a scene with a set length). Like the properties they are worked out from the scene's clock, so the editor scrubs through them and a
 // scene plays them the same every time. Puff of smoke and Transporter beam also draw on the stage around the layer (see drawTransFx).
 /** The transitions in groups, for the pickers. */
-export const TRANS_GROUPS = [['Simple', ['fade', 'pop', 'blur', 'rise', 'zoom']], ['Moves', ['fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing', 'slam', 'zip-left', 'zip-right', 'roll-left', 'roll-right', 'stretch']],
-  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris', 'ink', 'blinds', 'brush']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels', 'neon', 'swirl', 'burn', 'shatter']]];
+export const TRANS_GROUPS = [['Simple', ['fade', 'pop', 'blur', 'rise', 'zoom']], ['Moves', ['fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing', 'slam', 'zip-left', 'zip-right', 'roll-left', 'roll-right', 'stretch', 'gust']],
+  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris', 'ink', 'blinds', 'brush', 'curtain', 'diamond', 'checker']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels', 'neon', 'swirl', 'burn', 'shatter']]];
 
 // ---- scene transitions (like a slide show's): how a scene comes in from the one before it ----
 // sc.transition = { type, dur (seconds), dir (where the new scene comes from: right, left, bottom, top) }. When the show moves on to a scene, a still
 // copy of the stage as it was (stageSnapshot) is laid over or under it, and the two are animated: the old one fades, slides or is wiped away, or the
 // new one slides, wipes or opens in. The new scene's clock starts once its transition has finished. Presenting, the first scene comes in from black.
-export const SCENE_TRANS_ICON = { none: '⊘', fade: '◐', black: '●', push: '⇤', wipe: '▧', split: '⇹', reveal: '↤', cover: '↦', shape: '◯', bars: '☰', zoom: '⤢', clock: '◔', page: '❐', whip: '⇶', glitch: '▚', ink: '✺', pixelate: '▦', flip: '⇋', crosszoom: '◎', blinds: '≡' };
+export const SCENE_TRANS_ICON = { none: '⊘', fade: '◐', black: '●', push: '⇤', wipe: '▧', split: '⇹', reveal: '↤', cover: '↦', shape: '◯', bars: '☰', zoom: '⤢', clock: '◔', page: '❐', whip: '⇶', glitch: '▚', ink: '✺', pixelate: '▦', flip: '⇋', crosszoom: '◎', blinds: '≡', curtain: '⛫', checker: '▞', spin: '↻' };
 export const SCENE_TRANS_HELP = {
   none: 'No transition: art that is in both scenes glides to its new place, the rest fades', fade: 'The new scene fades in over the old one',
   black: 'The old scene fades to black, then the new one fades up', push: 'The new scene pushes the old one off the stage',
@@ -96,6 +102,8 @@ export const SCENE_TRANS_HELP = {
   ink: 'The new scene spreads over the old one in blots of ink',
   pixelate: 'The old scene breaks into big pixels, and the new one sharpens out of them', flip: 'The stage turns over like a card, with the new scene on its back',
   crosszoom: 'A fast, blurred zoom into the old scene that lands in the new one', blinds: 'The new scene shows through slats that open like a Venetian blind',
+  curtain: 'The theatre curtains close on the old scene and open again on the new one', checker: 'The new scene comes in square by square, like a chessboard',
+  spin: 'The old scene spins away into the distance and the new one spins in',
 };
 export const transHasDir = (type) => DIR_TRANSITIONS.includes(type);
 
@@ -125,7 +133,8 @@ export const sceneEvents = (sc) => (Array.isArray(sc?.events) ? sc.events : []);
 /**
  * What the stage events do at a moment: list [{ ev, at (seconds into it) }] → { dx, dy (px on a 1000 px stage), rot (degrees), scale, ox, oy (% of
  * the stage: where it zooms towards), flash: [{ color, a }] (lightened), dark: [{ color, a }] (covered), bolts: [{ ev, a }], iris: { x, y (%), r (% of the
- * stage's width), color } | null, glitch (0 to 1), frame (its jumps), blur (px on a 1000 px stage) }, or null when none is playing.
+ * stage's width), color } | null, glitch (0 to 1), frame (its jumps), blur (px on a 1000 px stage), vig: [{ color, a }] (round the edges), impact (0 to 1:
+ * a stark negative), sepia (0 to 1: faded to an old photo) }, or null when none is playing.
  */
 /** How far open an iris is when it isn't closing in: % of the stage's width, enough to clear the corners from anywhere on a wide stage. */
 export const IRIS_OPEN = 125;
@@ -133,7 +142,7 @@ export function eventLook(list) {
   let out = null;
   for (const { ev, at } of list) {
     if (!(at >= 0 && at < ev.dur)) continue;
-    out ||= { dx: 0, dy: 0, rot: 0, scale: 1, ox: 50, oy: 50, flash: [], dark: [], bolts: [], iris: null, glitch: 0, frame: 0, blur: 0 };
+    out ||= { dx: 0, dy: 0, rot: 0, scale: 1, ox: 50, oy: 50, flash: [], dark: [], vig: [], bolts: [], iris: null, glitch: 0, frame: 0, blur: 0, impact: 0, sepia: 0 };
     const u = at / ev.dur, r = seeded(ev.id), p = Array.from({ length: 5 }, () => r() * Math.PI * 2);
     if (ev.type === 'shake') {
       const dec = (1 - u) ** 2, w = 2 * Math.PI * ev.speed * at;
@@ -165,6 +174,21 @@ export function eventLook(list) {
       const env = Math.sin(Math.PI * u) ** 0.8, s = ev.strength / 100, w = 2 * Math.PI * ev.speed * at;
       out.rot += 7 * s * env * Math.sin(w + p[0]); out.dx += 45 * s * env * Math.sin(w * 0.5 + p[1]); out.dy += 12 * s * env * Math.sin(w * 1.3 + p[2]);
       out.scale *= 1 + 0.05 * s * env; out.blur += 7 * s * env * (0.6 + 0.4 * Math.sin(w * 0.8 + p[3]));
+    } else if (ev.type === 'heartbeat') { // lub-dub: two thumps a beat, fading in and out over the event
+      const env = ramp(u, 0, 0.12) * (1 - ramp(u, 0.8, 1)), s = ev.strength / 100, ph = (at * ev.bpm / 60) % 1;
+      const thump = Math.exp(-(((ph - 0.08) / 0.05) ** 2)) + 0.65 * Math.exp(-(((ph - 0.3) / 0.05) ** 2));
+      out.scale *= 1 + 0.06 * s * env * thump; out.vig.push({ color: ev.color, a: Math.min(1, env * s * (0.35 + 0.65 * thump)) });
+    } else if (ev.type === 'impact') { // stark negative frames, a jolt, then a quick settle
+      const s = ev.strength / 100, fr = Math.floor(at * 24), on = u < 0.45 && fr % 3 !== 2;
+      if (on) out.impact = Math.max(out.impact, s);
+      const dec = (1 - u) ** 3;
+      out.dx += 30 * s * dec * jumpy(at * 2, 21); out.dy += 22 * s * dec * jumpy(at * 2, 22); out.scale *= 1 + 0.08 * s * (1 - ramp(u, 0, 0.35));
+    } else if (ev.type === 'flashback') { // fades in, holds, fades back
+      const e = EASES.inout(ramp(u, 0, 0.25)) * (1 - EASES.inout(ramp(u, 0.75, 1))), s = ev.strength / 100;
+      out.sepia = Math.max(out.sepia, e * s); out.blur += 2.5 * e * s; out.vig.push({ color: ev.color, a: 0.85 * e * s });
+    } else if (ev.type === 'roll') { // right round, with a pull back in the middle of it
+      const e = EASES.inout(u);
+      out.rot += 360 * ev.turns * e; out.scale *= 1 - (ev.zoom / 100) * Math.sin(Math.PI * u);
     }
   }
   return out;
@@ -258,6 +282,8 @@ export const TRANS_HELP = {
   blinds: 'Shows through slats that open like a Venetian blind, or closes behind them', 'roll-left': 'Rolls in from the left like a wheel, or rolls off to the left',
   'roll-right': 'Rolls in from the right like a wheel, or rolls off to the right', stretch: 'Snaps in from a thin streak with an elastic wobble, or stretches up and away',
   brush: 'Painted on with a sweep of a broad brush, or brushed away',
+  curtain: 'Opens out from a line down its middle, like curtains parting, or closes in to it', diamond: 'Opens out in a diamond from its middle, or closes in to it',
+  checker: 'Comes in square by square, like a chessboard, or goes the same way', gust: 'Blown in from the left by a gust of wind, or blown away to the right',
 };
 /** Where a layer's Out transition ends: its Out, or the end of a scene with a set length (null: it has no known end). */
 export const transEnd = (item, sc) => (item.out > 0 ? +item.out : sc?.duration > 0 ? +sc.duration : null);
@@ -330,6 +356,15 @@ export function transLook(n) {
     case 'ink': return { ink: EASES.inout(have) };
     case 'brush': return { brush: EASES.inout(have) };
     case 'blinds': return { blinds: EASES.inout(have) };
+    case 'curtain': { const e = EASES.inout(have); return { wipe: [(1 - e) / 2, (1 - e) / 2] }; }
+    case 'diamond': return { diamond: EASES.inout(have) };
+    case 'checker': return { checker: have };
+    case 'gust': { // a gust blows it away to the right, tumbling up and out; or blows it in from the left and it settles with a sway
+      if (comes) { const f = (1 - EASES.out(u)), sw = Math.sin(u * Math.PI * 2.5) * (1 - u) * 6; return { dx: -1.1 * f, dy: -0.12 * f, rot: -25 * f + sw, smear: 110 * f, op: ramp(u, 0, 0.3) }; }
+      if (u < 0.2) { const q = Math.sin((u / 0.2) * Math.PI); return { rot: 4 * q, dx: -0.01 * q }; } // (it braces itself)
+      const g = EASES.in((u - 0.2) / 0.8);
+      return { dx: 1.1 * g, dy: -0.12 * g, rot: 25 * g, smear: 110 * Math.min(1, g * 3), op: 1 - ramp(g, 0.5, 1) };
+    }
     case 'roll-left': case 'roll-right': { // it rolls along the floor: as far as it turns, as if its width were a wheel's
       const dx = (n.type === 'roll-left' ? -1 : 1) * 1.2 * (comes ? 1 - EASES.out(u) : EASES.in(u));
       return { dx, rot: dx * 460 }; // (turning clockwise as it goes right, about as a thing a quarter of the stage wide would)
@@ -366,6 +401,25 @@ export function transClip(tr, f = { x0: 0, x1: 1, y0: 0, y1: 1 }, w = 1, h = 1) 
     if (b >= 0.999) return '';
     let d = '';
     for (let i = 0; i < n; i++) { const m = y0 + (i + 0.5) * sh, hh = (b * sh) / 2 + (b > 0 ? 0.3 : 0); if (hh > 0) d += `M${x0.toFixed(1)} ${(m - hh).toFixed(1)}H${x1.toFixed(1)}V${(m + hh).toFixed(1)}H${x0.toFixed(1)}Z`; }
+    return `path('${d || 'M0 0Z'}')`;
+  }
+  if (tr.diamond !== undefined) { // a diamond from its middle, through its corners when it is all there
+    const d = Math.max(0, Math.min(1, tr.diamond));
+    if (d >= 0.999) return '';
+    const cx = (f.x0 + f.x1) / 2 * w, cy = (f.y0 + f.y1) / 2 * h, a = d * (f.x1 - f.x0) * w, b = d * (f.y1 - f.y0) * h, q = (v) => v.toFixed(1) + 'px';
+    return `polygon(${q(cx)} ${q(cy - b)}, ${q(cx + a)} ${q(cy)}, ${q(cx)} ${q(cy + b)}, ${q(cx - a)} ${q(cy)})`;
+  }
+  if (tr.checker !== undefined) { // a grid of squares, each growing from its middle: the black squares first, then the white
+    const c = Math.max(0, Math.min(1, tr.checker));
+    if (c >= 0.999) return '';
+    const x0 = f.x0 * w, y0 = f.y0 * h, W = (f.x1 - f.x0) * w, H = (f.y1 - f.y0) * h, nx = 6, ny = Math.max(2, Math.round((nx * H) / Math.max(1, W))), cw = W / nx, ch = H / ny;
+    let d = '';
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const e = EASES.inout((i + j) % 2 ? ramp(c, 0.4, 1) : ramp(c, 0, 0.6)), hw = (e * cw) / 2 + (e > 0 ? 0.3 : 0), hh = (e * ch) / 2 + (e > 0 ? 0.3 : 0);
+      if (hw <= 0) continue;
+      const mx = x0 + (i + 0.5) * cw, my = y0 + (j + 0.5) * ch;
+      d += `M${(mx - hw).toFixed(1)} ${(my - hh).toFixed(1)}H${(mx + hw).toFixed(1)}V${(my + hh).toFixed(1)}H${(mx - hw).toFixed(1)}Z`;
+    }
     return `path('${d || 'M0 0Z'}')`;
   }
   if (!tr.wipe) return '';

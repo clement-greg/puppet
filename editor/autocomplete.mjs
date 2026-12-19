@@ -28,6 +28,7 @@ function allActions() {
     { name: 'resetScene', kind: 'stageReset' },
     { name: 'shake', kind: 'stageEvent' }, { name: 'shake 2', kind: 'stageEvent' }, { name: 'lightning', kind: 'stageEvent' }, { name: 'flash', kind: 'stageEvent' }, { name: 'zoomPunch', kind: 'stageEvent' },
     { name: 'iris', kind: 'stageEvent' }, { name: 'blackout', kind: 'stageEvent' }, { name: 'glitch', kind: 'stageEvent' }, { name: 'dizzy', kind: 'stageEvent' },
+    { name: 'heartbeat', kind: 'stageEvent' }, { name: 'impact', kind: 'stageEvent' }, { name: 'flashback', kind: 'stageEvent' }, { name: 'roll', kind: 'stageEvent' },
     ...artNames().flatMap((n) => [{ name: 'show ' + n, kind: 'art' }, { name: 'hide ' + n, kind: 'art' }]),
   ].filter((a) => !seen.has(a.name.toLowerCase()) && seen.add(a.name.toLowerCase()));
 }
