@@ -4,7 +4,7 @@
 // An open editor page takes the new version when it is next focused (freshenShow in app.js).
 
 import { SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, DIR_TRANSITIONS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
-import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GROUPS, LOOK_GROUPS, STAGE_EVENTS, onType } from './looks.mjs';
+import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GROUPS, LOOK_GROUPS, STAGE_EVENTS, onType, KINDS_3D, PRIMS, LIGHT_TYPES, FONTS_3D, propOn, label3d } from './looks.mjs';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 /** A cast member's name as the editor makes it (app.js slugName): spaces become -, only letters, digits, _ . - are kept, at most 24. */
@@ -208,7 +208,7 @@ export function createShows(api) {
     return { scene: s.name, removed: c.name, clipsRemoved: l.clips.length };
   }
 
-  const artNamesOf = (s) => (s.art || []).map((a) => a.name || (a.type === 'text' ? String(a.text || '').split('\n')[0] : a.file?.replace(/\.\w+$/, ''))).filter(Boolean);
+  const artNamesOf = (s) => (s.art || []).map((a) => a.name || (KINDS_3D.includes(a.type) && a.type !== 'model' ? label3d(a) : a.type === 'text' ? String(a.text || '').split('\n')[0] : a.file?.replace(/\.\w+$/, ''))).filter(Boolean);
 
   /** Check one clip's text for the scene: problems as strings. */
   function clipProblems(s, text) { return checkClipText(text, { artNames: artNamesOf(s) }).map((p) => p.problem); }
@@ -375,15 +375,73 @@ export function createShows(api) {
   }
 
   /** Put art in a scene: a file from the art library, a text, a shape, a drawn path or a chart. backdrop: fills the stage, at the back. */
-  async function addArt(comp, sceneRef, { file, text, chart, shape, path, name, x, y, w, opacity, in: tin, out: tout, backdrop, enter, exit, style = {}, ...rest }) {
+  /** A 3D layer (as editor/art.mjs add3d makes one): { kind: prim | text3d | model | camera | light, …its settings }. */
+  async function make3d(o, file) {
+    const kind = o.kind || (file ? 'model' : 'prim');
+    if (!KINDS_3D.includes(kind)) fail(`object3d.kind is one of ${KINDS_3D.join(', ')}.`);
+    const base = { id: uid(), type: kind, x: 0.5, y: 0.5, rot: 0, flip: false };
+    let p;
+    if (kind === 'prim') {
+      const shape = o.shape || 'cube';
+      if (!PRIMS.includes(shape)) fail(`object3d.shape is one of ${PRIMS.join(', ')}.`);
+      p = { ...base, shape, color: '#e8742f', metal: 10, rough: 45, w: shape === 'plane' ? 0.9 : 0.2, ...(shape === 'plane' ? { y: 0.85, rotX: 90, z: 10, color: '#cdbfa8', rough: 90 } : {}) };
+    } else if (kind === 'text3d') {
+      if (!String(o.text ?? '').trim()) fail('3D text needs object3d.text.');
+      if (o.font && !FONTS_3D.includes(o.font)) fail(`object3d.font is one of ${FONTS_3D.join(', ')}.`);
+      p = { ...base, text: String(o.text), font: o.font || 'helvetiker', bold: o.bold !== false, color: '#e8742f', metal: 30, rough: 35, depth: 30, bevel: 4, w: 0.55, y: 0.35 };
+    } else if (kind === 'model') {
+      const { data: lib } = await api('/api/art');
+      const f = lib.find((a) => a.file === file) || lib.find((a) => a.name.toLowerCase() === String(file ?? '').toLowerCase());
+      if (!f || f.kind !== 'model') fail(`A model needs file: a .glb or .gltf in the art library. Models there: ${lib.filter((a) => a.kind === 'model').map((a) => a.file).join(', ') || 'none (upload_asset one)'}.`);
+      p = { ...base, file: f.file, w: 0.3, y: 0.55 };
+      if (o.clip !== undefined) p.clip = String(o.clip);
+      if (o.clip_speed !== undefined) p.clipSpeed = r2(num(o.clip_speed, 0, 10));
+    } else if (kind === 'camera') {
+      p = { ...base, name: 'Camera', z: -138.9, zoom: 138.9, tx: 50, ty: 50, tz: 0, w: 0.04, ...(o.aim === 'free' ? { aim: 'free' } : {}) };
+    } else {
+      const light = o.light || 'spot';
+      if (!LIGHT_TYPES.includes(light)) fail(`object3d.light is one of ${LIGHT_TYPES.join(', ')}.`);
+      p = { ...base, light, color: '#ffffff', w: 0.04, intensity: light === 'ambient' ? 30 : 100, tx: 50, ty: 60, tz: 0,
+        ...(light === 'spot' ? { x: 0.3, y: -0.1, z: -60, cone: 60, feather: 40, shadows: true, shadowDark: 60 } : light === 'parallel' ? { x: 0.2, y: -0.4, z: -80, shadows: true, shadowDark: 50 } : light === 'point' ? { x: 0.5, y: 0.15, z: -40 } : {}) };
+      if (o.shadows !== undefined && light !== 'ambient') { if (o.shadows) p.shadows = true; else delete p.shadows; }
+    }
+    if (o.cast_shadows === false) p.castShadow = false;
+    if (o.accept_shadows === false) p.acceptShadow = false;
+    if (o.lit === false) p.unlit = true;
+    // its looks: colour, metal, rough, depth, bevel, zoom, intensity, cone…, and z / rot_x / rot_y
+    for (const [k, v] of Object.entries(o)) {
+      const d = XPROPS[k];
+      if (!d || v == null || (d.l3 ? kind === 'light' && k !== 'z' : !d.on || !propOn(d, p))) continue;
+      if (d.type === 'color') { if (!isColour(v)) fail(`object3d.${k} must be a #rrggbb colour.`); p[d.field || k] = v; }
+      else { const x = num(v, ...d.lim); if (x === undefined) fail(`object3d.${k} is a number, ${d.lim[0]} to ${d.lim[1]}.`); p[d.field || k] = r2(x); }
+    }
+    return p;
+  }
+
+  /** The 3D switch and 3D placement of any layer: is3d (puppets and 2D art), z (% of the stage width, away from the camera), rot_x, rot_y (degrees). */
+  function apply3d(L, a) {
+    const it = L.item, k3 = L.kind === 'art' && KINDS_3D.includes(it.type);
+    if (a.is3d !== undefined) { if (k3) fail('A 3D object, camera or light is always 3D.'); if (a.is3d) it.is3d = true; else delete it.is3d; }
+    for (const [arg, field] of [['z', 'z'], ['rot_x', 'rotX'], ['rot_y', 'rotY']]) {
+      if (a[arg] === undefined) continue;
+      if (!k3 && !it.is3d) fail(`${arg} is for a 3D layer: pass is3d: true too (or it is a 3D object).`);
+      const d = XPROPS[field], v = num(a[arg] ?? 0, ...d.lim);
+      if (v === undefined) fail(`${arg} is a number, ${d.lim[0]} to ${d.lim[1]}.`);
+      if (v) it[field] = r2(v); else delete it[field];
+    }
+  }
+
+  async function addArt(comp, sceneRef, { file, text, chart, shape, path, object3d, name, x, y, w, opacity, in: tin, out: tout, backdrop, enter, exit, style = {}, ...rest }) {
     const s = sceneOf(comp, sceneRef);
     let p;
-    if ([file, text, chart, shape, path].filter(Boolean).length > 1) fail('Give one of file, text, shape, path or chart.');
-    if (chart) p = makeChart(chart);
+    if ([object3d ? null : file, text, chart, shape, path, object3d].filter(Boolean).length > 1) fail('Give one of file, text, shape, path, chart or object3d.');
+    if (object3d) p = await make3d(object3d, file);
+    else if (chart) p = makeChart(chart);
     else if (file) {
       const { data: lib } = await api('/api/art');
       const f = lib.find((a) => a.file === file) || lib.find((a) => a.name.toLowerCase() === String(file).toLowerCase());
       if (!f) fail(`There is no art "${file}". In the library: ${lib.map((a) => a.file).join(', ') || 'nothing'}`);
+      if (f.kind === 'model') return addArt(comp, sceneRef, { file, object3d: { kind: 'model' }, name, x, y, w, opacity, in: tin, out: tout, backdrop, enter, exit, ...rest });
       p = { id: uid(), file: f.file, x: 0.5, y: 0.5, w: backdrop ? 1 : 0.3, rot: 0, flip: false };
     } else if (text) {
       p = { id: uid(), type: 'text', text: String(text), font: 'rounded', size: 12, color: '#ffffff', bold: true, align: 'center', outline: '#1d1a17', x: 0.5, y: 0.2, w: 0.5, rot: 0, flip: false };
@@ -552,6 +610,7 @@ export function createShows(api) {
     setTrans(it, a.enter, a.exit);
     if (a.blend !== undefined) { if (!a.blend || a.blend === 'normal') delete it.blend; else { if (!BLENDS.includes(a.blend)) fail(`blend is normal or one of ${BLENDS.join(', ')}.`); it.blend = a.blend; } }
     setEffects(it, a.effects);
+    apply3d(L, a);
     if (a.hidden !== undefined) { if (a.hidden) it.hidden = true; else delete it.hidden; }
     if (a.visible !== undefined) { if (a.visible) delete it.off; else it.off = true; }
     if (a.name !== undefined) { if (a.name) it.name = String(a.name).slice(0, 40); else delete it.name; }
@@ -595,7 +654,8 @@ export function createShows(api) {
     const d = XPROPS[prop];
     const basic = ['pos', 'scale', 'scaleY', 'rot', 'opacity'];
     if (!basic.includes(prop) && !d) fail(`There is no property "${prop}". Every layer: ${basic.join(', ')} and effect settings (get_catalog looks.effects); art also has its type's look props (get_catalog looks.keyframes).`);
-    if (d?.on && (L.kind !== 'art' || !onType(d, L.item.type || 'file') || (d.d3 && !it.d3))) fail(`"${prop}" is not a property of this ${L.kind === 'art' ? it.type || 'picture' : 'puppet'}.`);
+    if (d?.l3 && !(it.is3d || (L.kind === 'art' && KINDS_3D.includes(it.type) && !(it.type === 'light' && prop !== 'z')))) fail(`"${prop}" is for a 3D layer (update_layer is3d: true, or a 3D object).`);
+    if (d?.on && (L.kind !== 'art' || !propOn(d, { ...it, type: it.type || 'file' }) || (d.d3 && !it.d3))) fail(`"${prop}" is not a property of this ${L.kind === 'art' ? it.type || 'picture' : 'puppet'}.`);
     if (d?.type === 'pts') fail('Path points are keyframed in the editor (double-click the line).');
     if (!['replace', 'merge', 'clear'].includes(mode)) fail('mode is replace, merge or clear.');
     const cur = it.anim?.[prop] || [];
@@ -966,6 +1026,7 @@ export function createShows(api) {
       ...opt('blend'), ...(it.fx ? { effects: it.fx } : {}), ...(it.off ? { visible: false } : {}), ...(it.locked ? { locked: true } : {}),
       ...(it.anim ? { keyframes: it.anim } : {}),
     };
+    if (it.is3d || KINDS_3D.includes(it.type)) for (const k of ['is3d', 'z', 'rotX', 'rotY']) Object.assign(common, opt(k)); // (3D: where it is in depth)
     if (L.kind === 'puppet') {
       return {
         puppet: L.cast.name, layer: L.key,
@@ -980,6 +1041,7 @@ export function createShows(api) {
     if (it.type === 'path') { for (const k of ['closed', 'stroke', 'fill', 'strokeW', 'dash', 'cap', 'join', 'arrowS', 'arrowE', 'trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); look.points = (it.pts || []).length; }
     if (it.type === 'vector') { look.shapes = (it.items || []).length; for (const k of ['trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); }
     if (it.type === 'chart') for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'grow', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect']) Object.assign(look, opt(k));
+    if (KINDS_3D.includes(it.type)) for (const k of ['shape', 'text', 'font', 'bold', 'file', 'clip', 'clipSpeed', 'aim', 'light', 'shadows', 'color', 'metal', 'rough', 'depth', 'bevel', 'zoom', 'tx', 'ty', 'tz', 'intensity', 'cone', 'feather', 'shadowDark', 'castShadow', 'acceptShadow', 'unlit']) Object.assign(look, opt(k));
     return {
       id: it.id, layer: L.key, ...(it.type ? { type: it.type } : { file: it.file }), ...opt('name'),
       x: it.x, y: it.y, w: it.w, ...(it.flip ? { flip: true } : {}), ...(it.hidden ? { hidden: true } : {}), ...common,

@@ -34,6 +34,8 @@ const LAYER_PROPS = {
   visible: { type: 'boolean', description: 'false switches the layer off (the editor\'s eye): not drawn at all; a puppet that is off still speaks.' },
   locked: { type: 'boolean', description: 'Lock (true) or unlock (false) the layer. Locked layers can\'t be changed until unlocked.' },
   order: { type: ['string', 'integer'], description: 'Its place in the stack: front, back, forward, backward, or a position (1 = the very back).' },
+  is3d: { type: 'boolean', description: 'The 3D switch (like After Effects\' 3D layer) for a puppet or 2D art: it is placed in 3D space, seen through the scene\'s camera and lit by its lights, and gets z, rot_x and rot_y. 3D objects, cameras and lights are always 3D.' },
+  z: numb('3D layers: Position Z, % of the stage width; positive is further from the camera (-2000 to 2000). 0 is the stage plane.'), rot_x: numb('3D layers: X rotation, degrees (tilts it back).'), rot_y: numb('3D layers: Y rotation, degrees (turns it left / right).'),
 };
 
 /** A manifest and drawing as the server's check / install want them. */
@@ -454,7 +456,7 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'add_art',
-      description: 'Put art in a scene: a picture or video from the art library (file), a text, a shape (rect, round, ellipse, triangle, star, heart, arrow, bubble), a drawn line or outline (path: points on the stage, straight or curved, that can draw itself on), or a chart (bar, stacked, line, pie, doughnut; flat or 3D) that grows in as it comes on. backdrop: true makes it fill the stage at the back. x, y: its middle (its anchor point, when anchor is set) as fractions of the stage; w: its width as a fraction of it. opacity: how solid it is, 0-100. in / out: when it is there (seconds). name: what [show name] / [hide name] call it; hidden: it waits for [show name]. Also takes any layer setting (rot, blend, effects, order…); update_layer changes it afterwards.',
+      description: 'Put art in a scene: a picture or video from the art library (file), a 3D object, camera or light (object3d), a text, a shape (rect, round, ellipse, triangle, star, heart, arrow, bubble), a drawn line or outline (path: points on the stage, straight or curved, that can draw itself on), or a chart (bar, stacked, line, pie, doughnut; flat or 3D) that grows in as it comes on. backdrop: true makes it fill the stage at the back. x, y: its middle (its anchor point, when anchor is set) as fractions of the stage; w: its width as a fraction of it. opacity: how solid it is, 0-100. in / out: when it is there (seconds). name: what [show name] / [hide name] call it; hidden: it waits for [show name]. Also takes any layer setting (rot, blend, effects, order…); update_layer changes it afterwards.',
       inputSchema: obj({
         show: SHOW, scene: SCENE, file: str('An art library file (list_library).'), text: str('A text to show instead of a file.'), name: str('Its name for [show] / [hide].'),
         backdrop: { type: 'boolean' }, x: numb('0-1'), y: numb('0-1'), w: numb('width, a fraction of the stage'), opacity: numb('How solid it is, 0-100 (default 100: solid).'), in: numb('seconds'), out: numb('seconds'),
@@ -485,6 +487,18 @@ export function createTools({ api, render = true, site = api.base }) {
           ink: str('Text colour, #rrggbb.'), border: str('A border colour, #rrggbb.'), borderW: numb('Border width, hundredths of the chart\'s width.'),
           round: numb('How rounded the bar ends are, 0-100.'), aspect: numb('Height / width (default 0.62; pie 0.7).'),
         }, ['labels', 'series'], { description: 'A chart instead of a file or text.' }),
+        object3d: obj({
+          kind: str('prim (a solid), text3d (extruded 3D text), model (a .glb/.gltf from the art library: give file too), camera, or light.', { enum: ['prim', 'text3d', 'model', 'camera', 'light'] }),
+          shape: str('prim: cube, sphere, cylinder, cone, torus, pyramid, or plane (a floor or wall; lies flat as a floor by default).'),
+          text: str('text3d: the words.'), font: str('text3d: helvetiker or optimer.'), bold: { type: 'boolean', description: 'text3d: bold (default true).' },
+          clip: str('model: which animation in the file plays (by name; "" for none; default its first).'), clip_speed: numb('model: animation speed, 1 = as made.'),
+          aim: str('camera: poi (two-node, default: aims at tx, ty, tz) or free (one-node: looks where its rotations point).'),
+          light: str('light: spot (default), point, parallel (sun) or ambient.'), shadows: { type: 'boolean', description: 'light: 3D objects cast shadows from it.' },
+          cast_shadows: { type: 'boolean', description: 'object: casts shadows (default true).' }, accept_shadows: { type: 'boolean', description: 'object: shadows fall on it (default true).' }, lit: { type: 'boolean', description: 'object: lit by the lights (default true); false shows its colour flat.' },
+          objColor: str('prim / text3d colour, #rrggbb.'), metal: numb('0-100'), rough: numb('Roughness 0-100.'), depth3: numb('text3d depth, % of its letter size.'), bevel3: numb('text3d bevel 0-30.'),
+          zoom: numb('camera: zoom, % of the stage width (138.9 = a 50 mm lens; bigger is narrower).'), tx: numb('camera / spot / parallel: point of interest x, % of the stage.'), ty: numb('point of interest y, %.'), tz: numb('point of interest z, %.'),
+          intensity: numb('light: 0-500 %.'), lightColor: str('light colour, #rrggbb.'), cone: numb('spot: cone angle, degrees.'), feather: numb('spot: soft edge, %.'), shadowDark: numb('light: shadow darkness, %.'),
+        }, ['kind'], { description: 'A 3D layer instead of 2D art: a solid, 3D text, a model, a camera or a light (like After Effects\' 3D layers). x, y place it like any art (the stage plane at z 0, seen square on by the default camera); w is its size; z, rot_x, rot_y, rot place it in depth. The scene is seen through its front-most camera (none: the stage seen square on); with no lights it is lit by a soft default. Keyframe it with set_keyframes (pos, z, rotX, rotY, rot, scale, and its looks: objColor, zoom, tx…).' }),
         style: obj({
           font: str(`${FONTS.join(', ')}, or an added font's family (list_library fonts)`), size: numb('letter height, % of the box width (1-80)'), color: str('#rrggbb'), outline: { type: ['string', 'null'], description: '#rrggbb, or null for none' },
           bg: { type: ['string', 'null'], description: '#rrggbb box behind, or null' }, bold: { type: 'boolean' }, italic: { type: 'boolean' }, align: str('left, center or right'),

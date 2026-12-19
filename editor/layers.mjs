@@ -21,6 +21,7 @@ import { addArt, artLook, placeArt, removeArt, showArt } from './svg-filters.mjs
 import { artEls, sceneLayers } from './art.mjs';
 import { addTrack, importFiles, renderTrackEdit } from './library.mjs';
 import { focusConfig, renderComposer, renderConfigHead, renderSceneTrans, renderTrigger, toast } from './scenes-panel.mjs';
+import { render3dSoon } from './world3d.mjs';
 
 // ---- layers: add, remove and reorder (the order is scene.layers, back to front) ----
 /** Put a layer at a place in the order: `pos` = { key, before } relative to a row in the explorer (front is up), or in front. */
@@ -87,6 +88,7 @@ export function applyPresence(sc = scene, t = tl.t) {
     applyHabits(a, lane);
   }
   drawTransFx(sc && sc === artShown ? sc : null, t);
+  render3dSoon(); // (cards follow their puppets, and the camera its keys)
 }
 
 export function selectScene(s) {

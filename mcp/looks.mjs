@@ -10,6 +10,12 @@ const strip = (o) => Object.fromEntries(Object.entries(o).map(([k, { help, label
 export const XPROPS = strip(shared.XPROPS);
 /** { prop: { g, dflt, lim?, type? } } */
 export const SPROPS = strip(shared.SPROPS);
+export const KINDS_3D = shared.KINDS_3D;
+export const PRIMS = shared.PRIMS.map(([k]) => k);
+export const LIGHT_TYPES = shared.LIGHT_TYPES.map(([k]) => k);
+export const FONTS_3D = shared.FONTS_3D.map(([k]) => k);
+export const propOn = shared.propOn;
+export const label3d = shared.label3d;
 export const BLENDS = shared.BLENDS.map(([k]) => k).filter(Boolean);
 export const SHAPES = Object.fromEntries(shared.SHAPES.map(([k, , aspect]) => [k, aspect]));
 export const FONTS = shared.FONTS.map(([k]) => k);
@@ -44,7 +50,8 @@ export const looksCatalog = {
   keyframes: {
     note: 'set_keyframes: props pos ({ x, y } per key), scale, scaleY (%), rot (degrees), opacity (0-100) on any layer; an effect setting on any layer; and on art the look props of its type below. Each key { t, value, ease }.',
     eases: EASES,
-    artProps: Object.fromEntries(['text', 'shape', 'path', 'vector', 'chart'].map((t) => [t, Object.entries(XPROPS).filter(([, d]) => d.on && onType(d, t)).map(([k, d]) => (d.type === 'color' ? `${k} (#rrggbb)` : d.type === 'pts' ? `${k} (points)` : `${k} ${d.lim[0]}..${d.lim[1]}`) + (d.d3 ? ' (3D charts)' : ''))])),
+    props3d: 'A 3D layer (object3d, or a puppet / art with is3d): z (-2000..2000, % of the stage width, away from the camera), rotX, rotY (degrees). A light: z only; a camera: pos, rot and z, rotX, rotY.',
+    artProps: Object.fromEntries(['text', 'shape', 'path', 'vector', 'chart', 'prim', 'text3d', 'model', 'camera', 'light'].map((t) => [t, Object.entries(XPROPS).filter(([, d]) => d.on && onType(d, t)).map(([k, d]) => (d.type === 'color' ? `${k} (#rrggbb)` : d.type === 'pts' ? `${k} (points)` : `${k} ${d.lim[0]}..${d.lim[1]}`) + (d.d3 ? ' (3D charts)' : ''))])),
   },
   shapes: Object.keys(SHAPES),
   fonts: { builtIn: FONTS, note: 'Or the family of an added font (list_library fonts; upload_asset adds one).' },
