@@ -717,14 +717,12 @@ fieldset.art-props { padding: 8px 10px; }
 .pk-vals input[type=number]:not(:focus):not(:disabled) { cursor: ew-resize; } /* drag across it to scrub the value */
 body.pk-scrubbing, body.pk-scrubbing * { cursor: ew-resize !important; user-select: none; }
 
-/* ---- the selected scene's (or track's) settings, pinned under the scene cards ---- */
-.scene-config { flex: none; max-height: 64%; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: #fafaf9; container-type: inline-size; }
-.sc-cfg-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 14px; }
-.sc-cfg-fold { display: inline-flex; align-items: baseline; gap: 6px; border: 0; background: none; padding: 2px 0; color: var(--ink); font-size: 13px; text-align: left; min-width: 0; overflow: hidden; }
-.sc-cfg-fold b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sc-cfg-fold span { color: var(--muted); }
-.sc-cfg-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 14px 12px; }
-.scene-config.folded .sc-cfg-body { display: none; }
+/* ---- the selected scene's (or track's) settings, in the Properties panel when no layer is selected ---- */
+.scene-config { flex: none; display: flex; flex-direction: column; container-type: inline-size; }
+.scene-config[hidden] { display: none; }
+.sc-cfg-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 0 6px; }
+.sc-cfg-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink); }
+.sc-cfg-body { padding: 0 0 12px; }
 .scene-config h4 { margin: 4px 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .scene-config .hint { margin: 6px 0; }
 .scene-config #track-edit .track-card { background: #fff; }
@@ -742,11 +740,7 @@ body.pk-scrubbing, body.pk-scrubbing * { cursor: ew-resize !important; user-sele
 .scene-config .trigger-pick { gap: 4px; }
 .scene-config .hint { font-size: 11.5px; }
 
-/* narrow (docked left / right): the settings sit under the cards; wide (docked top / bottom): beside them */
 .composer-main { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-.composer:not(.vert) .composer-main { flex-direction: row; }
-.composer:not(.vert) .scene-config { width: min(420px, 46%); max-height: none; border-top: 0; border-left: 1px solid var(--line); }
-.composer:not(.vert) .scene-config.folded { width: auto; min-width: 150px; }
 
 /* a puppet's lines and actions on the timeline: one row each, a clip per line or set of actions */
 .tl-clipname { justify-content: space-between; padding-right: 8px; }
@@ -949,6 +943,8 @@ body.fx-dragging-trans .fx-well, body.fx-dragging-layer .fx-box { border-color: 
 .fx-props { display: none; }
 .properties-panel.fx-mode .fx-props { display: block; }
 .properties-panel.fx-mode #layer-props, .properties-panel.fx-mode #art-props, .properties-panel.fx-mode #props-hint { display: none !important; }
+.properties-panel.fx-mode:not(.track-mode) .scene-config { display: none; }
+.properties-panel.track-mode #layer-props, .properties-panel.track-mode #art-props, .properties-panel.track-mode .fx-props, .properties-panel.track-mode #props-hint { display: none !important; }
 .fx-props-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .fx-props h3 { margin: 4px 0 2px; }
 .fx-props h4 { margin: 12px 0 4px; }

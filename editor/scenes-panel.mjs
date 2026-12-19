@@ -11,7 +11,8 @@ import { menuAt, ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
 import { actorsEl, endSceneTrans, playSceneTrans, stageEl, stageSnapshot, syncOver } from './stage.mjs';
 import { audio, present, run, running } from './playback.mjs';
-import { castOf, renderTimeline, sceneIndex } from './timeline.mjs';
+import { castOf, layerOf, renderTimeline, sceneIndex, tl } from './timeline.mjs';
+import { selectLayer } from './timeline-select.mjs';
 import { applyPresence, renderSceneHead, selectScene, triggerText } from './layers.mjs';
 import { renderStageFx } from './stage-looks.mjs';
 import { placeArt, showArt } from './svg-filters.mjs';
@@ -125,8 +126,8 @@ export function renderComposer() {
     if (st) card.dataset.trans = SCENE_TRANS.find(([k]) => k === st.type)[1];
     $('.sc-trig', card).title = 'How the show moves on after this scene: click to change it';
     card.title = `${s.name}\n${st ? `comes in with ${card.dataset.trans} (${st.dur} s), ` : ''}${s.duration > 0 ? `runs ${+(+s.duration).toFixed(1)} s, ` : ''}${nStops ? `holds at ${nStops} click stop${nStops === 1 ? '' : 's'}, ` : ''}${triggerText(t)}`;
-    card.onclick = () => { if (s !== scene) selectScene(s); else if (selectedTrack) { setSelectedTrack(null); renderTracks(); renderTrackEdit(); } }; // (a card brings back the scene's settings)
-    $('.sc-trig', card).onclick = (e) => { e.stopPropagation(); if (s !== scene) selectScene(s); else setSelectedTrack(null); renderTracks(); renderTrackEdit(); focusConfig(); };
+    card.onclick = () => { showSceneConfig(s); dock?.reveal('properties'); }; // (a card brings its settings up in the Properties panel)
+    $('.sc-trig', card).onclick = (e) => { e.stopPropagation(); showSceneConfig(s); focusConfig(); };
     card.ondblclick = () => { $('#scene-name').focus(); $('#scene-name').select(); };
     card.oncontextmenu = (e) => { e.preventDefault(); selectScene(s); menuAt(card, [
       { label: 'Play this scene', run: () => run(i, { only: true }) },
@@ -184,7 +185,7 @@ export function renderTracks() {
     bar.innerHTML = `<span class="grip l" title="Drag: the scene it starts at"></span><span class="tb-name"></span><span class="grip r" title="Drag: the scene it ends after"></span>`;
     $('.tb-name', bar).textContent = `♪ ${t.name}${t.loop ? ' ⟳' : ''}`;
     bar.title = `${t.name}: plays from scene ${audio.span(t)[0] + 1} to scene ${audio.span(t)[1] + 1}`;
-    bar.onclick = (e) => { if (!e.target.classList.contains('grip')) { setSelectedTrack(t); renderTracks(); renderTrackEdit(); setConfigOpen(true); renderTimeline(); } };
+    bar.onclick = (e) => { if (!e.target.classList.contains('grip')) { setSelectedTrack(t); renderTracks(); renderTrackEdit(); dock?.reveal('properties'); renderTimeline(); } };
     for (const side of ['l', 'r']) {
       const grip = $('.grip.' + side, bar);
       grip.addEventListener('pointerdown', (e) => {
@@ -210,25 +211,29 @@ export function renderTracks() {
 }
 
 
-// ---- the selected scene's (or audio track's) settings, pinned under the scene cards in the Scenes panel ----
-let cfgOpen = settings.sceneCfgOpen !== false;
-function setConfigOpen(on) {
-  cfgOpen = on;
-  $('#scene-config').classList.toggle('folded', !on);
-  $('#sc-cfg-fold span').textContent = on ? '▾' : '▸';
-  remember('sceneCfgOpen', on);
+// ---- the selected scene's (or audio track's) settings, in the Properties panel when no layer is selected ----
+/** Scene s's settings in the Properties panel: select it, or (already selected) let go of the layer, effect or track that was showing there. */
+function showSceneConfig(s) {
+  if (s !== scene) { selectScene(s); return; }
+  if (selectedTrack) { setSelectedTrack(null); renderTracks(); renderTrackEdit(); }
+  if (tl.sel || tl.multi.size || tl.fx) selectLayer(null);
 }
-/** The block's title, and which of its two forms shows: the scene's, or the selected track's (✕ goes back). */
+/** The block's title, which of its two forms shows (the scene's, or the selected track's: ✕ goes back), and whether it shows at all:
+ *  a selected track takes the Properties panel over, and the scene's settings are there when no layer (or effect) is selected. */
 export function renderConfigHead() {
   const t = comp.tracks.includes(selectedTrack) ? selectedTrack : null;
   $('#sc-cfg-title').textContent = t ? `Track: ${t.name}` : scene ? `Scene ${sceneIndex() + 1}: ${scene.name || 'Untitled'}` : 'No scene yet';
   $('#scene-cfg').hidden = !!t; $('#track-edit').hidden = !t; $('#sc-cfg-back').hidden = !t;
   $$('#scene-cfg button, #scene-cfg input').forEach((n) => { n.disabled = !scene; });
+  const layer = scene && ((tl.sel && layerOf(scene, tl.sel)) || tl.multi.size > 1);
+  const show = !!t || !layer;
+  $('#scene-config').hidden = !show;
+  $('.properties-panel').classList.toggle('track-mode', !!t);
+  if (show) $('#props-hint').hidden = true; // (the scene's settings say what to do instead)
 }
-/** Show the settings (unfolded) where the scenes and tracks are drawn: bring the Scenes panel forward, and put the cursor in the form. */
+/** Show the settings: bring the Properties panel forward, and put the cursor in the form. */
 export function focusConfig() {
-  dock?.reveal('scenes');
-  setConfigOpen(true);
+  dock?.reveal('properties');
   requestAnimationFrame(() => {
     $('#scene-config').scrollIntoView({ block: 'nearest' });
     (selectedTrack ? $('#track-edit .t-name') : $('#trigger-pick input:checked') || $('#trigger-pick input'))?.focus();
@@ -340,9 +345,7 @@ export function setupScenesPanel4() {
 
 /** The wiring this part of the page needs (app.js calls it where this code used to be, so it runs in the same order). */
 export function setupScenesPanel5() {
-  $('#sc-cfg-fold').onclick = () => setConfigOpen(!cfgOpen);
   $('#sc-cfg-back').onclick = () => { setSelectedTrack(null); renderTracks(); renderTrackEdit(); };
-  setConfigOpen(cfgOpen);
   $$('.asset-group').forEach((g) => {
     $('.asset-fold', g).onclick = () => setFolded(g, !g.classList.contains('folded'));
     if (assetFolds[g.dataset.group]) { g.classList.add('folded'); $('.asset-fold span', g).textContent = '▸'; }

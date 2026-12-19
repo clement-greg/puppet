@@ -123,6 +123,42 @@
       <div id="layer-props"></div>
       <fieldset id="art-props" class="art-props lock-fs" hidden></fieldset>
       <div id="fx-props" class="fx-props"></div>
+      <!-- the selected scene's settings (its transition, look, events and how the show moves on after it), or the selected audio track's: shown when no layer is selected -->
+      <div class="scene-config" id="scene-config">
+        <div class="sc-cfg-head">
+          <b class="sc-cfg-title" id="sc-cfg-title">Selected scene</b>
+          <span class="spacer"></span>
+          <button type="button" class="small" id="sc-cfg-back" title="Back to the scene's settings" hidden>✕ Track</button>
+        </div>
+        <div class="sc-cfg-body" id="sc-cfg-body">
+          <div id="scene-cfg">
+            <h4>Transition into this scene</h4>
+            <div class="sc-trans-pick" id="sc-trans-pick" role="radiogroup" aria-label="Transition into this scene"></div>
+            <div class="row wrap sc-trans-opts" id="sc-trans-opts">
+              <select id="sc-trans-dir" title="Where the new scene comes from"></select>
+              <label title="How long the transition takes, in seconds">Duration <input type="number" id="sc-trans-dur" min="0.1" max="10" step="0.1"> s</label>
+              <button type="button" class="small" id="sc-trans-play" title="See it on the stage, coming in from the scene before (from black for the first scene)">▶ Preview</button>
+              <button type="button" class="small" id="sc-trans-all" title="Give every scene this transition">Apply to all</button>
+            </div>
+            <h4>Stage look</h4>
+            <div class="sc-stagefx" id="sc-stagefx"></div>
+            <h4>Stage events</h4>
+            <div class="sc-events" id="sc-events"></div>
+            <h4>Advance to the next scene</h4>
+            <div class="trigger-pick" id="trigger-pick">
+              <label class="radio"><input type="radio" name="trigger" value="auto"> <b>Automatically</b><span>when this scene finishes</span></label>
+              <label class="radio"><input type="radio" name="trigger" value="delay"> <b>After a delay</b><span><input type="number" id="trigger-delay" min="0" max="600" step="0.5" value="2"> seconds after it finishes</span></label>
+              <label class="radio"><input type="radio" name="trigger" value="click"> <b>On click</b><span>a mouse click, Space or the → key</span></label>
+            </div>
+            <p class="hint">A click or → always moves on, even before the scene finishes; ← goes back a scene. Esc ends the show.</p>
+            <div class="row wrap">
+              <button id="btn-scene-dup">Duplicate scene</button>
+              <button id="btn-scene-del" class="danger-text">Delete scene…</button>
+            </div>
+          </div>
+          <div id="track-edit" hidden></div>
+        </div>
+      </div>
       <p id="props-hint" class="hint" hidden>Select a puppet or a piece of art in the timeline to set when it is on stage, and where, how big, how turned and how solid it is.</p>
     </div>
   </section>
@@ -188,42 +224,6 @@
     <div class="composer-scroll" id="composer-scroll">
       <div class="scene-row" id="scene-row"></div>
       <div class="track-lanes" id="track-lanes"></div>
-    </div>
-    <!-- the selected scene's settings (how the show moves on after it), or the selected audio track's -->
-    <div class="scene-config" id="scene-config">
-      <div class="sc-cfg-head">
-        <button type="button" class="sc-cfg-fold" id="sc-cfg-fold" title="Fold or unfold the settings of the selected scene or track"><span>▾</span> <b id="sc-cfg-title">Selected scene</b></button>
-        <span class="spacer"></span>
-        <button type="button" class="small" id="sc-cfg-back" title="Back to the scene's settings" hidden>✕ Track</button>
-      </div>
-      <div class="sc-cfg-body" id="sc-cfg-body">
-        <div id="scene-cfg">
-          <h4>Transition into this scene</h4>
-          <div class="sc-trans-pick" id="sc-trans-pick" role="radiogroup" aria-label="Transition into this scene"></div>
-          <div class="row wrap sc-trans-opts" id="sc-trans-opts">
-            <select id="sc-trans-dir" title="Where the new scene comes from"></select>
-            <label title="How long the transition takes, in seconds">Duration <input type="number" id="sc-trans-dur" min="0.1" max="10" step="0.1"> s</label>
-            <button type="button" class="small" id="sc-trans-play" title="See it on the stage, coming in from the scene before (from black for the first scene)">▶ Preview</button>
-            <button type="button" class="small" id="sc-trans-all" title="Give every scene this transition">Apply to all</button>
-          </div>
-          <h4>Stage look</h4>
-          <div class="sc-stagefx" id="sc-stagefx"></div>
-          <h4>Stage events</h4>
-          <div class="sc-events" id="sc-events"></div>
-          <h4>Advance to the next scene</h4>
-          <div class="trigger-pick" id="trigger-pick">
-            <label class="radio"><input type="radio" name="trigger" value="auto"> <b>Automatically</b><span>when this scene finishes</span></label>
-            <label class="radio"><input type="radio" name="trigger" value="delay"> <b>After a delay</b><span><input type="number" id="trigger-delay" min="0" max="600" step="0.5" value="2"> seconds after it finishes</span></label>
-            <label class="radio"><input type="radio" name="trigger" value="click"> <b>On click</b><span>a mouse click, Space or the → key</span></label>
-          </div>
-          <p class="hint">A click or → always moves on, even before the scene finishes; ← goes back a scene. Esc ends the show.</p>
-          <div class="row wrap">
-            <button id="btn-scene-dup">Duplicate scene</button>
-            <button id="btn-scene-del" class="danger-text">Delete scene…</button>
-          </div>
-        </div>
-        <div id="track-edit" hidden></div>
-      </div>
     </div>
     </div>
   </section>

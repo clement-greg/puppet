@@ -6,7 +6,7 @@ import { STAGE_SPOTS } from '../shared/catalog.mjs';
 import { $, $$ } from './util.mjs';
 import { wordCount } from './composition.mjs';
 import { isAnimated, keysOf } from './animation.mjs';
-import { activeLane, artShown, cardT, dock, laneEds, loadingScene, scene, setActiveLane, setArtSel, setCardT, setLaneEds, setLoadingScene } from './state.mjs';
+import { activeLane, artShown, cardT, dock, laneEds, loadingScene, scene, selectedTrack, setActiveLane, setArtSel, setCardT, setLaneEds, setLoadingScene, setSelectedTrack } from './state.mjs';
 import { ACTION } from './actions.mjs';
 import { remember, settings } from './store.mjs';
 import { menuAt, setOptions, ui } from './lightbox.mjs';
@@ -24,7 +24,8 @@ import { propChanged, saveSoon, setProp } from './property-edit.mjs';
 import { drawArtSel, layerBox, showArt } from './svg-filters.mjs';
 import { artDefaultName, artName, artSelEl } from './art.mjs';
 import { elevenDefault, voicePicker } from './voices.mjs';
-import { renderComposer, toast } from './scenes-panel.mjs';
+import { renderComposer, renderConfigHead, renderTracks, toast } from './scenes-panel.mjs';
+import { renderTrackEdit } from './library.mjs';
 import { applyPresence } from './layers.mjs';
 import { renderFxProps } from './effects-panel.mjs';
 
@@ -65,6 +66,7 @@ export function selectLayer(key) {
   tl.sel = L ? key : null;
   tl.fx = null; // (a selected effect gives way to the layer)
   if (L) { dock?.front('script'); dock?.front('properties'); } // if these panels are tabs behind another, bring them forward
+  if (L && selectedTrack) { setSelectedTrack(null); renderTracks(); renderTrackEdit(); } // (the Properties panel shows the layer, not the track)
   setArtSel(L?.kind === 'art' ? L.art.id : null);
   drawArtSel();
   syncSel();
@@ -270,7 +272,7 @@ export function drawMultiSel() {
 
 /** Draw the details of the selected layer: a puppet's script in the Script panel, its properties (or a piece of art's) in the Properties panel.
  *  A selected effect (a stage look, a stage event or a transition: tl.fx) shows its settings in the Properties panel over them. */
-export function renderDetail() { renderLayerDetail(); renderFxProps(); }
+export function renderDetail() { renderLayerDetail(); renderFxProps(); renderConfigHead(); }
 function renderLayerDetail() {
   editorFlush();
   for (const x of laneEds) x.dispose();
