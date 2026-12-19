@@ -68,7 +68,7 @@ export const ACTION = (() => {
       { title: 'Disappear and appear', items: ['[vanish]', `[appear ${spot}]`, '[beamOut]', `[beamIn ${spot}]`] },
       { title: 'Size', items: T(['scale 0.5', 'scale 0.75', 'scale 1', 'scale 1.5', 'grow', 'shrink']) },
       { title: 'Everyone', items: ['[resetScene]'] },
-      { title: 'Stage events (the whole stage, on this word)', items: ['[shake]', '[shake 2]', '[lightning]', '[flash]', '[zoomPunch]', '[iris]', '[blackout]', '[glitch]', '[dizzy]', '[heartbeat]', '[impact]', '[flashback]', '[roll]'] },
+      { title: 'Stage events (the whole stage, on this word)', items: ['[shake]', '[shake 2]', '[lightning]', '[flash]', '[zoomPunch]', '[iris]', '[blackout]', '[glitch]', '[dizzy]', '[heartbeat]', '[impact]', '[flashback]', '[roll]', '[spotlight]', '[tilt]', '[trippy]'] },
     ] },
     { id: 'pause', kind: 'pause', label: 'Timing', items: () => [{ title: 'Silence', items: T(['pause', 'pause 1', 'pause 2', 'pause 3', 'pause 5']) }] },
   ];
