@@ -15,7 +15,7 @@ import { save } from './shows.mjs';
 import { actors } from './stage.mjs';
 import { audio, keyLabel, running, sceneTok } from './playback.mjs';
 import { openEffectExplorer } from './effect-explorer.mjs';
-import { evDrag } from './stage-events.mjs';
+import { evDrag, stageEventsChanged } from './stage-events.mjs';
 import { selectFx } from './effects-panel.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, fxControl, renderStageFx, stageFxOn, stageFxProps, stageFxReady, sval } from './stage-looks.mjs';
 import { editPoints, shapesFromVector } from './svg-import.mjs';
@@ -190,9 +190,10 @@ export function renderTimeline() {
   const lines = rows.flatMap((L) => [{ L }, ...(L.kind === 'puppet' && tl.open.has(L.key) ? CLIP_ROWS.map((clip) => ({ L, clip })) : []), ...(tl.open.has(L.key) ? rowProps(L).map((prop) => ({ L, prop })) : [])]); // every row of the grid: a layer, then when it is unfolded a puppet's dialog and actions, and its properties
   const el = (cls, parent = grid, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
   const tracks = sceneTracks(sc), body = Math.max(lines.length, 1); // the show's audio tracks that play under this scene: rows under the layers
+  const evs = sceneEvents(sc); // its stage events: a row each, under the layers
   const looks = scenesLooks(sc).flatMap(([g, label]) => [{ g, label }, ...(tl.open.has('look:' + g) ? stageFxProps(g).map((k) => ({ g, k })) : [])]); // its stage looks: a row each (unfolded: a row for each setting), between the layers and the audio
   grid.style.gridTemplateColumns = `${TL_NAME_W}px ${Math.ceil(view * pps)}px`;
-  grid.style.gridTemplateRows = `${TL_RULER}px ${lines.length ? lines.map((l) => (l.prop ? TL_PROP : l.clip ? TL_CLIP : TL_ROW) + 'px').join(' ') : TL_ROW + 'px'}${looks.map((x) => ` ${x.k ? TL_PROP : TL_ROW}px`).join('')}${tracks.map(() => ` ${TL_ROW}px`).join('')}`;
+  grid.style.gridTemplateRows = `${TL_RULER}px ${lines.length ? lines.map((l) => (l.prop ? TL_PROP : l.clip ? TL_CLIP : TL_ROW) + 'px').join(' ') : TL_ROW + 'px'}${evs.map(() => ` ${TL_ROW}px`).join('')}${looks.map((x) => ` ${x.k ? TL_PROP : TL_ROW}px`).join('')}${tracks.map(() => ` ${TL_ROW}px`).join('')}`;
   // the ruler: ticks at a step that suits the zoom, m:ss labels, the end of the run (drag it), the playhead's handle
   const corner = el('tl-corner');
   corner.textContent = rows.length ? `${rows.length} layer${rows.length === 1 ? '' : 's'}, front to back` : '';
@@ -222,14 +223,6 @@ export function renderTimeline() {
     m.textContent = st.key ? keyLabel(st.key) : '';
     m.title = `Click stop at ${fmtT(st.t)}: the scene holds here until ${st.key ? `${keyLabel(st.key)} is pressed` : 'a click (or →, Space, Enter)'}. Drag to move it; click it for choices.`;
     m.addEventListener('pointerdown', (e) => stopDrag(e, m, st));
-  }
-  for (const ev of sceneEvents(sc)) { // stage events: a band on the ruler from when each starts to when it is over
-    const d = STAGE_EVENTS[ev.type], m = el('tl-ev tl-ev-' + ev.type + (tl.fx?.kind === 'event' && tl.fx.id === ev.id ? ' fx-sel' : ''), ruler);
-    m.dataset.ev = ev.id;
-    Object.assign(m.style, { left: ev.t * pps + 'px', width: Math.max(16, ev.dur * pps) + 'px' });
-    m.textContent = d.icon;
-    m.title = `${d.label} at ${fmtT(ev.t)} for ${ev.dur}s: ${d.help}. Drag to move it; click it for its settings in the Properties panel.`;
-    m.addEventListener('pointerdown', (e) => evDrag(e, m, ev));
   }
   ruler.addEventListener('pointerdown', (e) => { if (e.target === ruler || e.target.classList.contains('tl-tick')) scrub(e, ruler); });
   ruler.addEventListener('dblclick', (e) => { if (e.target === ruler || e.target.classList.contains('tl-tick')) addStop(timeAtX(e, ruler)); });
@@ -302,11 +295,13 @@ export function renderTimeline() {
     tr.addEventListener('pointerdown', (e) => layerMarquee(e, tr, L)); // a click selects the layer; a drag selects the layers whose bars it touches
     drawBar(tr, L, item);
   });
-  looks.forEach((x, i) => (x.k ? drawLookPropRow(el, x.g, x.k, body + i + 2, tickCss) : drawLookRow(el, x.g, x.label, body + i + 2, tickCss)));
-  tracks.forEach((t, k) => drawTrackRow(el, t, body + looks.length + k + 2, tickCss));
+  evs.forEach((ev, i) => drawEventRow(el, ev, body + i + 2, tickCss));
+  const fxRows = body + evs.length; // (the rows above the looks)
+  looks.forEach((x, i) => (x.k ? drawLookPropRow(el, x.g, x.k, fxRows + i + 2, tickCss) : drawLookRow(el, x.g, x.label, fxRows + i + 2, tickCss)));
+  tracks.forEach((t, k) => drawTrackRow(el, t, fxRows + looks.length + k + 2, tickCss));
   refreshKeySel();
   const over = el('tl-over'); // the part after the end of the run, and the playhead's line
-  over.style.gridRow = `2 / ${body + looks.length + tracks.length + 2}`;
+  over.style.gridRow = `2 / ${fxRows + looks.length + tracks.length + 2}`;
   el('tl-shade', over).style.left = end * pps + 'px';
   el('tl-line', over).style.left = tl.t * pps + 'px';
   for (const st of sceneStops(sc)) { const ln = el('tl-stopline', over); ln.dataset.stop = st.id; ln.style.left = st.t * pps + 'px'; }
@@ -387,6 +382,28 @@ function barDrag(e, bar, L, item) {
 /** The stage looks that are on in scene sc: [[group, label]] ([] before the end of the file, where they are listed, has been read). */
 function scenesLooks(sc) {
   return typeof stageFxReady !== 'undefined' && stageFxReady && sc?.stageFx ? STAGE_FX_GROUPS.filter(([g]) => stageFxOn(sc.stageFx, g)) : [];
+}
+/** A row for one of the scene's stage events (a shake, lightning, a flash…): its name, and a bar from when it starts to when it is over. */
+function drawEventRow(el, ev, row, tickCss) {
+  const d = STAGE_EVENTS[ev.type], nm = el('tl-name tl-look tl-evname'), tr = el('tl-track tl-ltrack');
+  nm.style.gridArea = `${row} / 1`; tr.style.gridArea = `${row} / 2`;
+  nm.innerHTML = `<button class="tl-twirl" disabled></button><span class="tl-thumb"><b class="tl-T"></b></span><span class="tl-label"></span><button class="tl-x" title="Take this event away">✕</button>`;
+  $('.tl-T', nm).textContent = d.icon;
+  $('.tl-label', nm).textContent = d.label;
+  nm.title = `Stage event: ${d.label}, ${d.help}. Click for its settings in the Properties panel.`;
+  const open = () => { setPlayhead(ev.t); selectFx({ kind: 'event', id: ev.id }); };
+  nm.onclick = (e) => { if (!e.target.closest('.tl-x')) open(); };
+  $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); scene.events = sceneEvents(scene).filter((x) => x !== ev); stageEventsChanged(); };
+  tr.style.backgroundImage = tickCss.map((c) => `repeating-linear-gradient(90deg, ${c})`).join(', ');
+  const { pps } = tl.cur, bar = document.createElement('div');
+  bar.className = 'tl-bar ev' + (tl.fx?.kind === 'event' && tl.fx.id === ev.id ? ' sel' : '');
+  bar.dataset.ev = ev.id;
+  Object.assign(bar.style, { left: ev.t * pps + 'px', width: Math.max(16, ev.dur * pps) + 'px' });
+  bar.innerHTML = '<span class="tl-bar-label"></span>';
+  $('.tl-bar-label', bar).textContent = `${d.icon} ${d.label}`;
+  bar.title = `${d.label} at ${fmtT(ev.t)} for ${ev.dur}s: ${d.help}. Drag to move it; click it for its settings in the Properties panel.`;
+  bar.addEventListener('pointerdown', (e) => evDrag(e, bar, ev));
+  tr.appendChild(bar);
 }
 /** A row for one of the scene's stage looks: its name, and a bar from when it starts to when it stops, with its fades as ramps at the ends. */
 function drawLookRow(el, g, label, row, tickCss) {
