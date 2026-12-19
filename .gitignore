@@ -4,11 +4,11 @@ node_modules/
 .DS_Store
 
 # your own show and uploads (kept locally, not published)
-data/
-backgrounds/
-audio/
-art/
-fonts/
+/data/
+/backgrounds/
+/audio/
+/art/
+/fonts/
 
 # local-only helper
 scripts/pull-elevenlabs-config.mjs
