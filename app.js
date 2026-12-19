@@ -369,7 +369,7 @@ function insertModel() {
     sections: [{ title: 'Models', empty: 'No 3D models yet: upload a .glb file (or a .gltf with everything in it) to the art library.', items: artFiles.filter((f) => f.kind === 'model').map((f) => ({
       thumb: '🧊', name: f.name, meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()} · ${Math.max(1, Math.round(f.bytes / 1024))} KB`, pick: () => add3d('model', { file: f.file }),
     })) }],
-    extra: [{ label: 'Upload a model…', run: () => $('#art-file').click() }],
+    extra: [{ label: 'Upload a model…', run: () => $('#model-file').click() }],
   });
 }
 /** Runs fn when a scene is selected (everything inserted goes into it); else says so. */

@@ -2,7 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { createActionPalette } from '../script-editor.js';
-import { EASES, SPROPS, STAGE_EVENTS, STAGE_SPOTS, TRANSITIONS } from '../shared/catalog.mjs';
+import { EASES, SPROPS, STAGE_EVENTS, STAGE_SPOTS, TRANSITIONS, XPROPS } from '../shared/catalog.mjs';
 import { $, $$, colour, uid } from './util.mjs';
 import { clipSecs } from './composition.mjs';
 import { EASE_LABEL, LOOK_FADE, cleanLookAnim, cleanLookTimes, cleanStops, eventsEnd, hasAnim, lookAnimEnd, lookKeys, lookSpan, lookTimesEnd, rowProps, sampleKeys, sceneEvents, sceneStops, transEnd } from './animation.mjs';
@@ -19,7 +19,7 @@ import { evDrag, stageEventsChanged } from './stage-events.mjs';
 import { selectFx } from './effects-panel.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, fxControl, renderStageFx, stageFxOn, stageFxProps, stageFxReady, sval } from './stage-looks.mjs';
 import { editPoints, shapesFromVector } from './svg-import.mjs';
-import { KEY_EPS } from './property-edit.mjs';
+import { KEY_EPS, propChanged } from './property-edit.mjs';
 import { drawArtSel, showArt } from './svg-filters.mjs';
 import { artFile, artName, sceneLayers } from './art.mjs';
 import { renderTrackEdit } from './library.mjs';
@@ -111,6 +111,8 @@ export const layerOf = (sc, key) => sceneLayers(sc).find((x) => x.key === key) |
  *  changes a layer asks canEdit first (and the controls are disabled in a .locked fieldset, so a new one can't forget). */
 export const isLocked = (L) => !!L?.item?.locked;
 export const canEdit = (L) => !running && !!L && !L.item.locked;
+/** The 3D switch (After Effects' cube): a puppet or 2D art in the camera's space. Off: flat on the stage, the camera doesn't move it. */
+const CUBE = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.75l5.75 3v6.5L8 14.25l-5.75-3v-6.5z"/><path d="M2.25 4.75L8 7.75l5.75-3M8 7.75v6.5"/></svg>';
 const EYE_ON = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8z"/><circle cx="8" cy="8" r="2"/></svg>', EYE_OFF = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8z" opacity=".35"/><path d="M2 2l12 12"/></svg>';
 /** A layer's visibility switch (like After Effects' eye): off, it isn't drawn at all, in the editor or the show (item.off). Its keyframes, its place in
  *  the stack and its lines are kept; a puppet that is switched off still speaks. */
@@ -264,9 +266,18 @@ export function renderTimeline() {
     nm.style.gridArea = `${i + 2} / 1`;
     nm.dataset.key = L.key; nm.draggable = !item.locked;
     nm.title = art ? 'Click to select; click the name again (or double-click it) to rename it. Drag to change what is in front of what.' : 'Click to select. Drag to change what is in front of what. (A puppet goes by the name its lines use.)';
-    nm.innerHTML = `<button class="tl-twirl" title="${L.kind === 'puppet' ? 'Show or hide its Dialog and Actions rows and its properties (position, scale, rotation, opacity) and their keyframes' : 'Show or hide its properties and their keyframes'}">${tl.open.has(L.key) ? '▾' : '▸'}</button><span class="tl-grab">⠿</span><button class="tl-eye" title="Show / hide this layer (not drawn in the editor or the show while it is off)">${item.off ? EYE_OFF : EYE_ON}</button><button class="tl-lock" title="Lock / unlock this layer (L)">${item.locked ? '🔒' : '🔓'}</button><span class="tl-thumb"></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${hasAnim(item) ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take it out of this scene">✕</button>`;
+    nm.innerHTML = `<button class="tl-twirl" title="${L.kind === 'puppet' ? 'Show or hide its Dialog and Actions rows and its properties (position, scale, rotation, opacity) and their keyframes' : 'Show or hide its properties and their keyframes'}">${tl.open.has(L.key) ? '▾' : '▸'}</button><span class="tl-grab">⠿</span><button class="tl-eye" title="Show / hide this layer (not drawn in the editor or the show while it is off)">${item.off ? EYE_OFF : EYE_ON}</button><button class="tl-lock" title="Lock / unlock this layer (L)">${item.locked ? '🔒' : '🔓'}</button>${L.kind === 'art' && is3dKind(L.art) ? `<span class="tl-3d fixed" title="${L.art.type === 'camera' ? 'A camera' : L.art.type === 'light' ? 'A light' : 'A 3D object'}: always in 3D space">${CUBE}</span>` : `<button class="tl-3d${item.is3d ? ' on' : ''}" title="${item.is3d ? '3D layer: on. It is in 3D space: the camera sees it in perspective, it moves with the camera, and it has Z and X / Y rotation. Click to make it flat on the stage again' : '3D layer: off. It is flat on the stage and stays put when the camera moves. Click to put it in 3D space (like After Effects\' 3D switch)'}">${CUBE}</button>`}<span class="tl-thumb"></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${hasAnim(item) ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take it out of this scene">✕</button>`;
     $('.tl-twirl', nm).onclick = (e) => { e.stopPropagation(); if (tl.open.has(L.key)) tl.open.delete(L.key); else tl.open.add(L.key); renderTimeline(); };
     $('.tl-lock', nm).onclick = (e) => { e.stopPropagation(); if (tl.multi.has(L.key)) lockMany(multiLayers(), !L.item.locked); else toggleLock(L); }; // (on one of several selected: all of them)
+    const cube = $('button.tl-3d', nm);
+    if (cube) cube.onclick = (e) => { // the 3D switch (as Properties' 3D layer row)
+      e.stopPropagation();
+      if (!canEdit(L)) return;
+      if (L.item.is3d) delete L.item.is3d; else L.item.is3d = true;
+      showArt(scene);
+      propChanged(L, { keys: true });
+      if (tl.sel === L.key) renderDetail();
+    };
     $('.tl-eye', nm).onclick = (e) => { e.stopPropagation(); if (tl.multi.has(L.key)) hideMany(multiLayers(), !L.item.off); else toggleOff(L); };
     const thumb = $('.tl-thumb', nm);
     if (art && L.art.type === 'text') { thumb.innerHTML = '<b class="tl-T">T</b>'; thumb.firstChild.style.color = colour(L.art.color, '#333'); }
@@ -282,7 +293,7 @@ export function renderTimeline() {
     else if (art && L.art.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
     else if (!art && L.cast?.home?.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts off stage</small>');
     nm.onclick = (e) => {
-      if (e.target.closest('.tl-x, .tl-twirl, .tl-lock, .tl-eye, .tl-rename')) return;
+      if (e.target.closest('.tl-x, .tl-twirl, .tl-lock, .tl-eye, .tl-3d, .tl-rename')) return;
       if (e.shiftKey || e.metaKey || e.ctrlKey) { pickLayer(e, L.key); return; } // Shift: a range, ⌘/Ctrl: one more or one less
       if (art && e.target.closest('.tl-label') && tl.sel === L.key && e.detail === 1) { renameLayer(L, nm); return; } // (the name of the layer already selected)
       selectLayer(L.key);

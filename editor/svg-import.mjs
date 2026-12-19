@@ -407,7 +407,7 @@ function props3dPanel(slot, p, L) {
   // how it looks, keyframed like the four properties
   const look = document.createElement('div');
   look.className = 'props look';
-  for (const k of props3dOf(p)) {
+  for (const k of props3dOf(p).filter((k) => !['tx', 'ty', 'tz'].includes(k))) { // (the point of interest is with the transform, under Properties)
     const row = document.createElement('div');
     row.className = 'prop-row';
     row.append(...propControl(L, k, { reset: true }));
@@ -650,34 +650,76 @@ export function renderArtProps() {
     ui.alert(n ? `Added to ${n} more scene${n > 1 ? 's' : ''}. Changing it in one scene doesn't change the others.` : 'Every scene has it already.', 'Copy to all scenes');
   };
 }
+/** Line drawings for the 3D list (16 × 16, stroked in the text colour). */
+const ICONS_3D = {
+  cube: '<path d="M8 1.75l5.75 3v6.5L8 14.25l-5.75-3v-6.5z"/><path d="M2.25 4.75L8 7.75l5.75-3M8 7.75v6.5"/>',
+  sphere: '<circle cx="8" cy="8" r="6.25"/><ellipse cx="8" cy="8" rx="6.25" ry="2.25"/><path d="M8 1.75c-2 2-2 10.5 0 12.5" opacity=".55"/>',
+  cylinder: '<ellipse cx="8" cy="3.75" rx="5" ry="2"/><path d="M3 3.75v8.5c0 1.1 2.24 2 5 2s5-.9 5-2v-8.5"/>',
+  cone: '<path d="M8 1.75L3 12.25M8 1.75l5 10.5"/><path d="M3 12.25c0 1.1 2.24 2 5 2s5-.9 5-2"/><path d="M3 12.25c0-1.1 2.24-2 5-2s5 .9 5 2" opacity=".45"/>',
+  torus: '<ellipse cx="8" cy="8.5" rx="6.5" ry="4"/><path d="M5 8.25c1.5 1.3 4.5 1.3 6 0M5.75 8.9c1.2-.75 3.3-.75 4.5 0"/>',
+  pyramid: '<path d="M8 1.75L1.75 12l4.75 2.25L14.25 11z"/><path d="M8 1.75l-1.5 12.5"/>',
+  plane: '<path d="M1.5 11.5l4-5h9l-4 5z"/>',
+  text3d: '<path d="M3 3h8v2.5M7 3v10M5 13h4"/><path d="M11 3l2 1.25v2.5M7 13l2 1.25h2" opacity=".55"/>',
+  model: '<path d="M8 1.75l5.75 3v6.5L8 14.25l-5.75-3v-6.5z"/><path d="M2.25 4.75L8 7.75l5.75-3M8 7.75v6.5"/><circle cx="8" cy="8" r="1" fill="currentColor"/>',
+  camera: '<rect x="1.5" y="4.5" width="9" height="7" rx="1"/><path d="M10.5 7l4-2v6l-4-2"/>',
+  light: '<path d="M5.75 10.5a4 4 0 1 1 4.5 0V12h-4.5z"/><path d="M6 14h4"/>',
+  ambient: '<circle cx="8" cy="8" r="2.75"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/>',
+};
+const icon3d = (k) => Object.assign(document.createElement('span'), { className: 'thumb-3d', innerHTML: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round">${ICONS_3D[k]}</svg>` });
+const LIGHT_HELP = { spot: 'a cone of light from a point, that casts shadows', point: 'shines every way from a point, like a bulb', parallel: 'from far away in one direction, like the sun', ambient: 'lights everything evenly, with no direction or shadows' };
+/** The Assets panel's 3D list: the built-in solids, 3D text, the camera and lights, then the models in the art library. */
+function render3dList() {
+  const ul = $('#obj3d-list');
+  if (!ul) return;
+  ul.innerHTML = '';
+  const tip = (what) => `${what}: click to add it to this scene, or drag it onto the stage or the timeline (where it lands on the time line is when it comes in)`;
+  const row = (key, name, meta, ico, help) => ul.appendChild(assetRow({ thumb: icon3d(ico), name, meta, title: tip(help), drag: [ART_MIME, key], run: () => addArt(key) }));
+  for (const [k, label] of PRIMS) row('3d:prim:' + k, label.replace(/ \(.*\)$/, ''), k === 'plane' ? 'Solid · a floor or wall' : 'Solid', k, `${label}, a solid`);
+  row('3d:text3d', '3D text', 'Extruded letters', 'text3d', '3D text: letters with depth');
+  row('3d:camera', 'Camera', 'Sees the scene from where it is', 'camera', 'A camera: the scene is seen through it; move it, aim it, zoom it');
+  for (const [k, label] of LIGHT_TYPES) row('3d:light:' + k, `${label} light`, 'Light', k === 'ambient' ? 'ambient' : 'light', `${label} light: ${LIGHT_HELP[k]}`);
+  const models = artFiles.filter((f) => f.kind === 'model');
+  ul.appendChild(Object.assign(document.createElement('li'), { className: 'asset-sub', textContent: 'Models' }));
+  if (!models.length) ul.appendChild(assetEmpty('No models yet: upload a .glb file (or a .gltf with everything in it).'));
+  for (const f of models) ul.appendChild(assetRow({
+    thumb: icon3d('model'), name: f.name, meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()} · ${Math.max(1, Math.round((f.bytes || 0) / 1024))} KB`,
+    title: tip(`${f.name}, a 3D model`) + '. Its animation plays from when it comes in.',
+    drag: [ART_MIME, f.file], run: () => addArt(f.file),
+    acts: [{ text: '✕', title: 'Delete from the library', cls: 'del', run: () => deleteArtFile(f, 'Delete model') }],
+  }));
+}
+/** Delete a file from the art library (a picture, video or model), and take it out of every scene that uses it, after asking. */
+async function deleteArtFile(f, title = 'Delete art') {
+  const uses = compositions.flatMap((c) => c.scenes).filter((s) => (s.art || []).some((p) => p.file === f.file)).length;
+  if (compositions.some((c) => c.scenes.some((s) => (s.art || []).some((p) => p.file === f.file && p.locked)))) return ui.alert(`"${f.name}" is in a locked layer. Unlock it first (select it in the timeline and press L).`, title);
+  const msg = `Delete "${f.name}" from the ${f.kind === 'model' ? 'library' : 'art library'}?` + (uses ? ` It's used in ${uses} scene${uses > 1 ? 's' : ''}; it will be taken out of ${uses > 1 ? 'them' : 'it'}.` : '');
+  if (!(await ui.confirm(msg, { title, ok: 'Delete', danger: true }))) return;
+  const r = await fetch('/api/art/' + encodeURIComponent(f.file), { method: 'DELETE' });
+  if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.', title);
+  for (const s of compositions.flatMap((c) => c.scenes)) {
+    const gone = (s.art || []).filter((p) => p.file === f.file).map((p) => 'a:' + p.id);
+    if (!gone.length) continue;
+    s.art = s.art.filter((p) => p.file !== f.file);
+    s.layers = (s.layers || []).filter((k) => !gone.includes(k));
+  }
+  if (uses) save();
+  await loadArt();
+}
 function renderArtGrid() {
+  render3dList();
   const ul = $('#art-list');
   ul.innerHTML = '';
-  if (!artFiles.length) ul.appendChild(assetEmpty('No art yet: upload a drawing, a photo or a video.'));
-  for (const f of artFiles) {
+  const flat = artFiles.filter((f) => f.kind !== 'model'); // (models are in the 3D list)
+  if (!flat.length) ul.appendChild(assetEmpty('No art yet: upload a drawing, a photo or a video.'));
+  for (const f of flat) {
     const video = f.kind === 'video';
-    const thumb = f.kind === 'model' ? Object.assign(document.createElement('span'), { className: 'thumb-3d', textContent: '🧊' }) : video ? Object.assign(document.createElement('video'), { src: f.url + '#t=0.1', muted: true, loop: true, playsInline: true, preload: 'metadata' }) : Object.assign(document.createElement('img'), { src: f.url, alt: '' });
+    const thumb = video ? Object.assign(document.createElement('video'), { src: f.url + '#t=0.1', muted: true, loop: true, playsInline: true, preload: 'metadata' }) : Object.assign(document.createElement('img'), { src: f.url, alt: '' });
     const li = assetRow({
       thumb, name: f.name,
       meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()}${f.w && f.h ? ` · ${Math.round(f.w)}×${Math.round(f.h)}` : ''}`,
       title: `${f.name}: click to add it to this scene, or drag it onto the stage or the timeline (where it lands on the time line is when it comes in)${video ? '. Hover to see it play.' : ''}`,
       drag: [ART_MIME, f.file], run: () => addArt(f.file),
-      acts: [{ text: '▣', title: 'Add to this scene as a backdrop: it fills the stage, at the back', run: () => addArt(f.file, { backdrop: true }) }, { text: '✕', title: 'Delete from the library', cls: 'del', run: async () => {
-        const uses = compositions.flatMap((c) => c.scenes).filter((s) => (s.art || []).some((p) => p.file === f.file)).length;
-        if (compositions.some((c) => c.scenes.some((s) => (s.art || []).some((p) => p.file === f.file && p.locked)))) return ui.alert(`"${f.name}" is in a locked layer. Unlock it first (select it in the timeline and press L).`, 'Delete art');
-        const msg = `Delete "${f.name}" from the art library?` + (uses ? ` It's used in ${uses} scene${uses > 1 ? 's' : ''}; it will be taken out of ${uses > 1 ? 'them' : 'it'}.` : '');
-        if (!(await ui.confirm(msg, { title: 'Delete art', ok: 'Delete', danger: true }))) return;
-        const r = await fetch('/api/art/' + encodeURIComponent(f.file), { method: 'DELETE' });
-        if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.', 'Delete art');
-        for (const s of compositions.flatMap((c) => c.scenes)) {
-          const gone = (s.art || []).filter((p) => p.file === f.file).map((p) => 'a:' + p.id);
-          if (!gone.length) continue;
-          s.art = s.art.filter((p) => p.file !== f.file);
-          s.layers = (s.layers || []).filter((k) => !gone.includes(k));
-        }
-        if (uses) save();
-        await loadArt();
-      } }],
+      acts: [{ text: '▣', title: 'Add to this scene as a backdrop: it fills the stage, at the back', run: () => addArt(f.file, { backdrop: true }) }, { text: '✕', title: 'Delete from the library', cls: 'del', run: () => deleteArtFile(f) }],
     });
     if (video) { // hover to play, like the old background videos
       li.addEventListener('mouseenter', () => thumb.play().catch(() => {}));
@@ -886,9 +928,10 @@ export function setupSvgImport() {
     addArt(file, { x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4) });
   });
   $('#btn-art-upload').onclick = () => $('#art-file').click();
-  $('#art-file').onchange = async () => {
-    const files = [...$('#art-file').files];
-    $('#art-file').value = '';
+  $('#btn-model-upload').onclick = () => $('#model-file').click();
+  $('#art-file').onchange = $('#model-file').onchange = async (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
     const { added, problems } = await uploadFiles(files, 'art');
     if (added.length === 1) addArt(added[0].file);
     if (problems.length) ui.alert(problems.join('\n'), 'Some files were not added');

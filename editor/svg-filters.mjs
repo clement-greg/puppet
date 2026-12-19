@@ -1052,6 +1052,10 @@ export function selectArt(id) { // on the stage: the explorer follows
  */
 export async function addArt(file, at = {}) {
   if (!scene) return;
+  if (String(file).startsWith('3d:')) { // a built-in 3D layer from the Assets panel's 3D list: 3d:prim:<shape>, 3d:text3d, 3d:camera, 3d:light:<kind>
+    const [, type, sub] = String(file).split(':');
+    return add3d(type, { shape: type === 'prim' ? sub : undefined, light: type === 'light' ? sub : undefined, x: at.x, y: at.y, t: at.t, pos: at.pos });
+  }
   const f = artFile(file), sc = scene;
   if (!f) return;
   if (f.kind === 'model') return add3d('model', { file, x: at.x, y: at.y, t: at.t, pos: at.pos }); // (a 3D model: an object in the camera's space)
