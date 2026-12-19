@@ -16,6 +16,7 @@ import { actors } from './stage.mjs';
 import { audio, keyLabel, running, sceneTok } from './playback.mjs';
 import { openEffectExplorer } from './effect-explorer.mjs';
 import { evDrag } from './stage-events.mjs';
+import { selectFx } from './effects-panel.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, fxControl, renderStageFx, stageFxOn, stageFxProps, stageFxReady, sval } from './stage-looks.mjs';
 import { editPoints, shapesFromVector } from './svg-import.mjs';
 import { KEY_EPS } from './property-edit.mjs';
@@ -62,7 +63,7 @@ export function activateLane(x) {
 }
 
 // timeline state: t = the playhead the editor shows, now = scene time while a scene plays, pps = pixels per second (0: fit)
-export const tl = { t: 0, sel: null, clip: null, fit: 0, pps: +settings.tlZoom || 0, cur: { end: 5, view: 8, pps: 40 }, raf: 0, open: new Set(), keys: new Map(), multi: new Set(), anchor: null }; // multi: the layers selected when there are several (then sel is null); anchor: where a Shift-click selects from; open: layers unfolded to their properties; keys: the selected keyframes (key → { L, prop }); clip: the selected clip of the selected puppet
+export const tl = { t: 0, fx: null, sel: null, clip: null, fit: 0, pps: +settings.tlZoom || 0, cur: { end: 5, view: 8, pps: 40 }, raf: 0, open: new Set(), keys: new Map(), multi: new Set(), anchor: null }; // multi: the layers selected when there are several (then sel is null); anchor: where a Shift-click selects from; open: layers unfolded to their properties; keys: the selected keyframes (key → { L, prop }); clip: the selected clip of the selected puppet
 export const TL_NAME_W = 262, TL_ROW = 28, TL_PROP = 24, TL_CLIP = 26, TL_RULER = 26;
 /** The time the stage and the readouts show: the playhead, or the clock of the scene that plays. */
 export const playT = () => (running ? tl.live ?? 0 : tl.t);
@@ -223,11 +224,11 @@ export function renderTimeline() {
     m.addEventListener('pointerdown', (e) => stopDrag(e, m, st));
   }
   for (const ev of sceneEvents(sc)) { // stage events: a band on the ruler from when each starts to when it is over
-    const d = STAGE_EVENTS[ev.type], m = el('tl-ev tl-ev-' + ev.type, ruler);
+    const d = STAGE_EVENTS[ev.type], m = el('tl-ev tl-ev-' + ev.type + (tl.fx?.kind === 'event' && tl.fx.id === ev.id ? ' fx-sel' : ''), ruler);
     m.dataset.ev = ev.id;
     Object.assign(m.style, { left: ev.t * pps + 'px', width: Math.max(16, ev.dur * pps) + 'px' });
     m.textContent = d.icon;
-    m.title = `${d.label} at ${fmtT(ev.t)} for ${ev.dur}s: ${d.help}. Drag to move it; click it to change it or see it.`;
+    m.title = `${d.label} at ${fmtT(ev.t)} for ${ev.dur}s: ${d.help}. Drag to move it; click it for its settings in the Properties panel.`;
     m.addEventListener('pointerdown', (e) => evDrag(e, m, ev));
   }
   ruler.addEventListener('pointerdown', (e) => { if (e.target === ruler || e.target.classList.contains('tl-tick')) scrub(e, ruler); });
@@ -328,10 +329,10 @@ function drawBar(tr, L, item) {
     const x = item.trans?.[dir], e = dir === 'out' ? transEnd(item, scene) : a;
     if (!x || e == null) continue;
     const r = document.createElement('i');
-    r.className = 'tl-trans ' + dir;
+    r.className = 'tl-trans ' + dir + (tl.fx?.kind === 'trans' && tl.fx.key === L.key && tl.fx.dir === dir ? ' fx-sel' : '');
     r.style.width = Math.min(b - a, x.dur) * pps + 'px';
     bar.appendChild(r);
-    tip += `\n${dir === 'in' ? 'In' : 'Out'}: ${TRANSITIONS.find(([k]) => k === x.type)[1]}, ${x.dur} s`;
+    tip += `\n${dir === 'in' ? 'In' : 'Out'}: ${TRANSITIONS.find(([k]) => k === x.type)[1]}, ${x.dur} s (click its ramp for its settings)`;
   }
   bar.title = tip;
   bar.addEventListener('pointerdown', (e) => barDrag(e, bar, L, item));
@@ -350,7 +351,7 @@ function barDrag(e, bar, L, item) {
   e.preventDefault(); e.stopPropagation();
   if (e.shiftKey || e.metaKey || e.ctrlKey) { pickLayer(e, L.key); return; }
   if (tl.multi.has(L.key)) { manyBarDrag(e, bar, L); return; }
-  if (tl.sel !== L.key) selectLayer(L.key);
+  if (tl.sel !== L.key || tl.fx) selectLayer(L.key); // (a selected effect's settings give way to the layer's)
   if (!canEdit(L)) return;
   const { end, view, pps } = tl.cur, fixed = scene.duration > 0, lim = fixed ? end : view;
   const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move';
@@ -372,9 +373,14 @@ function barDrag(e, bar, L, item) {
     syncSpanFields(item);
     applyPresence();
   };
-  const up = () => {
+  const up = (ev) => {
     bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
-    if (changed) { save(); renderTimeline(); renderComposer(); }
+    if (changed) { save(); renderTimeline(); renderComposer(); return; }
+    if (ev.type !== 'pointerup') return;
+    for (const r of bar.querySelectorAll('.tl-trans')) { // a click on a transition's ramp: its settings, in the Properties panel
+      const rr = r.getBoundingClientRect();
+      if (ev.clientX >= rr.left - 3 && ev.clientX <= rr.right + 3) { selectFx({ kind: 'trans', key: L.key, dir: r.classList.contains('in') ? 'in' : 'out' }); return; }
+    }
   };
   bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
 }
@@ -390,12 +396,12 @@ function drawLookRow(el, g, label, row, tickCss) {
   nm.innerHTML = `<button class="tl-twirl" title="Show or hide its settings, to animate them with keyframes">${open ? '▾' : '▸'}</button><span class="tl-thumb"><b class="tl-T">☁</b></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${animated ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take this look off">✕</button>`;
   $('.tl-label', nm).textContent = label;
   $('.tl-twirl', nm).onclick = (e) => { e.stopPropagation(); if (open) tl.open.delete('look:' + g); else tl.open.add('look:' + g); renderTimeline(); };
-  nm.title = `Stage look: ${label}, over the whole stage. Click for when it starts and stops, its fades and its settings. Drag its bar's ends to change when it starts and stops.`;
+  nm.title = `Stage look: ${label}, over the whole stage. Click for when it starts and stops, its fades and its settings (in the Properties panel). Drag its bar's ends to change when it starts and stops.`;
   nm.onclick = (e) => { if (!e.target.closest('.tl-x, .tl-twirl')) editLookTime(g); };
   $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); removeLook(g); };
   tr.style.backgroundImage = tickCss.map((c) => `repeating-linear-gradient(90deg, ${c})`).join(', ');
   const { end, pps } = tl.cur, { a, b: b0, fi, fo } = lookSpan(scene, g), b = Math.max(a + 0.1, b0 ?? end), bar = document.createElement('div');
-  bar.className = 'tl-bar look' + (b0 != null && b0 > end + 1e-6 ? ' cut-r' : '');
+  bar.className = 'tl-bar look' + (b0 != null && b0 > end + 1e-6 ? ' cut-r' : '') + (tl.fx?.kind === 'look' && tl.fx.g === g ? ' sel' : '');
   bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
   bar.innerHTML = '<i class="tl-grip l"></i><span class="tl-bar-label"></span><i class="tl-grip r"></i>';
   $('.tl-bar-label', bar).textContent = `☁ ${label}`;
@@ -605,7 +611,7 @@ function lookDrag(e, bar, g) {
   bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
 }
 /** Set when stage look g starts (a) and stops (b) in the selected scene: 0 is the start, the scene's end is "until the end" (not saved). */
-function setLookSpan(g, a, b) {
+export function setLookSpan(g, a, b) {
   const o = { ...(scene.lookTimes?.[g] || {}) }, end = runLen(scene);
   if (a > 0.04) o.in = r1(a); else delete o.in;
   if (b != null && Math.abs(b - end) >= 0.04) o.out = r1(b); else delete o.out;
@@ -613,7 +619,7 @@ function setLookSpan(g, a, b) {
   cleanLookTimes(scene);
 }
 /** After a change to when the selected scene's looks are on: saved, and the timeline, the Scenes panel and the stage redrawn. */
-function lookTimesChanged() { save(); renderTimeline(); renderStageFx(); applyPresence(); }
+export function lookTimesChanged() { save(); renderTimeline(); renderStageFx(); applyPresence(); }
 /** Take stage look g off the selected scene (its settings and its times). */
 export function removeLook(g) {
   if (!scene?.stageFx || running) return;
@@ -624,59 +630,17 @@ export function removeLook(g) {
   save(); applyStageFx(scene, true); renderStageFx(); renderTimeline(); applyPresence();
 }
 /** Put stage look g on the selected scene with its defaults, starting at time t (0: from the start). */
-function addLook(g, t = 0) {
+export function addLook(g, t = 0) {
   if (!scene || running) return;
   scene.stageFx ||= {};
   for (const k of stageFxProps(g)) if (scene.stageFx[k] === undefined) scene.stageFx[k] = SPROPS[k].dflt;
   if (t > 0.04) setLookSpan(g, t, lookSpan(scene, g).b);
   save(); applyStageFx(scene, true); renderStageFx(); renderTimeline(); applyPresence();
 }
-/** The ☁ Stage look menu on the timeline: a look to start at the playhead, or one already on to start or stop there. */
-export function lookMenu(anchor) {
-  if (!scene) { toast('Select a scene first.'); return; }
-  const on = scenesLooks(scene), t = tl.t;
-  menuAt(anchor, [
-    { note: `Over the whole stage, from the playhead (${fmtT(t)}). Drag its bar's ends on the timeline to change when it starts and stops; click it for its fades and settings.` },
-    ...STAGE_FX_GROUPS.filter(([g]) => !on.some(([h]) => h === g)).map(([g, label]) => ({ label, run: () => addLook(g, t) })),
-    ...(on.length ? [null, { note: 'Already on' }] : []),
-    ...on.flatMap(([g, label]) => [
-      { label: `${label}: start it here`, run: () => { setLookSpan(g, t, lookSpan(scene, g).b); lookTimesChanged(); } },
-      { label: `${label}: stop it here`, run: () => { const a = lookSpan(scene, g).a; if (t <= a + 0.05) { toast(`${label} starts at ${fmtT(a)}: stop it after that.`); return; } setLookSpan(g, a, t); lookTimesChanged(); } },
-    ]),
-    null,
-    { label: '✨ Explore stage looks…', run: () => openEffectExplorer({ tab: 'stage' }) },
-  ]);
-}
-/** When stage look g is on in the selected scene, its fades, and its settings, in a light box. */
+/** When stage look g is on in the selected scene, its fades and its settings: selected, they show in the Properties panel. */
 export function editLookTime(g) {
   if (!scene || running) return;
-  $('dialog.ev-edit')?.remove();
-  const label = STAGE_FX_GROUPS.find(([h]) => h === g)?.[1] || g, dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox ev-edit' });
-  dlg.innerHTML = `<h2></h2><p class="hint"></p><h4>When</h4><div class="fxx-ctls lk-when"></div><h4>Settings <small>⏱ animates one · ◆ keys it at the playhead</small><small class="lk-at"></small></h4><div class="fxx-ctls lk-set"></div>
-    <div class="row lb-buttons"><button type="button" class="lk-all" title="On from the start to the end, with no fades">Whole scene</button><button type="button" class="lk-del danger">Take it off</button><span class="spacer"></span><button type="button" class="primary ev-done">Done</button></div>`;
-  $('h2', dlg).textContent = `☁ ${label}`;
-  $('.hint', dlg).textContent = STAGE_FX_HELP[g] || '';
-  const when = $('.lk-when', dlg), set = $('.lk-set', dlg), end = runLen(scene), top = Math.max(Math.ceil(tl.cur.view || end + 3), Math.ceil(lookSpan(scene, g).b ?? 0));
-  const drawWhen = () => {
-    when.replaceChildren();
-    const sp = lookSpan(scene, g), o = () => ({ ...(scene.lookTimes?.[g] || {}) }), put = (x) => { scene.lookTimes = { ...(scene.lookTimes || {}), [g]: x }; cleanLookTimes(scene); lookTimesChanged(); };
-    when.appendChild(fxControl({ label: 'Starts at', lim: [0, top], step: 0.1, unit: 's', help: 'When it starts, in seconds from the start of the scene: 0 for from the start' }, sp.a, (x) => { setLookSpan(g, x, lookSpan(scene, g).b); lookTimesChanged(); }));
-    when.appendChild(fxControl({ label: 'Fade in', lim: [0, 10], step: 0.1, unit: 's', help: 'How long it takes to come in, from when it starts: 0 to cut straight in' }, sp.fi, (x) => put({ ...o(), fadeIn: x })));
-    when.appendChild(fxControl({ label: 'Stops at', lim: [0, top], step: 0.1, unit: 's', help: `When it has gone, in seconds from the start of the scene. At the scene's end (${fmtT(end)}) it stays on until the end` }, sp.b ?? end, (x) => { setLookSpan(g, lookSpan(scene, g).a, Math.max(x, lookSpan(scene, g).a + 0.1)); lookTimesChanged(); }));
-    when.appendChild(fxControl({ label: 'Fade out', lim: [0, 10], step: 0.1, unit: 's', help: 'How long it takes to go, before it stops: 0 to cut straight out. (With no stop it stays to the end.)' }, +(scene.lookTimes?.[g]?.fadeOut ?? LOOK_FADE), (x) => put({ ...o(), fadeOut: x })));
-  };
-  drawWhen();
-  for (const k of stageFxProps(g)) set.appendChild(lookSettingCtl(k));
-  const at = $('.lk-at', dlg), syncAt = () => { at.textContent = `at ${fmtT(playT())}`; };
-  propViews.add({ el: at, sync: syncAt });
-  syncAt();
-  document.body.appendChild(dlg);
-  const close = () => { dlg.close(); dlg.remove(); };
-  $('.lk-all', dlg).onclick = () => { if (scene.lookTimes) { delete scene.lookTimes[g]; cleanLookTimes(scene); } lookTimesChanged(); drawWhen(); };
-  $('.lk-del', dlg).onclick = () => { close(); removeLook(g); };
-  $('.ev-done', dlg).onclick = close;
-  dlg.addEventListener('mousedown', (e2) => { if (e2.target === dlg) close(); });
-  dlg.showModal();
+  selectFx({ kind: 'look', g });
 }
 /** The show's audio tracks that play under scene sc. */
 function sceneTracks(sc) {

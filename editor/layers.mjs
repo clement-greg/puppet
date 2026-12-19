@@ -9,13 +9,13 @@ import { menuAt, ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
 import { actors, drawTransFx, syncOver } from './stage.mjs';
 import { artLive, running } from './playback.mjs';
-import { TL_NAME_W, addStop, canEdit, castOf, editorFlush, laneOf, layerOf, lockAll, lookMenu, r1, renderTimeline, runLen, sceneIndex, spanIn, tl, tlRows } from './timeline.mjs';
+import { TL_NAME_W, addStop, canEdit, castOf, editorFlush, laneOf, layerOf, lockAll, r1, renderTimeline, runLen, sceneIndex, spanIn, tl, tlRows } from './timeline.mjs';
 import { dropClip } from './timeline-grid.mjs';
 import { renderDetail, selectLayer } from './timeline-select.mjs';
 import {
   puppetProps,
 } from '../app.js';
-import { drawStageEvents, stageEventMenu } from './stage-events.mjs';
+import { drawStageEvents } from './stage-events.mjs';
 import { renderArtPanel } from './svg-import.mjs';
 import { addArt, artLook, placeArt, removeArt, showArt } from './svg-filters.mjs';
 import { artEls, sceneLayers } from './art.mjs';
@@ -192,8 +192,6 @@ export function setupLayers2() {
   });
   $('#tl-zoom').addEventListener('input', (e) => { tl.pps = +e.target.value; remember('tlZoom', tl.pps); renderTimeline(); });
   $('#btn-tl-stop').onclick = () => addStop(tl.t);
-  $('#btn-tl-ev').onclick = (e) => stageEventMenu(e.currentTarget);
-  $('#btn-tl-look').onclick = (e) => lookMenu(e.currentTarget);
   $('#btn-tl-fit').onclick = () => { tl.pps = tl.fit = 0; remember('tlZoom', 0); renderTimeline(); };
   $('#btn-tl-lock').onclick = (e) => menuAt(e.currentTarget, [{ label: '🔒 Lock all layers', run: () => lockAll(true) }, { label: '🔓 Unlock all layers', run: () => lockAll(false) }]);
   new ResizeObserver(() => { if (!tl.pps && scene) { clearTimeout(tl.fitT); tl.fitT = setTimeout(() => { tl.fit = 0; renderTimeline(); }, 120); } }).observe($('#tl-scroll'));

@@ -100,8 +100,6 @@
         <span id="tl-timecode" class="tl-timecode" title="Playhead / run time">0:00.0</span>
         <label class="tl-zoom" title="Zoom the timeline">Zoom <input id="tl-zoom" type="range" min="10" max="240" step="5"></label>
         <button id="btn-tl-stop" class="small" title="Add a click stop at the playhead: playing, the scene holds there until a click or a key (like a click in PowerPoint). Or double-click the ruler.">⏸ Click stop</button>
-        <button id="btn-tl-ev" class="small" title="Add a stage event at the playhead: a camera shake, lightning, a flash or a zoom punch, over the whole stage">⚡ Stage event ▾</button>
-        <button id="btn-tl-look" class="small" title="Start a stage look (rain, snow, fog, time of day…) at the playhead, or start or stop one that is on">☁ Stage look ▾</button>
         <button id="btn-tl-fit" class="small" title="Fit the whole scene in the panel">Fit</button>
         <button id="btn-tl-lock" class="small" title="Lock or unlock every layer of this scene. A locked layer can be played and selected, but not changed (L locks the selected layer)">🔒 ▾</button>
       </div>
@@ -124,6 +122,43 @@
     <div class="tl-detail">
       <div id="layer-props"></div>
       <fieldset id="art-props" class="art-props lock-fs" hidden></fieldset>
+      <div id="fx-props" class="fx-props"></div>
+      <!-- the selected scene's settings (its transition, look, events and how the show moves on after it), or the selected audio track's: shown when no layer is selected -->
+      <div class="scene-config" id="scene-config">
+        <div class="sc-cfg-head">
+          <b class="sc-cfg-title" id="sc-cfg-title">Selected scene</b>
+          <span class="spacer"></span>
+          <button type="button" class="small" id="sc-cfg-back" title="Back to the scene's settings" hidden>✕ Track</button>
+        </div>
+        <div class="sc-cfg-body" id="sc-cfg-body">
+          <div id="scene-cfg">
+            <h4>Transition into this scene</h4>
+            <div class="sc-trans-pick" id="sc-trans-pick" role="radiogroup" aria-label="Transition into this scene"></div>
+            <div class="row wrap sc-trans-opts" id="sc-trans-opts">
+              <select id="sc-trans-dir" title="Where the new scene comes from"></select>
+              <label title="How long the transition takes, in seconds">Duration <input type="number" id="sc-trans-dur" min="0.1" max="10" step="0.1"> s</label>
+              <button type="button" class="small" id="sc-trans-play" title="See it on the stage, coming in from the scene before (from black for the first scene)">▶ Preview</button>
+              <button type="button" class="small" id="sc-trans-all" title="Give every scene this transition">Apply to all</button>
+            </div>
+            <h4>Stage look</h4>
+            <div class="sc-stagefx" id="sc-stagefx"></div>
+            <h4>Stage events</h4>
+            <div class="sc-events" id="sc-events"></div>
+            <h4>Advance to the next scene</h4>
+            <div class="trigger-pick" id="trigger-pick">
+              <label class="radio"><input type="radio" name="trigger" value="auto"> <b>Automatically</b><span>when this scene finishes</span></label>
+              <label class="radio"><input type="radio" name="trigger" value="delay"> <b>After a delay</b><span><input type="number" id="trigger-delay" min="0" max="600" step="0.5" value="2"> seconds after it finishes</span></label>
+              <label class="radio"><input type="radio" name="trigger" value="click"> <b>On click</b><span>a mouse click, Space or the → key</span></label>
+            </div>
+            <p class="hint">A click or → always moves on, even before the scene finishes; ← goes back a scene. Esc ends the show.</p>
+            <div class="row wrap">
+              <button id="btn-scene-dup">Duplicate scene</button>
+              <button id="btn-scene-del" class="danger-text">Delete scene…</button>
+            </div>
+          </div>
+          <div id="track-edit" hidden></div>
+        </div>
+      </div>
       <p id="props-hint" class="hint" hidden>Select a puppet or a piece of art in the timeline to set when it is on stage, and where, how big, how turned and how solid it is.</p>
     </div>
   </section>
@@ -131,6 +166,12 @@
   <!-- ======================= actions: the palette of actions to drag or click into the selected puppet's script ======================= -->
   <section class="panel actions-panel" data-panel="actions">
     <div id="palette" title="Drag an action into the script, or click one to add it at the cursor. Type [ for the full list. A Cast chip [after Name] waits until that puppet finishes what it is doing. Click an action in the script to change or remove it."></div>
+  </section>
+
+  <!-- ======================= effects: transitions, layer effects, stage looks and stage events, to drag onto the stage, the timeline or a layer ======================= -->
+  <section class="panel effects-panel" data-panel="effects">
+    <div class="asset-filter"><input type="search" id="fx-filter" placeholder="Filter effects…" spellcheck="false" autocomplete="off"></div>
+    <div class="fx-lib" id="fx-lib"></div>
   </section>
 
   <!-- ======================= assets: puppets, sounds and art, one list ======================= -->
@@ -183,42 +224,6 @@
     <div class="composer-scroll" id="composer-scroll">
       <div class="scene-row" id="scene-row"></div>
       <div class="track-lanes" id="track-lanes"></div>
-    </div>
-    <!-- the selected scene's settings (how the show moves on after it), or the selected audio track's -->
-    <div class="scene-config" id="scene-config">
-      <div class="sc-cfg-head">
-        <button type="button" class="sc-cfg-fold" id="sc-cfg-fold" title="Fold or unfold the settings of the selected scene or track"><span>▾</span> <b id="sc-cfg-title">Selected scene</b></button>
-        <span class="spacer"></span>
-        <button type="button" class="small" id="sc-cfg-back" title="Back to the scene's settings" hidden>✕ Track</button>
-      </div>
-      <div class="sc-cfg-body" id="sc-cfg-body">
-        <div id="scene-cfg">
-          <h4>Transition into this scene</h4>
-          <div class="sc-trans-pick" id="sc-trans-pick" role="radiogroup" aria-label="Transition into this scene"></div>
-          <div class="row wrap sc-trans-opts" id="sc-trans-opts">
-            <select id="sc-trans-dir" title="Where the new scene comes from"></select>
-            <label title="How long the transition takes, in seconds">Duration <input type="number" id="sc-trans-dur" min="0.1" max="10" step="0.1"> s</label>
-            <button type="button" class="small" id="sc-trans-play" title="See it on the stage, coming in from the scene before (from black for the first scene)">▶ Preview</button>
-            <button type="button" class="small" id="sc-trans-all" title="Give every scene this transition">Apply to all</button>
-          </div>
-          <h4>Stage look</h4>
-          <div class="sc-stagefx" id="sc-stagefx"></div>
-          <h4>Stage events</h4>
-          <div class="sc-events" id="sc-events"></div>
-          <h4>Advance to the next scene</h4>
-          <div class="trigger-pick" id="trigger-pick">
-            <label class="radio"><input type="radio" name="trigger" value="auto"> <b>Automatically</b><span>when this scene finishes</span></label>
-            <label class="radio"><input type="radio" name="trigger" value="delay"> <b>After a delay</b><span><input type="number" id="trigger-delay" min="0" max="600" step="0.5" value="2"> seconds after it finishes</span></label>
-            <label class="radio"><input type="radio" name="trigger" value="click"> <b>On click</b><span>a mouse click, Space or the → key</span></label>
-          </div>
-          <p class="hint">A click or → always moves on, even before the scene finishes; ← goes back a scene. Esc ends the show.</p>
-          <div class="row wrap">
-            <button id="btn-scene-dup">Duplicate scene</button>
-            <button id="btn-scene-del" class="danger-text">Delete scene…</button>
-          </div>
-        </div>
-        <div id="track-edit" hidden></div>
-      </div>
     </div>
     </div>
   </section>

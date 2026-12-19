@@ -15,6 +15,7 @@ import { toast } from './scenes-panel.mjs';
 import { SVGNS, fxUrl, hashN, rgbFilter } from './svg-filters.mjs';
 import { applyLookAnim, applyLookTimes, fxControl } from './stage-looks.mjs';
 import { openEffectExplorer } from './effect-explorer.mjs';
+import { selectFx } from './effects-panel.mjs';
 
 // ---- stage events on the stage (see STAGE_EVENTS): the camera moves the layer of puppets and art; flashes and bolts are drawn over it ----
 /** A jagged lightning bolt (an svg path) from the top of a w × h box at x (0 to 1) down most of the way, with a few forks: the same for the same seed. */
@@ -155,16 +156,17 @@ export function addStageEvent(type, t = tl.t, vals = null) {
   stageEventsChanged();
   previewStageEvent(ev);
   toast(`${STAGE_EVENTS[type].label} at ${fmtT(ev.t)}`);
+  selectFx({ kind: 'event', id: ev.id });
   return ev;
 }
 /** After a change to the selected scene's events: in time order, saved, and the ruler, the panel and the stage redrawn. */
-function stageEventsChanged() {
+export function stageEventsChanged() {
   if (!scene) return;
   if (scene.events) { scene.events.sort((a, b) => a.t - b.t); if (!scene.events.length) delete scene.events; }
   save(); renderTimeline(); renderStageEvents(); applyPresence();
 }
 /** Play one stage event on the stage, in the editor (not while a scene plays). */
-function previewStageEvent(ev) {
+export function previewStageEvent(ev) {
   if (running || !scene) return;
   const sc = scene, t0 = performance.now(), my = (previewStageEvent.tok = {});
   if (ev.type === 'lightning') thunderSound(0.2, ev.strength / 100);
@@ -199,26 +201,8 @@ export function evDrag(e, mark, ev) {
   };
   mark.addEventListener('pointermove', move); mark.addEventListener('pointerup', up); mark.addEventListener('pointercancel', up);
 }
-/** The settings of one stage event of the selected scene, in a light box: when, how long, its own settings; see it, or take it away. */
-function editStageEvent(ev) {
-  $('dialog.ev-edit')?.remove();
-  const d = STAGE_EVENTS[ev.type], dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox ev-edit' });
-  dlg.innerHTML = `<h2></h2><p class="hint"></p><div class="fxx-ctls"></div>
-    <div class="row lb-buttons"><button type="button" class="ev-play">▶ See it</button><button type="button" class="ev-del danger">Remove</button><span class="spacer"></span><button type="button" class="primary ev-done">Done</button></div>`;
-  $('h2', dlg).textContent = `${d.icon} ${d.label}`;
-  $('.hint', dlg).textContent = d.help;
-  const ctls = $('.fxx-ctls', dlg), changed = () => { save(); renderTimeline(); renderStageEvents(); applyPresence(); };
-  ctls.appendChild(fxControl({ label: 'At', lim: [0, Math.max(60, Math.ceil(ev.t + 10))], step: 0.1, unit: 's', help: 'When it happens, in seconds from the start of the scene' }, ev.t, (x) => { ev.t = r1(x); scene.events.sort((a, b) => a.t - b.t); changed(); }));
-  ctls.appendChild(fxControl({ label: 'Length', lim: [0.1, 10], step: 0.05, unit: 's', help: 'How long it lasts' }, ev.dur, (x) => { ev.dur = x; changed(); }));
-  for (const [k, p] of Object.entries(d.props)) ctls.appendChild(fxControl(p, ev[k], (x) => { ev[k] = x; changed(); }));
-  document.body.appendChild(dlg);
-  const close = () => { dlg.close(); dlg.remove(); };
-  $('.ev-play', dlg).onclick = () => previewStageEvent(ev);
-  $('.ev-del', dlg).onclick = () => { scene.events = sceneEvents(scene).filter((x) => x !== ev); close(); stageEventsChanged(); };
-  $('.ev-done', dlg).onclick = close;
-  dlg.addEventListener('mousedown', (e2) => { if (e2.target === dlg) close(); });
-  dlg.showModal();
-}
+/** The settings of one stage event of the selected scene: selected, they show in the Properties panel. */
+function editStageEvent(ev) { selectFx({ kind: 'event', id: ev.id }); }
 /** The selected scene's stage events, in the Scenes panel: each one (click it for its settings, ✕ takes it away), and + to add one. */
 export function renderStageEvents() {
   const box = $('#sc-events');

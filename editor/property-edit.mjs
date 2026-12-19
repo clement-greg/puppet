@@ -215,7 +215,7 @@ export function setupPropertyEdit() {
     if (!hit) { if (artSel || selectedPuppet()) selectLayer(null); return; } // empty stage deselects
     const key = hit.art ? 'a:' + hit.art : 'p:' + hit.puppet;
     if (directOn() && directEdit(hit)) { e.preventDefault(); return; } // Direct selection: a line or shape opens its points
-    if (tl.sel !== key) selectLayer(key); // (the explorer, the Script panel and the outline follow)
+    if (tl.sel !== key || tl.fx) selectLayer(key); // (the explorer, the Script panel and the outline follow)
     artDrag(e, 'move');
   });
   actorsEl.addEventListener('contextmenu', (e) => { // a layer's menu, on the stage
@@ -224,7 +224,7 @@ export function setupPropertyEdit() {
     if (!hit) return;
     e.preventDefault();
     const key = hit.art ? 'a:' + hit.art : 'p:' + hit.puppet;
-    if (tl.sel !== key) selectLayer(key);
+    if (tl.sel !== key || tl.fx) selectLayer(key);
     menuAtPointer(e, (pin) => layerMenu(layerOf(scene, key), pin));
   });
   actorsEl.addEventListener('dblclick', (e) => { // a text: straight to its words
