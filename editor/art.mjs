@@ -3,7 +3,7 @@
 
 import { chartSvg, newChart } from '../charts.js';
 import { FONTS, SHAPES, XPROPS, onType } from '../shared/catalog.mjs';
-import { $, colour, uid } from './util.mjs';
+import { $, $$, colour, uid } from './util.mjs';
 import { isAnimated, transLook } from './animation.mjs';
 import { FONT_FALLBACK, boxOf, growsIn, madeKind, madeLabel, pathSvg, shapeSvg, vectorSvg } from './draw.mjs';
 import { artFiles, comp, compositions, scene } from './state.mjs';
@@ -29,7 +29,7 @@ import { label3d } from './world3d.mjs';
 //                A puppet is a layer only when the scene has a lane for it.
 export const penEl = $('#pen-layer'); // its overlay on the stage
 export const artEls = new Map();     // art id → <img> (or <video>) on the stage
-export const artSelEl = $('#art-sel'), artSizeEl = $('#art-size'), artRotEl = $('#art-rot'), artWrapEl = $('#art-wrap'), artAnchorEl = $('#art-anchor'); // the outline, and its two handles (laid over the stage, kept inside it)
+export const artSelEl = $('#art-sel'), artSizeEl = $('#art-size'), artRotEl = $('#art-rot'), artWrapEl = $('#art-wrap'), artAnchorEl = $('#art-anchor'), artCornerEl = $('#art-corner'), artCornerEls = $$('.art-corner.each'), artEdgeEls = $$('.art-edge'); // the outline, and its two handles (laid over the stage, kept inside it)
 export const artFile = (file) => artFiles.find((f) => f.file === file);
 export const artName = (p) => p.name || artDefaultName(p);
 /** What a piece of art is called when it has no name of its own: a text's words, the kind of shape or chart, a picture's file. */
@@ -39,7 +39,7 @@ export const artDefaultName = (p) => (madeKind(p) ? madeLabel(p) : is3dKind(p) &
 // ---- shapes made from a vector layer (an SVG drawing): one layer, many shapes, like an After Effects shape layer made from an Illustrator file ----
 /** Draw a text or a shape into its element on the stage (again, after a change). */
 export function drawMade(el, p) {
-  const sig = p.type === 'chart' ? JSON.stringify({ ...p, anim: 0, x: 0, y: 0, w: 0, rot: 0, fx: 0, trans: 0, blend: 0, in: 0, out: 0, name: 0, locked: 0, hidden: 0 }) : JSON.stringify([p.type, p.text, p.font, p.align, p.bold, p.italic, p.shape, p.aspect, p.box, ...Object.values(XPROPS).filter((d) => onType(d, p.type)).map((d) => p[d.field])]);
+  const sig = p.type === 'chart' ? JSON.stringify({ ...p, anim: 0, x: 0, y: 0, w: 0, rot: 0, fx: 0, trans: 0, blend: 0, in: 0, out: 0, name: 0, locked: 0, hidden: 0 }) : JSON.stringify([p.type, p.text, p.font, p.align, p.bold, p.italic, p.shape, p.aspect, p.cornerF, p.box, ...Object.values(XPROPS).filter((d) => onType(d, p.type)).map((d) => p[d.field])]);
   if (p.type === 'vector') {
     const ps = JSON.stringify([p.pts, p.cl, p.items, p.aspect, p.trimStart, p.trimEnd, p.trimOffset, p.dashOffset, +(p._w ?? p.w).toFixed(4)]);
     if (el._sig !== ps) { el._sig = ps; el.innerHTML = vectorSvg(p, { w: p._w ?? p.w }); }

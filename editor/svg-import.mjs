@@ -7,7 +7,7 @@ import { is3dKind, isObject3d, isRig3d } from './space3d.mjs';
 import { modelClips, props3dOf } from './world3d.mjs';
 import { $, $$, colour, esc, uid } from './util.mjs';
 import { FX_GROUPS, TRANS_GROUPS, TRANS_HELP, cleanTrans, cleanVector, fxOn, fxProps, isAnimated, isNested, keysOf, ptCount, transEnd } from './animation.mjs';
-import { CAPS, DASHES, ENDS, JOINS, boxOf, coverWidth, dashKind, madeKind, pathD, pathPoly, pathSegs, subsOf } from './draw.mjs';
+import { CAPS, DASHES, ENDS, JOINS, boxOf, cornerOf, coverWidth, dashKind, madeKind, pathD, pathPoly, pathSegs, roundable, subsOf } from './draw.mjs';
 import { ART_MIME, HABITS, applyHabits, elementSubs, habitOn, unOutline } from './svg-paths.mjs';
 import { artFiles, artSel, artShown, comp, compositions, laneEds, pen, scene, setArtFiles, setArtListed, setPen } from './state.mjs';
 import { remember, settings } from './store.mjs';
@@ -318,7 +318,8 @@ function madeProps(slot, p, L) {
       <label title="What the end of the line wears (it follows the trim: an arrow that draws itself on)">End <select id="mk-arrowE">${opt(ENDS, p.arrowE || '')}</select></label></div>`
   : `
     <div class="mk-row"><select id="mk-shape" title="Shape">${opt(SHAPES, p.shape || 'rect')}</select>
-      <label title="Its height, as a percent of its width">Height <input type="number" id="mk-aspect" min="5" max="500" step="1"> %</label></div>`;
+      <label title="Its height, as a percent of its width. On the stage, drag the handles on its edges to change its width or height alone">Height <input type="number" id="mk-aspect" min="2" max="2000" step="1"> %</label>
+      ${p.cornerF && roundable(p) ? '<button type="button" class="small" id="mk-corners" title="Its corners are rounded differently (Direct selection on a corner dot): make them all the Corner radius again">Same corners</button>' : ''}</div>`;
   const q = (id) => $('#' + id, slot);
   if (p.type === 'chart') chartSettings(slot, p, L);
   else if (p.type === 'text') {
@@ -328,16 +329,23 @@ function madeProps(slot, p, L) {
     q('mk-fit').onclick = () => { fitTextBox(p, L); q('mk-box').value = Math.round(boxOf(p) * 100); };
   } else if (p.type === 'path') pathSettings(slot, p, L);
   else if (p.type === 'vector') vectorSettings(slot, p, L);
-  else q('mk-aspect').value = Math.round((p.aspect || 0.6) * 100);
+  else {
+    q('mk-aspect').value = Math.round((p.aspect || 0.6) * 100);
+    if (p.shape === 'round' && p.corner === undefined) p.corner = cornerOf(p);
+    if (q('mk-corners')) q('mk-corners').onclick = () => { if (!canEdit(L)) return; delete p.cornerF; redraw(); renderArtProps(); }; // (a rounded rectangle from before Corner radius: its radius, to edit)
+  }
   const redraw = () => { showLayerNow(L); drawArtSel(); saveSoon(); if (p.type === 'path') rememberPenStyle(p); };
   const relabel = () => { $('.art-name b', slot.closest('.art-props')).textContent = artName(p); renderTimeline(); };
   const set = (k, v) => { if (!canEdit(L)) return; if (v === '' || v === undefined) delete p[k]; else p[k] = v; redraw(); };
   for (const [id, key, read] of [['mk-text', 'text', (e) => e.value], ['mk-align', 'align', (e) => e.value], ['mk-bold', 'bold', (e) => e.checked || ''], ['mk-italic', 'italic', (e) => e.checked || ''],
-    ['mk-shape', 'shape', (e) => e.value], ['mk-aspect', 'aspect', (e) => Math.min(5, Math.max(0.05, (+e.value || 60) / 100))]]) {
+    ['mk-shape', 'shape', (e) => e.value], ['mk-aspect', 'aspect', (e) => Math.min(20, Math.max(0.02, (+e.value || 60) / 100))]]) {
     const inp = q(id);
     if (!inp) continue;
-    inp.addEventListener('input', () => set(key, read(inp)));
-    inp.addEventListener('change', relabel);
+    inp.addEventListener('input', () => {
+      if (key === 'shape' && canEdit(L) && !isAnimated(p, 'corner')) { if (inp.value === 'round' && !(p.corner > 0)) p.corner = cornerOf({ ...p, corner: undefined, shape: 'round' }); else if (inp.value === 'rect' && p.shape === 'round') delete p.corner; }
+      set(key, read(inp));
+    });
+    inp.addEventListener('change', () => { relabel(); if (key === 'shape') renderArtProps(); });
   }
   if (q('mk-font')) q('mk-font').onchange = (e) => {
     if (e.target.value === '+more') { e.target.value = p.font || 'sans'; openFonts((fam) => { set('font', fam); renderArtProps(); }); return; }
@@ -347,7 +355,7 @@ function madeProps(slot, p, L) {
   const look = document.createElement('div');
   look.className = 'props look';
   for (const [k, d] of Object.entries(XPROPS)) {
-    if (!onType(d, p.type) || (d.d3 && !p.d3)) continue; // (Depth: 3D charts only)
+    if (!onType(d, p.type) || (d.d3 && !p.d3) || (d.rect && !roundable(p))) continue; // (Depth: 3D charts only; Corner radius: rectangles)
     const row = document.createElement('div');
     row.className = 'prop-row';
     const els = propControl(L, k, { reset: true });

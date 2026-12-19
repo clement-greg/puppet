@@ -4,7 +4,7 @@
 import { EASES, LIMITS, XPROPS } from '../shared/catalog.mjs';
 import { colour, seeded, uid } from './util.mjs';
 import { anchorOf, clampR, cleanAnchor, fxProps, hex2, isAnimated, keysOf, roundTo, transClip } from './animation.mjs';
-import { boxOf, coverWidth, madeKind } from './draw.mjs';
+import { boxOf, cornerFs, cornerOf, coverWidth, madeKind, roundable } from './draw.mjs';
 import { artSel, artShown, pen, scene, setArtSel, setArtShown } from './state.mjs';
 import { save } from './shows.mjs';
 import { actors, actorsEl, stageEl, syncOver } from './stage.mjs';
@@ -13,7 +13,7 @@ import { applyOff, canEdit, isLocked, laneOf, layerOf, playT, r1, renderTimeline
 import { syncProps } from './timeline-grid.mjs';
 import { drawMultiSel, renderDetail, selectLayer } from './timeline-select.mjs';
 import { applyPresence, placeLayer } from './layers.mjs';
-import { add3d, artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artWrapEl, defaultArtW, drawMade, sceneLayers } from './art.mjs';
+import { add3d, artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artWrapEl, artCornerEl, artCornerEls, artEdgeEls, defaultArtW, drawMade, sceneLayers } from './art.mjs';
 import {
   transFilter, valueAt,
 } from '../app.js';
@@ -985,7 +985,11 @@ export function drawArtSel() {
   const SW = stageEl.clientWidth, SH = stageEl.clientHeight, p = selectedArt(), s = p ? null : selectedPuppet();
   const b = p ? layerBox({ kind: 'art', art: p, item: p }) : s ? layerBox({ kind: 'puppet', cast: s.cast, item: s.lane }) : null;
   const lock = isLocked(tl.sel && scene ? layerOf(scene, tl.sel) : null);
+  const shape = !!b && !lock && p?.type === 'shape' && !is3dLayer({ kind: 'art', art: p, item: p }); // (a shape: its width and height apart, on the handles on its edges; a rectangle's corners)
   artSelEl.hidden = !b; artSizeEl.hidden = artRotEl.hidden = artAnchorEl.hidden = !b || lock; artWrapEl.hidden = !b || lock || p?.type !== 'text'; artSelEl.classList.toggle('locked', lock); // (locked: the outline only, greyed, no handles)
+  for (const h of artEdgeEls) h.hidden = !shape;
+  artCornerEl.hidden = !shape || !roundable(p);
+  for (const h of artCornerEls) h.hidden = artCornerEl.hidden;
   if (!b) return;
   Object.assign(artSelEl.style, { left: b.cx + 'px', top: b.cy + 'px', width: b.w + 'px', height: b.h + 'px', transform: `translate(-50%, -50%) rotate(${b.rot}deg)` });
   const th = (b.rot * Math.PI) / 180, sin = Math.sin(th), cos = Math.cos(th), M = 12;
@@ -993,8 +997,23 @@ export function drawArtSel() {
   at(artSizeEl, b.w / 2, b.h / 2);
   at(artRotEl, 0, -b.h / 2 - 30);
   at(artWrapEl, b.w / 2, 0);
+  if (shape) {
+    for (const h of artEdgeEls) { const e = h.dataset.edge; at(h, e === 'e' ? b.w / 2 : e === 'w' ? -b.w / 2 : 0, e === 's' ? b.h / 2 : e === 'n' ? -b.h / 2 : 0); }
+    if (roundable(p)) { // the corner widgets: inside a corner, at the middle of its curve (a little way in while it is square)
+      const half = Math.min(b.w, b.h) / 2, R = (cornerAt(p) / 100) * b.w, fs = cornerFs(p);
+      const place = (el, i, r) => { const d = Math.min(half, Math.max(Math.min(half, r), 14)), [ix, iy] = CORNER_IN[i]; at(el, ix * (d - b.w / 2), iy * (d - b.h / 2)); };
+      place(artCornerEl, 0, R); // (Select: one, top left, for all four)
+      artCornerEls.forEach((el, i) => place(el, i, R * fs[cornerIndex(i, b.sx, b.sy)])); // (Direct selection: one each)
+    }
+  }
   at(artAnchorEl, (b.px - b.cx) * cos + (b.py - b.cy) * sin, -(b.px - b.cx) * sin + (b.py - b.cy) * cos); // (the anchor point, where it turns and scales about)
 }
+/** Which way is into the shape from each corner as drawn (top left, top right, bottom right, bottom left): -1 is left / up. */
+export const CORNER_IN = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+/** The corner of the drawing (its cornerF index) that is drawn at corner i, when it is flipped (sx, sy < 0). */
+export const cornerIndex = (i, sx = 1, sy = 1) => { let j = i; if (sx < 0) j = [1, 0, 3, 2][j]; if (sy < 0) j = [3, 2, 1, 0][j]; return j; };
+/** A rectangle's corner radius at the playhead (hundredths of its width). */
+export const cornerAt = (p) => cornerOf({ ...p, corner: artAt(p, playT()).look?.corner ?? p.corner });
 /**
  * Where a layer is drawn on the stage (px) at the playhead, or null when it isn't: { cx, cy (the middle of what is drawn), w, h (its size as drawn),
  * rot, px, py (its anchor point), W0, H0 (its box, upright and before Scale X / Y apart or flips), sx, sy (those, signed), ax, ay (its anchor) }.

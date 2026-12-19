@@ -116,6 +116,12 @@ body.running .art-sel { display: none; }
 .art-size { border-radius: 3px; cursor: nwse-resize; }
 .art-rot { border-radius: 50%; cursor: grab; }
 .art-wrap { width: 8px; height: 22px; margin: -11px 0 0 -4px; border-radius: 4px; cursor: ew-resize; }
+.art-edge { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 2px; }
+.art-edge[data-edge="e"], .art-edge[data-edge="w"] { cursor: ew-resize; }
+.art-edge[data-edge="n"], .art-edge[data-edge="s"] { cursor: ns-resize; }
+.art-corner { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border-width: 1.5px; cursor: pointer; z-index: 7; }
+body.direct-on #art-corner, body:not(.direct-on) .art-corner.each { display: none; } /* (Select: one dot rounds every corner; Direct selection: a dot each) */
+.art-corner::after { content: ''; position: absolute; inset: 2px; border-radius: 50%; background: var(--accent, #e07a2e); }
 .art-anchor { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border-width: 1.5px; background: rgba(255, 255, 255, .55) linear-gradient(var(--accent, #e07a2e), var(--accent, #e07a2e)) center / 1.5px 100% no-repeat; cursor: move; z-index: 7; }
 .art-anchor::after { content: ''; position: absolute; inset: 0; background: linear-gradient(var(--accent, #e07a2e), var(--accent, #e07a2e)) center / 100% 1.5px no-repeat; }
 .anchor-grid { flex: none; display: inline-grid; grid-template-columns: repeat(3, 6px); gap: 1px; padding: 2px; border: 1px solid var(--line); border-radius: 4px; margin-right: 2px; }
@@ -1073,6 +1079,9 @@ dialog.lightbox.fxx:not([open]) { display: none; }
 .fxx-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px #fde7d4; }
 .fxx-view { position: relative; aspect-ratio: 16 / 10; border-radius: 7px; overflow: hidden; background: linear-gradient(#2c3f7c, #7fa6e0 62%, #e9e2d2 62%); }
 .fxx-item { position: absolute; left: 22%; right: 22%; top: 6%; bottom: 4%; }
+.fxx-item:has(> .fxx-fit) { container-type: size; display: flex; align-items: center; justify-content: center; } /* (a text, shape, chart or line: its own shape, as large as fits) */
+.fxx-fit { width: min(100cqw, 100cqh / var(--ar, 0.6)); flex: none; }
+.fxx-fit > .stage-made { width: 100%; }
 .fxx-over { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .fxx-detail { border-left: 1px solid var(--line); padding: 14px 16px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
 .fxx-detail h3 { margin: 0; font-size: 16px; }

@@ -341,7 +341,7 @@ export function createShows(api) {
     const colourReq = (k, v, field = k) => { if (v === undefined) return; if (!isColour(v)) fail(`${k} must be a #rrggbb colour.`); p[field] = v; };
     const n = (k, v, field = k) => { if (v === undefined || v === null) return; const d = XPROPS[k]; const x = num(v, ...d.lim); if (x === undefined) fail(`${k} is a number, ${d.lim[0]} to ${d.lim[1]}.`); p[field] = r2(x); };
     const known = { text: ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'bg', 'box', 'spacing', 'reveal'],
-      shape: ['shape', 'aspect', 'fill', 'stroke', 'stroke_width'], path: ['points', 'closed', 'stroke', 'fill', 'line_width', 'dash', 'cap', 'join', 'arrow_start', 'arrow_end', 'trim_start', 'trim_end', 'trim_offset', 'dash_offset'],
+      shape: ['shape', 'aspect', 'fill', 'stroke', 'stroke_width', 'corner_radius'], path: ['points', 'closed', 'stroke', 'fill', 'line_width', 'dash', 'cap', 'join', 'arrow_start', 'arrow_end', 'trim_start', 'trim_end', 'trim_offset', 'dash_offset'],
       vector: ['trim_start', 'trim_end', 'trim_offset', 'dash_offset'], file: ['file'] };
     const type = p.type || 'file';
     if (type === 'chart') fail('A chart\'s look is changed with chart: { … }, not look.');
@@ -358,8 +358,8 @@ export function createShows(api) {
       if (look.box !== undefined) { if (look.box === null || +look.box === 1) delete p.box; else { const b = num(look.box, 0.05, 20); if (b === undefined) fail('box is a number, 0.05-20.'); p.box = r2(b); } }
     } else if (type === 'shape') {
       if (look.shape !== undefined) { if (!(look.shape in SHAPES)) fail(`shape is one of ${Object.keys(SHAPES).join(', ')}.`); p.shape = look.shape; if (look.aspect === undefined) p.aspect = SHAPES[look.shape]; }
-      if (look.aspect !== undefined) { const a = num(look.aspect, 0.05, 5); if (a === undefined) fail('aspect is height ÷ width, 0.05-5.'); p.aspect = r2(a); }
-      colourOrNone('fill', look.fill); colourOrNone('stroke', look.stroke); n('strokeW', look.stroke_width);
+      if (look.aspect !== undefined) { const a = num(look.aspect, 0.02, 20); if (a === undefined) fail('aspect is height ÷ width, 0.02-20.'); p.aspect = r2(a); }
+      colourOrNone('fill', look.fill); colourOrNone('stroke', look.stroke); n('strokeW', look.stroke_width); n('corner', look.corner_radius);
     } else if (type === 'path' || type === 'vector') {
       if (look.points !== undefined) Object.assign(p, fitPath(look.points));
       if (look.closed !== undefined) { if (look.closed) p.closed = true; else delete p.closed; }
@@ -1046,7 +1046,7 @@ export function createShows(api) {
     }
     const look = {};
     if (it.type === 'text') for (const k of ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'bg', 'box', 'spacing', 'reveal']) Object.assign(look, opt(k));
-    if (it.type === 'shape') for (const k of ['shape', 'aspect', 'fill', 'stroke', 'strokeW']) Object.assign(look, opt(k));
+    if (it.type === 'shape') for (const k of ['shape', 'aspect', 'fill', 'stroke', 'strokeW', 'corner']) Object.assign(look, opt(k));
     if (it.type === 'path') { for (const k of ['closed', 'stroke', 'fill', 'strokeW', 'dash', 'cap', 'join', 'arrowS', 'arrowE', 'trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); look.points = (it.pts || []).length; }
     if (it.type === 'vector') { look.shapes = (it.items || []).length; for (const k of ['trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); }
     if (it.type === 'chart') for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'grow', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect']) Object.assign(look, opt(k));
