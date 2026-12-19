@@ -24,6 +24,9 @@ export function renderTrigger() {
   const t = scene?.trigger || { type: 'click', delay: 2 };
   $$('#trigger-pick input[name=trigger]').forEach((r) => { r.checked = r.value === t.type; r.disabled = !scene; });
   $('#trigger-delay').value = t.delay ?? 2;
+  const r = scene?.repeat, kind = r === 'forever' ? 'forever' : r > 1 ? 'times' : 'once';
+  $$('#repeat-pick input[name=repeat]').forEach((x) => { x.checked = x.value === kind; x.disabled = !scene; });
+  $('#repeat-times').value = r > 1 ? r : 2;
 }
 
 
@@ -122,10 +125,10 @@ export function renderComposer() {
     $('.sc-text', card).textContent = preview(s) || '(actions only)';
     const st = sceneTrans(s);
     const nStops = sceneStops(s).length;
-    $('.sc-trig', card).textContent = (st ? '✦ ' : '') + trig + (s.duration > 0 ? ` · ${+(+s.duration).toFixed(1)}s` : '') + (nStops ? ` · ⏸ ${nStops}` : '');
+    $('.sc-trig', card).textContent = (st ? '✦ ' : '') + trig + (s.duration > 0 ? ` · ${+(+s.duration).toFixed(1)}s` : '') + (nStops ? ` · ⏸ ${nStops}` : '') + (s.repeat === 'forever' ? ' · 🔁 ∞' : s.repeat > 1 ? ` · 🔁 ×${s.repeat}` : '');
     if (st) card.dataset.trans = SCENE_TRANS.find(([k]) => k === st.type)[1];
     $('.sc-trig', card).title = 'How the show moves on after this scene: click to change it';
-    card.title = `${s.name}\n${st ? `comes in with ${card.dataset.trans} (${st.dur} s), ` : ''}${s.duration > 0 ? `runs ${+(+s.duration).toFixed(1)} s, ` : ''}${nStops ? `holds at ${nStops} click stop${nStops === 1 ? '' : 's'}, ` : ''}${triggerText(t)}`;
+    card.title = `${s.name}\n${st ? `comes in with ${card.dataset.trans} (${st.dur} s), ` : ''}${s.duration > 0 ? `runs ${+(+s.duration).toFixed(1)} s, ` : ''}${nStops ? `holds at ${nStops} click stop${nStops === 1 ? '' : 's'}, ` : ''}${triggerText(t, s.repeat)}`;
     card.onclick = () => { showSceneConfig(s); dock?.reveal('properties'); }; // (a card brings its settings up in the Properties panel)
     $('.sc-trig', card).onclick = (e) => { e.stopPropagation(); showSceneConfig(s); focusConfig(); };
     card.ondblclick = () => { $('#scene-name').focus(); $('#scene-name').select(); };
@@ -300,6 +303,14 @@ export function setupScenesPanel1() {
     save(); renderSceneHead(); renderComposer();
   });
   $('#trigger-delay').addEventListener('input', (e) => $('#trigger-pick').dispatchEvent(new Event('change', { bubbles: true })) || e);
+  $('#repeat-pick').addEventListener('change', (e) => {
+    if (!scene) return;
+    const kind = e.target.id === 'repeat-times' ? 'times' : $('#repeat-pick input[name=repeat]:checked')?.value || 'once';
+    const n = Math.min(999, Math.max(2, Math.round(parseFloat($('#repeat-times').value) || 2)));
+    scene.repeat = kind === 'forever' ? 'forever' : kind === 'times' ? n : undefined;
+    if (scene.repeat === undefined) Reflect.deleteProperty(scene, 'repeat');
+    renderTrigger(); save(); renderSceneHead(); renderComposer();
+  });
 }
 
 /** The wiring this part of the page needs (app.js calls it where this code used to be, so it runs in the same order). */

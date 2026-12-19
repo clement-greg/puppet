@@ -146,6 +146,12 @@
             <div class="sc-stagefx" id="sc-stagefx"></div>
             <h4>Stage events</h4>
             <div class="sc-events" id="sc-events"></div>
+            <h4>Repeat</h4>
+            <div class="trigger-pick" id="repeat-pick">
+              <label class="radio"><input type="radio" name="repeat" value="once"> <b>Play once</b><span>no repeat</span></label>
+              <label class="radio"><input type="radio" name="repeat" value="times"> <b>Repeat</b><span><input type="number" id="repeat-times" min="2" max="999" step="1" value="2"> times in all</span></label>
+              <label class="radio"><input type="radio" name="repeat" value="forever"> <b>Loop forever</b><span>until a click, Space or →</span></label>
+            </div>
             <h4>Advance to the next scene</h4>
             <div class="trigger-pick" id="trigger-pick">
               <label class="radio"><input type="radio" name="trigger" value="auto"> <b>Automatically</b><span>when this scene finishes</span></label>
