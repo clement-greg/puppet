@@ -44,15 +44,28 @@ export function applyEventLook(look, cam, over, w, h) {
   if (look?.blur > 0.2) cf.push(`blur(${(look.blur * k).toFixed(1)}px)`);
   if (cf.length || cam._evFilter) { cam.style.filter = cf.join(' '); cam._evFilter = cf.length > 0; }
   if (!over) return;
-  let fl = over._flash, bo = over._bolt, dk = over._dark, ir = over._iris;
+  let fl = over._flash, bo = over._bolt, dk = over._dark, ir = over._iris, vg = over._vig, bf = over._bf;
   if (!fl) {
     fl = over._flash = Object.assign(document.createElement('div'), { className: 'ev-flash' });
     bo = over._bolt = document.createElementNS(SVGNS, 'svg');
     bo.setAttribute('class', 'ev-bolt');
     dk = over._dark = Object.assign(document.createElement('div'), { className: 'ev-dark' });
     ir = over._iris = Object.assign(document.createElement('div'), { className: 'ev-iris' });
-    over.append(dk, fl, bo, ir);
+    vg = over._vig = Object.assign(document.createElement('div'), { className: 'ev-vig' });
+    over.append(vg, dk, fl, bo, ir);
   }
+  if (!bf || bf.parentNode !== over.parentNode) { // (beside the overlay, not in it: the flash's blending shuts the overlay off from what is under it)
+    bf ||= over._bf = Object.assign(document.createElement('div'), { className: 'ev-bf' });
+    over.parentNode?.insertBefore(bf, over);
+  }
+  const bfs = []; // (over all of the stage, its backdrop too: a flashback fades to sepia; an impact frame is a stark negative)
+  if (look?.sepia > 0.005) { const s = look.sepia; bfs.push(`sepia(${(0.85 * s).toFixed(3)}) saturate(${(1 - 0.35 * s).toFixed(3)}) brightness(${(1 + 0.08 * s).toFixed(3)}) contrast(${(1 - 0.12 * s).toFixed(3)})`); }
+  if (look?.impact > 0.01) bfs.push(`grayscale(1) invert(${look.impact.toFixed(3)}) contrast(${(1 + 5 * look.impact).toFixed(2)})`);
+  const bfv = bfs.join(' ');
+  if (bf.style.backdropFilter !== bfv) { bf.style.backdropFilter = bfv; bf.style.webkitBackdropFilter = bfv; }
+  const vs = look?.vig.filter((x) => x.a > 0.003) || []; // (a colour round the edges: a heartbeat's red, a flashback's haze)
+  if (vs.length) { const top = vs.reduce((a, x) => (x.a > a.a ? x : a)); vg.style.opacity = top.a.toFixed(3); vg.style.background = `radial-gradient(ellipse at center, transparent 42%, ${top.color} 100%)`; }
+  else vg.style.opacity = '0';
   const d = look?.dark.filter((x) => x.a > 0.003) || [];
   dk.style.opacity = d.length ? String(Math.min(1, Math.max(...d.map((x) => x.a))).toFixed(3)) : '0';
   if (d.length) dk.style.background = d[0].color;
@@ -127,7 +140,7 @@ function thunderSound(delay = 0.4, strength = 0.8) {
 export function stageEventMenu(anchor) {
   if (!scene) { toast('Select a scene first.'); return; }
   menuAt(anchor, [
-    { note: `Add at the playhead (${fmtT(tl.t)}). It happens to the whole stage; or put [shake], [lightning], [flash], [zoomPunch], [iris], [blackout], [glitch] or [dizzy] in a line to have it on a word.` },
+    { note: `Add at the playhead (${fmtT(tl.t)}). It happens to the whole stage; or put [shake], [lightning], [flash], [zoomPunch], [iris], [blackout], [glitch], [dizzy], [heartbeat], [impact], [flashback] or [roll] in a line to have it on a word.` },
     ...Object.entries(STAGE_EVENTS).map(([type, d]) => ({ label: `${d.icon}  ${d.label}`, run: () => addStageEvent(type, tl.t) })),
     null,
     { label: '✨ Explore stage events…', run: () => openEffectExplorer({ tab: 'events' }) },
