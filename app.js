@@ -10,6 +10,7 @@
 // The page is a builder (preview, timeline, script, actions, scenes) in dockable panels (dock.js). Present puts the same stage full screen.
 import { createScriptEditor, createActionPalette } from './script-editor.js';
 import { setupEffectsPanel } from './editor/effects-panel.mjs';
+import { setupEyedropper } from './editor/eyedropper.mjs';
 import { initDock } from './dock.js';
 import { chartSvg, newChart, CHART_TYPES, PALETTE } from './charts.js';
 import {
@@ -417,4 +418,5 @@ window.theatre = { lanesFromText, clipsFromScripts, playScene, tl, valueAt, valu
 setupStageLooks(); // stage-looks.mjs
 setupEffectExplorer(); // effect-explorer.mjs
 setupEffectsPanel(); // effects-panel.mjs
+setupEyedropper(); // eyedropper.mjs: a pipette button after every colour swatch
 setupPreviewZoom(); // preview-zoom.mjs

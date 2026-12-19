@@ -1213,3 +1213,10 @@ body.running .stage-art.rig3d, body.presenting .stage-art.rig3d { display: none;
 /* a 3D axis (Z under Position; X and Y under Rotation): indented, named by its axis */
 .pk-label.pk-sub { padding-left: 14px; position: relative; color: var(--muted, #7a7066); }
 .pk-label.pk-sub::before { content: ''; position: absolute; left: 4px; top: 50%; width: 6px; border-top: 1px solid currentColor; opacity: .5; }
+
+/* Eyedropper (editor/eyedropper.mjs): the pipette button after a colour swatch */
+button.eyedrop { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; margin: 0 0 0 2px; padding: 0;
+  border: 1px solid transparent; border-radius: 5px; background: none; color: var(--muted, #8a7f76); cursor: pointer; vertical-align: middle; }
+button.eyedrop:hover:not(:disabled) { border-color: var(--line); color: var(--ink, #1d1a17); background: rgba(0,0,0,.04); }
+button.eyedrop:disabled { opacity: .35; cursor: default; }
+button.eyedrop[hidden] { display: none; }
