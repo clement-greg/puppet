@@ -34,7 +34,7 @@ export const looksCatalog = {
   },
   blends: BLENDS,
   stageEvents: {
-    note: 'update_scene events: [{ t (seconds), type, dur?, setting: value… }], replacing them all. Moments that happen to the whole stage at a time (a marker on the scene\'s timeline). Or [shake] / [lightning] / [flash] / [zoomPunch] / [iris] / [blackout] / [glitch] / [dizzy] / [heartbeat] / [impact] / [flashback] / [roll] in a clip, on its word.',
+    note: 'update_scene events: [{ t (seconds), type, dur?, setting: value… }], replacing them all. Moments that happen to the whole stage at a time (a marker on the scene\'s timeline). Or [shake] / [lightning] / [flash] / [zoomPunch] / [iris] / [blackout] / [glitch] / [dizzy] / [heartbeat] / [impact] / [flashback] / [roll] / [spotlight] / [tilt] / [trippy] in a clip, on its word.',
     types: Object.fromEntries(Object.entries(STAGE_EVENTS).map(([k, d]) => [k, { dur: d.dur, settings: Object.fromEntries(Object.entries(d.props).map(([q, p]) => [q, p.type === 'color' ? p.dflt : { default: p.dflt, range: p.lim }])) }])),
   },
   stageLooks: {

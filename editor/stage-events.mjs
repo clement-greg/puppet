@@ -62,11 +62,18 @@ export function applyEventLook(look, cam, over, w, h) {
   const bfs = []; // (over all of the stage, its backdrop too: a flashback fades to sepia; an impact frame is a stark negative)
   if (look?.sepia > 0.005) { const s = look.sepia; bfs.push(`sepia(${(0.85 * s).toFixed(3)}) saturate(${(1 - 0.35 * s).toFixed(3)}) brightness(${(1 + 0.08 * s).toFixed(3)}) contrast(${(1 - 0.12 * s).toFixed(3)})`); }
   if (look?.impact > 0.01) bfs.push(`grayscale(1) invert(${look.impact.toFixed(3)}) contrast(${(1 + 5 * look.impact).toFixed(2)})`);
+  if (look?.trippy > 0.005) bfs.push(`hue-rotate(${(look.hue % 360).toFixed(1)}deg) saturate(${(1 + 1.6 * look.trippy).toFixed(3)}) contrast(${(1 + 0.15 * look.trippy).toFixed(3)})`);
   const bfv = bfs.join(' ');
   if (bf.style.backdropFilter !== bfv) { bf.style.backdropFilter = bfv; bf.style.webkitBackdropFilter = bfv; }
   const vs = look?.vig.filter((x) => x.a > 0.003) || []; // (a colour round the edges: a heartbeat's red, a flashback's haze)
   if (vs.length) { const top = vs.reduce((a, x) => (x.a > a.a ? x : a)); vg.style.opacity = top.a.toFixed(3); vg.style.background = `radial-gradient(ellipse at center, transparent 42%, ${top.color} 100%)`; }
   else vg.style.opacity = '0';
+  let sp = over._spot;
+  if (!sp) { sp = over._spot = Object.assign(document.createElement('div'), { className: 'ev-spot' }); over.insertBefore(sp, dk); }
+  if (look?.spot?.a > 0.003) { // (dark but for a soft-edged pool of light)
+    const { x, y, r, a } = look.spot, R = (r / 100) * w, at = `circle at ${((x / 100) * w).toFixed(1)}px ${((y / 100) * h).toFixed(1)}px`;
+    Object.assign(sp.style, { opacity: a.toFixed(3), background: `radial-gradient(${at}, transparent ${(R * 0.75).toFixed(1)}px, rgba(0, 0, 0, .55) ${(R * 1.05).toFixed(1)}px, #000 ${(R * 1.6).toFixed(1)}px)` });
+  } else sp.style.opacity = '0';
   const d = look?.dark.filter((x) => x.a > 0.003) || [];
   dk.style.opacity = d.length ? String(Math.min(1, Math.max(...d.map((x) => x.a))).toFixed(3)) : '0';
   if (d.length) dk.style.background = d[0].color;
@@ -141,7 +148,7 @@ function thunderSound(delay = 0.4, strength = 0.8) {
 export function stageEventMenu(anchor) {
   if (!scene) { toast('Select a scene first.'); return; }
   menuAt(anchor, [
-    { note: `Add at the playhead (${fmtT(tl.t)}). It happens to the whole stage; or put [shake], [lightning], [flash], [zoomPunch], [iris], [blackout], [glitch], [dizzy], [heartbeat], [impact], [flashback] or [roll] in a line to have it on a word.` },
+    { note: `Add at the playhead (${fmtT(tl.t)}). It happens to the whole stage; or put [shake], [lightning], [flash], [zoomPunch], [iris], [blackout], [glitch], [dizzy], [heartbeat], [impact], [flashback], [roll], [spotlight], [tilt] or [trippy] in a line to have it on a word.` },
     ...Object.entries(STAGE_EVENTS).map(([type, d]) => ({ label: `${d.icon}  ${d.label}`, run: () => addStageEvent(type, tl.t) })),
     null,
     { label: '✨ Explore stage events…', run: () => openEffectExplorer({ tab: 'events' }) },

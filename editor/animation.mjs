@@ -19,7 +19,8 @@ export const FX_GROUPS = [['shadow', 'Drop shadow'], ['glow', 'Glow'], ['blur', 
   ['bevel', 'Emboss / bevel'], ['pixel', 'Pixelate'], ['halftone', 'Halftone dots'], ['holo', 'Hologram'], ['mblur', 'Motion blur'], ['shock', 'Shockwave'],
   ['rgb', 'RGB split'], ['overlay', 'Colour overlay'], ['reflect', 'Reflection'], ['long', 'Long shadow'], ['echo', 'Echo trail'], ['jitter', 'Jitter'], ['sketch', 'Ink sketch'],
   ['glitchfx', 'Glitch'], ['neon', 'Neon tube'], ['wcolor', 'Watercolour'], ['wave', 'Flag wave'], ['chalk', 'Chalk / crayon'], ['shine', 'Shine sweep'],
-  ['thermal', 'Thermal vision'], ['frost', 'Frosted glass'], ['engrave', 'Engraving'], ['crt', 'CRT screen'], ['rainbow', 'Rainbow shimmer']];
+  ['thermal', 'Thermal vision'], ['frost', 'Frosted glass'], ['engrave', 'Engraving'], ['crt', 'CRT screen'], ['rainbow', 'Rainbow shimmer'],
+  ['blueprint', 'Blueprint'], ['dither', 'Dither (retro screen)'], ['night', 'Night vision']];
 /** What each effect does, in a line (the effect explorer shows it). */
 export const FX_GROUP_HELP = {
   shadow: 'A shadow under it, as if it stood in front of the stage', glow: 'A soft halo of light round its edge', blur: 'Out of focus',
@@ -46,6 +47,9 @@ export const FX_GROUP_HELP = {
   engrave: 'Shaded with fine lines, crossed in the shadows, like an old banknote, a book plate or a wanted poster',
   crt: 'On an old screen: scanlines, colours split at the edges, a glow and a faint flicker',
   rainbow: 'Rainbow colours running across it, like a shiny foil card or a soap bubble',
+  blueprint: 'Drawn as pale lines on blue paper with a grid, like an inventor\'s plan or the map for a heist',
+  dither: 'Just two colours, shaded with a pattern of dots, like an old computer or a handheld game\'s screen',
+  night: 'Seen through night-vision goggles: all in bright green, fizzing with grain',
 };
 export const fxProps = (g) => Object.keys(XPROPS).filter((k) => XPROPS[k].fx === g);
 export const keysOf = (item, prop) => item?.anim?.[prop] || [];
@@ -83,14 +87,15 @@ export const cleanScale = (v, [lo, hi]) => { v = Number.isFinite(+v) ? +v : 1; r
 // end of a scene with a set length). Like the properties they are worked out from the scene's clock, so the editor scrubs through them and a
 // scene plays them the same every time. Puff of smoke and Transporter beam also draw on the stage around the layer (see drawTransFx).
 /** The transitions in groups, for the pickers. */
-export const TRANS_GROUPS = [['Simple', ['fade', 'pop', 'blur', 'rise', 'zoom']], ['Moves', ['fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing', 'slam', 'zip-left', 'zip-right', 'roll-left', 'roll-right', 'stretch', 'gust']],
-  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris', 'ink', 'blinds', 'brush', 'curtain', 'diamond', 'checker']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels', 'neon', 'swirl', 'burn', 'shatter']]];
+export const TRANS_GROUPS = [['Simple', ['fade', 'pop', 'blur', 'rise', 'zoom']], ['Moves', ['fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing', 'slam', 'zip-left', 'zip-right', 'roll-left', 'roll-right', 'stretch', 'gust', 'float', 'hop']],
+  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris', 'ink', 'blinds', 'brush', 'curtain', 'diamond', 'checker']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels', 'neon', 'swirl', 'burn', 'shatter', 'tv']]];
 
 // ---- scene transitions (like a slide show's): how a scene comes in from the one before it ----
 // sc.transition = { type, dur (seconds), dir (where the new scene comes from: right, left, bottom, top) }. When the show moves on to a scene, a still
 // copy of the stage as it was (stageSnapshot) is laid over or under it, and the two are animated: the old one fades, slides or is wiped away, or the
 // new one slides, wipes or opens in. The new scene's clock starts once its transition has finished. Presenting, the first scene comes in from black.
-export const SCENE_TRANS_ICON = { none: '⊘', fade: '◐', black: '●', push: '⇤', wipe: '▧', split: '⇹', reveal: '↤', cover: '↦', shape: '◯', bars: '☰', zoom: '⤢', clock: '◔', page: '❐', whip: '⇶', glitch: '▚', ink: '✺', pixelate: '▦', flip: '⇋', crosszoom: '◎', blinds: '≡', curtain: '⛫', checker: '▞', spin: '↻' };
+export const SCENE_TRANS_ICON = { none: '⊘', fade: '◐', black: '●', push: '⇤', wipe: '▧', split: '⇹', reveal: '↤', cover: '↦', shape: '◯', bars: '☰', zoom: '⤢', clock: '◔', page: '❐', whip: '⇶', glitch: '▚', ink: '✺', pixelate: '▦', flip: '⇋', crosszoom: '◎', blinds: '≡', curtain: '⛫', checker: '▞', spin: '↻',
+  dissolve: '░', burn: '🔥', shatter: '✶', swap: '⧉', iris: '◉', doors: '⊟', melt: '⩊', dream: '≋', flash: '✷' };
 export const SCENE_TRANS_HELP = {
   none: 'No transition: art that is in both scenes glides to its new place, the rest fades', fade: 'The new scene fades in over the old one',
   black: 'The old scene fades to black, then the new one fades up', push: 'The new scene pushes the old one off the stage',
@@ -104,6 +109,11 @@ export const SCENE_TRANS_HELP = {
   crosszoom: 'A fast, blurred zoom into the old scene that lands in the new one', blinds: 'The new scene shows through slats that open like a Venetian blind',
   curtain: 'The theatre curtains close on the old scene and open again on the new one', checker: 'The new scene comes in square by square, like a chessboard',
   spin: 'The old scene spins away into the distance and the new one spins in',
+  dissolve: 'The old scene breaks up into specks and scatters away', burn: 'Holes burn through the old scene, glowing at the edges, like film caught in a projector',
+  shatter: 'The old scene cracks like glass and falls away in shards', swap: 'Like a hand of cards: the old scene slides round behind and the new one comes to the front',
+  iris: 'A cartoon ending: a black circle closes in, waits a moment, then opens on the new scene', doors: 'The old scene swings open in two halves like a pair of barn doors',
+  melt: 'The old scene runs down off the stage in drips', dream: 'Both scenes ripple in waves as the old one dissolves into the new: a dream, a memory, a flashback',
+  flash: 'A burst of white light: the old scene blows out and the new one comes back out of the glare',
 };
 export const transHasDir = (type) => DIR_TRANSITIONS.includes(type);
 
@@ -134,7 +144,8 @@ export const sceneEvents = (sc) => (Array.isArray(sc?.events) ? sc.events : []);
  * What the stage events do at a moment: list [{ ev, at (seconds into it) }] → { dx, dy (px on a 1000 px stage), rot (degrees), scale, ox, oy (% of
  * the stage: where it zooms towards), flash: [{ color, a }] (lightened), dark: [{ color, a }] (covered), bolts: [{ ev, a }], iris: { x, y (%), r (% of the
  * stage's width), color } | null, glitch (0 to 1), frame (its jumps), blur (px on a 1000 px stage), vig: [{ color, a }] (round the edges), impact (0 to 1:
- * a stark negative), sepia (0 to 1: faded to an old photo) }, or null when none is playing.
+ * a stark negative), sepia (0 to 1: faded to an old photo), spot: { x, y (%), r (% of the stage's width), a } | null (dark but for a pool of light),
+ * hue (degrees the colours are turned), trippy (0 to 1: colours made wilder) }, or null when none is playing.
  */
 /** How far open an iris is when it isn't closing in: % of the stage's width, enough to clear the corners from anywhere on a wide stage. */
 export const IRIS_OPEN = 125;
@@ -142,7 +153,7 @@ export function eventLook(list) {
   let out = null;
   for (const { ev, at } of list) {
     if (!(at >= 0 && at < ev.dur)) continue;
-    out ||= { dx: 0, dy: 0, rot: 0, scale: 1, ox: 50, oy: 50, flash: [], dark: [], vig: [], bolts: [], iris: null, glitch: 0, frame: 0, blur: 0, impact: 0, sepia: 0 };
+    out ||= { dx: 0, dy: 0, rot: 0, scale: 1, ox: 50, oy: 50, flash: [], dark: [], vig: [], bolts: [], iris: null, glitch: 0, frame: 0, blur: 0, impact: 0, sepia: 0, spot: null, hue: 0, trippy: 0 };
     const u = at / ev.dur, r = seeded(ev.id), p = Array.from({ length: 5 }, () => r() * Math.PI * 2);
     if (ev.type === 'shake') {
       const dec = (1 - u) ** 2, w = 2 * Math.PI * ev.speed * at;
@@ -189,6 +200,16 @@ export function eventLook(list) {
     } else if (ev.type === 'roll') { // right round, with a pull back in the middle of it
       const e = EASES.inout(u);
       out.rot += 360 * ev.turns * e; out.scale *= 1 - (ev.zoom / 100) * Math.sin(Math.PI * u);
+    } else if (ev.type === 'spotlight') { // the lights go down round a pool of light, hold, and come back up
+      const e = EASES.inout(ramp(u, 0, 0.2)) * (1 - EASES.inout(ramp(u, 0.8, 1))), a = (ev.strength / 100) * e;
+      if (!out.spot || a > out.spot.a) out.spot = { x: ev.x, y: ev.y, r: ev.size, a };
+    } else if (ev.type === 'tilt') { // leans over, holds, straightens
+      const e = EASES.inout(ramp(u, 0, 0.25)) * (1 - EASES.inout(ramp(u, 0.75, 1)));
+      out.rot += ev.angle * e; out.scale *= 1 + (ev.zoom / 100) * e;
+    } else if (ev.type === 'trippy') { // the colours run round the rainbow, and the stage swims a little
+      const env = Math.sin(Math.PI * u) ** 0.7, s = ev.strength / 100, w = 2 * Math.PI * 0.45 * at;
+      out.hue += env * 360 * ev.speed * at; out.trippy = Math.max(out.trippy, s * env);
+      out.rot += 2.5 * s * env * Math.sin(w + p[0]); out.scale *= 1 + 0.035 * s * env * (0.5 + 0.5 * Math.sin(w * 1.3 + p[1])); out.dx += 12 * s * env * Math.sin(w * 0.7 + p[2]);
     }
   }
   return out;
@@ -284,6 +305,8 @@ export const TRANS_HELP = {
   brush: 'Painted on with a sweep of a broad brush, or brushed away',
   curtain: 'Opens out from a line down its middle, like curtains parting, or closes in to it', diamond: 'Opens out in a diamond from its middle, or closes in to it',
   checker: 'Comes in square by square, like a chessboard, or goes the same way', gust: 'Blown in from the left by a gust of wind, or blown away to the right',
+  tv: 'Switches on like an old television, from a bright line, or switches off down to a dot', float: 'Floats up into place, swaying like a balloon, or floats away up and off the stage',
+  hop: 'Hops in from the left in three bounces, or hops away to the right',
 };
 /** Where a layer's Out transition ends: its Out, or the end of a scene with a set length (null: it has no known end). */
 export const transEnd = (item, sc) => (item.out > 0 ? +item.out : sc?.duration > 0 ? +sc.duration : null);
@@ -364,6 +387,27 @@ export function transLook(n) {
       if (u < 0.2) { const q = Math.sin((u / 0.2) * Math.PI); return { rot: 4 * q, dx: -0.01 * q }; } // (it braces itself)
       const g = EASES.in((u - 0.2) / 0.8);
       return { dx: 1.1 * g, dy: -0.12 * g, rot: 25 * g, smear: 110 * Math.min(1, g * 3), op: 1 - ramp(g, 0.5, 1) };
+    }
+    case 'tv': { // an old television: a line of light that opens out; or squashed to a line, then to a dot that fades
+      const L = 0.012;
+      if (comes) {
+        if (u < 0.35) return { sx: Math.max(0.001, EASES.out(u / 0.35)), sy: L, glow: 1, op: ramp(u, 0, 0.05) };
+        const g = EASES.out((u - 0.35) / 0.65);
+        return { sy: L + (1 - L) * g, glow: 1 - g };
+      }
+      if (u < 0.4) { const g = EASES.in(u / 0.4); return { sy: Math.max(L, 1 - g), glow: g }; }
+      if (u < 0.8) { const g = EASES.inout((u - 0.4) / 0.4); return { sy: L, sx: Math.max(0.006, 1 - g), glow: 1 }; }
+      return { sy: L, sx: 0.006, glow: 1, op: 1 - (u - 0.8) / 0.2 };
+    }
+    case 'float': { // a balloon: drifts up into its place, swaying; or lifts off and floats up and away
+      if (comes) { const e = EASES.out(u), f = 1 - e; return { dy: 0.35 * f, dx: 0.03 * Math.sin(u * Math.PI * 2) * f, rot: 7 * Math.sin(u * Math.PI * 2.5) * (1 - u), op: ramp(u, 0, 0.3) }; }
+      const g = EASES.in(u);
+      return { dy: -1.3 * g, dx: 0.05 * Math.sin(u * Math.PI * 3) * u, rot: 8 * Math.sin(u * Math.PI * 3) * u, op: 1 - ramp(u, 0.75, 1) };
+    }
+    case 'hop': { // three hops, smaller as it arrives from the left, bigger as it goes off to the right; squashing as it lands and takes off
+      const i = Math.min(2, Math.floor(u * 3)), f = u * 3 - i, h = comes ? [0.16, 0.11, 0.07][i] : [0.07, 0.11, 0.16][i], x = (i + EASES.inout(f)) / 3;
+      const q = Math.max(0, 1 - Math.min(f, 1 - f) / 0.12) * Math.min(ramp(u, 0, 0.03), 1 - ramp(u, 0.97, 1));
+      return { dx: comes ? -1.15 * (1 - x) : 1.15 * x, dy: -h * Math.sin(Math.PI * f), sx: 1 + 0.18 * q, sy: 1 - 0.18 * q };
     }
     case 'roll-left': case 'roll-right': { // it rolls along the floor: as far as it turns, as if its width were a wheel's
       const dx = (n.type === 'roll-left' ? -1 : 1) * 1.2 * (comes ? 1 - EASES.out(u) : EASES.in(u));

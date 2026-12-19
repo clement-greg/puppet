@@ -48,6 +48,8 @@ function makeFilter(id, region, inner) {
   svgFx.defs.appendChild(f);
   return f;
 }
+/** A filter of its own for a moment (a scene transition's): take it away with .remove() when it is done. */
+export const tempFilter = (inner, region = {}) => makeFilter(`fx-tmp-${++svgFx.n}`, region, inner);
 function sharedFilter(id, region, inner) {
   id = id.replace(/[^\w-]/g, '_');
   if (!svgFx.shared.has(id)) svgFx.shared.set(id, makeFilter(id, region, inner));
@@ -607,7 +609,7 @@ function wcolorFilter(a, bleed, edge) {
     <feComposite in="pg" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
 }
 /** A data URL of an SVG w × h with svg inside it (for an feImage). */
-const svgUrl = (w, h, inner, attrs = '') => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"${attrs}>${inner}</svg>`)}`;
+export const svgUrl = (w, h, inner, attrs = '') => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"${attrs}>${inner}</svg>`)}`;
 /** Flag wave on el: waves amp px high and len px long run along it towards angle (90: to the right), speed × about once a second.
  *  The side they come from is held still, like a flag on its pole. */
 function waveFilter(el, amp, len, speed, angle) {
@@ -748,6 +750,58 @@ function rainbowFilter(s, size, speed, angle) {
   }
   return id;
 }
+/** Blueprint: its edges drawn in ink on paper, with a faint grid grid px apart (0: none) and its light parts a shade paler; a of the way. */
+function blueprintFilter(a, grid, paper, ink) {
+  const K = '-1 -1 -1 -1 8 -1 -1 -1 -1', NK = '1 1 1 1 -8 1 1 1 1', G = Math.round(grid);
+  const gridImg = G >= 3 ? svgUrl(G, G, `<path d="M0 0.5H${G}M0.5 0V${G}" stroke="${ink}" stroke-opacity="0.28" stroke-width="1"/>`) : '';
+  return sharedFilter(`blueprint-${a}-${G}-${paper}-${ink}`, {}, `<feColorMatrix in="SourceGraphic" type="matrix" values="${LUM_MATRIX}" result="g"/>
+    <feConvolveMatrix in="g" order="3" kernelMatrix="${K}" preserveAlpha="true" result="e1"/>
+    <feConvolveMatrix in="g" order="3" kernelMatrix="${NK}" preserveAlpha="true" result="e2"/>
+    <feComposite in="e1" in2="e2" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="e"/>
+    <feColorMatrix in="e" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  4 0 0 0 0" result="ea"/>
+    <feMorphology in="ea" operator="dilate" radius="0.5" result="eb"/>
+    <feFlood flood-color="${ink}"/><feComposite in2="eb" operator="in" result="lines"/>
+    <feFlood flood-color="${ink}"/><feComposite in2="g" operator="in" result="ig"/>
+    <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.22 0 0 0 0" result="sa"/>
+    <feFlood flood-color="${ink}"/><feComposite in2="sa" operator="in" result="shade"/>
+    <feFlood flood-color="${paper}" result="p"/>
+    ${gridImg ? `<feImage href="${gridImg}" x="0" y="0" width="${G}" height="${G}" result="gt"/><feTile in="gt" result="grid"/>` : ''}
+    <feMerge result="bp"><feMergeNode in="p"/>${gridImg ? '<feMergeNode in="grid"/>' : ''}<feMergeNode in="shade"/><feMergeNode in="lines"/></feMerge>
+    <feComposite in="bp" in2="SourceAlpha" operator="in" result="bpc"/>
+    <feComposite in="bpc" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
+}
+/** Dither: two colours only (dark, light), shaded by an ordered pattern of dots size px; a of the way. */
+function ditherFilter(a, size, dark, light) {
+  const s = Math.max(1, Math.round(size)), B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const tile = svgUrl(4 * s, 4 * s, B.map((v, i) => { const g = Math.round(255 * (1 - (v + 0.5) / 16)); return `<rect x="${(i % 4) * s}" y="${Math.floor(i / 4) * s}" width="${s}" height="${s}" fill="rgb(${g},${g},${g})"/>`; }).join(''), ' shape-rendering="crispEdges"');
+  const d = rgb01(dark, '#0f380f'), l = rgb01(light, '#9bbc0f'), row = (i) => `${(l[i] - d[i]).toFixed(3)} 0 0 0 ${d[i].toFixed(3)}`;
+  return sharedFilter(`dither-${a}-${s}-${dark}-${light}`, {}, `<feColorMatrix in="SourceGraphic" type="matrix" values="${LUM_MATRIX}" result="l"/>
+    <feImage href="${tile}" x="0" y="0" width="${4 * s}" height="${4 * s}" result="t"/><feTile in="t" result="bay"/>
+    <feComposite in="l" in2="bay" operator="arithmetic" k1="0" k2="0.5" k3="0.5" k4="0" result="d"/>
+    <feComponentTransfer in="d" result="m"><feFuncR type="discrete" tableValues="0 1"/></feComponentTransfer>
+    <feColorMatrix in="m" type="matrix" values="${row(0)}  ${row(1)}  ${row(2)}  0 0 0 0 1" result="c"/>
+    <feComposite in="c" in2="SourceAlpha" operator="in" result="ci"/>
+    <feComposite in="ci" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
+}
+/** Night vision: brightened by gain (0 to 1), fizzing with grain (0 to 1), in a phosphor green; a of the way. */
+function nightFilter(a, gain, grain) {
+  const amp = (0.85 + 0.6 * gain).toFixed(3), ex = (1.1 - 0.4 * gain).toFixed(3), fn = (c) => `<feFunc${c} type="gamma" amplitude="${amp}" exponent="${ex}" offset="0.02"/>`;
+  const id = sharedFilter(`night-${a}-${gain}-${grain}`, {}, `<feColorMatrix in="SourceGraphic" type="matrix" values="${LUM_MATRIX}" result="l"/>
+    <feComponentTransfer in="l" result="b">${fn('R')}${fn('G')}${fn('B')}</feComponentTransfer>
+    <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="1" seed="1" result="n"/>
+    <feColorMatrix in="n" type="matrix" values="1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 0 1" result="ng"/>
+    <feComposite in="b" in2="ng" operator="arithmetic" k1="0" k2="1" k3="${(2.6 * grain).toFixed(3)}" k4="${(-1.3 * grain).toFixed(3)}" result="bn"/>
+    <feColorMatrix in="bn" type="matrix" values="0.3 0 0 0 0  0 0.95 0 0 0.03  0 0 0.32 0 0  0 0 0 1 0" result="gr"/>
+    <feComposite in="gr" in2="SourceAlpha" operator="in" result="gi"/>
+    <feComposite in="gi" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
+  const f = svgFx.shared.get(id);
+  if (grain > 0 && !svgFx.anims.has(f)) {
+    const turb = f.querySelector('feTurbulence');
+    let last = -1;
+    animate(f, (now) => { const fr = Math.floor(now / 60); if (fr !== last) { last = fr; turb.setAttribute('seed', String((fr % 50) + 1)); } });
+  }
+  return id;
+}
 /** The -webkit-box-reflect of a layer's Reflection (fx), or ''. k: px per px on a 1000 px stage; below: px of empty box under the drawn part. */
 export function fxReflect(fx = {}, kk = null, below = 0) {
   if (!fxProps('reflect').some((q) => fx[q] !== undefined)) return '';
@@ -778,6 +832,9 @@ export function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el:
   if (on('rainbow') && v('rainbow') > 0) f.push(fxUrl(rainbowFilter(+(v('rainbow') / 100).toFixed(2), +(v('rainbowSize') / 100).toFixed(2), +v('rainbowSpeed').toFixed(1), Math.round(v('rainbowAngle')))));
   if (on('frost') && (v('frost') > 0 || v('frostGrain') > 0 || v('frostTint') > 0)) f.push(fxUrl(frostFilter(+(v('frost') * k).toFixed(1), +(v('frostGrain') * k).toFixed(1), +(v('frostTint') / 100).toFixed(2), colour(fx.frostColor, XPROPS.frostColor.dflt))));
   if (on('crt') && v('crt') > 0) f.push(fxUrl(crtFilter(+(v('crt') / 100).toFixed(2), +Math.max(1.5, v('crtLines') * k).toFixed(1), +(v('crtGlow') / 100).toFixed(2), +k.toFixed(2))));
+  if (on('blueprint') && v('blueprint') > 0) f.push(fxUrl(blueprintFilter(+(v('blueprint') / 100).toFixed(2), v('blueprintGrid') * k, colour(fx.blueprintPaper, XPROPS.blueprintPaper.dflt), colour(fx.blueprintInk, XPROPS.blueprintInk.dflt))));
+  if (on('dither') && v('dither') > 0) f.push(fxUrl(ditherFilter(+(v('dither') / 100).toFixed(2), Math.max(1, v('ditherSize') * k), colour(fx.ditherDark, XPROPS.ditherDark.dflt), colour(fx.ditherLight, XPROPS.ditherLight.dflt))));
+  if (on('night') && v('night') > 0) f.push(fxUrl(nightFilter(+(v('night') / 100).toFixed(2), +(v('nightGain') / 100).toFixed(2), +(v('nightGrain') / 100).toFixed(2))));
   if (on('chalk') && v('chalk') > 0) f.push(fxUrl(chalkFilter(el, v('chalk') / 100, Math.max(0.4, v('chalkGrain') * k), v('chalkAngle'))));
   if (on('overlay') && v('overlay') > 0) f.push(fxUrl(overlayFilter(+(v('overlay') / 100).toFixed(2), colour(fx.overlayColor, XPROPS.overlayColor.dflt), colour(fx.overlayColor2, XPROPS.overlayColor2.dflt), Math.round(v('overlayAngle')), +(v('overlayShade') / 100).toFixed(2))));
   if (on('rgb') && v('rgb') > 0) f.push(fxUrl(rgbFilter(v('rgb') * k, v('rgbAngle'))));

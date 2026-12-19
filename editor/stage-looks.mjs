@@ -20,7 +20,7 @@ import { evLast, renderStageEvents } from './stage-events.mjs';
 export var STAGE_FX_GROUPS = [['film', 'Film look'], ['tv', 'Old TV'], ['rays', 'Light rays'], ['rain', 'Rain'], ['snow', 'Snow'], ['leaves', 'Falling leaves'], ['confetti', 'Confetti'],
   ['fog', 'Fog'], ['water', 'Underwater'], ['tod', 'Time of day'], ['letterbox', 'Letterbox'], ['bokeh', 'Bokeh lights'], ['flare', 'Lens flare'], ['dream', 'Dream'],
   ['fireflies', 'Fireflies'], ['embers', 'Embers'], ['dust', 'Dust motes'], ['lamp', 'Stage spotlight'],
-  ['stars', 'Starry sky'], ['disco', 'Disco lights'], ['search', 'Searchlights']];
+  ['stars', 'Starry sky'], ['disco', 'Disco lights'], ['search', 'Searchlights'], ['aurora', 'Northern lights'], ['clouds', 'Drifting clouds']];
 export var STAGE_FX_HELP = { film: 'Grain, flicker, a vignette and a faded tint, like old film', tv: 'Scanlines, a rounded glass screen and a rolling bar, like an old television', rays: 'Beams of light spilling across the stage from a window or a lamp',
   rain: 'Slanting rain streaking down, and the light a little greyer', snow: 'Snowflakes drifting down and swaying', leaves: 'Leaves or petals tumbling down on the wind',
   confetti: 'Coloured confetti fluttering down: a party, a win', fog: 'Fog drifting across, thickest near the ground', water: 'A blue-green tint, rippling light and rising bubbles',
@@ -29,7 +29,9 @@ export var STAGE_FX_HELP = { film: 'Grain, flicker, a vignette and a faded tint,
   fireflies: 'Little lights wandering and blinking in the dark: a summer night, a magic wood', embers: 'Sparks rising on the heat, with the glow of a fire below: a campfire, a forge, a burning city',
   dust: 'Specks of dust hanging and turning in the light: an attic, an old library, a sunbeam', lamp: 'A pool of light on the stage with the rest in the dark: a follow-spot, a solo, a torch',
   stars: 'Twinkling stars across the sky, and now and then a shooting star: a night out, a wish, outer space', disco: 'Coloured spots sweeping over a darkened stage, with glints from a mirror ball: a party, a dance-off',
-  search: 'Beams of light swinging across the sky from below: a premiere, a prison break, a city at night' };
+  search: 'Beams of light swinging across the sky from below: a premiere, a prison break, a city at night',
+  aurora: 'Curtains of green and violet light rippling across the night sky: the far north, a magic night, another world',
+  clouds: 'Soft clouds drifting across the sky on the wind: a summer\'s day, a daydream, time passing' };
 /** A canvas over the stage, w × h px, redrawn about 60 times a second by draw(ctx, seconds) while it is on the page. */
 function particleLayer(host, w, h, draw, css = '') {
   const dpr = Math.min(2, devicePixelRatio || 1), cv = document.createElement('canvas');
@@ -303,6 +305,50 @@ function stageFxMore(host, fx, w, h, layer, filters, on) {
         ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(x, h, 70 * k, 0, Math.PI * 2); ctx.fill();
       });
     }, `mix-blend-mode: screen; filter: blur(${(2.5 * k).toFixed(1)}px)`);
+  }
+  if (on('aurora') && v('aurora') > 0) { // curtains of light: columns drawn from one strip of colour, each as tall and bright as the ribbon is there
+    const a = v('aurora'), low = v('auroraLow') * h, sp = 0.1 + v('auroraSpeed') * 1.4, c1 = hex2(col('auroraColor')), c2 = hex2(col('auroraColor2'));
+    const strip = document.createElement('canvas');
+    strip.width = 2; strip.height = 128;
+    const sx = strip.getContext('2d'), sg = sx.createLinearGradient(0, 0, 0, 128);
+    sg.addColorStop(0, `rgba(${c2.join(', ')}, 0)`); sg.addColorStop(0.3, `rgba(${c2.join(', ')}, 0.55)`); sg.addColorStop(0.7, `rgba(${c1.join(', ')}, 0.9)`); sg.addColorStop(0.92, `rgba(${c1.join(', ')}, 1)`); sg.addColorStop(1, `rgba(${c1.join(', ')}, 0)`);
+    sx.fillStyle = sg; sx.fillRect(0, 0, 2, 128);
+    const ribbons = rnd(3, 'aurora', (r) => ({ ph: r() * 6.3, f: (1.5 + r() * 2.5) / w, s: 0.3 + r() * 0.5, y: 0.45 + r() * 0.4, hh: 0.35 + r() * 0.35, b: 0.5 + r() * 0.5 }));
+    const step = Math.max(2, 3 * k);
+    particleLayer(host, w, h, (ctx, t) => {
+      ctx.globalCompositeOperation = 'lighter';
+      const T = t * sp;
+      for (const rb of ribbons) for (let x = 0; x < w; x += step) {
+        const yb = low * (rb.y + 0.12 * Math.sin(x * rb.f * 6.3 + T * rb.s + rb.ph) + 0.05 * Math.sin(x * rb.f * 17 - T * 1.3 + rb.ph * 2));
+        const br = (0.55 + 0.45 * Math.sin(x * rb.f * 23 + T * 2.1 + rb.ph)) * (0.6 + 0.4 * Math.sin(x * rb.f * 4 - T * 0.7)), hh = low * rb.hh * (0.7 + 0.3 * br);
+        const al = a * rb.b * br * Math.min(1, x / (w * 0.08), (w - x) / (w * 0.08)) * 0.85;
+        if (al < 0.01) continue;
+        ctx.globalAlpha = al; ctx.drawImage(strip, x, yb - hh, step + 0.5, hh);
+      }
+      ctx.globalAlpha = 1;
+    }, `mix-blend-mode: screen; filter: blur(${(5 * k).toFixed(1)}px)`);
+  }
+  if (on('clouds') && v('clouds') > 0) { // soft clouds, each drawn once as a sprite of puffs and slid across on the wind, the far ones smaller, paler and slower
+    const n = Math.round(2 + 12 * v('clouds')), low = v('cloudsLow') * h, size = 0.3 + 1.4 * v('cloudsSize'), wind = (4 + 70 * v('cloudsSpeed')) * k, c = hex2(col('cloudsColor'));
+    const clouds = rnd(n, 'clouds', (r) => {
+      const z = 0.45 + 0.55 * r(), cw = (150 + 200 * r()) * size * z * k, ch = cw * (0.38 + 0.12 * r()), cv = document.createElement('canvas');
+      cv.width = Math.ceil(cw); cv.height = Math.ceil(ch);
+      const cx = cv.getContext('2d');
+      for (let i = 0; i < 9; i++) { // (puffs along a low dome, the middle ones biggest)
+        const u = (i + 0.5) / 9, R = ch * (0.22 + 0.26 * Math.sin(Math.PI * u)) * (0.8 + 0.4 * r()), px = cw * (0.12 + 0.76 * u), py = ch * 0.72 - R * 0.55;
+        const g = cx.createRadialGradient(px, py - R * 0.2, 0, px, py, R);
+        g.addColorStop(0, `rgba(${c.join(', ')}, 0.95)`); g.addColorStop(0.6, `rgba(${c.map((q) => Math.round(q * 0.93)).join(', ')}, 0.75)`); g.addColorStop(1, `rgba(${c.map((q) => Math.round(q * 0.85)).join(', ')}, 0)`);
+        cx.fillStyle = g; cx.beginPath(); cx.arc(px, py, R, 0, Math.PI * 2); cx.fill();
+      }
+      return { cv, cw, ch, z, x: r(), y: r() };
+    }).sort((p, q) => p.z - q.z);
+    particleLayer(host, w, h, (ctx, t) => {
+      for (const cl of clouds) {
+        const span = w + cl.cw, x = wrapTo(cl.x * span + t * wind * cl.z, span) - cl.cw, y = Math.max(0, low - cl.ch) * cl.y;
+        ctx.globalAlpha = 0.55 + 0.45 * cl.z; ctx.drawImage(cl.cv, x, y, cl.cw, cl.ch);
+      }
+      ctx.globalAlpha = 1;
+    });
   }
   if (on('lamp') && v('lamp') > 0) { // a pool of light: dark round it, a little of its colour in it
     const x = (sval(fx, 'lampX') / 100) * w, y = (sval(fx, 'lampY') / 100) * h, R = Math.max(2, (sval(fx, 'lampSize') / 100) * w), s2 = v('lampSoft'), c = col('lampColor');

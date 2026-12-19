@@ -10,7 +10,7 @@ import {
   transFilter,
 } from '../app.js';
 import { fireStageEvent } from './stage-events.mjs';
-import { fxFilter, fxReflect, fxUrl, pixelFilter, setArtVisible, showArt } from './svg-filters.mjs';
+import { fxFilter, fxReflect, fxUrl, pixelFilter, setArtVisible, showArt, svgUrl, tempFilter } from './svg-filters.mjs';
 import { artEls, sceneLayers } from './art.mjs';
 import { ttsNote } from './library.mjs';
 import { applyPresence } from './layers.mjs';
@@ -564,6 +564,67 @@ export function stageSnapshot(black = false) {
   g.appendChild(c);
   return g;
 }
+/** Another copy of a still of the stage (stageSnapshot), its canvases copied over too. */
+function snapCopy(g) {
+  const c = g.cloneNode(true), src = g.querySelectorAll('canvas'), dst = c.querySelectorAll('canvas');
+  src.forEach((v, i) => { try { dst[i].width = v.width; dst[i].height = v.height; dst[i].getContext('2d').drawImage(v, 0, 0); } catch { /* (left blank) */ } });
+  return c;
+}
+const SCENE_FILTER_TRANS = ['dissolve', 'burn', 'melt', 'dream'];
+/** The scene transitions drawn through SVG filters of their own, on the old scene (ghost) or the new (N), W × H px: { els (the filters, to take
+ *  away after), draw(u (0 to 1), ms since it started) } for each frame. */
+function sceneFilterTrans(type, ghost, N, W, H) {
+  const k = Math.max(0.2, W / 1000), rand = seeded(type + Math.round(performance.now())), seed = 1 + Math.floor(rand() * 900);
+  const alphaOf = (K, th) => `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${K} 0 0 0 ${(0.5 - K * th).toFixed(3)}`; // (opaque where the noise is over th)
+  if (type === 'dissolve') { // the old scene breaks up into specks, gone in a random scatter
+    const f = tempFilter(`<feTurbulence type="fractalNoise" baseFrequency="${(0.09 / k).toFixed(4)}" numOctaves="3" seed="${seed}" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="${alphaOf(30, 0)}" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/>`);
+    const cm = f.querySelector('feColorMatrix');
+    ghost.style.filter = fxUrl(f.id);
+    return { els: [f], draw: (u) => cm.setAttribute('values', alphaOf(30, 0.22 + 0.58 * u)) };
+  }
+  if (type === 'burn') { // holes burn through the old scene like film stuck in a projector: glowing edges, charred round them
+    const f = tempFilter(`<feTurbulence type="fractalNoise" baseFrequency="${(0.0045 / k).toFixed(5)}" numOctaves="4" seed="${seed}" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="${alphaOf(40, 0)}" result="m0"/>
+      <feColorMatrix in="n" type="matrix" values="${alphaOf(40, 0)}" result="m1"/>
+      <feColorMatrix in="n" type="matrix" values="${alphaOf(40, 0)}" result="m2"/>
+      <feComposite in="SourceGraphic" in2="m1" operator="in" result="pic"/>
+      <feFlood flood-color="#2b1406" flood-opacity="0.85"/><feComposite in2="m2" operator="out"/><feComposite in2="m1" operator="in" result="char"/>
+      <feFlood flood-color="#ffb43a"/><feComposite in2="m1" operator="out"/><feComposite in2="m0" operator="in" result="edge"/>
+      <feGaussianBlur in="edge" stdDeviation="${(5 * k).toFixed(1)}" result="glow"/>
+      <feMerge><feMergeNode in="glow"/><feMergeNode in="pic"/><feMergeNode in="char"/><feMergeNode in="edge"/><feMergeNode in="glow"/></feMerge>`);
+    const [m0, m1, m2] = f.querySelectorAll('feColorMatrix');
+    ghost.style.filter = fxUrl(f.id);
+    return { els: [f], draw: (u) => { const th = 0.12 + 0.86 * u; m0.setAttribute('values', alphaOf(40, th)); m1.setAttribute('values', alphaOf(40, th + 0.022)); m2.setAttribute('values', alphaOf(40, th + 0.075)); } };
+  }
+  if (type === 'melt') { // the old scene runs down off the stage in drips, each strip at its own speed
+    const n = Math.max(24, Math.round(W / (10 * k))), cw = W / n;
+    let walk = 0.5, rects = '';
+    for (let i = 0; i < n; i++) {
+      walk = Math.min(1, Math.max(0, walk + (rand() - 0.5) * 0.4));
+      const sp = 0.5 + 0.5 * (0.65 * walk + 0.35 * rand()), G = Math.round(255 * (0.5 - 0.5 * sp)); // (0.5 to 1 of the fastest)
+      rects += `<rect x="${(i * cw).toFixed(2)}" width="${(cw + 0.6).toFixed(2)}" height="${H}" fill="rgb(128,${G},128)"/>`;
+    }
+    const f = tempFilter(`<feImage href="${svgUrl(W, H, rects, ' preserveAspectRatio="none"')}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" result="cols"/>
+      <feDisplacementMap in="SourceGraphic" in2="cols" scale="0" xChannelSelector="R" yChannelSelector="G"/>`);
+    const dm = f.querySelector('feDisplacementMap');
+    ghost.style.filter = fxUrl(f.id);
+    return { els: [f], draw: (u) => dm.setAttribute('scale', (4.6 * H * u * u).toFixed(1)) }; // (the slowest strip has gone off the bottom by the end)
+  }
+  // dream: both scenes ripple in waves, the old one fading into the new, which settles
+  const P = Math.max(20, 70 * k), amp = 34 * k;
+  const tile = svgUrl(10, 100, `<linearGradient id="g" x1="0" y1="0" x2="0" y2="1">${[128, 255, 128, 0, 128].map((r, i) => `<stop offset="${i / 4}" stop-color="rgb(${r},0,128)"/>`).join('')}</linearGradient><rect width="10" height="100" fill="url(#g)"/>`, ' preserveAspectRatio="none"');
+  const mk = () => tempFilter(`<feImage href="${tile}" x="0" y="0" width="${W}" height="${P.toFixed(1)}" preserveAspectRatio="none" result="t"/><feTile in="t" result="w"/>
+    <feDisplacementMap in="SourceGraphic" in2="w" scale="0" xChannelSelector="R" yChannelSelector="B"/>`);
+  const fa = mk(), fb = mk(), set = (f, e, y) => { f.querySelector('feImage').setAttribute('y', y); f.querySelector('feDisplacementMap').setAttribute('scale', (2 * amp * e).toFixed(1)); };
+  return { els: [fa, fb], draw: (u, t) => {
+    const y = (-((t / 1000) * 1.4 * P) % P).toFixed(1), ea = EASES.inout(ramp(u, 0, 0.5)), eb = 1 - EASES.inout(ramp(u, 0.45, 1));
+    set(fa, ea, y); set(fb, eb, y);
+    ghost.style.filter = `${fxUrl(fa.id)} brightness(${(1 + 0.25 * ea).toFixed(3)}) blur(${(1.2 * k * ea).toFixed(2)}px)`;
+    ghost.style.opacity = String(1 - EASES.inout(ramp(u, 0.25, 0.7)));
+    N.style.filter = `${fxUrl(fb.id)} brightness(${(1 + 0.25 * eb).toFixed(3)}) blur(${(1.2 * k * eb).toFixed(2)}px)`;
+  } };
+}
 let sceneTransEnd = null; // finishes the transition playing now at once
 export function endSceneTrans() { sceneTransEnd?.(); }
 /** Play a scene transition: ghost (from stageSnapshot) is the old scene, already on the stage; the new scene is on the stage under it. Resolves when it is over. */
@@ -574,7 +635,7 @@ export function playSceneTrans(tr, ghost) {
   const below = ['wipe', 'split', 'cover', 'shape', 'clock', 'ink', 'blinds', 'checker'].includes(type); // the new scene comes in over the old
   if (!stageEl.contains(ghost)) stageEl.appendChild(ghost);
   ghost.classList.toggle('below', below);
-  if (below || ['push', 'zoom', 'whip', 'flip', 'crosszoom', 'pixelate', 'spin'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
+  if (below || ['push', 'zoom', 'whip', 'flip', 'crosszoom', 'pixelate', 'spin', 'swap', 'iris', 'doors'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
   const anims = [], opt = { duration: ms, easing: ease, fill: 'both' }, extra = [];
   let raf = 0;
   if (type === 'fade') anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { ...opt, easing: 'ease-in-out' }));
@@ -626,6 +687,72 @@ export function playSceneTrans(tr, ghost) {
     stageEl.insertBefore(blk, N); extra.push(blk);
     anims.push(ghost.animate([{ transform: 'rotate(0deg) scale(1)', opacity: 1, easing: 'cubic-bezier(.55,0,.9,.5)' }, { transform: 'rotate(200deg) scale(0)', opacity: 0.3, offset: 0.5 }, { transform: 'rotate(200deg) scale(0)', opacity: 0 }], { ...opt, easing: 'linear' }),
       N.animate([{ transform: 'rotate(-200deg) scale(0)' }, { transform: 'rotate(-200deg) scale(0)', offset: 0.5, easing: 'cubic-bezier(.1,.5,.45,1)' }, { transform: 'none' }], { ...opt, easing: 'linear' }));
+  } else if (type === 'swap' || type === 'iris') { // (both over the dark)
+    const blk = Object.assign(document.createElement('div'), { className: 'scene-ghost below' });
+    blk.style.background = '#000';
+    stageEl.insertBefore(blk, N); extra.push(blk);
+    const lin = { ...opt, easing: 'linear' };
+    if (type === 'swap') { // like a hand of cards: the old scene slides aside and round behind, and the new one comes out from behind it to the front
+      const P = 'perspective(1800px)', io = 'cubic-bezier(.45,0,.4,1)';
+      anims.push(ghost.animate([{ transform: `${P} translateX(0) scale(1) rotateY(0deg)`, filter: 'brightness(1)', zIndex: 2, easing: io },
+        { transform: `${P} translateX(-56%) scale(.78) rotateY(20deg)`, filter: 'brightness(.75)', zIndex: 2, offset: 0.5 },
+        { transform: `${P} translateX(-56%) scale(.78) rotateY(20deg)`, filter: 'brightness(.75)', zIndex: 0, offset: 0.5, easing: io },
+        { transform: `${P} translateX(0) scale(.62) rotateY(0deg)`, filter: 'brightness(.35)', zIndex: 0 }], lin),
+      N.animate([{ transform: `${P} translateX(0) scale(.62) rotateY(0deg)`, filter: 'brightness(.35)', easing: io },
+        { transform: `${P} translateX(56%) scale(.78) rotateY(-20deg)`, filter: 'brightness(.8)', offset: 0.5, easing: io },
+        { transform: `${P} translateX(0) scale(1) rotateY(0deg)`, filter: 'brightness(1)' }], lin));
+    } else { // a cartoon ending: a black circle closes in on the middle, waits a moment small, shuts, then opens on the new scene
+      const R = Math.hypot(stageEl.clientWidth, stageEl.clientHeight) / 2 + 2, c = (r) => `circle(${r.toFixed(1)}px at 50% 50%)`, small = stageEl.clientWidth * 0.07;
+      anims.push(ghost.animate([{ clipPath: c(R), easing: 'cubic-bezier(.4,0,.6,1)' }, { clipPath: c(small), offset: 0.26 }, { clipPath: c(small), offset: 0.36, easing: 'ease-in' }, { clipPath: c(0), offset: 0.44 }, { clipPath: c(0) }], lin),
+        N.animate([{ clipPath: c(0) }, { clipPath: c(0), offset: 0.56, easing: 'cubic-bezier(.3,.1,.4,1)' }, { clipPath: c(R) }], lin));
+    }
+  } else if (type === 'doors') { // the old scene, in two halves, swings open away from you like a pair of barn doors onto the new one
+    const P = 'perspective(1600px)', dopt = { ...opt, easing: 'cubic-bezier(.4,0,.3,1)' };
+    for (const [side, a] of [['left', 88], ['right', -88]]) {
+      const d = snapCopy(ghost);
+      d.style.clipPath = side === 'left' ? 'inset(0 50% 0 0)' : 'inset(0 0 0 50%)'; d.style.transformOrigin = `${side} center`;
+      stageEl.appendChild(d); extra.push(d);
+      anims.push(d.animate([{ transform: `${P} rotateY(0deg)`, filter: 'brightness(1)', opacity: 1 }, { transform: `${P} rotateY(${a * 0.85}deg)`, filter: 'brightness(.45)', opacity: 1, offset: 0.85 }, { transform: `${P} rotateY(${a}deg)`, filter: 'brightness(.3)', opacity: 0 }], dopt));
+    }
+    ghost.style.opacity = '0';
+    anims.push(N.animate([{ transform: 'scale(.9)', filter: 'brightness(.55)' }, { transform: 'none', filter: 'brightness(1)' }], dopt));
+  } else if (type === 'flash') { // a burst of white light: the old scene blows out into the glare, and the new one comes back out of it
+    const wht = Object.assign(document.createElement('div'), { className: 'scene-ghost' }), b = Math.max(4, stageEl.clientWidth * 0.008).toFixed(1), lin = { ...opt, easing: 'linear' };
+    wht.style.background = '#fff';
+    stageEl.appendChild(wht); extra.push(wht);
+    anims.push(wht.animate([{ opacity: 0, easing: 'ease-in' }, { opacity: 1, offset: 0.4 }, { opacity: 1, offset: 0.5, easing: 'ease-out' }, { opacity: 0 }], lin),
+      ghost.animate([{ filter: 'brightness(1) blur(0px)', opacity: 1, easing: 'ease-in' }, { filter: `brightness(3) blur(${b}px)`, opacity: 1, offset: 0.42 }, { opacity: 0, offset: 0.43 }, { opacity: 0 }], lin),
+      N.animate([{ filter: `brightness(3) blur(${b}px)` }, { filter: `brightness(3) blur(${b}px)`, offset: 0.45, easing: 'ease-out' }, { filter: 'brightness(1) blur(0px)' }], lin));
+  } else if (type === 'shatter') { // the old scene cracks where it is struck, then falls away in shards, spinning, the nearest first
+    const W = stageEl.clientWidth, H = stageEl.clientHeight, rand = seeded('shatter' + Math.round(performance.now())), nx = 4, ny = 3, k = W / 1000;
+    const hx = W * (0.35 + 0.3 * rand()), hy = H * (0.3 + 0.3 * rand()), pts = [];
+    for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const jx = i > 0 && i < nx, jy = j > 0 && j < ny; pts.push([((i + (jx ? (rand() - 0.5) * 0.7 : 0)) * W) / nx, ((j + (jy ? (rand() - 0.5) * 0.7 : 0)) * H) / ny]); }
+    const at = (i, j) => pts[j * (nx + 1) + i], tris = [];
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1);
+      tris.push(...(rand() < 0.5 ? [[a, b, c], [a, c, d]] : [[a, b, d], [b, c, d]]));
+    }
+    for (const t of tris) {
+      const cx = (t[0][0] + t[1][0] + t[2][0]) / 3, cy = (t[0][1] + t[1][1] + t[2][1]) / 3, dist = Math.hypot(cx - hx, cy - hy) / Math.hypot(W, H);
+      const s = snapCopy(ghost);
+      s.style.clipPath = `polygon(${t.map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(', ')})`; s.style.transformOrigin = `${cx.toFixed(1)}px ${cy.toFixed(1)}px`;
+      const go = 0.16 + dist * 0.5 + rand() * 0.06, ax = cx - hx, ay = cy - hy, al = Math.hypot(ax, ay) || 1, push = 6 * k;
+      const vx = (ax / al) * W * (0.08 + 0.25 * rand()), spin = (rand() - 0.5) * 220, tilt = (rand() - 0.5) * 140, kf = [{ offset: 0, transform: 'none', opacity: 1 }];
+      const crack = `perspective(1400px) translate(${((ax / al) * push).toFixed(1)}px, ${((ay / al) * push).toFixed(1)}px)`;
+      kf.push({ offset: 0.06, transform: crack, opacity: 1 }, { offset: go, transform: crack, opacity: 1 });
+      for (let q = 1; q <= 8; q++) { // (falling under gravity, turning as it goes)
+        const f = q / 8, x = (ax / al) * push + vx * f, y = (ay / al) * push - H * 0.08 * f + H * 1.35 * f * f;
+        kf.push({ offset: go + (1 - go) * f, transform: `perspective(1400px) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${(spin * f).toFixed(1)}deg) rotateX(${(tilt * f).toFixed(1)}deg)`, opacity: f > 0.75 ? 1 - (f - 0.75) / 0.25 : 1 });
+      }
+      stageEl.appendChild(s); extra.push(s);
+      anims.push(s.animate(kf, { ...opt, easing: 'linear' }));
+    }
+    const cr = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); // (the cracks, glinting for a moment)
+    cr.setAttribute('class', 'scene-ghost'); cr.setAttribute('viewBox', `0 0 ${W} ${H}`); cr.style.zIndex = '3';
+    cr.innerHTML = tris.map((t) => `<path d="M${t.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}Z" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="${(1.6 * k).toFixed(2)}" stroke-linejoin="round"/>`).join('');
+    stageEl.appendChild(cr); extra.push(cr);
+    anims.push(cr.animate([{ opacity: 0 }, { opacity: 1, offset: 0.06 }, { opacity: 0.6, offset: 0.2 }, { opacity: 0, offset: 0.32 }, { opacity: 0 }], { ...opt, easing: 'linear' }));
+    ghost.style.opacity = '0';
   } else if (type === 'page') { // the old scene, as a page, turns over its left edge, shading as it goes
     const shade = Object.assign(document.createElement('div'), { className: 'scene-ghost' });
     shade.style.background = 'linear-gradient(90deg, rgba(0,0,0,.05), rgba(0,0,0,.55))';
@@ -672,6 +799,16 @@ export function playSceneTrans(tr, ghost) {
           d += `M${(mx - hw).toFixed(1)} ${(my - hh).toFixed(1)}H${(mx + hw).toFixed(1)}V${(my + hh).toFixed(1)}H${(mx - hw).toFixed(1)}Z`;
         }
         N.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
+        raf = requestAnimationFrame(step);
+      };
+      step();
+    } else if (SCENE_FILTER_TRANS.includes(type)) {
+      const t0 = performance.now(), fl = sceneFilterTrans(type, ghost, N, stageEl.clientWidth, stageEl.clientHeight);
+      extra.push(...fl.els);
+      const step = () => {
+        const ms0 = performance.now() - t0, u = ms0 / ms;
+        if (u >= 1) { finish(); return; }
+        fl.draw(u, ms0);
         raf = requestAnimationFrame(step);
       };
       step();
