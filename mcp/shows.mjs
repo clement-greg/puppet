@@ -811,7 +811,7 @@ export function createShows(api) {
 
   // ---- audio tracks: music or sound under a run of scenes ------------------------------------------------------------------
 
-  /** A track plays a sound file from the start of scene `from` to the end of scene `to` (the editor's "+ Track"). */
+  /** A track plays a sound file from the start of scene `from` to the end of scene `to` (the editor's "+ Track" on a sound). */
   async function addTrack(comp, { file, name, from, to, start, end, volume, loop, fadeIn, fadeOut, duck }) {
     if (!comp.scenes.length) fail('The show has no scenes yet: add_scene first.');
     const { data: lib } = await api('/api/audio');

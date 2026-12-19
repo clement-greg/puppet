@@ -207,7 +207,7 @@ export function renderTracks() {
     lane.appendChild(bar);
     lanes.appendChild(lane);
   }
-  if (!comp.tracks.length) lanes.innerHTML = '<div class="lane-empty" title="Add music or sound that plays under a run of scenes">No audio tracks. "+ Track" adds music or sound that plays under a run of scenes.</div>';
+  if (!comp.tracks.length) lanes.innerHTML = '<div class="lane-empty" title="Add music or sound that plays under a run of scenes">No audio tracks. Drop a sound on the timeline, or use + Track on a sound in the Assets panel, to add music that plays under a run of scenes.</div>';
 }
 
 

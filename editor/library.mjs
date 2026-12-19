@@ -12,7 +12,7 @@ import { PUPPET_KINDS, actors, kindFrom, kindId, layoutActors, loadPuppetKind, s
 import { audio, running } from './playback.mjs';
 import { editorFlush, palette, r1, renderTimeline } from './timeline.mjs';
 import { AUDIO_MIME, addPuppetToScene, selectScene } from './layers.mjs';
-import { assetEmpty, assetRow, filterAssets, focusConfig, renderConfigHead, renderTracks, showAssets, toast } from './scenes-panel.mjs';
+import { assetEmpty, assetRow, filterAssets, focusConfig, renderConfigHead, renderTracks, toast } from './scenes-panel.mjs';
 import { loadElevenVoices, playSample, renderPuppetRows, voiceName } from './voices.mjs';
 import {
   newPuppet,
@@ -489,14 +489,6 @@ export function setupLibrary2() {
     $('#audio-file-in').value = '';
     const { problems } = await uploadFiles(files, 'audio');
     if (problems.length) ui.alert(problems.join('\n'), 'Some sounds were not added');
-  };
-  $('#btn-track-add').onclick = (e) => {
-    if (!soundFiles.length) { showAssets('audio'); $('#btn-audio-upload').click(); return; }
-    menuAt(e.currentTarget, [
-      ...soundFiles.map((f) => ({ label: `♪ ${f.name}`, run: () => addTrack(f) })),
-      null,
-      { label: 'Upload a sound file…', run: () => { showAssets('audio'); $('#btn-audio-upload').click(); } },
-    ]);
   };
 }
 
