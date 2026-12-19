@@ -204,9 +204,9 @@ export function renderTrackEdit() {
 
 
 // ---- uploading: the buttons and dropping files from the computer use the same code ---------------------------------------------
-const AUDIO_FILE = /\.(mp3|wav|ogg|m4a|aac)$/i, ART_FILE = /\.(svg|png|jpe?g|webp|gif|mp4|webm|mov)$/i;
+const AUDIO_FILE = /\.(mp3|wav|ogg|m4a|aac)$/i, ART_FILE = /\.(svg|png|jpe?g|webp|gif|mp4|webm|mov|glb|gltf)$/i;
 /** Which library a file from the computer belongs in: its extension, else its type. null = neither. */
-const libraryOf = (f) => (AUDIO_FILE.test(f.name) || /^audio\//.test(f.type) ? 'audio' : ART_FILE.test(f.name) || /^(image|video)\//.test(f.type) ? 'art' : null);
+const libraryOf = (f) => (AUDIO_FILE.test(f.name) || /^audio\//.test(f.type) ? 'audio' : ART_FILE.test(f.name) || /^(image|video)\/|^model\/gltf/.test(f.type) ? 'art' : null);
 const uploadNote = $('#asset-upload');
 /**
  * Send files to the sound library ('audio') or the art library ('art'), one at a time, with the server's checks (type, size, SVG safety).
@@ -228,7 +228,7 @@ export async function uploadFiles(files, library) {
   return { added, problems };
 }
 /**
- * Files dropped from the computer: sounds go to the sound library, pictures and videos to the art library, anything else is
+ * Files dropped from the computer: sounds go to the sound library, pictures, videos and 3D models to the art library, anything else is
  * refused with a message. at: where they were dropped on the stage or the timeline ({ x, y } / { pos, t }): the new art is put in the
  * scene there and a sound becomes a track. Without it they are only added to the libraries.
  */
@@ -243,7 +243,7 @@ export async function importFiles(files, at = null) {
   const sorted = { audio: [], art: [] }, problems = [];
   for (const f of files) {
     const lib = libraryOf(f);
-    if (lib) sorted[lib].push(f); else problems.push(`${f.name}: not a sound (MP3, WAV, OGG, M4A, AAC), a picture (SVG, PNG, JPEG, WebP, GIF) or a video (MP4, WebM, MOV)`);
+    if (lib) sorted[lib].push(f); else problems.push(`${f.name}: not a sound (MP3, WAV, OGG, M4A, AAC), a picture (SVG, PNG, JPEG, WebP, GIF), a video (MP4, WebM, MOV) or a 3D model (GLB, glTF)`);
   }
   const sounds = await uploadFiles(sorted.audio, 'audio'), art = await uploadFiles(sorted.art, 'art');
   problems.push(...sounds.problems, ...art.problems);
