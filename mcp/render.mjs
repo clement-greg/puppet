@@ -228,7 +228,8 @@ let idleTimer = null;
 async function start() {
   const exe = findBrowser();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'puppet-render-'));
-  const flags = [/chrome-headless-shell$/.test(exe) ? '--headless' : '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio', '--disable-extensions', '--disable-gpu'];
+  const flags = [/chrome-headless-shell$/.test(exe) ? '--headless' : '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio', '--disable-extensions',
+    '--use-angle=swiftshader', '--enable-unsafe-swiftshader']; // (WebGL in software, for 3D layers: a server has no graphics card. It only opens this server's own pages)
   // in a container: as root Chromium won't start without --no-sandbox, and /dev/shm is tiny. (It only ever opens this server's own pages.)
   if (process.platform === 'linux') flags.push('--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []));
   const proc = spawn(exe, [...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ...browserEnv } });
@@ -403,6 +404,7 @@ async function pageScene({ sceneId, times, width }) {
   const { theatre } = window;
   const { setPlayhead, runLen } = await import('/editor/timeline.mjs');
   const { stagePicture, FRAME_W } = await import('/editor/frame-export.mjs');
+  const { state3d } = await import('/editor/world3d.mjs');
   const sc = theatre.comp.scenes.find((x) => x.id === sceneId);
   if (!sc) throw new Error('The scene is not in the show the editor opened.');
   theatre.selectScene(sc);
@@ -418,6 +420,11 @@ async function pageScene({ sceneId, times, width }) {
       if (!waiting || Date.now() > until) { if (waiting) problems.push(`${waiting} picture(s) or video(s) on the stage did not load in time.`); break; }
       await new Promise((r) => setTimeout(r, 100));
     }
+    // three.js, and the models and 3D text's fonts
+    const until3d = Date.now() + 20000;
+    while (state3d(sc) === 'loading' && Date.now() < until3d) await new Promise((r) => setTimeout(r, 100));
+    const s3 = state3d(sc);
+    if (s3) problems.push(s3 === 'failed' ? 'The 3D objects are not in the picture: this browser could not start WebGL.' : 'Some 3D objects did not load in time.');
   }
   await frame();
   await loaded();
@@ -436,5 +443,5 @@ async function pageScene({ sceneId, times, width }) {
     frames.push({ t, png: await toB64(blob), width: bmp.width, height: bmp.height });
     bmp.close();
   }
-  return { frames, length: end, problems };
+  return { frames, length: end, problems: [...new Set(problems)] };
 }
