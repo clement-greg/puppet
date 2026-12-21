@@ -8,6 +8,7 @@
 //   track        = a sound file that plays under a run of scenes (from one scene to another)
 //
 // The page is a builder (preview, timeline, script, actions, scenes) in dockable panels (dock.js). Present puts the same stage full screen.
+import { setupCaptions } from './editor/captions.mjs';
 import { createScriptEditor, createActionPalette } from './script-editor.js';
 import { setupEffectsPanel } from './editor/effects-panel.mjs';
 import { setupEyedropper } from './editor/eyedropper.mjs';
@@ -214,6 +215,7 @@ $('#btn-present').onclick = () => present(0);
 $('#btn-present-here').onclick = () => present(sceneIndex());
 $('#mime-mode').checked = !!settings.mime;
 $('#mime-mode').onchange = (e) => remember('mime', e.target.checked);
+setupCaptions(); // captions.mjs
 
 setupShowsMenu1(); // shows-menu.mjs
 setupShowsMenu2(); // shows-menu.mjs

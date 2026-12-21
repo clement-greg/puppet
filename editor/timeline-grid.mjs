@@ -8,6 +8,7 @@ import { clipSecs } from './composition.mjs';
 import { EASE_LABEL, FX_GROUPS, PROPS, PROP_LABEL, anchorOf, basicProps, props3d, transformProps, cleanVal, fxProps, isAnimated, isNested, keyVal, keysOf, ptCount, roundTo, scaleSplit } from './animation.mjs';
 import { dock, laneEds, pen, scene } from './state.mjs';
 import { menuAt, ui } from './lightbox.mjs';
+import { clipCaptionChoices, clipCaptionNote, setClipCaption } from './captions.mjs';
 import { save } from './shows.mjs';
 import { running, typing } from './playback.mjs';
 import { TL_NAME_W, TL_RULER, canEdit, clipPlays, editorFlush, fmtT, grab, layerOf, playT, puppetColour, r1, renderTimeline, tl } from './timeline.mjs';
@@ -229,7 +230,7 @@ export function drawClips(tr, L, kind) {
     d.style.left = c.t * pps + 'px'; d.style.width = Math.max(10, secs * pps) + 'px';
     d.style.setProperty('--bar', puppetColour(L.cast));
     d.appendChild(Object.assign(document.createElement('span'), { className: 'tl-clip-label', textContent: (c.voice ? '🎙 ' : '') + clipLabel(c) }));
-    let tip = `${kind === 'say' ? 'Line' : 'Actions'} at ${fmtT(c.t)}: ${clipLabel(c)}${c.voice ? `\nVoice: ${voiceName(c.voice, true)} (its own; ${L.cast.name}'s is ${voiceName(L.cast.voice?.elevenVoice) || 'the default'})` : ''}\nRuns ${secs.toFixed(1)} s${est ? ' (an estimate: play the scene to measure it)' : ' (measured the last time it played)'}`;
+    let tip = `${kind === 'say' ? 'Line' : 'Actions'} at ${fmtT(c.t)}: ${clipLabel(c)}${c.voice ? `\nVoice: ${voiceName(c.voice, true)} (its own; ${L.cast.name}'s is ${voiceName(L.cast.voice?.elevenVoice) || 'the default'})` : ''}${clipCaptionNote(c) ? `\nCaption: ${clipCaptionNote(c)} (its own)` : ''}\nRuns ${secs.toFixed(1)} s${est ? ' (an estimate: play the scene to measure it)' : ' (measured the last time it played)'}`;
     if (!plays && c.text.trim()) tip += `\n${L.cast.name} isn't in the scene then, so it won't play`;
     else if (plays && c.t + secs > stop + 0.05) {
       const over = document.createElement('i');
@@ -318,7 +319,8 @@ function clipMenu(anchor, L, c) {
     { label: 'Edit in the Script panel', run: focusClipEditor },
     ...(can ? [
       { label: 'Move to the playhead', run: () => { c.t = r1(tl.t); L.item.clips.sort((a, b) => a.t - b.t); save(); renderTimeline(); renderDetail(); } },
-      { label: 'Duplicate after it', run: () => { const copy = { id: uid(), kind: c.kind, t: r1(c.t + clipSecs(c)[0] + 0.2), text: c.text, ...(c.voice ? { voice: c.voice } : {}) }; L.item.clips = [...L.item.clips, copy].sort((a, b) => a.t - b.t); save(); renderTimeline(); selectClip(L, copy); renderComposer(); } },
+      ...(c.kind === 'say' ? [{ label: 'Caption', sub: clipCaptionChoices().map((o) => ({ label: ((c.caption || '') === o.value ? '✓ ' : '\u2003') + o.label, run: () => { setClipCaption(c, o.value); save(); renderTimeline(); renderDetail(); } })) }] : []),
+      { label: 'Duplicate after it', run: () => { const copy = { id: uid(), kind: c.kind, t: r1(c.t + clipSecs(c)[0] + 0.2), text: c.text, ...(c.voice ? { voice: c.voice } : {}), ...(c.caption ? { caption: c.caption } : {}) }; L.item.clips = [...L.item.clips, copy].sort((a, b) => a.t - b.t); save(); renderTimeline(); selectClip(L, copy); renderComposer(); } },
       null,
       { label: 'Delete', danger: true, run: () => deleteClip(c) },
     ] : []),

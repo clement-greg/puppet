@@ -1,6 +1,7 @@
 // The Shows menu (rename, new, open, duplicate, export, import, delete) and the start screen.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
+import { syncCaptionsButton } from './captions.mjs';
 import { $, uid } from './util.mjs';
 import { clipComposition, migrateScenes, newScene, voiceFrom } from './composition.mjs';
 import { cleanComposition } from './animation.mjs';
@@ -32,6 +33,7 @@ export function openComposition(c, standIn = false) {
     closeStart();
   }
   compName.value = c.name;
+  syncCaptionsButton();
   setSelectedTrack(null);
   syncActors();
   resetStage();

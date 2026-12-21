@@ -10,6 +10,7 @@ import { activeLane, artShown, cardT, dock, laneEds, loadingScene, scene, select
 import { ACTION } from './actions.mjs';
 import { remember, settings } from './store.mjs';
 import { menuAt, setOptions, ui } from './lightbox.mjs';
+import { clipCaptionChoices, setClipCaption } from './captions.mjs';
 import { save } from './shows.mjs';
 import { actors, laneOver, stageEl } from './stage.mjs';
 import { running } from './playback.mjs';
@@ -357,6 +358,7 @@ function mountLane(box, pbox, lane, c) {
       <span class="lane-note"></span>
       ${clip ? `<label class="tl-field" title="When it starts, in seconds from the start of the scene">At <input type="number" id="clip-t" min="0" step="0.1"> s</label>
       <span class="tl-field clip-voice" ${clip.kind === 'say' ? '' : 'hidden'}>Voice </span>
+      <label class="tl-field clip-cap" title="This line's caption: the show's setting (the Captions button in the toolbar), none, or a style for just this line" ${clip.kind === 'say' ? '' : 'hidden'}>Caption <select></select></label>
       <button type="button" class="small clip-del" title="Delete this clip (Delete)">✕</button>` : ''}
     </div>
     ${clip ? '<div class="editor-wrap lane-wrap"><div class="lane-script"></div></div>' : '<div class="clip-list"></div>'}`;
@@ -420,6 +422,10 @@ function mountLane(box, pbox, lane, c) {
     inherit: () => ({ label: `${c.name}'s voice`, id: c.voice?.elevenVoice || elevenDefault }),
     onPick: (id) => { if (!canEdit(L)) return; if (id) clip.voice = id; else delete clip.voice; save(); renderTimeline(); renderComposer(); },
   }));
+  const capSel = $('.clip-cap select', el);
+  for (const o of clipCaptionChoices()) capSel.add(new Option(o.label, o.value));
+  capSel.value = clip.caption || ''; capSel.disabled = lock;
+  capSel.onchange = () => { if (!canEdit(L)) return; setClipCaption(clip, capSel.value); save(); renderTimeline(); };
   const ed = createScriptEditor($('.lane-script', el), {
     catalog: ACTION,
     placeholder: clip.kind === 'say' ? `What ${c.name} says, starting at ${fmtT(clip.t)}. Type [ for actions in the line.` : `What ${c.name} does at ${fmtT(clip.t)}: drag or click actions in from the Actions panel, or type [. Words make it a line.`,
@@ -432,7 +438,7 @@ function mountLane(box, pbox, lane, c) {
   ed.el.addEventListener('input', () => {
     if (loadingScene) return;
     clip.text = ed.value;
-    if (clip.kind === 'act' && wordCount(clip.text)) { clip.kind = 'say'; $('.lane-note', el).textContent = '💬 Line'; $('.clip-voice', el).hidden = false; } // words: it is a line now
+    if (clip.kind === 'act' && wordCount(clip.text)) { clip.kind = 'say'; $('.lane-note', el).textContent = '💬 Line'; $('.clip-voice', el).hidden = false; $('.clip-cap', el).hidden = false; } // words: it is a line now
     save();
     clearTimeout(cardT); setCardT(setTimeout(renderComposer, 250));
     clearTimeout(barsT); barsT = setTimeout(() => { if (laneEds.includes(x)) renderTimeline(); }, 400); // its bar follows the words
