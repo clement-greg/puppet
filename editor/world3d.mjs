@@ -26,9 +26,16 @@ export function load3d() {
   if (!loading) {
     loading = Promise.all([import('three'), import('three/addons/loaders/GLTFLoader.js'), import('three/addons/loaders/FontLoader.js'), import('three/addons/geometries/TextGeometry.js'), import('three/addons/utils/SkeletonUtils.js')])
       .then(([t, gltf, font, text, skel]) => { THREE = t; loaders = { GLTFLoader: gltf.GLTFLoader, FontLoader: font.FontLoader, TextGeometry: text.TextGeometry, clone: skel.clone }; setup(); render3dSoon(); })
-      .catch((e) => { failed = true; console.warn('[3d] three.js did not load:', e); });
+      .catch((e) => { failed = true; THREE = null; console.warn('[3d] 3D can\'t be drawn (three.js did not load, or there is no WebGL):', e); }); // (THREE off again: the rest of the scene is drawn without its 3D objects)
   }
   return loading;
+}
+/** What a scene's 3D objects are waiting for, for a picture of it: 'loading' (three.js, a model or a font), 'failed' (3D can't be drawn here), or null (all in). */
+export function state3d(sc = artShown) {
+  const objs = (sc?.art || []).filter(isObject3d);
+  if (!objs.length) return null;
+  if (failed) return 'failed';
+  return !THREE || objs.some((p) => { const e = G.objs.get(p.id); return !e || (!e.ready && !e.failed); }) ? 'loading' : null;
 }
 function setup() {
   const r = (G.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }));
@@ -141,7 +148,7 @@ function buildObject(p) {
       const bb = geo.boundingBox, w = Math.max(1e-3, bb.max.x - bb.min.x);
       geo.scale(1 / w, 1 / w, 1 / w); // (its width is 1, as a picture's; its depth, as deep as the letters are tall, is scaled by Depth when it is drawn)
       e.root.add(mesh(geo, matOf(p))); e.ready = true; render3dSoon();
-    }, (err) => console.warn('[3d] font did not load:', err));
+    }, (err) => { e.failed = true; console.warn('[3d] font did not load:', err); });
   } else if (p.type === 'model') {
     const f = artFile(p.file);
     if (f) loadModel(f.url).then((gltf) => {
@@ -162,7 +169,8 @@ function buildObject(p) {
       e.clips = gltf.animations;
       if (e.clips.length) e.mixer = new THREE.AnimationMixer(inner);
       e.ready = true; render3dSoon();
-    }, (err) => console.warn(`[3d] model ${p.file} did not load:`, err));
+    }, (err) => { e.failed = true; console.warn(`[3d] model ${p.file} did not load:`, err); });
+    else e.failed = true; // (not in the art library)
   }
   G.scene.add(e.root);
   return e;
