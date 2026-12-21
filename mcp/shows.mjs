@@ -374,8 +374,25 @@ export function createShows(api) {
     const colourOrNone = (k, v, field = k) => { if (v === undefined) return; if (v === null || v === 'none' || v === false) delete p[field]; else { if (!isColour(v)) fail(`${k} must be a #rrggbb colour, or null for none.`); p[field] = v; } };
     const colourReq = (k, v, field = k) => { if (v === undefined) return; if (!isColour(v)) fail(`${k} must be a #rrggbb colour.`); p[field] = v; };
     const n = (k, v, field = k) => { if (v === undefined || v === null) return; const d = XPROPS[k]; const x = num(v, ...d.lim); if (x === undefined) fail(`${k} is a number, ${d.lim[0]} to ${d.lim[1]}.`); p[field] = r2(x); };
+    /** A fill's or a line's gradient: { type: linear | radial, to: #rrggbb, angle? (degrees, linear: 0 left to right, 90 top to bottom) }, or null / 'solid' for one colour. */
+    const gradient = (name, k, v) => {
+      if (v === undefined) return;
+      if (v === null || v === 'solid' || v === false) { delete p[k + 'Grad']; return; }
+      if (typeof v !== 'object' || !['linear', 'radial'].includes(v.type)) fail(`${name} is { type: "linear" | "radial", to: "#rrggbb", stops?, angle? }, or null for a solid colour.`);
+      if (!isColour(p[k])) fail(`${name} needs a ${k === 'fill' ? 'fill' : 'stroke'} colour to start from: set ${k} too.`);
+      p[k + 'Grad'] = v.type;
+      if (v.to !== undefined) { if (!isColour(v.to)) fail(`${name}.to must be a #rrggbb colour.`); p[k + '2'] = v.to; } else if (!isColour(p[k + '2'])) p[k + '2'] = XPROPS[k + '2'].dflt;
+      if (v.stops !== undefined) {
+        if (v.stops === null) delete p[k + 'Stops'];
+        else {
+          if (!Array.isArray(v.stops) || v.stops.length > 16 || !v.stops.every((q) => q && isColour(q.color) && num(q.at, 0, 100) !== undefined)) fail(`${name}.stops is up to 16 { at (0-100, percent of the way), color: "#rrggbb" }: the colours between the first and the last.`);
+          if (v.stops.length) p[k + 'Stops'] = v.stops.map((q) => ({ at: r2(num(q.at, 0, 100)), color: q.color })).sort((a, b) => a.at - b.at); else delete p[k + 'Stops'];
+        }
+      }
+      if (v.angle !== undefined) { const a = num(v.angle, ...XPROPS[k + 'Angle'].lim); if (a === undefined) fail(`${name}.angle is a number of degrees.`); p[k + 'Angle'] = r2(a); }
+    };
     const known = { text: ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'bg', 'box', 'spacing', 'reveal'],
-      shape: ['shape', 'aspect', 'fill', 'stroke', 'stroke_width', 'corner_radius', 'star_points', 'inner_radius', 'sides'], path: ['points', 'closed', 'stroke', 'fill', 'line_width', 'dash', 'cap', 'join', 'arrow_start', 'arrow_end', 'trim_start', 'trim_end', 'trim_offset', 'dash_offset'],
+      shape: ['shape', 'aspect', 'fill', 'stroke', 'fill_gradient', 'stroke_gradient', 'stroke_width', 'corner_radius', 'star_points', 'inner_radius', 'sides'], path: ['points', 'closed', 'stroke', 'fill', 'fill_gradient', 'stroke_gradient', 'line_width', 'dash', 'cap', 'join', 'arrow_start', 'arrow_end', 'trim_start', 'trim_end', 'trim_offset', 'dash_offset'],
       vector: ['trim_start', 'trim_end', 'trim_offset', 'dash_offset'], file: ['file'] };
     const type = p.type || 'file';
     if (type === 'chart') fail('A chart\'s look is changed with chart: { … }, not look.');
@@ -395,12 +412,14 @@ export function createShows(api) {
       if (look.shape !== undefined) { if (!(look.shape in SHAPES)) fail(`shape is one of ${Object.keys(SHAPES).join(', ')}.`); p.shape = look.shape; if (look.aspect === undefined) p.aspect = SHAPES[look.shape]; }
       if (look.aspect !== undefined) { const a = num(look.aspect, 0.02, 20); if (a === undefined) fail('aspect is height ÷ width, 0.02-20.'); p.aspect = r2(a); }
       colourOrNone('fill', look.fill); colourOrNone('stroke', look.stroke); n('strokeW', look.stroke_width); n('corner', look.corner_radius);
+      gradient('fill_gradient', 'fill', look.fill_gradient); gradient('stroke_gradient', 'stroke', look.stroke_gradient);
       n('points', look.star_points); n('inner', look.inner_radius); n('sides', look.sides);
       for (const k of ['points', 'sides']) if (p[k] !== undefined) p[k] = Math.round(p[k]);
     } else if (type === 'path' || type === 'vector') {
       if (look.points !== undefined) Object.assign(p, fitPath(look.points));
       if (look.closed !== undefined) { if (look.closed) p.closed = true; else delete p.closed; }
       colourOrNone('stroke', look.stroke); colourOrNone('fill', look.fill); n('lineW', look.line_width, 'strokeW');
+      gradient('fill_gradient', 'fill', look.fill_gradient); gradient('stroke_gradient', 'stroke', look.stroke_gradient);
       if (look.dash !== undefined) {
         if (look.dash === null || look.dash === 'solid') delete p.dash;
         else if (Array.isArray(look.dash)) { if (!look.dash.every((v) => Number.isFinite(+v) && +v >= 0)) fail('dash is [dash, gap, …] in line widths.'); p.dash = look.dash.slice(0, 8).map((v) => Math.min(200, +v)); }
@@ -1086,6 +1105,7 @@ export function createShows(api) {
     const look = {};
     if (it.type === 'text') for (const k of ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'bg', 'box', 'spacing', 'reveal']) Object.assign(look, opt(k));
     if (it.type === 'shape') for (const k of ['shape', 'aspect', 'fill', 'stroke', 'strokeW', 'corner', 'points', 'inner', 'sides']) Object.assign(look, opt(k));
+    if (it.type === 'shape' || it.type === 'path') for (const k of ['fill', 'stroke']) if (it[k] && it[k + 'Grad']) look[k + '_gradient'] = { type: it[k + 'Grad'], to: it[k + '2'], ...(it[k + 'Stops']?.length ? { stops: it[k + 'Stops'] } : {}), ...(it[k + 'Grad'] === 'linear' ? { angle: it[k + 'Angle'] ?? XPROPS[k + 'Angle'].dflt } : {}) };
     if (it.type === 'path') { for (const k of ['closed', 'stroke', 'fill', 'strokeW', 'dash', 'cap', 'join', 'arrowS', 'arrowE', 'trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); look.points = (it.pts || []).length; }
     if (it.type === 'vector') { look.shapes = (it.items || []).length; for (const k of ['trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); }
     if (it.type === 'chart') for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'grow', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect']) Object.assign(look, opt(k));

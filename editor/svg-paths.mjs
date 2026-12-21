@@ -163,7 +163,7 @@ export function unOutline(shapes) {
     const rest = sh.subs.filter((_, i) => !taken.has(i));
     if (rest.length) out.push({ ...sh, subs: rest });
     const sw = lines.reduce((a, l) => a + l.sw, 0) / lines.length;
-    out.push({ subs: lines.map((l) => l.sp), stroke: sh.fill, so: sh.fo ?? 1, sw, cap: 'butt', join: 'miter' });
+    out.push({ subs: lines.map((l) => l.sp), stroke: sh.fill, so: sh.fo ?? 1, sw, cap: 'butt', join: 'miter', ...(sh.fillG ? { strokeG: sh.fillG } : {}) }); // (a gradient fill: now the line's)
     made += lines.length;
   }
   shapes.splice(0, shapes.length, ...out);

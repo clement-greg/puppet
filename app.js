@@ -12,6 +12,7 @@ import { setupCaptions } from './editor/captions.mjs';
 import { createScriptEditor, createActionPalette } from './script-editor.js';
 import { setupEffectsPanel } from './editor/effects-panel.mjs';
 import { setupEyedropper } from './editor/eyedropper.mjs';
+import { setupSettings } from './editor/settings.mjs';
 import { setShapeTool, setupShapeTools } from './editor/shape-tools.mjs';
 import { initDock } from './dock.js';
 import { chartSvg, newChart, CHART_TYPES, PALETTE } from './charts.js';
@@ -111,6 +112,7 @@ import {
 
 
 setupLightbox(); // lightbox.mjs
+setupSettings(); // settings.mjs: the colour theme, and the ⚙ Settings light box
 // ---- compositions -----------------------------------------------------------------------------------------------
 export const newPuppet = (name, hue = 0, home = { spot: 'center', scale: 1, hidden: false }, voice = voiceFrom(settings), kind = 'edgar') => ({ id: uid(), name, kind, hue, voice, home });
 

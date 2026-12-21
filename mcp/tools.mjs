@@ -16,6 +16,8 @@ import { createHash } from 'node:crypto';
 const VIEWS = ['poses', 'face', 'mouths', 'gestures'];
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
 const numb = (description, extra = {}) => ({ type: 'number', description, ...extra });
+/** A fill's or a line's gradient, in a shape's or a path's look. */
+const GRAD = (what) => ({ type: ['object', 'string', 'null'], description: `${what} as a gradient from its colour to another: { type: "linear" | "radial", to: "#rrggbb", stops (optional: more colours between the first and the last, [{ at: 0-100 percent of the way, color: "#rrggbb" }], up to 16), angle (linear: degrees, 0 left to right, 90 top to bottom) }; null or "solid" for one colour. The second colour and the angle keyframe as fill2 / fillAngle, stroke2 / strokeAngle.` });
 const obj = (properties, required = [], extra = {}) => ({ type: 'object', properties, required, additionalProperties: false, ...extra });
 const SHOW = str('The show: its path ("My show", "Folder/My show"), as list_shows gives it, or its name.');
 const SCENE = { type: ['string', 'integer'], description: 'The scene: its number (1 = the first), its name or its id.' };
@@ -466,12 +468,12 @@ export function createTools({ api, render = true, site = api.base }) {
         flip: { type: 'boolean', description: 'Mirror it left to right.' }, hidden: { type: 'boolean', description: 'It starts hidden: [show name] in a clip brings it in.' },
         shape: obj({
           shape: str('Which shape.', { enum: Object.keys(SHAPES) }), aspect: numb('Height ÷ width (default: the shape\'s own).'),
-          fill: { type: ['string', 'null'], description: '#rrggbb, or null for none.' }, stroke: { type: ['string', 'null'], description: 'The outline, #rrggbb, or null for none.' }, stroke_width: numb('Outline width, hundredths of the shape\'s width (0-20, default 2).'), corner_radius: numb('A rectangle\'s corner radius, hundredths of its width (0-50, default 0).'), star_points: numb('A star\'s points (3-100, default 5).'), inner_radius: numb('A star\'s inner radius, % of its outer one (1-100, default 40; 100 is a polygon).'), sides: numb('A polygon\'s sides (3-100, default 6).'),
+          fill: { type: ['string', 'null'], description: '#rrggbb, or null for none.' }, stroke: { type: ['string', 'null'], description: 'The outline, #rrggbb, or null for none.' }, fill_gradient: GRAD('The fill'), stroke_gradient: GRAD('The line'), stroke_width: numb('Outline width, hundredths of the shape\'s width (0-20, default 2).'), corner_radius: numb('A rectangle\'s corner radius, hundredths of its width (0-50, default 0).'), star_points: numb('A star\'s points (3-100, default 5).'), inner_radius: numb('A star\'s inner radius, % of its outer one (1-100, default 40; 100 is a polygon).'), sides: numb('A polygon\'s sides (3-100, default 6).'),
         }, ['shape'], { description: 'A shape instead of a file.' }),
         path: obj({
           points: { type: 'array', minItems: 2, description: 'The line\'s points on the stage, in order: { x, y } (fractions of the stage, 0,0 top left), with optional in / out: { x, y } Bezier handles for a curve, smooth: true.', items: { type: 'object' } },
           closed: { type: 'boolean', description: 'Join the end to the start (an outline that can be filled).' }, stroke: { type: ['string', 'null'], description: 'Line colour (default #1d1a17), null for none.' }, fill: { type: ['string', 'null'], description: 'Fill colour, null for none.' },
-          line_width: numb('px on a 1000 px wide stage (default 6).'), dash: { type: ['string', 'array'], description: 'solid, dash, long, dot, dashdot, or [dash, gap, …] in line widths.' },
+          fill_gradient: GRAD('The fill'), stroke_gradient: GRAD('The line'), line_width: numb('px on a 1000 px wide stage (default 6).'), dash: { type: ['string', 'array'], description: 'solid, dash, long, dot, dashdot, or [dash, gap, …] in line widths.' },
           cap: str('round, butt or square.'), join: str('round, miter or bevel.'), arrow_start: str('arrow, tri, dot, bar or none.'), arrow_end: str('arrow, tri, dot, bar or none.'),
           draw_on: numb('Seconds to draw itself on, from when it comes in (keyframes its trim end 0 → 100).'),
         }, ['points'], { description: 'A drawn line or outline instead of a file.' }),
@@ -515,7 +517,7 @@ export function createTools({ api, render = true, site = api.base }) {
       description: 'Change a layer that is already in a scene: a puppet (by its name) or a piece of art (by its id, name or file; get_show lists them). '
         + 'Any layer: x, y, rot, opacity, scale_y, in / out, enter / exit transitions, blend, effects, visible, locked, order. '
         + 'A puppet also: spot, scale, reset_home, and its habits blink / idle / follow. Art also: w, flip, hidden, name, and look (its own type\'s settings) or chart (a chart\'s data and style, merged with what it has). '
-        + 'look for a text: text, font, size, color, bold, italic, align, outline, bg, box, spacing, reveal. A shape: shape, aspect, fill, stroke, stroke_width, corner_radius, star_points, inner_radius (a star), sides (a polygon). A path: points (redraws it), closed, stroke, fill, line_width, dash, cap, join, arrow_start, arrow_end, trim_start, trim_end, trim_offset, dash_offset. A picture or video: file (swap it for another). A 3D model: file (swap it for another .glb / .gltf, keeping its place, size and keyframes), clip, clip_speed, metal, rough. 3D text: text, font, bold. '
+        + 'look for a text: text, font, size, color, bold, italic, align, outline, bg, box, spacing, reveal. A shape: shape, aspect, fill, stroke, fill_gradient, stroke_gradient, stroke_width, corner_radius, star_points, inner_radius (a star), sides (a polygon). A path: points (redraws it), closed, stroke, fill, fill_gradient, stroke_gradient, line_width, dash, cap, join, arrow_start, arrow_end, trim_start, trim_end, trim_offset, dash_offset. A picture or video: file (swap it for another). A 3D model: file (swap it for another .glb / .gltf, keeping its place, size and keyframes), clip, clip_speed, metal, rough. 3D text: text, font, bold. '
         + 'A locked layer is refused unless you pass locked: false. Returns the layer as it now is.',
       inputSchema: obj({
         show: SHOW, scene: SCENE, layer: str('A puppet\'s name, or a piece of art\'s id, name or file.'),
