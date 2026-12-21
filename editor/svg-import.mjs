@@ -2,7 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { CHART_TYPES, PALETTE } from '../charts.js';
-import { BLENDS, FONTS_3D, GRADS, LIGHT_TYPES, PRIMS, SHAPES, TRANSITIONS, TRANS_DUR, XPROPS, gradOf, gradOn, onType } from '../shared/catalog.mjs';
+import { BLENDS, FONTS_3D, GRADS, LIGHT_TYPES, PRIMS, SHAPES, TRANSITIONS, TRANS_DUR, VX_MAX, VX_PROPS, XPROPS, gradOf, gradOn, onType, vxKey } from '../shared/catalog.mjs';
 import { is3dKind, isObject3d, isRig3d } from './space3d.mjs';
 import { modelClips, props3dOf } from './world3d.mjs';
 import { $, $$, colour, esc, uid } from './util.mjs';
@@ -317,7 +317,7 @@ function madeProps(slot, p, L) {
     <div class="mk-row"><label title="When the scene plays, the chart grows in over this many seconds from when it comes on (0: it is there at once). Keyframing Grow, below, times it yourself instead">Grow in over <input type="number" id="mk-build" min="0" max="30" step="0.1"> s</label></div>`
   : p.type === 'vector' ? `
     <div class="mk-row hint" id="mk-vinfo"></div>
-    <div class="vx-list" title="Each shape's fill, line colour and line width (lines scale with the layer)"></div>`
+    <div class="vx-list props look"></div>`
   : p.type === 'path' ? `
     <div class="mk-row"><label class="check" title="Join the last point to the first"><input type="checkbox" id="mk-closed"${p.closed ? ' checked' : ''}> Closed</label>
 </div>
@@ -370,7 +370,7 @@ function madeProps(slot, p, L) {
   const look = document.createElement('div');
   look.className = 'props look';
   for (const [k, d] of Object.entries(XPROPS)) {
-    if (!onType(d, p.type) || (d.d3 && !p.d3) || (d.rect && !roundable(p)) || (d.star && p.shape !== 'star') || (d.poly && p.shape !== 'polygon') || !gradOn(d, p)) continue; // (Depth: 3D charts only; Corner radius: rectangles; Points: stars; Sides: polygons; a gradient's colour and angle: while there is one)
+    if (!onType(d, p.type) || d.item !== undefined || (d.d3 && !p.d3) || (d.rect && !roundable(p)) || (d.star && p.shape !== 'star') || (d.poly && p.shape !== 'polygon') || !gradOn(d, p)) continue; // (Depth: 3D charts only; Corner radius: rectangles; Points: stars; Sides: polygons; a gradient's colour and angle: while there is one)
     const row = document.createElement('div');
     row.className = 'prop-row' + (d.grad ? ' grad-sub' : '');
     const els = propControl(L, k, { reset: true });
@@ -518,6 +518,13 @@ function removeShape(L, n) {
   if (!canEdit(L) || !p?.items?.[n]) return;
   if (p.items.length < 2) return toast('This is its only shape: take the layer out of the scene instead.');
   p.items.splice(n, 1);
+  if (p.anim) { // (its own keys go; the keys of the shapes after it move down one)
+    for (const k of VX_PROPS) {
+      delete p.anim[vxKey(k, n)];
+      for (let i = n + 1; i <= VX_MAX; i++) { const a = p.anim[vxKey(k, i)]; delete p.anim[vxKey(k, i)]; if (a && i - 1 < VX_MAX) p.anim[vxKey(k, i - 1)] = a; }
+    }
+    if (!Object.keys(p.anim).length) delete p.anim;
+  }
   const used = new Set(p.items.flatMap((it) => it.subs)), map = new Map();
   p.pts.forEach((_, i) => { if (used.has(i)) map.set(i, map.size); });
   const keep = (v) => (isNested(v) && v.length === p.cl.length ? v.filter((_, i) => used.has(i)) : v);
@@ -538,64 +545,81 @@ function flashShape(L, n, on) {
   const subs = subsOf(L.art, valueAt(L, 'pts', tl.t)), d = it.subs.map((i) => subs[i] && pathD(subs[i].pts, subs[i].closed)).filter(Boolean).join(' ');
   svg.insertAdjacentHTML('beforeend', `<path class="vx-flash" d="${d}" fill="rgba(232,119,34,.25)" stroke="#e87722" stroke-width="2" vector-effect="non-scaling-stroke"/>`);
 }
-/** Shapes made from a vector layer: each shape's fill, line colour and width (not keyframed). */
+/** Shapes made from a vector layer: each shape's fill, line colour and line width, a row each with a stopwatch (keyframed like the rest), and
+ *  its gradients. With more than one shape each has a heading with its number (hover it to see the shape on the stage). */
 function vectorSettings(slot, p, L) {
   const q = (id) => $('#' + id, slot), can = () => canEdit(L);
   const redraw = () => { showLayerNow(L); saveSoon(); renderTimeline(); };
   q('mk-vinfo').textContent = `${p.items.length} shape${p.items.length === 1 ? '' : 's'} · ${ptCount(p.pts)} points. Trim and Path keyframes work on every line at once.`;
-  const list = $('.vx-list', slot), MAX = 60;
-  p.items.slice(0, MAX).forEach((it, n) => {
-    const row = document.createElement('div');
-    row.className = 'vx-row';
-    row.innerHTML = `<span class="vx-n">${n + 1}</span>
-      <label class="vx-c" title="Fill: tick for a fill, untick for none"><input type="checkbox" class="vx-fon"${it.fill ? ' checked' : ''}><input type="color" class="vx-fill"></label>
-      <label class="vx-c" title="Line: tick for a line, untick for none"><input type="checkbox" class="vx-son"${it.stroke ? ' checked' : ''}><input type="color" class="vx-stroke"></label>
-      <input type="number" class="vx-sw" min="0" max="100" step="0.1" title="Line width, as a percent of the layer's width (it scales with the layer)">
-      <button type="button" class="vx-g${gradOf(it, 'fill') || gradOf(it, 'stroke') ? ' on' : ''}${vxOpen.has(p.id + ':' + n) ? ' open' : ''}" title="Gradients: its fill or its line as a gradient, linear or radial, with as many colours as you like">◐</button>
-      <button type="button" class="vx-x" title="Delete this shape (its points too, in every Path keyframe)">✕</button>`;
-    const fill = $('.vx-fill', row), stroke = $('.vx-stroke', row), sw = $('.vx-sw', row);
-    fill.value = colour(it.fill, '#888888'); stroke.value = colour(it.stroke, '#1d1a17'); sw.value = +(it.sw || 0).toFixed(2);
-    $('.vx-fon', row).onchange = (e) => { if (!can()) return; if (e.target.checked) it.fill = fill.value; else delete it.fill; redraw(); };
-    $('.vx-son', row).onchange = (e) => { if (!can()) return; if (e.target.checked) { it.stroke = stroke.value; if (!(it.sw > 0)) { it.sw = 0.5; sw.value = 0.5; } } else delete it.stroke; redraw(); };
-    fill.oninput = () => { if (!can()) return; it.fill = fill.value; $('.vx-fon', row).checked = true; redraw(); };
-    stroke.oninput = () => { if (!can()) return; it.stroke = stroke.value; $('.vx-son', row).checked = true; redraw(); };
-    sw.oninput = () => { if (!can()) return; it.sw = Math.min(100, Math.max(0, +sw.value || 0)); redraw(); };
-    $('.vx-x', row).onclick = () => removeShape(L, n);
-    const key = p.id + ':' + n;
-    $('.vx-g', row).onclick = () => { if (vxOpen.has(key)) vxOpen.delete(key); else vxOpen.add(key); renderArtProps(); };
-    for (const inp of [fill, stroke, $('.vx-fon', row), $('.vx-son', row)]) inp.addEventListener('change', () => { if (vxOpen.has(key)) renderArtProps(); }); // (the gradient's first colour, or on / off)
-    row.onpointerenter = () => flashShape(L, n, true); row.onpointerleave = () => flashShape(L, n, false);
-    list.appendChild(row);
-    if (vxOpen.has(key)) list.appendChild(vxGradients(it, L, redraw));
+  const list = $('.vx-list', slot), many = p.items.length > 1;
+  p.items.slice(0, VX_MAX).forEach((it, n) => {
+    const group = document.createElement('div');
+    group.className = 'vx-shape';
+    if (many) {
+      const head = document.createElement('div');
+      head.className = 'fx-head vx-head';
+      head.innerHTML = `<b>Shape ${n + 1}</b><button type="button" class="pk-reset fx-x" title="Delete this shape (its points too, in every Path keyframe)">✕</button>`;
+      $('.fx-x', head).onclick = () => removeShape(L, n);
+      group.appendChild(head);
+    }
+    for (const k of VX_PROPS) {
+      const key = vxKey(k, n), d = XPROPS[key], row = document.createElement('div');
+      row.className = 'prop-row';
+      const els = propControl(L, key, { label: d.short });
+      row.append(...els);
+      if (k !== 'sw') {
+        const on = !!colour(it[k]) || isAnimated(p, key);
+        const kind = document.createElement('select'); // Solid, or a gradient from this colour to a second one (set below)
+        kind.className = 'pk-grad';
+        kind.title = `${d.short}: one colour, or a gradient from it to a second colour (linear: across, at an angle; radial: out from the middle)`;
+        kind.innerHTML = GRADS.map(([v, l]) => `<option value="${v}"${v === gradOf(it, k) ? ' selected' : ''}>${l}</option>`).join('');
+        kind.disabled = !on;
+        kind.onchange = () => {
+          if (!can()) { kind.value = gradOf(it, k); return; }
+          if (kind.value) { it[k + 'Grad'] = kind.value; if (!colour(it[k + '2'])) it[k + '2'] = XPROPS[k + '2'].dflt; } else delete it[k + 'Grad'];
+          redraw(); renderArtProps();
+        };
+        els[2].prepend(kind);
+        const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: on, title: `${d.short}: on or off` });
+        els[1].prepend(box);
+        row.classList.toggle('off', !on);
+        box.onchange = () => {
+          if (!can()) { box.checked = !box.checked; return; }
+          if (box.checked) {
+            it[k] = k === 'fill' ? '#888888' : '#1d1a17';
+            if (k === 'stroke' && !(it.sw > 0) && !isAnimated(p, vxKey('sw', n))) it.sw = 0.5;
+          } else { delete it[k]; delete it[k + 'Grad']; if (p.anim) { delete p.anim[key]; if (!Object.keys(p.anim).length) delete p.anim; } }
+          redraw(); renderArtProps();
+        };
+      }
+      group.appendChild(row);
+    }
+    const grads = vxGradients(it, L, redraw);
+    if (grads) group.appendChild(grads);
+    group.onpointerenter = () => flashShape(L, n, true); group.onpointerleave = () => flashShape(L, n, false);
+    list.appendChild(group);
   });
-  if (p.items.length > MAX) list.insertAdjacentHTML('beforeend', `<div class="hint">…and ${p.items.length - MAX} more</div>`);
+  if (p.items.length > VX_MAX) list.insertAdjacentHTML('beforeend', `<div class="hint">…and ${p.items.length - VX_MAX} more (only the first ${VX_MAX} are listed)</div>`);
 }
-/** Which vector shapes have their gradients open in the list ('<layer id>:<shape index>'), so they stay open as the panel is drawn again. */
-const vxOpen = new Set();
-/** A vector layer's shape's gradients: for its fill and its line (while it has one), Solid / Linear / Radial, the last colour, the angle, and the
- *  colours between (the same editor as a shape's). Not keyframed, as the rest of a vector shape's look. */
+/** A vector layer's shape's gradients, for its fill and its line where either is one (the kind is picked on its row): the last colour, the
+ *  angle, and the colours between (the same editor as a shape's). Not keyframed. Null when it has none. */
 function vxGradients(it, L, redraw) {
   const box = document.createElement('div');
   box.className = 'vx-grads';
   for (const [k, label] of [['fill', 'Fill'], ['stroke', 'Line']]) {
-    if (!colour(it[k])) { box.insertAdjacentHTML('beforeend', `<div class="vx-grow hint">${label}: none (tick it in the row above for a gradient)</div>`); continue; }
-    const kind = gradOf(it, k), row = document.createElement('div');
+    const kind = gradOf(it, k);
+    if (!kind || !colour(it[k])) continue;
+    const row = document.createElement('div');
     row.className = 'vx-grow';
-    row.innerHTML = `<b>${label}</b><select title="One colour, or a gradient across this shape (linear: at an angle; radial: out from its middle)">${GRADS.map(([v, l]) => `<option value="${v}"${v === kind ? ' selected' : ''}>${l}</option>`).join('')}</select>`
-      + (kind ? `<label title="The gradient's last colour (the first is the colour in the row above)">to <input type="color" class="pk-colour"></label>` : '')
+    row.innerHTML = `<b>${label}</b><label title="The gradient's last colour (the first is the ${label.toLowerCase()} colour above)">to <input type="color" class="pk-colour"></label>`
       + (kind === 'linear' ? `<label title="Which way it runs: 0 is left to right, 90 top to bottom">Angle <input type="number" min="-360" max="360" step="1"> °</label>` : '');
-    const sel = $('select', row), to = $('input[type=color]', row), ang = $('input[type=number]', row);
-    sel.onchange = () => {
-      if (!canEdit(L)) { sel.value = kind; return; }
-      if (sel.value) { it[k + 'Grad'] = sel.value; if (!colour(it[k + '2'])) it[k + '2'] = XPROPS[k + '2'].dflt; } else delete it[k + 'Grad'];
-      redraw(); renderArtProps();
-    };
-    if (to) { to.value = colour(it[k + '2'], XPROPS[k + '2'].dflt); to.oninput = () => { if (!canEdit(L)) return; it[k + '2'] = to.value; redraw(); }; to.onchange = () => renderArtProps(); }
+    const to = $('input[type=color]', row), ang = $('input[type=number]', row);
+    to.value = colour(it[k + '2'], XPROPS[k + '2'].dflt); to.oninput = () => { if (!canEdit(L)) return; it[k + '2'] = to.value; redraw(); }; to.onchange = () => renderArtProps();
     if (ang) { ang.value = it[k + 'Angle'] ?? XPROPS[k + 'Angle'].dflt; ang.onchange = () => { if (!canEdit(L)) return; it[k + 'Angle'] = Math.min(3600, Math.max(-3600, +ang.value || 0)); redraw(); }; }
     box.appendChild(row);
-    if (kind) box.appendChild(gradStopsEditor(it, L, k, redraw));
+    box.appendChild(gradStopsEditor(it, L, k, redraw));
   }
-  return box;
+  return box.childElementCount ? box : null;
 }
 /** A drawn line's own settings: its points, closed or open, its dashes, ends, corners and arrowheads. What is set here is what the pen draws next. */
 function pathSettings(slot, p, L) {

@@ -42,7 +42,7 @@ export function putKey(L, prop, t, val) {
 /** The layer's own field for a property, when it has no keys. */
 function setStatic(L, prop, v) {
   const it = L.item, d = XPROPS[prop];
-  if (d) { if (d.fx) (it.fx ||= {})[prop] = v; else it[d.field] = v; return; }
+  if (d) { if (d.fx) (it.fx ||= {})[prop] = v; else if (d.item !== undefined) { if (it.items?.[d.item]) it.items[d.item][d.field] = v; } else it[d.field] = v; return; }
   if (L.kind === 'art') {
     if (prop === 'pos') { it.x = v.x; it.y = v.y; } else if (prop === 'scale') it.w = v; else if (prop === 'rot') it.rot = v;
     else if (v >= 100) delete it.opacity; else it.opacity = v;

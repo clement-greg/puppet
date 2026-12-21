@@ -229,6 +229,17 @@ export const XPROPS = {
   feather: { label: 'Feather', type: 'num', field: 'feather', dflt: 40, lim: [0, 100], step: 1, unit: '%', on: 'light', lights: ['spot'], help: 'Cone feather: how soft the edge of the beam is' },
   shadowDark: { label: 'Shadows', type: 'num', field: 'shadowDark', dflt: 60, lim: [0, 100], step: 1, unit: '%', on: 'light', lights: ['spot', 'parallel', 'point'], help: 'Shadow darkness: how dark the shadows it casts are (when Casts shadows is on)' },
 };
+// ---- a vector layer's shapes (a Unite shape, an imported SVG): each shape's fill, line colour and line width, keyframed one by one ----
+// Keys '<fill | stroke | sw>.<n>' (n: the shape's index in p.items, from 0); the value lives on p.items[n] (d.item says which). The first VX_MAX
+// shapes of a layer can be animated (the panel lists as many). Removing a shape moves the keys of the shapes after it down one.
+export const VX_MAX = 60;
+export const VX_PROPS = ['fill', 'stroke', 'sw'];
+export const vxKey = (k, n) => `${k}.${n}`;
+for (let n = 0; n < VX_MAX; n++) {
+  XPROPS[vxKey('fill', n)] = { label: `Shape ${n + 1} fill`, short: 'Fill', type: 'color', field: 'fill', item: n, dflt: '#888888', on: 'vector', optional: true, help: 'The colour inside this shape. Untick for none' };
+  XPROPS[vxKey('stroke', n)] = { label: `Shape ${n + 1} line`, short: 'Line', type: 'color', field: 'stroke', item: n, dflt: '#1d1a17', on: 'vector', optional: true, help: 'The colour of this shape\'s line. Untick for none' };
+  XPROPS[vxKey('sw', n)] = { label: `Shape ${n + 1} line width`, short: 'Line width', type: 'num', field: 'sw', item: n, dflt: 0, lim: [0, 100], step: 0.1, unit: '%', on: 'vector', help: 'How thick this shape\'s line is, as a percent of the layer\'s width (it scales with the layer)' };
+}
 // ---- 3D layers: the kinds, and their choices ----
 /** Kinds of art that are 3D by nature (always in the camera's space). */
 export const KINDS_3D = ['prim', 'text3d', 'model', 'camera', 'light'];
@@ -244,7 +255,7 @@ export function label3d(p) {
   if (p.type === 'light') return `${{ spot: 'Spot', point: 'Point', parallel: 'Parallel', ambient: 'Ambient' }[p.light || 'spot']} light`;
   return null;
 }
-export const propOn = (d, p) => onType(d, p?.type) && (!d.lights || d.lights.includes(p.light || 'spot')) && gradOn(d, p);
+export const propOn = (d, p) => onType(d, p?.type) && (d.item === undefined || d.item < (p.items?.length || 0)) && (!d.lights || d.lights.includes(p.light || 'spot')) && gradOn(d, p);
 /** A fill's or a line's gradient kind: p.fillGrad / p.strokeGrad, 'linear' or 'radial' (absent: a solid colour). */
 export const GRADS = [['', 'Solid'], ['linear', 'Linear'], ['radial', 'Radial']];
 export const gradOf = (p, k) => (['linear', 'radial'].includes(p?.[k + 'Grad']) ? p[k + 'Grad'] : '');

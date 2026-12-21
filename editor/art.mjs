@@ -2,7 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { chartSvg, newChart } from '../charts.js';
-import { FONTS, SHAPES, XPROPS, onType } from '../shared/catalog.mjs';
+import { FONTS, SHAPES, VX_MAX, VX_PROPS, XPROPS, onType, vxKey } from '../shared/catalog.mjs';
 import { $, $$, colour, uid } from './util.mjs';
 import { isAnimated, transLook } from './animation.mjs';
 import { FONT_FALLBACK, boxOf, growsIn, madeKind, madeLabel, pathSvg, shapeSvg, vectorSvg } from './draw.mjs';
@@ -265,7 +265,14 @@ export function sceneLayers(sc) {
 /** What a piece of art is like at time t: { x, y, w, rot, opacity } (see valueAt). */
 export function artAt(p, t) {
   const L = { kind: 'art', art: p, item: p }, pos = valueAt(L, 'pos', t), fx = fxAt(L, t), look = {};
-  for (const [k, d] of Object.entries(XPROPS)) if (onType(d, p.type)) look[d.field] = isAnimated(p, k) ? valueAt(L, k, t) : p[d.field]; // (an optional colour that is off stays off)
+  for (const [k, d] of Object.entries(XPROPS)) if (onType(d, p.type) && d.item === undefined) look[d.field] = isAnimated(p, k) ? valueAt(L, k, t) : p[d.field]; // (an optional colour that is off stays off)
+  if (p.type === 'vector' && p.anim) { // (a shape's own fill, line and line width, where keyed)
+    let items = null;
+    (p.items || []).slice(0, VX_MAX).forEach((it, n) => {
+      for (const k of VX_PROPS) if (isAnimated(p, vxKey(k, n))) { items ||= p.items.slice(); items[n] = { ...items[n], [k]: valueAt(L, vxKey(k, n), t) }; }
+    });
+    if (items) look.items = items;
+  }
   if (running && growsIn(p)) look.grow = Math.min(p.grow ?? 100, (100 * Math.max(0, t - spanIn(p))) / (p.build ?? 1.5)); // (in the editor it is drawn whole, to work on)
   const sc = scaleAt(L, t); // (w: the width it is laid out at; sx, sy: Scale X and Y apart, or flipped, drawn about its middle)
   return { x: pos.x, y: pos.y, w: sc.size, sx: sc.fx, sy: sc.fy, rot: valueAt(L, 'rot', t), opacity: valueAt(L, 'opacity', t), fx, look, tr: editorLook(transLook(transNow(p, t))) };

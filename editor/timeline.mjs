@@ -261,7 +261,8 @@ export function renderTimeline() {
       const nm = el('tl-name tl-prop' + sel + (item.locked ? ' locked' : '')), tr = el('tl-track tl-ptrack' + sel + (item.locked ? ' locked' : ''));
       nm.style.gridArea = `${i + 2} / 1`; tr.style.gridArea = `${i + 2} / 2`;
       nm.dataset.key = tr.dataset.key = L.key; tr.dataset.prop = prop;
-      nm.append(...propControl(L, prop));
+      const vd = XPROPS[prop]?.item !== undefined ? XPROPS[prop] : null; // (a vector shape's own: its number, when there are several, then Fill / Line / Line width)
+      nm.append(...propControl(L, prop, vd ? { label: (L.art.items.length > 1 ? `${vd.item + 1} ` : '') + vd.short } : {}));
       tr.style.backgroundImage = tickCss.map((g) => `repeating-linear-gradient(90deg, ${g})`).join(', ');
       tr.addEventListener('pointerdown', (e) => marquee(e, tr, L)); // drag across the rows to select keyframes; a click selects the layer
       drawKeys(tr, L, prop);

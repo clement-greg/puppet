@@ -171,7 +171,7 @@ export function transFilter(tl, el = null, kk = null) {
 /** The value a layer's property has when it has no keys: a puppet at a spot (or home) has no x, y of its own, so its middle is worked out from its figure. */
 export function staticVal(L, prop) {
   const it = L.item, d = XPROPS[prop];
-  if (d) return (d.fx ? it.fx?.[prop] : it[d.field]) ?? d.dflt;
+  if (d) return (d.fx ? it.fx?.[prop] : d.item !== undefined ? it.items?.[d.item]?.[d.field] : it[d.field]) ?? d.dflt;
   if (prop === 'rot') return it.rot || 0;
   if (prop === 'opacity') return it.opacity ?? 100;
   if (L.kind === 'art') return prop === 'pos' ? { x: it.x, y: it.y } : it.w;
