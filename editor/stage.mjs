@@ -515,6 +515,7 @@ const transFx = new Map(); // layer + which transition → { sig, host, anims }
 export function drawTransFx(sc, t = 0) {
   const want = new Set();
   for (const L of sc ? sceneLayers(sc) : []) {
+    effectArtFx(L, t, want); // (a timed effect's lightning, smoke and sparks: whether or not the layer has transitions)
     const tr = L.item.trans;
     if (!tr) continue;
     for (const dir of ['in', 'out']) {
@@ -544,7 +545,6 @@ export function drawTransFx(sc, t = 0) {
       }
       for (const an of o.anims) an.currentTime = at * 1000;
     }
-    effectArtFx(L, t, want);
   }
   for (const [k, o] of transFx) if (!want.has(k)) { o.host.remove(); transFx.delete(k); }
 }
