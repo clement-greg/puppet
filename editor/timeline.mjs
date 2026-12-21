@@ -862,6 +862,10 @@ function scrub(e, ruler) {
   ruler.addEventListener('pointermove', at); ruler.addEventListener('pointerup', up); ruler.addEventListener('pointercancel', up);
 }
 export function setPlayhead(t, follow = false) {
+  // A box with the focus keeps what it shows (so typing in it is not overwritten): moving the playhead takes the focus
+  // away first, so every box shows the value at the new time. (Blurring first commits a typed value at the old time.)
+  const a = document.activeElement;
+  if (t !== tl.t && a && a !== document.body && (a.matches('input, textarea, select') || a.isContentEditable)) a.blur();
   tl.t = t;
   updatePlayhead(t, follow);
   applyPresence();
