@@ -2,6 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { XPROPS } from '../shared/catalog.mjs';
+import { STAGE_MOVES } from './composition.mjs';
 import { $ } from './util.mjs';
 import { PROP_LABEL, anchorOf, cleanVal, isAnimated, keysOf, propsFor, roundTo, scaleSplit, transformProps } from './animation.mjs';
 import { boxOf, cornerFs, cornerOf, madeKind, roundable } from './draw.mjs';
@@ -85,15 +86,35 @@ export function prevSceneLayer(L) {
   const i = comp.scenes.indexOf(scene), prev = i > 0 ? comp.scenes[i - 1] : null;
   return prev && L ? layerOf(prev, L.key) : null;
 }
+/** The spot the last stage move in a puppet layer's clips sent it to by time `end` ([teleport right], [walk left], [appear center]...), or null. */
+const MOVE_TO = new Set(['appear', 'reappear', 'beamin']);
+export function lastStageMove(P, end) {
+  const out = Number.isFinite(P.item.out) ? Math.min(end, P.item.out) : end;
+  const clips = [...(P.item.clips || [])].filter((c) => c.t <= out).sort((a, b) => a.t - b.t);
+  let spot = null;
+  for (const c of clips) {
+    for (const m of String(c.text || '').matchAll(/\[([^\]]*)\]/g)) {
+      for (const part of m[1].split('+')) {
+        const [name, ...rest] = part.trim().split(/\s+/), n = (name || '').toLowerCase(), arg = rest.join(' ') || null;
+        if (STAGE_MOVES[n]) spot = arg ?? 'center';
+        else if (MOVE_TO.has(n) && arg) spot = arg;
+      }
+    }
+  }
+  return spot;
+}
 /** Start this scene where the scene before left the layer: each of its properties (position, scale, rotation, opacity, 3D, the effects that
- *  were on) at the end of the scene before becomes its value at the start of this one. A property with keys here gets (or moves) its key at 0. */
+ *  were on) at the end of the scene before becomes its value at the start of this one. A property with keys here gets (or moves) its key at 0.
+ *  A puppet moved by a stage direction in its clips ([teleport right]) and not keyframed starts where that move left it. */
 export function matchPrevScene(L) {
   const P = prevSceneLayer(L);
   if (!P || !canEdit(L)) return;
   const end = runLen(comp.scenes[comp.scenes.indexOf(scene) - 1]);
   const props = [...new Set([...transformProps(L), ...propsFor(P)])].filter((k) => k !== 'scaleY' || scaleSplit(P.item) || scaleSplit(L.item));
+  const moved = P.kind === 'puppet' && !isAnimated(P.item, 'pos') ? lastStageMove(P, end) : null;
   for (const prop of props) {
     let v = prop === 'scaleY' && !scaleSplit(P.item) ? 100 * valueAt(P, 'scale', end) : valueAt(P, prop, end);
+    if (prop === 'pos' && moved != null) v = actors.get(P.cast.id)?.centreOf(moved, valueAt(P, 'scale', end), anchorOf(P.item)) ?? v;
     if (v == null) continue;
     v = cleanVal(L, prop, v);
     if (isAnimated(L.item, prop)) putKey(L, prop, 0, v); else setStatic(L, prop, v);
