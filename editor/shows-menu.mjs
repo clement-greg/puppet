@@ -8,6 +8,7 @@ import { cleanComposition } from './animation.mjs';
 import { comp, compositions, setComp, setCompositions, setSelectedTrack } from './state.mjs';
 import { remember, settings } from './store.mjs';
 import { menuAt, ui } from './lightbox.mjs';
+import { exportFrameMenu } from './frame-export.mjs';
 import { OPEN_SHOW, blankShow, fetchShows, freeShowPath, joinPath, overwriteOk, save, showBase, showFolder, showKey, showPaths, showSafe, showSaved, showStamp } from './shows.mjs';
 import { renderShowPath, resetHistory } from './history.mjs';
 import { resetStage, syncActors } from './stage.mjs';
@@ -270,7 +271,8 @@ export function setupShowsMenu1() {
       showPaths.set(c, freeShowPath(showHere(), c.name));
       compositions.push(c); save(); openComposition(c);
     } },
-    { label: 'Export…', icon: 'export', run: () => download({ edgarComposition: 1, composition: comp }, `${(comp.name || 'show').replace(/[^\w.-]+/g, '-')}.json`) },
+    { label: 'Export show…', icon: 'export', run: () => download({ edgarComposition: 1, composition: comp }, `${(comp.name || 'show').replace(/[^\w.-]+/g, '-')}.json`) },
+    { label: 'Export frame (at the playhead)', icon: 'art', sub: exportFrameMenu((e) => ui.alert(`Couldn't export the frame: ${e.message}`, 'Export frame')) },
     { label: 'Import…', icon: 'import', run: () => $('#comp-import').click() },
     null,
     { label: 'Delete this composition…', icon: 'trash', danger: true, run: async () => {
