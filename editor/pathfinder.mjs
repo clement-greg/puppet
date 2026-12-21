@@ -61,23 +61,26 @@ function loadPaper() {
   }));
 }
 
+/** A fill's and a line's gradient settings (fillGrad, fill2, fillAngle, fillStops; stroke…), copied, so the result keeps them. */
+const GRAD_KEYS = ['fill', 'stroke'].flatMap((k) => [k + 'Grad', k + '2', k + 'Angle', k + 'Stops']);
+const gradsOf = (o) => Object.fromEntries(GRAD_KEYS.filter((k) => o[k] !== undefined).map((k) => [k, structuredClone(o[k])]));
 /** A layer's outline as sub-paths in its box's own units (u, v: 0 to 1 across and down the box), and its look: { subs, rule, style }. */
 function layerOutline(L, b, SW) {
   const p = L.art, W0 = b.W0 * Math.abs(b.sx);
   if (p.type === 'shape') {
     const svg = new DOMParser().parseFromString(shapeSvg(p), 'image/svg+xml').documentElement, H = svg.viewBox.baseVal.height || 100 * (p.aspect || 0.6);
     const subs = [...svg.children].flatMap((el) => elementSubs(el)).map((s) => ({ closed: true, pts: s.pts.map((q) => scalePt(q, 1 / 100, 1 / H)) }));
-    return { subs, style: { fill: p.fill, stroke: p.stroke, swPx: p.stroke ? ((+p.strokeW || 0) / 100) * W0 : 0 } };
+    return { subs, style: { ...gradsOf(p), fill: p.fill, stroke: p.stroke, swPx: p.stroke ? ((+p.strokeW || 0) / 100) * W0 : 0 } };
   }
   const L2 = { kind: 'art', art: p, item: p }, v = isAnimated(p, 'pts') ? valueAt(L2, 'pts', tl.t) : p.pts, A = Math.max(0.001, +p.aspect || 0.5);
   if (p.type === 'path') {
     return { subs: [{ closed: true, pts: v.map((q) => scalePt(q, 1, 1 / A)) }],
-      style: { fill: p.fill, stroke: p.stroke, swPx: p.stroke ? ((+p.strokeW || 0) * SW) / 1000 : 0, cap: p.cap, join: p.join, dash: p.dash } };
+      style: { ...gradsOf(p), fill: p.fill, stroke: p.stroke, swPx: p.stroke ? ((+p.strokeW || 0) * SW) / 1000 : 0, cap: p.cap, join: p.join, dash: p.dash } };
   }
   // a vector layer: each of its shapes, kept apart (they're united first), the front one's look
   const groups = (p.items || []).map((it) => ({ rule: it.rule, subs: (it.subs || []).map((i) => v[i] && { closed: true, pts: v[i].map((q) => scalePt(q, 1, 1 / A)) }).filter((s) => s?.pts.length > 1) })).filter((g) => g.subs.length);
   const top = [...(p.items || [])].reverse().find((it) => it.fill || it.stroke) || {};
-  return { groups, style: { fill: top.fill, fo: top.fo, stroke: top.stroke, so: top.so, swPx: top.stroke ? ((+top.sw || 0) / 100) * W0 : 0, cap: top.cap, join: top.join, dash: top.dash } };
+  return { groups, style: { ...gradsOf(top), fill: top.fill, fo: top.fo, stroke: top.stroke, so: top.so, swPx: top.stroke ? ((+top.sw || 0) / 100) * W0 : 0, cap: top.cap, join: top.join, dash: top.dash } };
 }
 function scalePt(q, kx, ky) {
   const o = { x: q.x * kx, y: q.y * ky };
@@ -136,12 +139,13 @@ export async function pathfind(op) {
     return q;
   }));
   const st = look.style, it = { subs: pts.map((_, i) => i), rule: 'evenodd' };
-  if (st.fill) { it.fill = st.fill; if (st.fo < 1) it.fo = st.fo; }
+  if (st.fill) { it.fill = st.fill; if (st.fo < 1) it.fo = st.fo; for (const k of GRAD_KEYS) if (k.startsWith('fill') && st[k] !== undefined) it[k] = st[k]; }
   if (st.stroke && st.swPx > 0) {
     it.stroke = st.stroke; it.sw = R((st.swPx / bb.width) * 100);
     if (st.so < 1) it.so = st.so;
     it.cap = st.cap || 'round'; it.join = st.join || 'round';
     if (st.dash) it.dash = st.dash;
+    for (const k of GRAD_KEYS) if (k.startsWith('stroke') && st[k] !== undefined) it[k] = st[k];
   } else it.sw = 0;
   if (!it.fill && !it.stroke) it.fill = '#888888';
   const src = look.L.art, label = { unite: 'Unite', minus: 'Minus Front', intersect: 'Intersect', exclude: 'Exclude' }[op];
