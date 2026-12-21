@@ -22,8 +22,8 @@ import {
 import { attachAutocomplete } from './autocomplete.mjs';
 import { effectsBox, habitsBox, renderArtProps } from './svg-import.mjs';
 import { propChanged, saveSoon, setProp } from './property-edit.mjs';
-import { drawArtSel, layerBox, showArt } from './svg-filters.mjs';
-import { artDefaultName, artName, artSelEl } from './art.mjs';
+import { boxPoint, drawArtSel, layerBox, showArt } from './svg-filters.mjs';
+import { artDefaultName, artName, artSelEl, sceneLayers } from './art.mjs';
 import { elevenDefault, voicePicker } from './voices.mjs';
 import { renderComposer, renderConfigHead, renderTracks, toast } from './scenes-panel.mjs';
 import { renderTrackEdit } from './library.mjs';
@@ -154,6 +154,44 @@ export function layerMarquee(e, tr, L) {
     if (add) pickLayer(e, L.key); else selectLayer(L.key); // just a click
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up); scroll.addEventListener('scroll', onScroll);
+}
+/** Pointer down on the stage where there is nothing to drag (empty stage, or a locked layer: hitKey): a drag draws a box and selects the layers it touches
+ * (not the locked or hidden ones; added to the selection with Shift / ⌘ / Ctrl); a click without a drag selects hitKey (none: lets the selection go). */
+export function stageMarquee(e, hitKey) {
+  e.preventDefault();
+  const add = e.shiftKey || e.metaKey || e.ctrlKey, base = add ? selKeys() : [];
+  const x0 = e.clientX, y0 = e.clientY;
+  const toStage = (cx, cy) => { const r = stageEl.getBoundingClientRect(), kx = stageEl.clientWidth / (r.width || 1), ky = stageEl.clientHeight / (r.height || 1); return { x: (cx - r.left) * kx, y: (cy - r.top) * ky }; };
+  const s0 = toStage(x0, y0);
+  let box = null, picked = new Set(base);
+  const update = (ev) => {
+    const s1 = toStage(ev.clientX, ev.clientY), l = Math.min(s0.x, s1.x), t = Math.min(s0.y, s1.y), w = Math.abs(s1.x - s0.x), h = Math.abs(s1.y - s0.y);
+    Object.assign(box.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
+    picked = new Set(base);
+    for (const L of sceneLayers(scene)) {
+      if (isLocked(L) || L.item.off || (L.kind === 'art' && artShown !== scene)) continue;
+      const b = layerBox(L);
+      if (!b) continue;
+      const ps = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => boxPoint(b, u, v)), xs = ps.map((p) => p.x), ys = ps.map((p) => p.y); // (its outline, turned as it is)
+      if (Math.min(...xs) > l + w || Math.max(...xs) < l || Math.min(...ys) > t + h || Math.max(...ys) < t) continue;
+      picked.add(L.key);
+    }
+    syncSel((k) => picked.has(k));
+  };
+  const move = (ev) => {
+    if (!box) {
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      box = document.createElement('div'); box.className = 'stage-marquee'; stageEl.appendChild(box);
+    }
+    update(ev);
+  };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+    if (box) { box.remove(); selectLayers(tlRows().map((x) => x.key).filter((k) => picked.has(k))); return; } // (in the explorer's order)
+    if (hitKey) { if (add) pickLayer(e, hitKey); else if (tl.sel !== hitKey || tl.fx) selectLayer(hitKey); }
+    else if (!add && (tl.sel || tl.multi.size)) selectLayer(null); // (a click on the empty stage lets the selection go)
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
 }
 /** Drag the bar of one of several selected layers: the body moves them all in time, an edge moves all their ins (or outs) by as much. Locked ones stay.
  * A click without a drag selects just that layer. */
