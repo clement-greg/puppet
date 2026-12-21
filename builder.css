@@ -1257,3 +1257,10 @@ button.eyedrop[hidden] { display: none; }
 .cap-cc-line.out { opacity: 0; }
 .cap-cc-text { padding: .08em .45em; color: #fff; background: rgba(0, 0, 0, .78); border-radius: .15em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .cap-who { font-weight: 700; }
+.pathfinder { margin: 0 0 10px; }
+.pathfinder h5 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #6b5a49; }
+.pf-btns { display: flex; gap: 4px; }
+.pf-btn { width: 32px; height: 28px; padding: 4px; display: grid; place-items: center; color: #4a3d30; }
+.pf-btn svg { width: 18px; height: 18px; }
+.pf-btn:disabled { opacity: 0.4; }
+.pathfinder .hint { margin: 6px 0 0; }
