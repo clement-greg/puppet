@@ -823,7 +823,7 @@ export function createShows(api) {
     if ('fade_in' in v) o.fadeIn = secs('fade_in', 30);
     if ('fade_out' in v) o.fadeOut = secs('fade_out', 30);
     if (o.out != null && o.out <= (o.in || 0)) fail(`${g}: until (${o.out}) must be after from (${o.in || 0}).`);
-    if (o.in || o.out || o.fadeIn || o.fadeOut != null) s.lookTimes = { ...(s.lookTimes || {}), [g]: o }; else if (s.lookTimes) { delete s.lookTimes[g]; if (!Object.keys(s.lookTimes).length) delete s.lookTimes; }
+    if (o.in || o.out || o.fadeIn || o.fadeOut != null || o.off) s.lookTimes = { ...(s.lookTimes || {}), [g]: o }; else if (s.lookTimes) { delete s.lookTimes[g]; if (!Object.keys(s.lookTimes).length) delete s.lookTimes; }
   }
 
   /** Stage events: [{ t, type, dur?, setting: value… }], replacing them all; [] or null for none. */

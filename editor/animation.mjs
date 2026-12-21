@@ -149,6 +149,7 @@ export function cleanEvents(sc) {
     const d = STAGE_EVENTS[x.type], ev = { id: typeof x.id === 'string' && x.id ? x.id : uid(), t: Math.round(+x.t * 10) / 10, type: x.type,
       dur: Math.round(Math.min(10, Math.max(0.1, +x.dur > 0 ? +x.dur : d.dur)) * 100) / 100 };
     for (const [k, p] of Object.entries(d.props)) ev[k] = p.type === 'color' ? (/^#[0-9a-f]{6}$/i.test(x[k] || '') ? x[k] : p.dflt) : Number.isFinite(+x[k]) ? Math.min(p.lim[1], Math.max(p.lim[0], +x[k])) : p.dflt;
+    if (x.off === true) ev.off = true; // (switched off with its eye on the timeline: kept, but it doesn't play)
     return ev;
   }).sort((a, b) => a.t - b.t);
   if (list.length) sc.events = list; else delete sc.events;
@@ -230,12 +231,13 @@ export function eventLook(list) {
   return out;
 }
 /** A scene's events playing at time t (and any fired by actions: live, [{ ev, at0 }] against now in seconds). */
-export const eventsAt = (sc, t, live = [], now = 0) => [...sceneEvents(sc).map((ev) => ({ ev, at: t - ev.t })), ...live.map((x) => ({ ev: x.ev, at: now - x.at0 }))];
+export const eventsAt = (sc, t, live = [], now = 0) => [...sceneEvents(sc).filter((ev) => !ev.off).map((ev) => ({ ev, at: t - ev.t })), ...live.map((x) => ({ ev: x.ev, at: now - x.at0 }))];
 /** Events fired by [actions] while a scene plays: [{ ev, at0 (performance.now in seconds when it fired) }]. */
 export const liveEvents = [];
 /** When a scene's last stage event is over. */
 export const eventsEnd = (sc) => Math.max(0, ...sceneEvents(sc).map((ev) => ev.t + ev.dur));
-/** When a stage look is on in a scene: sc.lookTimes[g] = { in?, out?, fadeIn?, fadeOut? } in seconds. With none it is on for the whole scene.
+/** When a stage look is on in a scene: sc.lookTimes[g] = { in?, out?, fadeIn?, fadeOut?, off? } in seconds. With none it is on for the whole scene.
+ *  off: switched off with its eye on the timeline (kept, with its settings and times, but not drawn in the editor or the show).
  *  A look that starts after 0 fades in over 1 s, and one that stops fades out over the 1 s before, unless its fades say otherwise. */
 export const LOOK_FADE = 1;
 export function lookSpan(sc, g) {
@@ -244,6 +246,7 @@ export function lookSpan(sc, g) {
 }
 /** How much of stage look g shows in scene sc at time t: 0 (off) to 1. */
 export function lookLevel(sc, g, t) {
+  if (sc?.lookTimes?.[g]?.off) return 0;
   const { a, b, fi, fo } = lookSpan(sc, g);
   let k = fi > 0 ? Math.min(1, Math.max(0, (t - a) / fi)) : t >= a - 1e-6 ? 1 : 0;
   if (b != null) k = Math.min(k, fo > 0 ? Math.min(1, Math.max(0, (b - t) / fo)) : t < b ? 1 : 0);
@@ -260,7 +263,8 @@ export function cleanLookTimes(sc) {
     if (u > (x.in || 0)) x.out = u;
     if (fi != null) x.fadeIn = fi;
     if (fo != null) x.fadeOut = fo;
-    if (x.in || x.out || x.fadeIn || x.fadeOut != null) out[g] = x;
+    if (o.off === true) x.off = true;
+    if (x.in || x.out || x.fadeIn || x.fadeOut != null || x.off) out[g] = x;
   }
   if (Object.keys(out).length) sc.lookTimes = out; else delete sc.lookTimes;
 }

@@ -106,7 +106,7 @@ export function drawStageEvents(sc, t = 0) {
   if (!over) { over = Object.assign(document.createElement('div'), { id: 'stage-events', className: 'stage-events' }); stageEl.appendChild(over); }
   applyEventLook(look, actorsEl, over, stageEl.clientWidth, stageEl.clientHeight);
   if (running && sc && sceneTok.sc === sc) for (const ev of sceneEvents(sc)) { // (thunder for the timeline's lightning, once as each strikes)
-    if (ev.type !== 'lightning' || !(t >= ev.t && t < ev.t + 0.25)) continue;
+    if (ev.off || ev.type !== 'lightning' || !(t >= ev.t && t < ev.t + 0.25)) continue;
     const heard = (sceneTok.thunder ||= new Set());
     if (!heard.has(ev.id)) { heard.add(ev.id); thunderSound(0.25 + seeded(ev.id)() * 0.5, ev.strength / 100); }
   }
