@@ -218,7 +218,11 @@ export function renderTimeline() {
   const endMark = el('tl-end', ruler);
   endMark.style.left = end * pps + 'px';
   endMark.title = sc.duration > 0 ? 'Run time: drag to change' : 'The scene is on Auto: it ends when its scripts finish. Drag to set a run time.';
-  el('tl-ph', ruler).style.left = tl.t * pps + 'px';
+  endMark.textContent = 'END';
+  const ph = el('tl-ph', ruler); // the playhead's handle: the top of the ruler (the end marker's tab is at the bottom, so they can be grabbed apart)
+  ph.style.left = tl.t * pps + 'px';
+  ph.title = 'Playhead: drag to move it';
+  ph.addEventListener('pointerdown', (e) => { e.stopPropagation(); scrub(e, ruler); });
   endMark.addEventListener('pointerdown', (e) => endDrag(e, endMark));
   for (const st of sceneStops(sc)) {
     const m = el('tl-stop' + (st.key ? ' keyed' : ''), ruler);
