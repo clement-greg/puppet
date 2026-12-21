@@ -8,7 +8,7 @@
 import { catalog } from './catalog.mjs';
 import { guides, MAKE_PUPPET, WRITE_SHOW } from './guides.mjs';
 import { CUSTOM, KINDS, eventTag } from '../shared/custom-effects.mjs';
-import { renderSheet } from './render.mjs';
+import { renderSheet, renderScene } from './render.mjs';
 import { createShows } from './shows.mjs';
 import { looksCatalog, SHAPES, FONTS } from './looks.mjs';
 import { svgProblem } from '../puppet-package.mjs';
@@ -253,6 +253,38 @@ export function createTools({ api, render = true, site = api.base }) {
           + (rig?.problems?.length ? `\nRig problems (check_puppet):\n- ${rig.problems.join('\n- ')}` : '')
           + (rig?.warnings?.length ? `\nRig warnings:\n- ${rig.warnings.join('\n- ')}` : '');
         return { content: [{ type: 'image', data: r.png, mimeType: 'image/png' }, { type: 'text', text }] };
+      },
+    },
+
+    {
+      name: 'render_scene',
+      description: 'Pictures of a scene at the times you give (seconds into it), to see how it looks: drawn by the editor itself, as File › Export frame makes them. '
+        + 'Everything the editor shows at its playhead is there: backdrops and art, the puppets where they are and as their properties make them at that moment, layer effects, '
+        + 'custom effects (timed ones with their lightning, smoke, sparks... part-way through), transitions in and out, stage looks and stage events. '
+        + 'Not drawn: the puppets\' gestures, mouths and expressions from clips (those play live with the voices; the puppets stand at rest), and captions. '
+        + 'Use it after changing a scene, at the moments that matter (e.g. a timed effect\'s start + a fraction of its length), and fix what looks wrong.',
+      inputSchema: obj({
+        show: SHOW,
+        scene: SCENE,
+        times: { type: 'array', items: { type: 'number', minimum: 0 }, minItems: 1, maxItems: 8, description: 'Seconds into the scene, one picture each, e.g. [1.2, 5.1, 7.5] (up to 8).' },
+        width: numb('Width of each picture in pixels (default 960; 320-1920). The height follows the stage (540 at 960 for 16:9).'),
+      }, ['show', 'scene', 'times']),
+      annotations: READ,
+      run: async ({ show, scene, times, width = 960 }) => {
+        const { path, comp } = await S.findShow(show);
+        const sc = S.sceneOf(comp, scene);
+        const ts = (Array.isArray(times) ? times : [times]).map(Number).filter((t) => Number.isFinite(t) && t >= 0).slice(0, 8);
+        if (!ts.length) throw new Error('Give times: seconds into the scene, like [1.2, 5.1, 7.5].');
+        const w = Math.round(Math.min(1920, Math.max(320, +width || 960)));
+        const r = await renderScene({ showId: comp.id, sceneId: sc.id, times: ts, width: w }, api);
+        const n = comp.scenes.indexOf(sc) + 1, fmt = (t) => `${Math.round(t * 100) / 100}s`;
+        const content = [];
+        for (const f of r.frames) {
+          content.push({ type: 'text', text: `${path} · scene ${n} "${sc.name}" at ${fmt(f.t)}${f.t > r.length + 1e-6 ? ` (after its end, ${fmt(r.length)})` : ''} · ${f.width}×${f.height}` });
+          content.push({ type: 'image', data: f.png, mimeType: 'image/png' });
+        }
+        content.push({ type: 'text', text: `The scene runs ${fmt(r.length)}.` + (r.problems.length ? `\nProblems drawing it:\n- ${r.problems.join('\n- ')}` : '') });
+        return { content };
       },
     },
 
@@ -669,7 +701,7 @@ export function createTools({ api, render = true, site = api.base }) {
   ];
 
 
-  const offered = render ? tools : tools.filter((t) => t.name !== 'render_puppet');
+  const offered = render ? tools : tools.filter((t) => !['render_puppet', 'render_scene'].includes(t.name));
   return {
     name: 'puppetmaster',
     version: versionOf(offered),
@@ -677,7 +709,7 @@ export function createTools({ api, render = true, site = api.base }) {
 - Making a puppet: read get_guide "puppet-rig" and "starter-puppet" first. Then write puppet.json and puppet.svg, check_puppet until it has no problems, render_puppet (with svg) and look at the pictures, fix what looks wrong, then install_puppet.
 - Writing a show: read get_guide "shows" first, list_library, then create_show / add_scene / place_puppet / add_clips, and validate_show at the end.
 - [actions] in clips must be names from get_catalog: anything else is spoken aloud.`
-      + (render ? '' : '\n- render_puppet is not available on this server (no browser to draw with): check_puppet still checks the rig.'),
+      + (render ? '\n- To see a scene, render_scene draws it at the times you give, as the editor does.' : '\n- render_puppet and render_scene are not available on this server (no browser to draw with): check_puppet still checks the rig.'),
     tools: offered,
     resources,
     prompts,
