@@ -91,6 +91,11 @@ export class Body3d {
     this.idle = idle ? this.acts.get(idle.clip) : null;
     this.moved = new Map(); // bone → what the mixer last gave it, put back before it runs again (it skips a bone whose value it thinks is unchanged)
     inner.traverse((o) => { if (o.isBone || !skinned && o !== inner) this.moved.set(o, { p: o.position.clone(), q: o.quaternion.clone() }); });
+    // where each animation puts the hips (they, or what holds them, are what a walk moves), for _place
+    this.carry = [];
+    for (let o = this.b.hips; o && o !== inner.parent; o = o.parent) this.carry.push({ o, p: o.position.toArray(), unit: this.h / (new T.Vector3().setFromMatrixScale(this._rel(o.parent)).x || 1) });
+    for (const { name, tracks } of gltf.animations) this.acts.get(name).walk = this.carry.map(({ o }) => tracks.find((k) => k.name === `${o.name}.position`)?.createInterpolant());
+    this.playing = null; // { c, t }: the animation of its own that is on, and where it has got to
     this.pull = { L: [0, 0], R: [0, 0] };
     this.last = 0;
   }
@@ -208,10 +213,20 @@ export class Body3d {
     if (w < 0.998) { const full = o.quaternion.clone(); o.quaternion.copy(was).slerp(full, w); }
   }
 
+  /** How far apart two moments of its animations stand (null: at rest on its spot), as a fraction of its height. */
+  _apart(a, b) {
+    const at = (m, i) => m?.c.walk[i]?.evaluate(m.t) || this.carry[i].p;
+    return this.carry.reduce((d, { unit }, i) => { const p = [...at(a, i)], q = at(b, i); return d + Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / unit; }, 0);
+  }
+
   /** The model's own animations at this moment: the one an action plays, eased in and out of the idle. Returns how much of it there is (0 to 1). */
   _clips(dt) {
     for (const [o, m] of this.moved) { o.position.copy(m.p); o.quaternion.copy(m.q); }
     const now = this.puppet.clip, k = 1 - Math.exp(-dt * 9);
+    // one that starts or ends somewhere else (a walk out of a door) cuts there: eased, it would slide across the stage
+    const c = now && this.acts.get(now.clip), next = c ? { c, t: Math.min(now.t, c.dur - 1e-3) } : null;
+    if (next?.c !== this.playing?.c && this._apart(this.playing, next) > 0.2) for (const o of this.acts.values()) o.w = o === next?.c ? 1 : 0;
+    this.playing = next;
     let sum = 0;
     for (const [name, c] of this.acts) {
       if (c === this.idle && now?.clip !== name) continue;

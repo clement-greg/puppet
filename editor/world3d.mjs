@@ -209,6 +209,7 @@ function dropObject(id) {
 function poseBody(L, a, t, W, H) {
   const id = 'p:' + L.cast.id, b = a.body, q = a.live(), p = a.props || {}, tr = p.tr || {}, s = q.h / W, k = tr.scale ?? 1;
   let e = G.objs.get(id);
+  if (e && e.body !== b) { dropObject(id); e = null; } // (another show's, or its puppet was replaced: this one may still be loading)
   if (b.loaded && !e) { e = { id, body: b, root: b.root, ready: true, mats: [], mixer: null, clips: [] }; b.root.traverse((o) => { o.userData.id = id; }); G.scene.add(b.root); G.objs.set(id, e); }
   if (e) {
     if (b.root.parent !== G.scene) G.scene.add(b.root);
