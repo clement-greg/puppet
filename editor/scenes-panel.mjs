@@ -307,12 +307,19 @@ export function filterAssets() {
   for (const n of $$('#asset-list .asset-row')) n.hidden = !!q && !n.dataset.q.includes(q);
 }
 /** A short message that fades by itself. */
-export function toast(text) {
+/** A short note at the bottom of the page. action: { label, run } adds a button to it (and keeps it up a little longer). */
+export function toast(text, action = null) {
   $('.toast')?.remove();
-  const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: text });
+  const t = Object.assign(document.createElement('div'), { className: 'toast', role: 'status', textContent: text });
+  if (action) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'toast-act', textContent: action.label });
+    b.onclick = () => { t.remove(); action.run(); };
+    t.appendChild(b);
+  }
   document.body.appendChild(t);
-  setTimeout(() => t.classList.add('out'), 4200);
-  setTimeout(() => t.remove(), 4800);
+  const ms = action ? 7000 : 4200;
+  setTimeout(() => t.classList.add('out'), ms);
+  setTimeout(() => t.remove(), ms + 600);
 }
 
 

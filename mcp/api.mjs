@@ -8,7 +8,7 @@
 export function createApi({ base, headers = {} }) {
   base = String(base).replace(/\/+$/, '');
   async function api(path, { method = 'GET', body, raw = false } = {}) {
-    const h = { ...headers };
+    const h = { 'X-Page': 'mcp', ...headers }; // (the server tells open editors a change came from here: they say "Claude added …")
     const bytes = body instanceof Uint8Array; // (a file's bytes, e.g. an upload: sent as they are)
     if (body !== undefined) h['Content-Type'] = bytes ? 'application/octet-stream' : 'application/json';
     let r;

@@ -119,27 +119,36 @@ function replaceShow(c, x) {
 /** Back to this page (its tab or window shown or focused again): if the open show was saved somewhere else meanwhile and nothing here is waiting to
  *  be saved, quietly take that version, so the next change here doesn't run into it. (With changes here too, saving asks, as before.) */
 let freshening = false;
-export async function freshenShow() {
+/*  got: the shows, already fetched (syncShows); who: who changed it, if known ('Claude'). */
+export async function freshenShow(got = null, who = null) {
   const c = comp;
   if (freshening || !c || running || pen || staleAsking || !store.online || showsUnloaded || document.hidden) return;
   if (showSaved.get(c) !== showKey(c) || saveFailed) return; // (changes here not saved yet)
   freshening = true;
   try {
-    const x = (await fetchShows()).shows.find((y) => y.comp.id === c.id);
+    const x = (got || await fetchShows()).shows.find((y) => y.comp.id === c.id);
     const base = showStamp.get(c) || 0;
     if (!x || !base || !(x.modified > base + 1) || comp !== c || showSaved.get(c) !== showKey(c) || running) return;
     if (showKey(x.comp) === showKey(c)) { showStamp.set(c, x.modified); return; } // (the same show: just its time)
+    const added = addedScenes(c, x.comp);
     replaceShow(c, x);
-    toast(`"${c.name}" was changed elsewhere (another window, or Claude): this is now that version.`);
+    if (added.length) {
+      const s = added[added.length - 1];
+      toast(sceneNote(who || 'Someone elsewhere', c.name, added), { label: added.length === 1 ? 'Go to it' : 'Go to the last', run: () => { const sc = comp?.scenes.find((y) => y.id === s.id); if (sc) selectScene(sc); } });
+    } else toast(who ? `${who} changed "${c.name}": this is now that version.` : `"${c.name}" was changed elsewhere (another window, or Claude): this is now that version.`);
   } catch { /* offline: saving will tell */ }
   finally { freshening = false; }
 }
+/** The scenes in n that o doesn't have (by id). */
+const addedScenes = (o, n) => { const had = new Set((o.scenes || []).map((s) => s.id)); return (n.scenes || []).filter((s) => !had.has(s.id)); };
+const sceneNote = (who, show, added) => (added.length === 1 ? `${who} added the scene "${added[0].name}" to "${show}".` : `${who} added ${added.length} scenes to "${show}".`);
 /** A show changed on the server, not from this page (the MCP tools, another window): the server says so on /api/livereload (event: shows).
  *  The open show is freshened as above (when nothing here is waiting to be saved); a new show joins the list; another show with nothing
  *  unsaved here takes the server's copy; one deleted there (and not open here) leaves. Several changes close together are fetched once. */
-let syncT = 0, syncing = false, syncAgain = false;
+let syncT = 0, syncing = false, syncAgain = false, byClaude = false;
 export function showsChanged(info) {
   if (info?.from && info.from === PAGE_ID) return; // (this page's own save)
+  if (info?.from === 'mcp') byClaude = true; // (the MCP tools: mcp/api.mjs)
   clearTimeout(syncT);
   syncT = setTimeout(syncShows, 250);
 }
@@ -147,23 +156,31 @@ async function syncShows() {
   if (syncing) { syncAgain = true; return; }
   if (!compositions || !store.online || showsUnloaded) return;
   syncing = true;
+  const who = byClaude ? 'Claude' : null; byClaude = false;
+  let got = null;
   try {
-    const got = await fetchShows(), there = new Set(got.shows.map((x) => x.comp.id));
+    got = await fetchShows();
+    const there = new Set(got.shows.map((x) => x.comp.id)), made = [], notes = [];
     let changed = false;
     for (const x of got.shows) {
       const c = compositions.find((y) => y.id === x.comp.id);
-      if (!c) { adoptShow(x); markSeen([x.comp.id]); changed = true; continue; }
+      if (!c) { made.push(adoptShow(x)); markSeen([x.comp.id]); changed = true; continue; }
       if (c === comp) continue; // (freshenShow, below)
       const base = showStamp.get(c) || 0;
       if (!(x.modified > base + 1) || showSaved.get(c) !== showKey(c)) continue;
+      const added = addedScenes(c, x.comp);
+      if (added.length) notes.push(sceneNote(who || 'Someone elsewhere', x.comp.name, added));
       replaceShow(c, x); changed = true;
     }
+    if (made.length === 1) toast(`${who || 'Someone elsewhere'} made a new show: "${made[0].name}".`, { label: 'Open', run: () => openComposition(made[0]) });
+    else if (made.length) toast(`${who || 'Someone elsewhere'} made ${made.length} new shows: ${made.map((c) => `"${c.name}"`).join(', ')}.`);
+    else if (notes.length) toast(notes.join(' '));
     const gone = compositions.filter((c) => c !== comp && showPaths.get(c) && !there.has(c.id) && showSaved.get(c) === showKey(c));
     if (gone.length) { setCompositions(compositions.filter((c) => !gone.includes(c))); changed = true; }
     if (changed) { try { localStorage.setItem(LOCAL_SHOWS, JSON.stringify(compositions)); } catch { /* full */ } refreshStart(); }
   } catch { /* offline: the next change, or a reload, brings them */ }
   finally { syncing = false; }
-  await freshenShow();
+  if (got) await freshenShow(got, who);
   if (syncAgain) { syncAgain = false; syncShows(); }
 }
 // (its listeners are added at the very end of this file, once everything it reads exists)
