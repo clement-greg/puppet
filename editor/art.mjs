@@ -39,14 +39,14 @@ export const artDefaultName = (p) => (madeKind(p) ? madeLabel(p) : is3dKind(p) &
 // ---- shapes made from a vector layer (an SVG drawing): one layer, many shapes, like an After Effects shape layer made from an Illustrator file ----
 /** Draw a text or a shape into its element on the stage (again, after a change). */
 export function drawMade(el, p) {
-  const sig = p.type === 'chart' ? JSON.stringify({ ...p, anim: 0, x: 0, y: 0, w: 0, rot: 0, fx: 0, trans: 0, blend: 0, in: 0, out: 0, name: 0, locked: 0, hidden: 0 }) : JSON.stringify([p.type, p.text, p.font, p.align, p.bold, p.italic, p.shape, p.aspect, p.cornerF, p.box, ...Object.values(XPROPS).filter((d) => onType(d, p.type)).map((d) => p[d.field])]);
+  const sig = p.type === 'chart' ? JSON.stringify({ ...p, anim: 0, x: 0, y: 0, w: 0, rot: 0, fx: 0, trans: 0, blend: 0, in: 0, out: 0, name: 0, locked: 0, hidden: 0 }) : JSON.stringify([p.type, p.text, p.font, p.align, p.bold, p.italic, p.shape, p.aspect, p.cornerF, p.box, p.fillGrad, p.strokeGrad, p.fillStops, p.strokeStops, ...Object.values(XPROPS).filter((d) => onType(d, p.type)).map((d) => p[d.field])]);
   if (p.type === 'vector') {
     const ps = JSON.stringify([p.pts, p.cl, p.items, p.aspect, p.trimStart, p.trimEnd, p.trimOffset, p.dashOffset, +(p._w ?? p.w).toFixed(4)]);
     if (el._sig !== ps) { el._sig = ps; el.innerHTML = vectorSvg(p, { w: p._w ?? p.w }); }
     return;
   }
   if (p.type === 'path') { // (its line's thickness depends on how big it is drawn)
-    const ps = JSON.stringify([p.pts, p.closed, p.aspect, p.dash, p.cap, p.join, p.arrowS, p.arrowE, +(p._w ?? p.w).toFixed(4), ...Object.values(XPROPS).filter((d) => onType(d, 'path')).map((d) => p[d.field])]);
+    const ps = JSON.stringify([p.pts, p.closed, p.aspect, p.dash, p.cap, p.join, p.arrowS, p.arrowE, p.fillGrad, p.strokeGrad, p.fillStops, p.strokeStops, +(p._w ?? p.w).toFixed(4), ...Object.values(XPROPS).filter((d) => onType(d, 'path')).map((d) => p[d.field])]);
     if (el._sig !== ps) { el._sig = ps; el.innerHTML = pathSvg(p, { w: p._w ?? p.w }); }
     return;
   }
