@@ -408,6 +408,74 @@ export const STAGE_EVENTS = {
     color: { label: 'Colour', type: 'color', dflt: '#ffffff', help: 'The colour it fades to' } } },
   paparazzi: { label: 'Paparazzi', icon: '📸', dur: 2, help: 'Camera flashes pop all over the stage with the clicks of shutters: a star arrives, the red carpet, a scandal', props: {
     amount: { label: 'Flashes', dflt: 60, lim: [1, 100], unit: '%', help: 'How many cameras are flashing' } } },
+  // (the ground moves)
+  earthquake: { label: 'Earthquake', icon: '🌋', dur: 4, help: 'The ground rumbles and rolls for a few seconds while dust and grit fall from above: a monster coming, a quake, something huge underground', props: {
+    strength: { label: 'Strength', dflt: 22, lim: [1, 80], unit: 'px', help: 'How far it rolls (px on a 1000 px wide stage)' },
+    amount: { label: 'Dust', dflt: 50, lim: [0, 100], unit: '%', help: 'How much dust and grit falls' } } },
+  stomp: { label: 'Ground pound', icon: '🦶', dur: 1.2, help: 'One huge thud: the stage drops, bounces and puffs dust along the ground. A giant\'s footstep, a landing, a piano falling', props: {
+    strength: { label: 'Strength', dflt: 70, lim: [1, 100], unit: '%', help: 'How hard it lands' },
+    color: { label: 'Dust', type: 'color', dflt: '#b9a68c', help: 'The colour of the dust it kicks up' } } },
+  shockwave: { label: 'Shockwave', icon: '◎', dur: 1.2, help: 'A ring of force bursts out from a spot across the stage: a superpower, a sonic boom, a spell going off', props: {
+    x: { label: 'Across', dflt: 50, lim: [0, 100], unit: '%', help: 'Where it starts, from the left edge' },
+    y: { label: 'Down', dflt: 55, lim: [0, 100], unit: '%', help: 'Where it starts, from the top' },
+    size: { label: 'Size', dflt: 90, lim: [10, 200], unit: '%', help: 'How far the ring travels, as a percent of the stage\'s width' },
+    strength: { label: 'Strength', dflt: 70, lim: [1, 100], unit: '%', help: 'How bright the ring is and how hard it pushes' },
+    color: { label: 'Colour', type: 'color', dflt: '#bfe6ff', help: 'The colour of the ring' } } },
+  pow: { label: 'Comic burst', icon: '💢', dur: 1.6, help: 'A comic-book starburst pops up with a word in it: "POW!", "BAM!", "ZAP!", "OOPS!"', props: {
+    text: { label: 'Word', type: 'text', dflt: 'POW!', help: 'The word in the burst' },
+    x: { label: 'Across', dflt: 50, lim: [0, 100], unit: '%', help: 'Where it pops up, from the left edge' },
+    y: { label: 'Down', dflt: 40, lim: [0, 100], unit: '%', help: 'Where it pops up, from the top' },
+    size: { label: 'Size', dflt: 34, lim: [5, 100], unit: '%', help: 'How big the burst is, as a percent of the stage\'s width' },
+    color: { label: 'Burst', type: 'color', dflt: '#ffd23a', help: 'The colour of the starburst' },
+    ink: { label: 'Letters', type: 'color', dflt: '#e3202b', help: 'The colour of the word' } } },
+  // (things falling, rising, flying past)
+  money: { label: 'Money rain', icon: '💸', dur: 4, help: 'Bank notes flutter down and coins tumble with a ka-ching: a jackpot, a big win, getting rich quick', props: {
+    amount: { label: 'Amount', dflt: 60, lim: [1, 100], unit: '%', help: 'How much money falls' },
+    coins: { label: 'Coins', dflt: 35, lim: [0, 100], unit: '%', help: 'How much of it is coins rather than notes' } } },
+  balloons: { label: 'Balloons', icon: '🎈', dur: 5, help: 'A bunch of balloons floats up from below and away past the top: a party, a surprise, a happy ending', props: {
+    amount: { label: 'Amount', dflt: 50, lim: [1, 100], unit: '%', help: 'How many balloons' },
+    size: { label: 'Size', dflt: 50, lim: [10, 100], unit: '%', help: 'How big they are' } } },
+  meteor: { label: 'Shooting star', icon: '🌠', dur: 1.8, help: 'A shooting star streaks across the sky, leaving a trail of sparkles: make a wish, a sign, a magic moment', props: {
+    side: { label: 'Towards', dflt: 1, lim: [-1, 1], step: 2, unit: '', help: 'Which way it flies: 1 to the right, -1 to the left' },
+    y: { label: 'Height', dflt: 22, lim: [0, 80], unit: '%', help: 'How high across the sky it flies, from the top' },
+    color: { label: 'Colour', type: 'color', dflt: '#fff4c2', help: 'The colour of the star and its trail' } } },
+  rainbow: { label: 'Rainbow', icon: '🌈', dur: 5, help: 'A rainbow sweeps across the sky, glows, and fades: after the storm, good news, a wish come true', props: {
+    y: { label: 'Top', dflt: 18, lim: [-20, 80], unit: '%', help: 'How high the top of the bow is, from the top of the stage' },
+    size: { label: 'Size', dflt: 55, lim: [10, 120], unit: '%', help: 'How wide the bow is (its radius), as a percent of the stage\'s width' },
+    strength: { label: 'Strength', dflt: 65, lim: [1, 100], unit: '%', help: 'How bright it is' } } },
+  wind: { label: 'Gust of wind', icon: '🍃', dur: 2.5, help: 'A gust blows across the stage: streaks of air and tumbling leaves, and the camera sways. A storm coming, a fast exit, a door blown open', props: {
+    side: { label: 'Towards', dflt: 1, lim: [-1, 1], step: 2, unit: '', help: 'Which way it blows: 1 to the right, -1 to the left' },
+    strength: { label: 'Strength', dflt: 60, lim: [1, 100], unit: '%', help: 'How hard it blows (and how many leaves)' },
+    color: { label: 'Leaves', type: 'color', dflt: '#c8792e', help: 'The colour of the leaves' } } },
+  // (lights and screens)
+  alarm: { label: 'Red alert', icon: '🚨', dur: 3, help: 'Red light pulses over the stage with a wailing siren: danger, a break-in, the self-destruct button', props: {
+    speed: { label: 'Speed', dflt: 1.5, lim: [0.2, 5], unit: 'Hz', help: 'How many times a second it pulses' },
+    strength: { label: 'Strength', dflt: 70, lim: [1, 100], unit: '%', help: 'How strong the light is (and how loud the siren)' },
+    color: { label: 'Colour', type: 'color', dflt: '#ff1f2d', help: 'The colour of the light: red, or amber for a warning' } } },
+  countdown: { label: 'Countdown', icon: '⏳', dur: 3.5, help: 'An old film leader counts down 3, 2, 1 with a beep for each number and a sweeping hand: the show is about to start', props: {
+    from: { label: 'From', dflt: 3, lim: [1, 10], step: 1, unit: '', help: 'The number it counts down from (each number gets an equal share of the time)' },
+    color: { label: 'Film', type: 'color', dflt: '#d8c9a8', help: 'The colour of the leader' } } },
+  tvoff: { label: 'TV switch-off', icon: '📺', dur: 1.6, help: 'The picture collapses to a line and a dot like an old TV switching off, stays dark, then switches back on', props: {
+    hold: { label: 'Dark', dflt: 30, lim: [0, 80], unit: '%', help: 'How much of its time it stays dark between going off and coming back on' },
+    color: { label: 'Glow', type: 'color', dflt: '#e4f4ff', help: 'The colour of the glowing line and dot' } } },
+  drain: { label: 'Colour drain', icon: '◐', dur: 3, help: 'All the colour drains out of the picture, holds, and comes back: sadness, a bad memory, the life going out of the party', props: {
+    strength: { label: 'Strength', dflt: 100, lim: [1, 100], unit: '%', help: 'How much colour drains away' } } },
+  glory: { label: 'Glory rays', icon: '🌟', dur: 3.5, help: 'Heavenly rays of light beam down and turn slowly with a choir\'s "aah": a revelation, a miracle, the perfect sandwich', props: {
+    x: { label: 'Across', dflt: 50, lim: [0, 100], unit: '%', help: 'Where the rays come from, from the left edge' },
+    y: { label: 'Down', dflt: -5, lim: [-30, 100], unit: '%', help: 'Where the rays come from, from the top (below 0 is above the stage)' },
+    strength: { label: 'Strength', dflt: 70, lim: [1, 100], unit: '%', help: 'How bright the rays are (and how loud the choir)' },
+    color: { label: 'Colour', type: 'color', dflt: '#fff0b0', help: 'The colour of the light' } } },
+  caption: { label: 'Location caption', icon: '⌨', dur: 4, help: 'Words type themselves out in the corner with typewriter clicks, then fade: "Paris, 1923", "Secret base — 3 a.m."', props: {
+    text: { label: 'Words', type: 'text', dflt: 'Paris, 1923', help: 'What it types' },
+    ink: { label: 'Letters', type: 'color', dflt: '#ffffff', help: 'The colour of the words' },
+    y: { label: 'Down', dflt: 86, lim: [5, 95], unit: '%', help: 'How far down the stage the words sit' } } },
+  censor: { label: 'Censored', icon: '🙊', dur: 1.5, help: 'A blurred box (or a black bar) covers a spot with a bleep: a rude word, a rude gesture, a secret', props: {
+    x: { label: 'Across', dflt: 50, lim: [0, 100], unit: '%', help: 'The middle of the box, from the left edge' },
+    y: { label: 'Down', dflt: 40, lim: [0, 100], unit: '%', help: 'The middle of the box, from the top' },
+    width: { label: 'Width', dflt: 22, lim: [2, 100], unit: '%', help: 'How wide the box is, as a percent of the stage\'s width' },
+    height: { label: 'Height', dflt: 14, lim: [2, 100], unit: '%', help: 'How tall the box is, as a percent of the stage\'s height' },
+    bar: { label: 'Black bar', dflt: 0, lim: [0, 1], step: 1, unit: '', help: '0 blurs what is under the box; 1 covers it with a black bar' },
+    bleep: { label: 'Bleep', dflt: 1, lim: [0, 1], step: 1, unit: '', help: '1 bleeps; 0 is silent' } } },
 };
 /** The [action] names that fire a stage event (lower case) → its type. */
 export const EVENT_TAGS = { shake: 'shake', lightning: 'lightning', flash: 'flash', zoompunch: 'zoomPunch', punch: 'zoomPunch', iris: 'iris', irisout: 'iris', blackout: 'blackout', lightsout: 'blackout', glitch: 'glitch', dizzy: 'dizzy', woozy: 'dizzy',
@@ -416,7 +484,11 @@ export const EVENT_TAGS = { shake: 'shake', lightning: 'lightning', flash: 'flas
   explosion: 'explosion', explode: 'explosion', boom: 'explosion', cannon: 'cannon', confetti: 'cannon', fireworks: 'fireworks', firework: 'fireworks',
   hearts: 'hearts', inlove: 'hearts', sparkles: 'sparkles', sparkle: 'sparkles', freeze: 'freeze', freezeframe: 'freeze', slowmo: 'slowmo', slowmotion: 'slowmo',
   rewind: 'rewind', timecard: 'timecard', later: 'timecard', whip: 'whip', whippan: 'whip', rack: 'rack', rackfocus: 'rack', focus: 'rack',
-  speedlines: 'speedlines', pushin: 'push', push: 'push', crack: 'crack', splat: 'splat', fadewhite: 'white', whiteout: 'white', paparazzi: 'paparazzi', flashes: 'paparazzi' };
+  speedlines: 'speedlines', pushin: 'push', push: 'push', crack: 'crack', splat: 'splat', fadewhite: 'white', whiteout: 'white', paparazzi: 'paparazzi', flashes: 'paparazzi',
+  earthquake: 'earthquake', quake: 'earthquake', stomp: 'stomp', groundpound: 'stomp', thud: 'stomp', shockwave: 'shockwave', pow: 'pow', bam: 'pow', comicburst: 'pow',
+  money: 'money', moneyrain: 'money', jackpot: 'money', balloons: 'balloons', meteor: 'meteor', shootingstar: 'meteor', rainbow: 'rainbow', wind: 'wind', windy: 'wind',
+  alarm: 'alarm', redalert: 'alarm', countdown: 'countdown', tvoff: 'tvoff', switchoff: 'tvoff', drain: 'drain', colourdrain: 'drain', colordrain: 'drain',
+  glory: 'glory', hallelujah: 'glory', caption: 'caption', location: 'caption', censor: 'censor', censored: 'censor', bleep: 'censor' };
 
 // ---- Built-in fonts and shapes (art the editor draws itself) ----
 export const FONTS = [['sans', 'Sans', 'system-ui, -apple-system, "Segoe UI", sans-serif'], ['rounded', 'Rounded', '"Arial Rounded MT Bold", "Nunito", system-ui, sans-serif'],
