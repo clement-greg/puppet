@@ -525,7 +525,7 @@ export function createTools({ api, render = true, site = api.base }) {
         reset_home: { type: 'boolean', description: 'Puppet: back to its home spot and size (clears its place, size and their keyframes).' },
         blink: { type: 'boolean', description: 'Puppet: blinks by itself (default true).' }, idle: { type: 'boolean', description: 'Puppet: breathes and sways when idle (default true).' }, follow: { type: 'boolean', description: 'Puppet: its eyes follow the mouse pointer (default false).' },
         w: numb('Art: its width, a fraction of the stage.'), flip: { type: 'boolean', description: 'Art: mirrored left to right.' }, hidden: { type: 'boolean', description: 'Art: starts hidden until [show name].' }, name: { type: ['string', 'null'], description: 'Art: its name for [show] / [hide].' },
-        look: { type: 'object', description: 'Art: its own type\'s settings (see above).' },
+        look: { type: 'object', description: 'Art: its own type\'s settings (see above). A 3D layer: its looks, e.g. a light { color, intensity, cone, feather, shadowDark, shadows, tx, ty, tz }, a camera { zoom, tx, ty, tz }, a solid { color, metal, rough }.' },
         chart: { type: 'object', description: 'A chart: any of add_art\'s chart settings (type, d3, depth, title, labels, series, colors, values, legend, build, bg, bgAlpha, ink, border, borderW, round, aspect), merged with what it has.' },
       }, ['show', 'scene', 'layer']),
       annotations: WRITE,
