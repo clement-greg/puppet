@@ -279,6 +279,9 @@ export function artAt(p, t) {
 }
 /** The CSS filter for a piece's effects and opacity (drop-shadow and glow follow its outline: a picture's, a shape's, the letters'). */
 
+/** Fetch the added fonts again (the server said they changed): new ones can be picked, and text using them draws in them. */
+export async function reloadFonts() { await loadFonts(); drawArtSel(); }
+
 /** The wiring this part of the page needs (app.js calls it where this code used to be, so it runs in the same order). */
 export function setupArt() {
   document.fonts.addEventListener('loadingdone', () => drawArtSel());
