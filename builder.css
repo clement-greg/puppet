@@ -1220,3 +1220,25 @@ button.eyedrop { display: inline-flex; align-items: center; justify-content: cen
 button.eyedrop:hover:not(:disabled) { border-color: var(--line); color: var(--ink, #1d1a17); background: rgba(0,0,0,.04); }
 button.eyedrop:disabled { opacity: .35; cursor: default; }
 button.eyedrop[hidden] { display: none; }
+
+/* speech bubbles and closed captions (editor/captions.mjs): the words a puppet says, while it says them */
+.captions { position: absolute; inset: 0; z-index: 900; pointer-events: none; overflow: hidden; --cap-font: 16px; --cc-font: 20px; }
+.cap-bubble { position: absolute; left: 0; top: 0; max-width: 32%; font: 600 var(--cap-font)/1.25 Poppins, system-ui, sans-serif; color: #1d1a17; text-align: center; }
+.cap-pop { position: relative; opacity: 0; transform: scale(.6); transition: opacity .16s ease, transform .22s cubic-bezier(.3, 1.5, .55, 1); }
+.cap-bubble.in .cap-pop { opacity: 1; transform: none; }
+.cap-bubble.out .cap-pop { opacity: 0; transform: scale(.9); transition-duration: .22s; }
+.cap-shape { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.cap-text { position: relative; padding: .45em .8em; overflow-wrap: break-word; text-wrap: balance; }
+.cap-comic { font-family: "Comic Neue", "Comic Sans MS", "Chalkboard SE", "Marker Felt", cursive; font-weight: 700; text-transform: uppercase; letter-spacing: .01em; }
+.cap-comic .cap-text { padding: .3em .45em; }
+.cap-thought { font-style: italic; font-weight: 500; }
+.cap-thought .cap-text { padding: .25em .4em; }
+.cap-shout { font-weight: 800; text-transform: uppercase; font-size: calc(var(--cap-font) * 1.12); }
+.cap-shout .cap-text { padding: .2em .3em; }
+.cap-whisper { font-style: italic; font-weight: 400; color: #5b544d; font-size: calc(var(--cap-font) * .92); }
+.cap-cc { position: absolute; left: 6%; right: 6%; bottom: 7%; display: flex; flex-direction: column; align-items: center; gap: .25em; font: 500 var(--cc-font)/1.3 system-ui, sans-serif; text-align: center; }
+.cap-cc-line { max-width: 100%; opacity: 0; transition: opacity .2s ease; }
+.cap-cc-line.in { opacity: 1; }
+.cap-cc-line.out { opacity: 0; }
+.cap-cc-text { padding: .08em .45em; color: #fff; background: rgba(0, 0, 0, .78); border-radius: .15em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.cap-who { font-weight: 700; }

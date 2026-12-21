@@ -18,6 +18,7 @@ import { placeArt, setArtLive, showArt } from './svg-filters.mjs';
 import { artAt, artEls, sceneLayers } from './art.mjs';
 import { markPlaying } from './scenes-panel.mjs';
 import { has3d } from './space3d.mjs';
+import { captionLine, clearCaptions, clipCaptionCfg } from './captions.mjs';
 import { render3d } from './world3d.mjs';
 import { applyPresence, selectScene } from './layers.mjs';
 import { editorFlush, laneOf, markStop, rawIn, renderTimeline, sceneIndex, settleEnd, spanIn, tl, tlTick, unfollowAll } from './timeline.mjs';
@@ -166,7 +167,8 @@ export async function playScene(sc, { intro = null } = {}) { // intro: a scene t
       const me = (line = {});
       // highlight the word or action being performed, when the Script panel shows this clip
       const off = a.puppet.on('cue', (cue) => { const x = laneEds.find((e) => e.clip === c); if (line === me && tok.alive && x && x.ed.value === c.text) x.ed.follow(cue); });
-      try { await speakAs(a, text, { keepActions: true, ...(c.voice ? { voice: c.voice } : {}) }); } finally { off(); }
+      const cap = captionLine(a, text, { cfg: clipCaptionCfg(c) }); // (a speech bubble or closed caption: the show's setting, or the line's own)
+      try { await speakAs(a, text, { keepActions: true, ...(c.voice ? { voice: c.voice } : {}) }); } finally { off(); cap?.end(); }
       if (line === me && !dead()) { line = null; measure(c, began, holds); }
     }));
     if (!dead()) await a.puppet.actionsDone();
@@ -204,7 +206,7 @@ export async function playScene(sc, { intro = null } = {}) { // intro: a scene t
     if (measured) { save(); if (sc === scene) renderTimeline(); }
   }
 }
-function stopScene() { liveEvents.length = 0; drawStageEvents(null); stopWaiter = null; markStop(null); sceneTok.alive = false; sceneTok.sleepers?.forEach((f) => f()); sceneTok.sleepers?.clear(); unfollowAll(); for (const a of actors.values()) a.puppet.stop(); }
+function stopScene() { clearCaptions(); liveEvents.length = 0; drawStageEvents(null); stopWaiter = null; markStop(null); sceneTok.alive = false; sceneTok.sleepers?.forEach((f) => f()); sceneTok.sleepers?.clear(); unfollowAll(); for (const a of actors.values()) a.puppet.stop(); }
 
 // user input while a run is going: next / prev
 let inputWaiter = null;
@@ -289,6 +291,7 @@ export async function run(start, { present = false, only = false, loop = false }
   audio.stopAll(only ? 0.8 : 2);
   markPlaying(-1);
   if (present) {
+    clearCaptions();
     $('#show-end').hidden = false;
     const r = await nextInput();
     if (token !== runToken || r === 'stop') return;
