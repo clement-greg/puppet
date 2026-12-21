@@ -75,11 +75,16 @@ export function createShows(api) {
   /** A setting of group g by its own name, or (a custom effect's) by its param's name: 'amount' → 'my-x:amount'. */
   const settingOf = (keys, g, k) => (keys.includes(k) ? k : keys.includes(`${g}:${k}`) ? `${g}:${k}` : null);
 
+  /** The 3D puppets' own actions (their models' animations), by puppet id: { bob3d: [{ action, dur }] }. Read again before each change and check. */
+  let modelActs = new Map();
+  const loadActs = async () => { modelActs = new Map((await installedPuppets()).filter((p) => p.model?.clips?.length).map((p) => [p.id, p.model.clips])); };
+  const actsOf = (c) => modelActs.get(c?.kind) || [];
+
   /** Load a show, let change(comp) edit it (its return value is passed back), save it. Retries once if the file changed meanwhile. */
   async function changeShow(ref, change) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const { path, comp, modified } = await findShow(ref);
-      await syncEffects(comp);
+      await Promise.all([syncEffects(comp), loadActs()]);
       const out = await change(comp);
       embedEffects(comp); // (the show carries a copy of each custom effect it uses)
       const saved = await save(path, comp, modified);
@@ -230,7 +235,7 @@ export function createShows(api) {
   const artNamesOf = (s) => (s.art || []).map((a) => a.name || (KINDS_3D.includes(a.type) && a.type !== 'model' ? label3d(a) : a.type === 'text' ? String(a.text || '').split('\n')[0] : a.file?.replace(/\.\w+$/, ''))).filter(Boolean);
 
   /** Check one clip's text for the scene: problems as strings. */
-  function clipProblems(s, text) { return checkClipText(text, { artNames: artNamesOf(s) }).map((p) => p.problem); }
+  function clipProblems(s, text, c) { return checkClipText(text, { artNames: artNamesOf(s), own: actsOf(c).map((a) => a.action) }).map((p) => p.problem); }
 
   /** Add clips: [{ puppet, t, text, kind?, voice? }]. A puppet not in the scene is put in it. Refuses the lot if any clip's [actions] are wrong. */
   function addClips(comp, sceneRef, clips) {
@@ -240,7 +245,7 @@ export function createShows(api) {
     clips.forEach((k, i) => {
       if (!Number.isFinite(+k.t) || +k.t < 0) problems.push(`clip ${i + 1}: t is the start time in seconds (0 or more)`);
       if (!String(k.text || '').trim()) problems.push(`clip ${i + 1}: it has no text`);
-      for (const p of clipProblems(s, k.text || '')) problems.push(`clip ${i + 1} (${k.puppet}): ${p}`);
+      for (const p of clipProblems(s, k.text || '', castOf(comp, k.puppet))) problems.push(`clip ${i + 1} (${k.puppet}): ${p}`);
       castOf(comp, k.puppet);
     });
     if (problems.length) fail('No clips were added. Fix these and send them all again:\n- ' + problems.join('\n- '));
@@ -252,7 +257,7 @@ export function createShows(api) {
       if (k.voice) clip.voice = String(k.voice);
       l.clips.push(clip);
       l.clips.sort((a, b) => a.t - b.t);
-      added.push({ id: clip.id, puppet: c.name, t: clip.t, kind, about: r2(clipEstimate(kind, clip.text)) });
+      added.push({ id: clip.id, puppet: c.name, t: clip.t, kind, about: r2(clipEstimate(kind, clip.text, actsOf(c))) });
     }
     return { scene: s.name, added, warnings: timingWarnings(comp, s) };
   }
@@ -262,7 +267,7 @@ export function createShows(api) {
     const s = sceneOf(comp, sceneRef);
     const find = (id) => { for (const l of s.lanes) { const c = (l.clips || []).find((x) => x.id === id); if (c) return [l, c]; } fail(`Scene "${s.name}" has no clip ${id}. get_show lists the clip ids.`); };
     const problems = [];
-    for (const e of edits) { find(e.id); if (e.text !== undefined) for (const p of clipProblems(s, e.text)) problems.push(`${e.id}: ${p}`); }
+    for (const e of edits) { const [l] = find(e.id); if (e.text !== undefined) for (const p of clipProblems(s, e.text, comp.cast.find((x) => x.id === l.who))) problems.push(`${e.id}: ${p}`); }
     if (problems.length) fail('Nothing was changed. Fix these and send them all again:\n- ' + problems.join('\n- '));
     const done = [];
     for (const e of edits) {
@@ -1188,6 +1193,7 @@ export function createShows(api) {
   async function validateShow(ref) {
     const { path, comp } = await findShow(ref);
     const fx = await syncEffects(comp);
+    await loadActs();
     const puppets = await installedPuppets();
     const [{ data: art }, { data: sounds }] = await Promise.all([api('/api/art'), api('/api/audio')]);
     const problems = [], warnings = [];
@@ -1201,7 +1207,7 @@ export function createShows(api) {
       for (const l of s.lanes || []) {
         const c = comp.cast.find((x) => x.id === l.who);
         if (!c) { problems.push(`${at}: a layer belongs to a puppet that is not in the cast (${l.who}).`); continue; }
-        for (const k of l.clips || []) for (const p of clipProblems(s, k.text)) problems.push(`${at}, ${c.name} at ${k.t}s (${k.id}): ${p}`);
+        for (const k of l.clips || []) for (const p of clipProblems(s, k.text, c)) problems.push(`${at}, ${c.name} at ${k.t}s (${k.id}): ${p}`);
       }
       for (const a of s.art || []) if (a.file && !art.some((f) => f.file === a.file)) problems.push(`${at}: art ${a.file} is not in the art library.`);
       for (const w of timingWarnings(comp, s)) warnings.push(`${at}: ${w}`);

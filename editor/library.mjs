@@ -22,7 +22,7 @@ import { addArt } from './svg-filters.mjs';
 import { artFile, artSize, sceneLayers } from './art.mjs';
 
 // ---- puppet packages: import, export, uninstall (the server checks and keeps them, see puppet-package.mjs) ----
-export const puppetIn = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: '.puppet,.zip,.json,.svg,.md', hidden: true });
+export const puppetIn = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: '.puppet,.zip,.json,.svg,.md,.glb', hidden: true });
 const isPuppetFile = (f) => /\.(puppet|zip)$/i.test(f.name) || /^puppet\.json$/i.test(f.name);
 /**
  * Install a puppet from files: a .puppet (or .zip) package, or the files of an unpacked one (puppet.json, puppet.svg, README.md), or just a rigged
@@ -30,18 +30,23 @@ const isPuppetFile = (f) => /\.(puppet|zip)$/i.test(f.name) || /^puppet\.json$/i
  */
 async function importPuppet(files, replace = false) {
   const pack = files.find((f) => /\.(puppet|zip)$/i.test(f.name));
-  let body;
+  const glb = files.find((f) => /\.glb$/i.test(f.name));
+  let body, name = '';
   if (pack) body = pack;
+  else if (glb) { // (a 3D model: a puppet by itself, called after its file)
+    body = glb;
+    name = glb.name.replace(/\.glb$/i, '').replace(/[-_]+/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
+  }
   else {
     const svg = files.find((f) => /\.svg$/i.test(f.name)), json = files.find((f) => /\.json$/i.test(f.name)), readme = files.find((f) => /\.md$/i.test(f.name));
-    if (!svg) return ui.alert('A puppet is a .puppet file, or its puppet.json and puppet.svg picked together.', 'Import puppet');
+    if (!svg) return ui.alert('A puppet is a .puppet file, its puppet.json and puppet.svg picked together, or a rigged 3D model (.glb).', 'Import puppet');
     const base = svg.name.replace(/\.svg$/i, '').replace(/^puppet$/i, json ? 'puppet' : 'new-puppet');
     const id = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 32) || 'new-puppet';
     const manifest = json ? await json.text() : { format: 'edgar-puppet', formatVersion: 1, id, name: base.replace(/[-_]+/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()).slice(0, 40), rig: 'cutout' };
     body = JSON.stringify({ manifest, svg: await svg.text(), ...(readme ? { readme: await readme.text() } : {}) });
   }
   let r, out;
-  try { r = await fetch('/api/puppets' + (replace ? '?replace=1' : ''), { method: 'POST', body }); out = await r.json(); } catch (e) { return ui.alert(`The server didn't take it: ${e.message}`, 'Import puppet'); }
+  try { r = await fetch('/api/puppets?' + new URLSearchParams({ ...(replace ? { replace: 1 } : {}), ...(name ? { name } : {}) }), { method: 'POST', body }); out = await r.json(); } catch (e) { return ui.alert(`The server didn't take it: ${e.message}`, 'Import puppet'); }
   if (r.status === 409 && out.exists) {
     const inUse = comp.cast.filter((c) => c.kind === out.exists.id).length;
     if (await ui.confirm(`${out.error} Replace it with this one?${inUse ? ` ${inUse} puppet${inUse > 1 ? 's' : ''} in this cast will use the new drawing.` : ''}`, { title: 'Import puppet', ok: 'Replace' })) return importPuppet(files, true);
@@ -62,7 +67,7 @@ async function puppetInstalled(p) {
   const k = (PUPPET_KINDS[p.id] = kindFrom(p));
   await loadPuppetKind(k);
   if (!k.svg) { ui.alert(`${p.name} was installed, but its drawing would not load in this browser (see the console).`, 'Puppets'); return false; }
-  for (const [id, a] of actors) if (a.kind === p.id) { a.puppet.destroy?.(); a.wrap.remove(); actors.delete(id); } // (replaced: the new drawing)
+  for (const [id, a] of actors) if (a.kind === p.id) { a.drop(); actors.delete(id); } // (replaced: the new drawing)
   syncActors(); layoutActors();
   return true;
 }

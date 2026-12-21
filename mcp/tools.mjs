@@ -86,13 +86,13 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'list_library',
-      description: 'What the theatre has to use: the installed puppets (id, name, about), the art library (pictures and videos, for add_art), the sound files and the added fonts (for a text\'s style.font). upload_asset adds more.',
+      description: 'What the theatre has to use: the installed puppets (id, name, about; a 3D one also has is3d and actions: the [actions] of its own that its clips can use besides the usual ones), the art library (pictures and videos, for add_art), the sound files and the added fonts (for a text\'s style.font). upload_asset adds more.',
       inputSchema: obj({}),
       annotations: READ,
       run: async () => {
         const [puppets, art, audio, fonts, effects] = await Promise.all([S.installedPuppets(), api('/api/art'), api('/api/audio'), api('/api/fonts'), api('/api/effects')]);
         return {
-          puppets: puppets.map((p) => ({ id: p.id, name: p.name, about: p.about || '', description: p.description || '' })),
+          puppets: puppets.map((p) => ({ id: p.id, name: p.name, about: p.about || '', description: p.description || '', ...(p.rig === 'model' ? { is3d: true, actions: (p.model?.clips || []).map((c) => c.action) } : {}) })),
           art: art.data.map((a) => ({ file: a.file, name: a.name, kind: a.kind, ...(a.w ? { size: `${a.w}×${a.h}` } : {}) })),
           audio: audio.data.map((a) => ({ file: a.file, name: a.name })),
           fonts: fonts.data.map((f) => ({ family: f.family, from: f.source })),
@@ -184,7 +184,8 @@ export function createTools({ api, render = true, site = api.base }) {
         if (!p) throw new Error(`There is no puppet "${id}".`);
         if (id === 'edgar') return { manifest: p, note: 'Edgar is built into the page (rig "edgar") and has no package.' };
         const out = { manifest: p };
-        if (include_svg) {
+        if (include_svg && p.rig === 'model') out.note = 'A 3D puppet: a model (puppet.glb), not a drawing. render_puppet shows it.';
+        else if (include_svg) {
           const r = await api(`/puppets/${encodeURIComponent(id)}/puppet.svg`, { raw: true });
           out.svg = await r.text();
         }

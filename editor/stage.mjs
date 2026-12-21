@@ -19,6 +19,8 @@ import { applyPresence } from './layers.mjs';
 import { laneOf, rawIn, tl } from './timeline.mjs';
 import { running } from './playback.mjs';
 import { render3dSoon } from './world3d.mjs';
+import { Body3d, modelThumb } from './body3d.mjs';
+import { modelClips } from './model-actions.mjs';
 import { CUSTOM, customSceneLook, layerArt, paramsFrom, timedAt } from '../shared/custom-effects.mjs';
 
 // ============================================ the stage and its puppets ============================================
@@ -43,6 +45,12 @@ export const PUPPET_KINDS = {
 };
 export const kindFrom = (p) => ({ label: p.name, about: p.about || `${p.rig} puppet`, url: p.url, manifest: p });
 export async function loadPuppetKind(k) {
+  modelClips.set(k.manifest?.id, k.manifest?.model?.clips || []);
+  if (k.manifest?.rig === 'model') { // (a 3D puppet: an empty drawing as big as it is stands in for it; its model is loaded when it is on a stage)
+    k.svg = EdgarPuppet.modelSvg(k.manifest.model);
+    k.thumb = k.manifest.preview ? null : () => modelThumb(k.url, k.manifest.model);
+    return;
+  }
   try {
     const r = await fetch(k.url, { cache: 'no-cache' });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -94,8 +102,19 @@ function makeActor(cast) {
   holder.appendChild(svg);
   wrap.appendChild(holder);
   actorsEl.appendChild(wrap);
-  const puppet = EdgarPuppet.create(svg, { idPrefix: prefix });
-  const a = { cast, kind, vb: VIEWBOX, wrap, holder, svg, puppet, over: null, st: { spot: 'center', scale: 1, hidden: false, away: 0 } };
+  const model = PUPPET_KINDS[kind].manifest?.rig === 'model' ? PUPPET_KINDS[kind].manifest.model : null;
+  const puppet = EdgarPuppet.create(svg, { idPrefix: prefix, model });
+  const body = model ? new Body3d(PUPPET_KINDS[kind].url, puppet, model) : null; // (a 3D puppet: its canvas is over its svg, which is only what is measured and clicked)
+  if (body) {
+    holder.appendChild(body.canvas);
+    puppet.onFrame = () => {
+      if (body.in3d) { if (level !== 'off' && !running) render3dSoon(true); return; } // (in the scene's 3D space: drawn there, every frame while a scene plays)
+      if (level === 'off' || !wrap.isConnected || wrap.style.opacity === '0' || document.hidden) return;
+      body.draw(Math.min(devicePixelRatio || 1, 2) * cur.s);
+    };
+    body.ready.then(() => render3dSoon());
+  }
+  const a = { cast, kind, vb: VIEWBOX, wrap, holder, svg, puppet, body, props: {}, over: null, st: { spot: 'center', scale: 1, hidden: false, away: 0 } };
   const st = a.st;
   let cur = { x: 0, y: 0, s: 1 }, token = 0, figure = null, walking = false;
   // what the properties (see Properties and keyframes) drive: pos { x, y } (where the figure's anchor point is, as fractions of the stage: its middle
@@ -118,7 +137,8 @@ function makeActor(cast) {
   function figureBox() {
     if (figure) return figure;
     let b;
-    try { b = svg.getBBox(); } catch { b = null; }
+    if (svg.dataset.figure) { const [x, y, width, height] = svg.dataset.figure.split(' ').map(Number); b = { x, y, width, height }; }
+    else try { b = svg.getBBox(); } catch { b = null; }
     if (!b || !b.width) b = { x: VIEWBOX.x, y: VIEWBOX.y, width: VIEWBOX.width, height: VIEWBOX.height };
     figure = { x0: (b.x - VIEWBOX.x) / VIEWBOX.width, x1: (b.x + b.width - VIEWBOX.x) / VIEWBOX.width, y0: (b.y - VIEWBOX.y) / VIEWBOX.height, y1: (b.y + b.height - VIEWBOX.y) / VIEWBOX.height };
     return figure;
@@ -286,12 +306,14 @@ function makeActor(cast) {
     svg.style.transition = ms ? `opacity ${ms}ms ease` : 'none';
     if (ms) void svg.getBoundingClientRect(); // so the fade starts from where it is
     svg.style.opacity = lv === 'on' ? '' : lv === 'ghost' ? '0.28' : '0';
+    if (body) { body.canvas.style.transition = svg.style.transition; body.canvas.style.opacity = svg.style.opacity; }
     wrap.style.pointerEvents = lv === 'off' ? 'none' : '';
   }
   function relayout() { figure = null; if (!st.away) place(target(st.spot, S())); }
   /** Properties at this moment (from the editor's playhead, or the scene's clock while it plays): { pos, scale, rot, opacity, fx, blend, tr }.
    *  pos and scale only when keyframed; fx: its effects; tr: what a transition does to it now (see transLook). */
   function setProps(p = {}) {
+    a.props = p;
     const pos = p.pos ? { x: p.pos.x, y: p.pos.y } : null, sc = p.scale > 0 ? p.scale : null, rot = +p.rot || 0, tr = p.tr || {};
     const op = (p.opacity ?? 100) * (tr.op ?? 1), k = tr.scale ?? 1, A = p.anchor || { x: 0.5, y: 0.5 };
     const moved = pos?.x !== drive.pos?.x || pos?.y !== drive.pos?.y || sc !== drive.scale || A.x !== drive.anchor.x || A.y !== drive.anchor.y;
@@ -321,7 +343,15 @@ function makeActor(cast) {
     const r = figRect(target(spotName(spotArg) || 'center', s, A), A);
     return { x: r.px / stageEl.clientWidth, y: r.py / stageEl.clientHeight };
   }
-  function applyLook() { svg.style.filter = cast.hue ? `hue-rotate(${cast.hue}deg)` : ''; }
+  function applyLook() { (body?.canvas || svg).style.filter = cast.hue ? `hue-rotate(${cast.hue}deg)` : ''; }
+  /** Where it is right now, a walk or a fade halfway included: { x, y (its anchor point), fx, fy (its feet), h (its figure's height), op } in stage px. For a 3D puppet in 3D space. */
+  function live() {
+    const cs = getComputedStyle(wrap), m = new DOMMatrixReadOnly(cs.transform === 'none' ? undefined : cs.transform), t = { x: m.e, y: m.f, s: Math.hypot(m.a, m.b) || cur.s };
+    const r = figRect(t), c = figRect(t, { x: 0.5, y: 1 });
+    return { x: r.px, y: r.py, fx: c.px, fy: c.py, h: r.h, op: +cs.opacity * +getComputedStyle(svg).opacity };
+  }
+  /** Out of the page for good (the cast changed, or its kind was replaced). */
+  function drop() { body?.destroy(); puppet.destroy(); wrap.remove(); }
 
   // [actions] this puppet reaches in its lines
   const holdFor = (p) => trackEffect(p);
@@ -343,17 +373,17 @@ function makeActor(cast) {
   puppet.on('tts', (e) => ttsNote(e));
   puppet.on('error', (e) => console.warn(`[voice] ${cast.name}:`, e?.message || e));
 
-  Object.defineProperties(a, Object.getOwnPropertyDescriptors({ moveTo, vanish, setScale, goHome, setPresence, relayout, applyLook, spotName, setProps, centreOf, get drive() { return drive; }, get here() { return level === 'on'; }, get spot() { return st.spot; }, get scale() { return st.scale; }, get hidden() { return st.hidden; }, box: () => figRect(cur) }));
+  Object.defineProperties(a, Object.getOwnPropertyDescriptors({ moveTo, vanish, setScale, goHome, setPresence, relayout, applyLook, spotName, setProps, centreOf, live, drop, get drive() { return drive; }, get here() { return level === 'on'; }, get spot() { return st.spot; }, get scale() { return st.scale; }, get hidden() { return st.hidden; }, box: () => figRect(cur) }));
   applyLook();
   return a;
 }
 
 /** Make the stage match the cast: add new puppets, drop removed ones, refresh colours. */
 export function syncActors() {
-  for (const [id, a] of actors) if (!comp.cast.includes(a.cast)) { a.puppet.stop(); a.wrap.remove(); actors.delete(id); }
+  for (const [id, a] of actors) if (!comp.cast.includes(a.cast)) { a.drop(); actors.delete(id); }
   for (const c of comp.cast) {
     let a = actors.get(c.id);
-    if (a && (a.cast !== c || a.kind !== kindId(c))) { a.puppet.stop(); a.wrap.remove(); actors.delete(c.id); a = null; }
+    if (a && (a.cast !== c || a.kind !== kindId(c))) { a.drop(); actors.delete(c.id); a = null; }
     if (!a) { a = makeActor(c); actors.set(c.id, a); layoutActors(); a.goHome(); }
     a.cast = c; a.applyLook();
   }

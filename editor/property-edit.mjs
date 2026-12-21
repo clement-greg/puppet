@@ -336,13 +336,14 @@ function manyDrag(e, key) {
 /** What is under the pointer on the stage, front first: a piece of art, or a puppet (its drawn parts, not the empty box around it). */
 export function stageHit(e) {
   const obj = pick3d(e.clientX, e.clientY); // (a 3D object is drawn on a canvas: found by a ray from the camera, and stacked as its canvas is)
+  const hit3 = (o) => (o.puppet ? { puppet: o.puppet } : { art: o.id });
   for (const n of document.elementsFromPoint(e.clientX, e.clientY)) {
     const art = n.closest?.('.stage-art');
-    if (art && !art.classList.contains('obj3d')) return obj && obj.z > zOf(art) ? { art: obj.id } : { art: art.dataset.id };
-    const who = n !== n.ownerSVGElement && n.ownerSVGElement ? [...actors.values()].find((a) => a.svg === n.ownerSVGElement) : null;
-    if (who && laneOf(scene, who.cast.id)) return obj && obj.z > zOf(who.wrap) ? { art: obj.id } : { puppet: who.cast.id };
+    if (art && !art.classList.contains('obj3d')) return obj && obj.z > zOf(art) ? hit3(obj) : { art: art.dataset.id };
+    const who = n !== n.ownerSVGElement && n.ownerSVGElement ? [...actors.values()].find((a) => a.svg === n.ownerSVGElement && !a.body?.in3d) : null; // (a 3D puppet in 3D space: the ray finds it)
+    if (who && laneOf(scene, who.cast.id)) return obj && obj.z > zOf(who.wrap) ? hit3(obj) : { puppet: who.cast.id };
   }
-  if (obj) return { art: obj.id };
+  if (obj) return hit3(obj);
   const s = selectedPuppet(), b = s?.a.box(), r = stageEl.getBoundingClientRect(); // inside the selected puppet's outline: it is still the one
   return b && Math.abs(e.clientX - r.left - b.cx) < b.w / 2 && Math.abs(e.clientY - r.top - b.cy) < b.h / 2 ? { puppet: s.cast.id } : null;
 }

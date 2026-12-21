@@ -78,10 +78,10 @@ What you'll see in PuppetMaster: a new puppet appears in **+ Add puppet**. A sho
 |---|---|
 | `get_guide` | The rig guide (`puppet-rig`, this folder's PUPPET_PACKAGE.md), the starter puppet Pip (`starter-puppet`) how shows work (`shows`) and how to write effects of your own (`effects`). |
 | `get_catalog` | Every `[action]`, spot, transition and trigger, and the looks: effects and their settings, blend modes, stage looks, keyframable properties, shapes and fonts. Names are read from `puppet.js` and `app.js`, so they're always the real ones. |
-| `list_library` | Installed puppets, art, sounds and added fonts. |
+| `list_library` | Installed puppets (with a 3D puppet's own `[actions]`), art, sounds and added fonts. |
 | `list_voices` | The ElevenLabs voices on the server's account. |
 | `search_voice_library`, `add_voice` | Search ElevenLabs' shared voice library, and add a voice from it to the account (it takes a voice slot). |
-| `get_puppet` | An installed puppet's manifest, and its drawing. |
+| `get_puppet` | An installed puppet's manifest, and its drawing (a 3D puppet has none). |
 | `check_puppet` | The server's own package check (`/api/puppets/check`), without installing. |
 | `render_puppet` | A picture: an installed puppet or a drawing not installed yet, as a grid of poses, faces, mouth frames, gestures, or cells of your own. A drawing not installed is checked too, and refused if it has scripts or event handlers. |
 | `render_scene` | Pictures of a show's scene at the times you give (seconds into it), drawn by the editor itself as File › Export frame makes them: backdrops, art, puppets' places and properties, layer effects, custom timed effects and their art, transitions, stage looks and events. The editor is opened read-only in the headless browser (every request but a GET is refused). Puppets stand at rest: clips' gestures and mouths play only live. |

@@ -42,7 +42,7 @@ var SAMPLE_PUPPET = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 26
  *  drawing, else a drawn sample. */
 function explorerSample(L) {
   let n = null;
-  if (L?.kind === 'puppet') n = actors.get(L.cast.id)?.svg?.cloneNode(true);
+  if (L?.kind === 'puppet') { const a = actors.get(L.cast.id); n = a?.body ? (a.body.loaded && a.body.canvas.width > 2 ? Object.assign(document.createElement('img'), { src: a.body.canvas.toDataURL(), alt: '' }) : null) : a?.svg?.cloneNode(true); }
   else if (L?.kind === 'art') n = layerSample(L);
   if (!n) { const t = document.createElement('div'); t.innerHTML = SAMPLE_PUPPET; n = t.firstElementChild; }
   if (n.classList.contains('fxx-fit')) return n;

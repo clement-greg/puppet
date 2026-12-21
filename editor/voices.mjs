@@ -220,12 +220,19 @@ export function playSample(url, btn) {
   au.play().catch(() => { if (btn) btn.textContent = '▶'; });
 }
 
+/** A 3D puppet's picture: its preview.png, or drawn from its model (it comes in when the model has loaded). */
+function modelPicture(k) {
+  const img = Object.assign(document.createElement('img'), { alt: '', draggable: false });
+  if (k.manifest.preview) img.src = k.manifest.preview; else k.thumb?.().then((src) => { if (src) img.src = src; });
+  return img;
+}
 /** A picture of a puppet kind's drawing (an <img>), or 🎭 when it has none. The blob URL for a drawing kept in the page is made once per kind. */
 export function kindThumb(k) {
   if (!k.url && !k.thumbSrc && k.svg) {
     const svg = k.svg instanceof Element ? new XMLSerializer().serializeToString(k.svg) : k.svg; // (Edgar's drawing is in the page)
     k.thumbSrc = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   }
+  if (k.manifest?.rig === 'model') return modelPicture(k);
   const src = k.url || k.thumbSrc;
   return src ? Object.assign(document.createElement('img'), { src, alt: '' }) : '🎭';
 }
@@ -364,6 +371,7 @@ function renamePuppet(c, input) {
 }
 /** A picture of a kind of puppet: its preview.png, else its drawing (an installed one as a picture, Edgar copied from the page). */
 function kindPreview(k) {
+  if (k.manifest?.rig === 'model') return modelPicture(k);
   if (k.manifest?.preview || k.url) return Object.assign(document.createElement('img'), { src: k.manifest?.preview || k.url, alt: '', loading: 'lazy', draggable: false });
   const svg = k.svg.cloneNode(true);
   svg.querySelector('defs')?.remove(); // (the shared ones are in the page)
@@ -378,7 +386,7 @@ function puppetPicker() {
   dlg.className = 'lightbox puppet-picker';
   dlg.innerHTML = `<div class="pp-head"><h2>Add a puppet</h2><input type="search" class="pp-filter" placeholder="Filter by name…" aria-label="Filter puppets"></div>
     <div class="pp-grid" role="list"></div><p class="pp-none hint" hidden>No puppet matches.</p>
-    <div class="row pp-foot"><button type="button" class="small" data-a="import" title="Install a .puppet file">Import a puppet…</button>
+    <div class="row pp-foot"><button type="button" class="small" data-a="import" title="Install a .puppet file, or a rigged 3D model (.glb)">Import a puppet…</button>
       <button type="button" class="small" data-a="editor" title="Rig a drawing in the puppet editor">Make from a drawing…</button>
       <button type="button" class="small" data-a="guide" title="How to make a puppet package, for you and AI">Guide for you and AI</button>
       <button type="button" class="small" data-a="starter" title="A puppet package to copy">Starter puppet</button>

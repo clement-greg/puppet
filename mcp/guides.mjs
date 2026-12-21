@@ -31,6 +31,7 @@ A **show** is a cast of puppets, scenes in order and audio tracks. It is saved a
 ${catalog.syntax}
 Call get_catalog for every name. The common ones:
 - gestures: ${catalog.gestures.names.join(', ')}
+- a 3D puppet (is3d in list_library) does all of these and also its own actions, listed there: its model's animations, like [waveAtPassingCar], only in its own clips. Turn its layer's is3d on to stand it in the scene's 3D space, among 3D objects, lit by the lights and seen by the camera
 - poses (held): ${catalog.poses.names.join(', ')}
 - expressions: ${catalog.expressions.names.join(', ')}
 - stage: [move left], [poof right], [teleport center], [vanish], [appear left], [scale 1.5], [resetScene]; spots: ${catalog.stage.spots.join(', ')}

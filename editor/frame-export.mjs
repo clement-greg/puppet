@@ -260,7 +260,7 @@ async function walk(el, parentScreen, ctx, isRoot = false) {
   if (el.matches?.(SKIP)) return '';
   const cs = getComputedStyle(el);
   if (cs.display === 'none' || cs.visibility === 'hidden' && !el.children.length) return '';
-  if (el.classList.contains('puppet-svg') && el.style.opacity === '0.28') return ''; // (a ghost: outside its in / out at the playhead)
+  if (el.matches('.puppet-svg, .body3d') && el.style.opacity === '0.28') return ''; // (a ghost: outside its in / out at the playhead)
   const op = +cs.opacity;
   if (op === 0) return '';
   const isSvg = el instanceof SVGSVGElement;
