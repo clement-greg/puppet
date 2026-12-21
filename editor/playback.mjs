@@ -19,6 +19,7 @@ import { artAt, artEls, sceneLayers } from './art.mjs';
 import { markPlaying } from './scenes-panel.mjs';
 import { has3d } from './space3d.mjs';
 import { captionLine, clearCaptions, clipCaptionCfg } from './captions.mjs';
+import { assetSrc, preloadShow, releaseShow } from './preload.mjs';
 import { render3d } from './world3d.mjs';
 import { applyPresence, selectScene } from './layers.mjs';
 import { editorFlush, laneOf, markStop, rawIn, renderTimeline, sceneIndex, settleEnd, spanIn, tl, tlTick, unfollowAll } from './timeline.mjs';
@@ -30,11 +31,26 @@ export let running = null;        // { present, index } while a run is going
 export const artLive = new Map(); // art id → shown? while scenes play ([show …] / [hide …]); empty in the editor
 const mimeMode = () => $('#mime-mode').checked;
 
+const voiceOf = (actor) => { const v = actor.cast.voice || {}; return { voice: v.elevenVoice || undefined, model: v.model || undefined, rate: v.rate ?? 1 }; };
 export function speakAs(actor, text, opts = {}) {
-  const v = actor.cast.voice || {};
-  if (mimeMode()) return actor.puppet.mime(text, { rate: v.rate ?? 1, ...opts });
+  const v = voiceOf(actor);
+  if (mimeMode()) return actor.puppet.mime(text, { rate: v.rate, ...opts });
   // ElevenLabs; if it isn't set up or fails, the puppet acts the line out silently
-  return actor.puppet.speakElevenLabs(text, { voice: v.elevenVoice || undefined, model: v.model || undefined, rate: v.rate ?? 1, ...opts });
+  return actor.puppet.speakElevenLabs(text, { ...v, ...opts });
+}
+/** The clips of a lane that play: with something in them, while the puppet is in the scene. */
+function clipsPlayed(sc, lane) {
+  const from = spanIn(lane), to = lane.out > 0 ? +lane.out : Infinity, end = sc.duration > 0 ? +sc.duration : Infinity;
+  return (lane.clips || []).filter((c) => c.text.trim() && c.t >= from - 1e-6 && c.t < to && c.t < end);
+}
+const clipText = (c) => c.text.replace(/\[after[ :]+[\w.-]+\s*\]\s*/gi, ''); // ([after …] means nothing on a timeline)
+/** The lines a scene speaks with ElevenLabs, as speakAs asks for them: [{ text, voice, model }]. */
+function sceneSpeech(sc) {
+  if (mimeMode()) return [];
+  return (sc.lanes || []).filter((l) => actors.get(l.who)).flatMap((l) => {
+    const { voice, model } = voiceOf(actors.get(l.who));
+    return clipsPlayed(sc, l).filter((c) => c.kind !== 'act').map((c) => ({ text: clipText(c), voice: c.voice || voice, model }));
+  });
 }
 /** Sleep until `t` seconds into the scene: true when it gets there, false when the scene was stopped (or is over) first.
  *  While the clock is held at a click stop, sleepers for later times wait for it to go on (holdScene / releaseScene). */
@@ -156,13 +172,12 @@ export async function playScene(sc, { intro = null } = {}) { // intro: a scene t
    *  actions alongside. A clip that plays all the way through is measured, so its length on the timeline is the real one. */
   async function runClips(lane, ctl) {
     const a = actors.get(lane.who), dead = () => !tok.alive || ctl.cut;
-    const from = spanIn(lane), to = lane.out > 0 ? +lane.out : Infinity;
-    const clips = (lane.clips || []).filter((c) => c.text.trim() && c.t >= from - 1e-6 && c.t < to && (!fixed || c.t < fixed));
+    const clips = clipsPlayed(sc, lane);
     let line = null; // the line being spoken
     const measure = (c, began, holds) => { if (tok.holds !== holds) return; c.len = +(tok.now() - began).toFixed(1); c.lenH = clipHash(c); measured = true; }; // (not across a click stop: the clock stood still)
     await Promise.all(clips.map(async (c) => {
       if (!(await upto(c.t)) || dead()) return;
-      const text = c.text.replace(/\[after[ :]+[\w.-]+\s*\]\s*/gi, ''), began = tok.now(), holds = tok.holds; // ([after …] means nothing on a timeline)
+      const text = clipText(c), began = tok.now(), holds = tok.holds;
       if (c.kind === 'act') { if ((await a.puppet.act(text)) && !dead()) measure(c, began, holds); return; }
       const me = (line = {});
       // highlight the word or action being performed, when the Script panel shows this clip
@@ -309,21 +324,61 @@ export async function run(start, { present = false, only = false, loop = false }
 }
 
 // presenting: the stage full screen (or filling the window if the browser won't go full screen)
+let preparing = false; // is a show being made ready (behind the loading message)?
+let loadCtl = null; // stops the loading, which can go on behind the show after "Start now"
 export async function present(from = 0) {
-  if (!comp.scenes.length) return;
+  if (!comp.scenes.length || preparing) return;
   editorFlush();
+  stopAll();
   document.body.classList.add('presenting');
   // some embedded browsers never answer a full-screen request: after a moment, fill the window instead
   const fs = stageFrame.requestFullscreen ? stageFrame.requestFullscreen({ navigationUI: 'hide' }).then(() => true, () => false) : Promise.resolve(false);
-  const ok = await Promise.race([fs, wait(700).then(() => false)]);
-  if (!document.body.classList.contains('presenting')) return; // Esc while waiting
-  if (!ok && !document.fullscreenElement) document.body.classList.add('fake-fullscreen');
-  layoutActors();
+  const screen = Promise.race([fs, wait(700).then(() => false)]).then((ok) => {
+    if (!document.body.classList.contains('presenting')) return; // Esc while waiting
+    if (!ok && !document.fullscreenElement) document.body.classList.add('fake-fullscreen');
+    layoutActors();
+  });
+  if (!(await prepareShow(from, screen))) return; // Esc while it loaded
   run(from, { present: true });
+}
+/** Fetch everything the show needs behind a loading message (there until `screen`, going full screen, is done too): true when it can start
+ *  (all here, or "Start now"), false if it was called off. */
+async function prepareShow(from, screen) {
+  const box = $('#show-load'), msg = $('#show-load-msg'), bar = $('#show-load-bar'), skip = $('#show-load-skip');
+  loadCtl?.abort(); // (presented again from the start)
+  const ctl = (loadCtl = new AbortController());
+  preparing = true;
+  // the keys belong to the loading screen (behind it is the editor)
+  const keys = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); exitPresent(); return; }
+    e.stopImmediatePropagation();
+    if (e.target !== skip || !['Enter', ' '].includes(e.key)) e.preventDefault();
+  };
+  window.addEventListener('keydown', keys, true);
+  skip.hidden = true; bar.value = 0; msg.textContent = 'Getting the show ready…';
+  box.hidden = false;
+  const slow = setTimeout(() => { skip.hidden = false; }, 3000);
+  const skipped = new Promise((r) => { skip.onclick = (e) => { e.stopPropagation(); r(); }; }); // (what is left goes on loading while the show plays)
+  const off = new Promise((r) => ctl.signal.addEventListener('abort', r, { once: true }));
+  try {
+    await Promise.race([skipped, off, preloadShow(from, { speech: sceneSpeech, signal: ctl.signal, onProgress: (n, total) => {
+      bar.max = total || 1; bar.value = n;
+      if (total) msg.textContent = `Getting the show ready… ${n} of ${total}`;
+    } }).catch((e) => console.warn('[present] could not load ahead:', e))]);
+    await screen;
+    return !ctl.signal.aborted;
+  } finally {
+    clearTimeout(slow);
+    window.removeEventListener('keydown', keys, true);
+    box.hidden = true;
+    preparing = false;
+  }
 }
 function exitPresent() {
   if (!document.body.classList.contains('presenting')) return;
+  loadCtl?.abort();
   stopAll();
+  releaseShow();
   document.body.classList.remove('presenting', 'fake-fullscreen');
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   showArt(scene);
@@ -351,7 +406,7 @@ export const audio = (() => {
     const f = soundFiles.find((x) => x.file === t.file);
     if (!f) { console.warn(`[audio] "${t.name}": its sound file is gone`); return; }
     const ctx = ac();
-    const el = new Audio(f.url);
+    const el = new Audio(assetSrc(f.url));
     el.loop = !!t.loop;
     const g = ctx.createGain();
     g.gain.value = 0;
