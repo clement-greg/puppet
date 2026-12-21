@@ -1184,6 +1184,8 @@ dialog.lightbox.puppet-picker:not([open]) { display: none; }
 .tl-bar.look { background: #3f86a8; }
 .tl-name.tl-look .tl-T { color: #3f86a8; }
 .tl-name.tl-look:hover .tl-x { opacity: 1; }
+.tl-name .tl-gap { visibility: hidden; cursor: default; } /* (looks and events don't reorder: a gap, so their eyes line up with the layers') */
+.tl-bar.look.off, .tl-bar.ev.off { opacity: .4; }
 .sc-stagefx .fx-head .lk-when { margin-left: auto; margin-right: 4px; font-size: 11px; color: var(--muted); }
 dialog.ev-edit h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 label.fxx-ctl.lk-anim { grid-template-columns: 20px 86px 1fr 58px 18px 54px; }

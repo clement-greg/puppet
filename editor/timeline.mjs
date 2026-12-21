@@ -405,16 +405,18 @@ function scenesLooks(sc) {
 function drawEventRow(el, ev, row, tickCss) {
   const d = STAGE_EVENTS[ev.type], nm = el('tl-name tl-look tl-evname'), tr = el('tl-track tl-ltrack');
   nm.style.gridArea = `${row} / 1`; tr.style.gridArea = `${row} / 2`;
-  nm.innerHTML = `<button class="tl-twirl" disabled></button><span class="tl-thumb"><b class="tl-T"></b></span><span class="tl-label"></span><button class="tl-x" title="Take this event away">✕</button>`;
+  nm.innerHTML = `<button class="tl-twirl" disabled></button><span class="tl-grab tl-gap" aria-hidden="true">⠿</span><button class="tl-eye" title="Turn this event on / off (it doesn't play in the editor or the show while it is off)">${ev.off ? EYE_OFF : EYE_ON}</button><span class="tl-thumb"><b class="tl-T"></b></span><span class="tl-label"></span><button class="tl-x" title="Take this event away">✕</button>`;
+  nm.classList.toggle('off', !!ev.off);
   $('.tl-T', nm).textContent = d.icon;
   $('.tl-label', nm).textContent = d.label;
   nm.title = `Stage event: ${d.label}, ${d.help}. Click for its settings in the Properties panel.`;
   const open = () => { setPlayhead(ev.t); selectFx({ kind: 'event', id: ev.id }); };
-  nm.onclick = (e) => { if (!e.target.closest('.tl-x')) open(); };
+  nm.onclick = (e) => { if (!e.target.closest('.tl-x, .tl-eye')) open(); };
+  $('.tl-eye', nm).onclick = (e) => { e.stopPropagation(); if (running) return; if (ev.off) delete ev.off; else ev.off = true; stageEventsChanged(); };
   $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); scene.events = sceneEvents(scene).filter((x) => x !== ev); stageEventsChanged(); };
   tr.style.backgroundImage = tickCss.map((c) => `repeating-linear-gradient(90deg, ${c})`).join(', ');
   const { pps } = tl.cur, bar = document.createElement('div');
-  bar.className = 'tl-bar ev' + (tl.fx?.kind === 'event' && tl.fx.id === ev.id ? ' sel' : '');
+  bar.className = 'tl-bar ev' + (ev.off ? ' off' : '') + (tl.fx?.kind === 'event' && tl.fx.id === ev.id ? ' sel' : '');
   bar.dataset.ev = ev.id;
   Object.assign(bar.style, { left: ev.t * pps + 'px', width: Math.max(16, ev.dur * pps) + 'px' });
   bar.innerHTML = '<span class="tl-bar-label"></span>';
@@ -428,15 +430,18 @@ function drawLookRow(el, g, label, row, tickCss) {
   const nm = el('tl-name tl-look'), tr = el('tl-track tl-ltrack');
   nm.style.gridArea = `${row} / 1`; tr.style.gridArea = `${row} / 2`;
   const open = tl.open.has('look:' + g), animated = stageFxProps(g).some((k) => lookKeys(scene, k).length);
-  nm.innerHTML = `<button class="tl-twirl" title="Show or hide its settings, to animate them with keyframes">${open ? '▾' : '▸'}</button><span class="tl-thumb"><b class="tl-T">☁</b></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${animated ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take this look off">✕</button>`;
+  const off = !!scene.lookTimes?.[g]?.off;
+  nm.classList.toggle('off', off);
+  nm.innerHTML = `<button class="tl-twirl" title="Show or hide its settings, to animate them with keyframes">${open ? '▾' : '▸'}</button><span class="tl-grab tl-gap" aria-hidden="true">⠿</span><button class="tl-eye" title="Turn this look on / off (not drawn in the editor or the show while it is off; its settings and times are kept)">${off ? EYE_OFF : EYE_ON}</button><span class="tl-thumb"><b class="tl-T">☁</b></span><span class="tl-label"></span><i class="tl-hasanim" title="Has keyframes" ${animated ? '' : 'hidden'}>◆</i><button class="tl-x" title="Take this look off">✕</button>`;
   $('.tl-label', nm).textContent = label;
   $('.tl-twirl', nm).onclick = (e) => { e.stopPropagation(); if (open) tl.open.delete('look:' + g); else tl.open.add('look:' + g); renderTimeline(); };
   nm.title = `Stage look: ${label}, over the whole stage. Click for when it starts and stops, its fades and its settings (in the Properties panel). Drag its bar's ends to change when it starts and stops.`;
-  nm.onclick = (e) => { if (!e.target.closest('.tl-x, .tl-twirl')) editLookTime(g); };
+  nm.onclick = (e) => { if (!e.target.closest('.tl-x, .tl-twirl, .tl-eye')) editLookTime(g); };
+  $('.tl-eye', nm).onclick = (e) => { e.stopPropagation(); toggleLookOff(g); };
   $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); removeLook(g); };
   tr.style.backgroundImage = tickCss.map((c) => `repeating-linear-gradient(90deg, ${c})`).join(', ');
   const { end, pps } = tl.cur, { a, b: b0, fi, fo } = lookSpan(scene, g), b = Math.max(a + 0.1, b0 ?? end), bar = document.createElement('div');
-  bar.className = 'tl-bar look' + (b0 != null && b0 > end + 1e-6 ? ' cut-r' : '') + (tl.fx?.kind === 'look' && tl.fx.g === g ? ' sel' : '');
+  bar.className = 'tl-bar look' + (off ? ' off' : '') + (b0 != null && b0 > end + 1e-6 ? ' cut-r' : '') + (tl.fx?.kind === 'look' && tl.fx.g === g ? ' sel' : '');
   bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
   bar.innerHTML = '<i class="tl-grip l"></i><span class="tl-bar-label"></span><i class="tl-grip r"></i>';
   $('.tl-bar-label', bar).textContent = `☁ ${label}`;
@@ -450,6 +455,16 @@ function drawLookRow(el, g, label, row, tickCss) {
     + '\nDrag its ends to change when it starts and stops, its middle to move it; click it for its fades and settings.';
   bar.addEventListener('pointerdown', (e) => lookDrag(e, bar, g));
   tr.appendChild(bar);
+}
+/** A stage look's eye: off, it isn't drawn in the editor or the show (sc.lookTimes[g].off); its settings, times and keyframes are kept. */
+function toggleLookOff(g) {
+  if (!scene || running) return;
+  const o = { ...(scene.lookTimes?.[g] || {}) };
+  if (o.off) delete o.off; else o.off = true;
+  scene.lookTimes = { ...(scene.lookTimes || {}), [g]: o };
+  cleanLookTimes(scene);
+  lookTimesChanged();
+  applyStageFx(scene, true, tl.t);
 }
 /** One setting of a stage look, unfolded on the timeline: its stopwatch, its value at the playhead, ◀ ◆ ▶, and its keyframes. */
 function drawLookPropRow(el, g, k, row, tickCss) {
