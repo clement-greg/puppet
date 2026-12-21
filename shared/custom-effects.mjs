@@ -224,6 +224,8 @@ const CHILD_ONLY = ['feFuncR', 'feFuncG', 'feFuncB', 'feFuncA', 'feMergeNode', '
 const NO_COMMON = CHILD_ONLY;
 const RESULT_RE = /^[A-Za-z][\w-]{0,31}$/;
 const camelToAttr = { floodColor: 'flood-color', floodOpacity: 'flood-opacity', lightingColor: 'lighting-color' };
+/** A primitive's own type attribute (feTurbulence's fractalNoise, feFunc*'s linear…) is written kind, since type names the primitive. */
+const attrName = (k) => (k === 'kind' ? 'type' : k);
 
 // ---- checking a definition --------------------------------------------------------------------------------------------------------
 const fail = (msg) => { throw new Error(msg); };
@@ -280,8 +282,8 @@ function cleanFilter(f, names) {
     const spec = PRIMITIVES[type], out = { type };
     for (const [k0, v] of Object.entries(x)) {
       if (k0 === 'type' || k0 === 'children') continue;
-      const k = camelToAttr[k0] || k0, kind = spec[k] ?? (NO_COMMON.includes(type) ? undefined : COMMON[k]);
-      if (kind === undefined || k === 'kids') fail(`${path}: ${type} has no "${k0}". It takes: ${[...Object.keys(spec).filter((a) => a !== 'kids'), ...(NO_COMMON.includes(type) ? [] : Object.keys(COMMON))].join(', ')}.`);
+      const k = camelToAttr[k0] || k0, kind = k === 'type' ? undefined : spec[attrName(k)] ?? (NO_COMMON.includes(type) ? undefined : COMMON[k]);
+      if (kind === undefined || k === 'kids') fail(`${path}: ${type} has no "${k0}". It takes: ${[...Object.keys(spec).filter((a) => a !== 'kids').map((a) => (a === 'type' ? 'kind' : a)), ...(NO_COMMON.includes(type) ? [] : Object.keys(COMMON))].join(', ')}.`);
       const at = `${path}.${k0}`;
       if (kind === R) { if (typeof v !== 'string' || !RESULT_RE.test(v)) fail(`${at} is a result name (letters, digits, - and _) or SourceGraphic, SourceAlpha, BackgroundImage…`); out[k] = v; }
       else if (Array.isArray(kind)) { if (!kind.includes(String(v))) fail(`${at} is one of ${kind.join(', ')}.`); out[k] = String(v); }
@@ -324,10 +326,10 @@ function cleanChannels(ch, path, names, allowed, objs = {}) {
   return out;
 }
 
-const LAYER_VARS = ['k', 't'], TRANS_VARS = ['u', 'p', 'enter'], EVENT_VARS = ['u', 'at', 'dur', 'seed'], LOOK_VARS = ['t'], SCENE_VARS = ['u', 'dirx', 'diry', 'aspect', 'seed'];
+const LAYER_VARS = ['k', 't', 'w', 'h'], TRANS_VARS = ['u', 'p', 'enter'], EVENT_VARS = ['u', 'at', 'dur', 'seed'], LOOK_VARS = ['t'], SCENE_VARS = ['u', 'dirx', 'diry', 'aspect', 'seed'];
 /** What names each part of a definition may use (besides its params). */
 export const VARIABLES = {
-  layer: { fx: [], filter: LAYER_VARS, note: 'filter: k (px per stage px: multiply sizes by it), t (seconds, ever on). fx: the params only.' },
+  layer: { fx: [], filter: LAYER_VARS, note: 'filter: k (px per stage px: multiply sizes by it), t (seconds, ever on), w and h (the layer\'s box as drawn, px: a primitive\'s x, y, width and height are px from its top left, so w * 0.5 is its middle). fx: the params only.' },
   transition: { channels: TRANS_VARS, note: 'u: 0 → 1 through the transition. p: how much of the layer is there (in: u, out: 1 - u). enter: 1 coming in, 0 going.' },
   look: { grade: [], particles: [], layers: LOOK_VARS, note: 'grade and particles: the params only. A layer\'s opacity may use t (seconds) to pulse or flicker.' },
   event: { channels: EVENT_VARS, note: 'u: 0 → 1 through it. at: seconds into it. dur: its length. seed: 0 to 1, the same every time for this event.' },
@@ -471,8 +473,8 @@ export function compileEffect(def) {
   if (def.filter) {
     const names = [...pn, ...LAYER_VARS];
     const prim = (p) => ({ type: p.type, attrs: Object.entries(p).filter(([k]) => k !== 'type' && k !== 'children').map(([k, v]) => {
-      const kind = PRIMITIVES[p.type][k] ?? COMMON[k];
-      if (kind === R || Array.isArray(kind)) return { k, fixed: v };
+      const kind = PRIMITIVES[p.type][attrName(k)] ?? COMMON[k];
+      if (kind === R || Array.isArray(kind)) return { k: attrName(k), fixed: v };
       const fs = (Array.isArray(v) ? v : [v]).map((e) => expr(`filter ${p.type}.${k}`, e, names));
       const uses = (Array.isArray(v) ? v : [v]).some((e) => typeof e === 'string' && /\bt\b/.test(e));
       return { k, fs, colour: kind === C, live: uses };
@@ -501,7 +503,7 @@ const num = (v, at) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw
 const col = (v, at) => { if (!isHex(v)) throw new Error(`${at} gave ${String(v)}, not a #rrggbb colour`); return v; };
 /** Run every expression of a compiled effect at a few moments with its default params, so one that fails when run is found now. */
 function tryEffect(c) {
-  const d = c.def, env = { ...c.defaults, k: 1, t: 0.37, u: 0.5, p: 0.5, enter: 1, at: 0.4, dur: d.dur || 1, seed: 0.5, dirx: 1, diry: 0, aspect: 0.5625 };
+  const d = c.def, env = { ...c.defaults, k: 1, t: 0.37, w: 300, h: 420, u: 0.5, p: 0.5, enter: 1, at: 0.4, dur: d.dur || 1, seed: 0.5, dirx: 1, diry: 0, aspect: 0.5625 };
   for (const u of [0, 0.5, 1]) {
     Object.assign(env, { u, p: u, at: u * (d.dur || 1), t: u * 3.1 });
     if (c.fx) for (const [k, f] of Object.entries(c.fx)) (XPROPS[k].type === 'color' ? col : num)(f(env), `fx.${k}`);
@@ -794,7 +796,7 @@ export const FORMAT_GUIDE = {
   expressions: 'Any value can be a number, a "#rrggbb" colour, or an expression: + - * / % ^, comparisons, && || !, a ? b : c, pi, tau, and the functions below, over the params and the variables of where it is.',
   functions: Object.fromEntries(Object.entries(FUNCS).map(([k, [, a, b, h]]) => [k, `${a === b ? a : `${a}-${b}`} args${h ? ': ' + h : ''}`])),
   variables: VARIABLES,
-  layer: { fx: 'Built-in layer effects driven by the params: { glow: "size * 2", glowColor: "tint" } (setting names: get_catalog effects).', filter: 'An SVG filter graph: { region?: { x, y, width, height } (% of the layer\'s box), primitives: [{ type, in, in2, result, …attributes }] }. A list attribute (values, tableValues, kernelMatrix, baseFrequency) takes a list of expressions. Sizes are px on the layer as drawn: multiply by k to keep them the same on any stage size. Anything using t animates by itself.', primitives: Object.fromEntries(Object.entries(PRIMITIVES).map(([k, v]) => [k, Object.entries(v).map(([a, kind]) => (a === 'kids' ? `children: ${kind.join('|')}` : Array.isArray(kind) ? `${a}: ${kind.join('|')}` : kind === C ? `${a}: colour` : kind === R ? `${a}: name` : a)).join(', ')])), common: 'Every top-level primitive also takes in, in2, result, x, y, width, height. Not allowed: feImage (it loads files).' },
+  layer: { fx: 'Built-in layer effects driven by the params: { glow: "size * 2", glowColor: "tint" } (setting names: get_catalog effects).', filter: 'An SVG filter graph: { region?: { x, y, width, height } (% of the layer\'s box), primitives: [{ type, in, in2, result, …attributes }] }. A primitive\'s own type attribute is written kind: { type: "feTurbulence", kind: "fractalNoise" }, { type: "feFuncA", kind: "linear", slope: 2 }. A list attribute (values, tableValues, kernelMatrix, baseFrequency) takes a list of expressions. Sizes are px on the layer as drawn: multiply by k to keep them the same on any stage size. Anything using t animates by itself.', primitives: Object.fromEntries(Object.entries(PRIMITIVES).map(([k, v]) => [k, Object.entries(v).map(([a, kind]) => (a === 'kids' ? `children: ${kind.join('|')}` : Array.isArray(kind) ? `${a === 'type' ? 'kind' : a}: ${kind.join('|')}` : kind === C ? `${a}: colour` : kind === R ? `${a}: name` : a)).join(', ')])), common: 'Every top-level primitive also takes in, in2, result, x, y, width, height. Not allowed: feImage (it loads files).' },
   transition: { channels: TRANS_CHANNELS, note: 'dur: its usual length (seconds). in: the channels as it comes in. out (optional): as it goes; left out, the In is played backwards. Channels it doesn\'t set are left alone.' },
   look: { grade: mapVals(GRADES, ([, unit, d]) => `${unit}, ${d} as it is`), layers: '[{ color: "#rrggbb" | gradient: { type: linear|radial|conic, angle?, x?, y? (%), shape?: circle|ellipse, repeat?, stops: [{ color, at (%), alpha? (0-1) }] }, blend?, opacity? (0-1, may use t) }]', particles: { note: '[{ shape, from, color | colors, blend?, …numbers }]: a stream of things drifting over the stage, wrapping round its edges.', shapes: PARTICLE_SHAPES, from: PARTICLE_FROM, numbers: mapVals(PARTICLE_PROPS, ([d, lo, hi, h]) => `${h} (${lo}-${hi}, default ${d})`) } },
   scene: { channels: SCENE_CHANNELS, note: 'A scene transition: dur, its usual length (seconds). old: what happens to the old scene over it, new: to the new one (both are there all through it; the new one under the old, or over it with order: "new"). dirs: true if it comes from a side (the scene panel then asks which: dirx / diry). backdrop: a colour behind both. cover: { color, a } a colour over both (a fade through black: a: "1 - abs(u * 2 - 1)"). Channels it doesn\'t set are left as they are.' },

@@ -1084,7 +1084,8 @@ function xrayFilter(a, color, glow, k) {
 function customFilter(el, c, env, k, s) {
   const reg = { x: -25, y: -25, width: 150, height: 150, ...(c.filter.region || {}) };
   const region = Object.fromEntries(Object.entries(reg).map(([a, v]) => [a, v + '%']));
-  return useFilter(el, `c-${c.def.id}`, region, '', (f, vals) => buildCustomFilter(f, c, vals), { ...env, k: +k.toFixed(3), s: +s.toFixed(3) });
+  const w = el?.offsetWidth || 300, h = el?.offsetHeight || 420; // (the layer's box, px: where its primitives' x, y, width and height are measured from)
+  return useFilter(el, `c-${c.def.id}`, region, '', (f, vals) => buildCustomFilter(f, c, vals), { ...env, k: +k.toFixed(3), w, h, s: +s.toFixed(3) });
 }
 function buildCustomFilter(f, c, vals) {
   f.replaceChildren();

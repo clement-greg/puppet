@@ -92,6 +92,8 @@ functions listed below, nothing else.
 ## Tips
 - Start from an example below and change it. Keep params few and meaningful (what someone would want to tweak), with sensible ranges.
 - Layer effect sizes: a filter works in the px of the layer as drawn, so multiply sizes by k (px per px of a 1000 px wide stage).
+- Placing things in a layer effect: w and h are the layer's box in px, and a primitive's x, y, width and height (its subregion) are px from the box's top left. So an feFlood with x: "w * 0.49", width: "w * 0.02", y: "-h", height: "h * 1.5" is a thin bar from far above the layer down into it (give the filter a region tall enough: { y: -150, height: 260 }). Draw things "behind" the layer by merging them before SourceGraphic.
+- A one-shot layer effect (a strike, a burst): give it a progress param (0-100) and keyframe it with set_keyframes (prop "<id>:<param>") from 0 at the moment it starts to 100 at its end; at 0 the filter should leave the layer as it is.
 - Anything in a layer effect's filter that uses t animates by itself (t: seconds, always running). fx (built-in effects) can only use the params.
 - Transitions: write the In with p going 0 → 1 (p is how much of the layer is there). Give out only if going should differ from the In played backwards.
 - Events: u goes 0 → 1 over dur; fade things in and out (ramp, bump) so they start and end at nothing. Add built-in events (events) for sound and spectacle: explosion and lightning bring their sound.
