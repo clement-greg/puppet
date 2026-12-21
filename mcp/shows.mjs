@@ -4,7 +4,7 @@
 // An open editor page takes the new version when it is next focused (freshenShow in app.js).
 
 import { SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, DIR_TRANSITIONS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
-import { registerCustomEffects, carriedEffects, embedEffects, usedEffectIds } from '../shared/custom-effects.mjs';
+import { CUSTOM, registerCustomEffects, carriedEffects, embedEffects, usedEffectIds } from '../shared/custom-effects.mjs';
 import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GROUPS, LOOK_GROUPS, STAGE_EVENTS, onType, KINDS_3D, PRIMS, LIGHT_TYPES, FONTS_3D, propOn, label3d } from './looks.mjs';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -144,7 +144,7 @@ export function createShows(api) {
     const type = typeof tr === 'string' ? tr : tr?.type;
     if (!type || type === 'none') { delete s.transition; return; }
     if (!SCENE_TRANSITIONS.includes(type)) fail(`transition must be one of ${SCENE_TRANSITIONS.join(', ')}`);
-    const out = { type, dur: num(tr.dur, 0.1, 10) ?? 0.8 };
+    const out = { type, dur: num(tr.dur, 0.1, 10) ?? CUSTOM.get(type)?.def.dur ?? 0.8 };
     if (DIR_TRANSITIONS.includes(type)) out.dir = SCENE_TRANSITION_DIRS.includes(tr.dir) ? tr.dir : 'right';
     s.transition = out;
   }

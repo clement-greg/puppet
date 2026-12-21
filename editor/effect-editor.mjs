@@ -3,7 +3,7 @@
 
 import { checkEffect, eventTag } from '../shared/custom-effects.mjs';
 
-const KIND_LABEL = { layer: 'Layer effect', transition: 'Transition', look: 'Stage look', event: 'Stage event' };
+const KIND_LABEL = { layer: 'Layer effect', transition: 'Transition', look: 'Stage look', event: 'Stage event', scene: 'Scene transition' };
 const HEAD_KEYS = ['id', 'kind', 'name', 'help', 'icon', 'params'];
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
@@ -20,10 +20,10 @@ export function effectForm(def, onDraft) {
   const icon = el('input', { value: def.icon || '', maxLength: 4, className: 'fxe-icon', placeholder: '✦' });
   const help = el('textarea', { value: def.help || '', maxLength: 300, rows: 2, placeholder: 'What it looks like (shown on its tile)' });
   const top = el('div', { className: 'fxe-row' }, el('label', { className: 'fxe-grow' }, 'Name', name));
-  if (def.kind === 'event') top.append(el('label', {}, 'Icon', icon));
+  if (def.kind === 'event' || def.kind === 'scene') top.append(el('label', {}, 'Icon', icon));
   form.append(top, el('label', {}, 'Description', help));
 
-  // Settings (params): the sliders and colours it shows wherever it is used. A transition has none.
+  // Settings (params): the sliders and colours it shows wherever it is used. A transition (layer or scene) has none.
   const rows = el('div', { className: 'fxe-params' });
   const addRow = (key, q) => {
     const colour = q.type === 'color';
@@ -45,7 +45,7 @@ export function effectForm(def, onDraft) {
     r.append(...Object.values(f), del);
     rows.append(r);
   };
-  if (def.kind !== 'transition') {
+  if (def.kind !== 'transition' && def.kind !== 'scene') {
     for (const [k, q] of Object.entries(def.params || {})) addRow(k, q);
     const add = (type) => el('button', { type: 'button', textContent: type === 'color' ? '+ Colour setting' : '+ Number setting', onclick: () => {
       const used = new Set([...rows.children].map((r) => r._f.key.value));
@@ -73,6 +73,7 @@ export function effectForm(def, onDraft) {
     transition: 'dur: its usual length. in: the channels as it comes in (u goes 0 → 1, p is how much shows). out: as it goes (left out: the In backwards).',
     look: 'grade: a colour grade. layers: colour or gradient overlays. particles: streams of things drifting over the stage.',
     event: 'dur: its usual length. look: channels over it (u goes 0 → 1). events: built-in stage events it sets off.',
+    scene: 'dur: its usual length. old / new: channels for the old scene and the new one (u goes 0 → 1; dirx, diry where it comes from, with dirs: true). order: "new" puts the new one on top. backdrop, cover: colours behind and over them.',
   }[def.kind] }), recipe);
   const status = el('p', { className: 'fxe-status' });
   form.append(status);
@@ -86,7 +87,7 @@ export function effectForm(def, onDraft) {
     for (const k of HEAD_KEYS) if (k in rest) throw new Error(`Recipe: "${k}" is set above, not in the recipe.`);
     const d = { id: def.id, kind: def.kind, name: name.value.trim() };
     if (help.value.trim()) d.help = help.value.trim();
-    if (def.kind === 'event' && icon.value.trim()) d.icon = icon.value.trim();
+    if ((def.kind === 'event' || def.kind === 'scene') && icon.value.trim()) d.icon = icon.value.trim();
     if (rows.children.length) {
       d.params = {};
       for (const r of rows.children) {

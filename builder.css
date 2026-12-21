@@ -1377,3 +1377,11 @@ dialog.fxx.editing .fxx-tabs { opacity: .45; pointer-events: none; }
 .fxe-status.bad { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .fxe-foot { margin-top: auto; padding-top: 6px; }
 .fxx-mine { margin-top: 0; }
+
+/* A scene transition of your own in the effect explorer: two little scenes, night going to day (shared/custom-effects.mjs: customSceneLook). */
+.fxx-view:has(> .fxx-sc) { background: #111; }
+.fxx-sc { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.fxx-sc.old { background: linear-gradient(#0d1430, #2b3c78 62%, #3a3550 62%); }
+.fxx-sc.new { background: linear-gradient(#7fb7f0, #cfe6fb 62%, #a7cf7a 62%); }
+.fxx-sc.bd { z-index: 0; }
+.fxx-sc.cover { z-index: 3; }

@@ -72,7 +72,7 @@ import {
   AUDIO_MIME, PUPPET_MIME, addPuppetToScene, applyPresence, placeLayer, removeLayer, renderSceneHead, selectScene, setupLayers1, setupLayers2, triggerText,
 } from './editor/layers.mjs';
 import {
-  assetEmpty, assetRow, filterAssets, focusConfig, renderComposer, renderConfigHead, renderTracks, setupScenesPanel1, setupScenesPanel2, setupScenesPanel3, setupScenesPanel4, setupScenesPanel5, showAssets, toast,
+  assetEmpty, assetRow, filterAssets, focusConfig, renderComposer, renderConfigHead, renderSceneTrans, renderTracks, setupScenesPanel1, setupScenesPanel2, setupScenesPanel3, setupScenesPanel4, setupScenesPanel5, showAssets, toast,
 } from './editor/scenes-panel.mjs';
 import {
   KIND_BLURB, kindThumb, loadElevenVoices, playSample, puppetThumb, renderPuppetRows, setupVoices, voiceName,
@@ -429,7 +429,7 @@ window.theatre = { lanesFromText, clipsFromScripts, playScene, tl, valueAt, valu
 setupStageLooks(); // stage-looks.mjs
 setupEffectExplorer(); // effect-explorer.mjs
 setupEffectsPanel(); // effects-panel.mjs
-watchCustomEffects(() => { renderEffectsPanel(); applyStageFx(scene, true); }); // custom-fx.mjs: one made meanwhile shows up when the page is focused
+watchCustomEffects(() => { renderEffectsPanel(); applyStageFx(scene, true); renderSceneTrans(); }); // custom-fx.mjs: one made meanwhile shows up when the page is focused
 setupEyedropper(); // eyedropper.mjs: a pipette button after every colour swatch
 setupShapeTools(); // shape-tools.mjs: the Star and Polygon tools
 setupPreviewZoom(); // preview-zoom.mjs

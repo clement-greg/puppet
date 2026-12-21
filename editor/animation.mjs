@@ -854,6 +854,7 @@ export function cleanComposition(c) {
 /** A saved scene transition checked. */
 export function cleanSceneTrans(sc) {
   const x = sc.transition;
+  if (x && !SCENE_TRANS_DUR[x.type] && isCustomId(x.type)) return; // (one of the user's own that isn't known here: kept as it is, as the show carries it)
   if (!x || !SCENE_TRANS_DUR[x.type]) { delete sc.transition; return; }
   sc.transition = { type: x.type, dur: roundTo(clampR(+x.dur > 0 ? +x.dur : SCENE_TRANS_DUR[x.type], [0.1, 10]), 2), ...(transHasDir(x.type) ? { dir: SCENE_DIRS.some(([d]) => d === x.dir) ? x.dir : 'right' } : {}) };
 }

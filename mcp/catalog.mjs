@@ -58,7 +58,7 @@ export const catalog = {
   art: { names: ART, arg: 'the name of a piece of art in the scene', example: '[show sign]' },
   timing: { names: ['pause'], arg: 'seconds (optional, default 0.5)', example: '[pause 2]' },
   layerTransitions: LAYER_TRANSITIONS,
-  sceneTransitions: { types: SCENE_TRANSITIONS, dirs: SCENE_TRANSITION_DIRS, note: 'dir is for push, wipe, reveal, cover, whip, brush and comic.' },
+  sceneTransitions: { types: SCENE_TRANSITIONS, dirs: SCENE_TRANSITION_DIRS, get note() { return `dir is for ${DIR_TRANSITIONS.join(', ')}. Custom ones (my-…) are the user's own: list_effects kind scene.`; } },
   triggers: { types: TRIGGERS, note: 'How the show moves on after a scene: click (wait for a click), auto (at once), delay (after `delay` seconds).' },
 };
 
@@ -72,11 +72,18 @@ onCustomEffects({
   add(def) {
     if (def.kind === 'transition' && !LAYER_TRANSITIONS.includes(def.id)) LAYER_TRANSITIONS.push(def.id);
     if (def.kind === 'event') KNOWN.events.set(eventTag(def.id), eventTag(def.id));
+    if (def.kind === 'scene') {
+      if (!SCENE_TRANSITIONS.includes(def.id)) SCENE_TRANSITIONS.push(def.id);
+      if (def.dirs && !DIR_TRANSITIONS.includes(def.id)) DIR_TRANSITIONS.push(def.id);
+    }
   },
   remove(id, def) {
     const i = LAYER_TRANSITIONS.indexOf(id);
     if (i >= 0) LAYER_TRANSITIONS.splice(i, 1);
     if (def.kind === 'event') KNOWN.events.delete(eventTag(id));
+    if (def.kind === 'scene') {
+      for (const list of [SCENE_TRANSITIONS, DIR_TRANSITIONS]) { const j = list.indexOf(id); if (j >= 0) list.splice(j, 1); }
+    }
   },
 });
 const SPOT_SET = new Set([...SPOTS, ...SPOT_ALIASES].map((s) => s.replace(/[-_\s]/g, '').toLowerCase()));
