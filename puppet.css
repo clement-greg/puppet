@@ -1,12 +1,57 @@
 /* Edgar's rig and the stage (the builder's own styles are in builder.css) */
 :root {
+  color-scheme: light;
   --bg: #f7f7f5;      /* the app around the panels: a neutral off-white */
-  --stage: #fdf6ee;   /* the stage backdrop the audience sees */
-  --panel: #ffffff;
+  --stage: #fdf6ee;   /* the stage backdrop the audience sees (the same in every theme) */
+  --panel: #ffffff;   /* panels, menus, fields, buttons */
+  --panel-2: #fafaf9; /* a quieter surface inside a panel: lane heads, cards, wells */
+  --panel-3: #f4f4f2; /* dock heads, the timeline ruler */
   --ink: #2b1d12;
   --muted: #8a7563;
   --accent: #ec7c23;
+  --on-accent: #fff;  /* text on the accent */
   --line: #e2e2de;
+  --danger: #c0392b;
+}
+/* mixed from the theme's own colours, so a theme only sets the ones above (declared on html, so they follow html[data-theme]) */
+html {
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, var(--panel));  /* the selected row, the active button */
+  --hover: color-mix(in srgb, var(--accent) 9%, var(--panel));         /* a row or menu item under the pointer */
+  --accent-faint: color-mix(in srgb, var(--accent) 6%, var(--panel));  /* a lighter selection, a drop target */
+  --placeholder: color-mix(in srgb, var(--muted) 65%, var(--panel));
+}
+
+/* ---- colour themes (Settings › Appearance): data-theme on <html>, set by theme-boot.js before the page draws ---- */
+html[data-theme=dark] {
+  color-scheme: dark;
+  --bg: #141518; --panel: #1e2024; --panel-2: #23262b; --panel-3: #2a2d33;
+  --ink: #e9e6e2; --muted: #a09a93; --line: #363a41; --accent: #f0883e; --danger: #ef6a5b;
+}
+html[data-theme=midnight] {
+  color-scheme: dark;
+  --bg: #0b111b; --panel: #121a27; --panel-2: #172131; --panel-3: #1c283a;
+  --ink: #dfe7f3; --muted: #8d9db6; --line: #28354b; --accent: #5b8ce8; --danger: #f07167;
+}
+html[data-theme=crimson] {
+  color-scheme: dark;
+  --bg: #120808; --panel: #1b0d0d; --panel-2: #221111; --panel-3: #2a1515; --on-accent: #1b0d0d;
+  --ink: #f3e5e5; --muted: #b39191; --line: #3d2020; --accent: #ef7070; --danger: #ff8a7a;
+}
+html[data-theme=rose]     { --bg: #faf5f6; --ink: #2a1219; --muted: #8c6872; --line: #ecdfe2; --accent: #b52155; }
+html[data-theme=lavender] { --bg: #f8f6fb; --ink: #231a30; --muted: #7f7391; --line: #e5e0ee; --accent: #6b4c9a; }
+html[data-theme=forest]   { --bg: #f4f7f4; --ink: #162117; --muted: #6c7d6d; --line: #dce5dc; --accent: #2e7d32; }
+html[data-theme=ocean]    { --bg: #f2f8f9; --ink: #0f2226; --muted: #5f7c80; --line: #d9e7e8; --accent: #00838f; }
+html[data-theme=fuchsia]  { --bg: #fbf5fb; --ink: #2a0f2a; --muted: #8a6a8a; --line: #eedfee; --accent: #b000b0; }
+html[data-theme=spring]   { --bg: #f7faf0; --ink: #1c2410; --muted: #75805f; --line: #e1e9d1; --accent: #5f9400; }
+html[data-theme=sunset]   { --bg: #fbf5f2; --ink: #2a1410; --muted: #8f6c63; --line: #efdfd9; --accent: #c62828; }
+html:is([data-theme=rose], [data-theme=lavender], [data-theme=forest], [data-theme=ocean], [data-theme=fuchsia], [data-theme=spring], [data-theme=sunset]) {
+  --panel-2: color-mix(in srgb, var(--accent) 2%, #fafafa);
+  --panel-3: color-mix(in srgb, var(--accent) 4%, #f4f4f4);
+}
+/* Minimalist: white and greys, the accent a near-black */
+html[data-theme=minimalist] {
+  --bg: #ffffff; --panel: #ffffff; --panel-2: #fafafa; --panel-3: #f5f5f5;
+  --ink: #1a1a1a; --muted: #777777; --line: #e6e6e6; --accent: #2b2b2b;
 }
 
 /* ---- the stage: always 16:9, so the preview and the show look the same ---- */
