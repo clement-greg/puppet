@@ -32,36 +32,7 @@ export function drawTransArt(cv, { type, dir, at, dur, r, W, H, seed }) {
   if (art) { ctx.save(); art(); ctx.restore(); }
 
   function lightning() { // three strikes between 0.08 and 0.4, each a flash and a jagged bolt with branches, and a glow where it hits
-    const strikes = [[0.08, 0.15], [0.19, 0.25], [0.29, 0.4]], i = strikes.findIndex(([a, b]) => u >= a && u < b);
-    if (i < 0) return;
-    const [a, b] = strikes[i], fade = 1 - (u - a) / (b - a), x0 = r.cx + (rand() - 0.5) * r.w * 0.8, x1 = r.cx, y1 = r.cy - r.h * 0.1;
-    ctx.fillStyle = `rgba(225, 235, 255, ${(0.55 * fade * (i ? 0.6 : 1)).toFixed(3)})`;
-    ctx.fillRect(0, 0, W, H);
-    const jr = rng(seed + 'bolt' + i), path = (xa, ya, xb, yb, n, jit) => {
-      const pts = [[xa, ya]];
-      for (let j = 1; j < n; j++) { const f = j / n; pts.push([xa + (xb - xa) * f + (jr() - 0.5) * jit, ya + (yb - ya) * f + (jr() - 0.5) * jit * 0.3]); }
-      pts.push([xb, yb]);
-      return pts;
-    };
-    const main = path(x0, -10, x1, y1, 14, Math.max(14, Math.hypot(x1 - x0, y1) * 0.09)), bolts = [main];
-    for (let k = 0; k < 3; k++) { const p = main[3 + Math.floor(jr() * 8)], s = jr() < 0.5 ? -1 : 1; bolts.push(path(p[0], p[1], p[0] + s * (40 + jr() * 80) * z, p[1] + (60 + jr() * 90) * z, 5, 18 * z)); }
-    ctx.lineJoin = ctx.lineCap = 'round';
-    ctx.shadowColor = '#9cc4ff';
-    bolts.forEach((pts, k) => {
-      for (const [lw, col, blur] of [[14, 'rgba(120, 165, 255, 0.35)', 24], [6, 'rgba(195, 220, 255, 0.85)', 10], [2.2, '#ffffff', 0]]) {
-        ctx.shadowBlur = blur * z;
-        ctx.lineWidth = Math.max(0.8, lw * z * (k ? 0.5 : 1));
-        ctx.strokeStyle = col;
-        ctx.beginPath();
-        pts.forEach(([x, y], j) => (j ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-        ctx.stroke();
-      }
-    });
-    ctx.shadowBlur = 0;
-    const g = ctx.createRadialGradient(x1, y1, 0, x1, y1, r.w * 0.6);
-    g.addColorStop(0, `rgba(230, 240, 255, ${0.8 * fade})`); g.addColorStop(1, 'rgba(160, 200, 255, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x1 - r.w, y1 - r.w, r.w * 2, r.w * 2);
+    boltStrikes(ctx, { u, r, W, H, z, seed, strikes: [[0.08, 0.15], [0.19, 0.25], [0.29, 0.4]] });
   }
 
   function disintegrate() { // specks of dust blown off it to the right and up (going in, the same backwards: gathering into it)
@@ -170,5 +141,113 @@ export function drawTransArt(cv, { type, dir, at, dur, r, W, H, seed }) {
       for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2, R = (k % 2 ? 0.18 : 1) * s * tw; k ? ctx.lineTo(x + Math.cos(a) * R, y + Math.sin(a) * R) : ctx.moveTo(x + R, y); }
       ctx.fill();
     }
+  }
+}
+
+/** Lightning bolts striking down at r = { cx, cy, w, h }: in each strike window [a, b] of u (0 → 1) a flash of the stage, a jagged bolt with forks and a glow where it hits. */
+function boltStrikes(ctx, { u, r, W, H, z, seed, strikes, color = '#9cc4ff', flash = 55, width = 100 }) {
+  const i = strikes.findIndex(([a, b]) => u >= a && u < b);
+  if (i < 0) return;
+  const rand = rng(seed + 'x' + i), [a, b] = strikes[i], fade = 1 - (u - a) / (b - a), x0 = r.cx + (rand() - 0.5) * r.w * 0.8, x1 = r.cx, y1 = r.cy - r.h * 0.1;
+  const [cr, cg, cb] = [1, 3, 5].map((j) => parseInt(color.slice(j, j + 2), 16)), wz = z * width / 100;
+  ctx.fillStyle = `rgba(225, 235, 255, ${((flash / 100) * fade * (i ? 0.6 : 1)).toFixed(3)})`;
+  ctx.fillRect(0, 0, W, H);
+  const jr = rng(seed + 'bolt' + i), path = (xa, ya, xb, yb, n, jit) => {
+    const pts = [[xa, ya]];
+    for (let j = 1; j < n; j++) { const f = j / n; pts.push([xa + (xb - xa) * f + (jr() - 0.5) * jit, ya + (yb - ya) * f + (jr() - 0.5) * jit * 0.3]); }
+    pts.push([xb, yb]);
+    return pts;
+  };
+  const main = path(x0, -10, x1, y1, 14, Math.max(14, Math.hypot(x1 - x0, y1) * 0.09)), bolts = [main];
+  for (let k = 0; k < 3; k++) { const p = main[3 + Math.floor(jr() * 8)], s = jr() < 0.5 ? -1 : 1; bolts.push(path(p[0], p[1], p[0] + s * (40 + jr() * 80) * z, p[1] + (60 + jr() * 90) * z, 5, 18 * z)); }
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.shadowColor = color;
+  bolts.forEach((pts, k) => {
+    for (const [lw, col, blur] of [[14, `rgba(${cr}, ${cg}, ${cb}, 0.35)`, 24], [6, 'rgba(195, 220, 255, 0.85)', 10], [2.2, '#ffffff', 0]]) {
+      ctx.shadowBlur = blur * z;
+      ctx.lineWidth = Math.max(0.8, lw * wz * (k ? 0.5 : 1));
+      ctx.strokeStyle = col;
+      ctx.beginPath();
+      pts.forEach(([x, y], j) => (j ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+    }
+  });
+  ctx.shadowBlur = 0;
+  const g = ctx.createRadialGradient(x1, y1, 0, x1, y1, r.w * 0.6);
+  g.addColorStop(0, `rgba(230, 240, 255, ${0.8 * fade})`); g.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
+  ctx.fillStyle = g;
+  ctx.fillRect(x1 - r.w, y1 - r.w, r.w * 2, r.w * 2);
+}
+
+/**
+ * Draw a timed layer effect's art (shared/custom-effects.mjs layerArt: [{ type: lightning | smoke | sparks, at, dur, … }]) on canvas cv (W × H css px),
+ * at seconds into the effect, round r = { cx, cy, w, h } (where the layer is drawn). Drawn from the time alone, so the editor scrubs through it.
+ */
+export function drawEffectArt(cv, { art, at, r, W, H, seed, k = W / 1000 }) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1), cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+  if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (!r) return;
+  const z = Math.max(r.w, r.h) / 400;
+  art.forEach((a, i) => {
+    const t = at - a.at;
+    if (!(t >= 0 && t < a.dur)) return;
+    const sd = seed + ':' + i;
+    ctx.save();
+    if (a.type === 'lightning') { // (its strikes spread over its dur, each about two thirds of its share)
+      const n = Math.round(a.strikes), strikes = Array.from({ length: n }, (_, j) => [j / n, (j + 0.65) / n]);
+      boltStrikes(ctx, { u: t / a.dur, r, W, H, z, seed: sd, strikes, color: a.color, flash: a.flash, width: a.width });
+    } else if (a.type === 'smoke') smokeWisps(ctx, a, t, r, k, sd);
+    else if (a.type === 'sparks') sparkBurst(ctx, a, t, r, k, sd);
+    ctx.restore();
+  });
+}
+
+/** Wisps of smoke curling up from the top of r: each a soft, wavering trail that is let out over the first part of dur and fades as it rises. */
+function smokeWisps(ctx, a, t, r, k, seed) {
+  const rand = rng(seed + 'smoke'), n = Math.round(a.amount), [cr, cg, cb] = [1, 3, 5].map((j) => parseInt(a.color.slice(j, j + 2), 16));
+  const top = r.cy - r.h * 0.45, rise = a.rise * k, out = Math.min(1, 1.6 * (1 - t / a.dur)); // (it dies down over the last part)
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (let i = 0; i < n; i++) {
+    const x0 = r.cx + (rand() - 0.5) * r.w * (a.spread / 100), delay = rand() * 0.25 * a.dur, ph = rand() * 6.3, sway = (8 + rand() * 14) * k, speed = 0.7 + rand() * 0.6;
+    const life = t - delay;
+    if (life <= 0) continue;
+    const len = Math.min(1, life * speed / 1.2), segs = 18; // (how far up the trail has got, 0 to 1 of rise)
+    for (const [lw, al] of [[12, 0.2], [6, 0.34], [2.4, 0.5]]) {
+      ctx.lineWidth = lw * k * (1 + len);
+      ctx.beginPath();
+      for (let j = 0; j <= segs; j++) {
+        const f = j / segs, h = f * len, y = top - h * rise, x = x0 + Math.sin(h * 5 + life * 1.8 * speed + ph) * sway * h * 1.6 + Math.sin(life * 0.7 + ph) * 3 * k;
+        j ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      const g = ctx.createLinearGradient(0, top, 0, top - Math.max(len, 0.05) * rise); // (out of nothing at its foot, thickest just above, thinning to nothing)
+      g.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, 0)`);
+      g.addColorStop(0.08, `rgba(${cr}, ${cg}, ${cb}, ${(al * out).toFixed(3)})`);
+      g.addColorStop(0.45, `rgba(${cr}, ${cg}, ${cb}, ${(al * out * 0.75).toFixed(3)})`);
+      g.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
+      ctx.strokeStyle = g;
+      ctx.stroke();
+    }
+  }
+}
+
+/** A burst of sparks thrown out of the middle of r, arcing down under gravity and dimming. */
+function sparkBurst(ctx, a, t, r, k, seed) {
+  const rand = rng(seed + 'sparks'), n = Math.round(a.amount), sp = a.speed / 100, g = 900 * k;
+  ctx.lineCap = 'round';
+  ctx.shadowColor = a.color;
+  for (let i = 0; i < n; i++) {
+    const th = -Math.PI / 2 + (rand() - 0.5) * 2.8, v = (150 + rand() * 330) * k * sp, x0 = r.cx + (rand() - 0.5) * r.w * 0.3, y0 = r.cy - r.h * (0.1 + rand() * 0.25);
+    const life = a.dur * (0.5 + rand() * 0.5);
+    if (t > life) continue;
+    const vx = Math.cos(th) * v, vy = Math.sin(th) * v, x = x0 + vx * t, y = y0 + vy * t + 0.5 * g * t * t, dt = 0.035;
+    const px = x - vx * dt, py = y - (vy + g * t) * dt, fade = 1 - t / life;
+    ctx.globalAlpha = Math.max(0, fade);
+    ctx.shadowBlur = 6 * k;
+    ctx.strokeStyle = a.color;
+    ctx.lineWidth = 2.2 * k;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(x, y); ctx.stroke();
   }
 }

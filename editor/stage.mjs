@@ -5,7 +5,7 @@ import { EASES, EVENT_TAGS, STAGE_SPOTS } from '../shared/catalog.mjs';
 import { $, seeded, wait } from './util.mjs';
 import { STAGE_MOVES } from './composition.mjs';
 import { jumpy, ramp, sampleKeys, transClip, transEnd, transLook } from './animation.mjs';
-import { TRANS_ART, artLen, drawTransArt } from './trans-art.mjs';
+import { TRANS_ART, artLen, drawEffectArt, drawTransArt } from './trans-art.mjs';
 import { artShown, comp } from './state.mjs';
 import {
   transFilter,
@@ -19,7 +19,7 @@ import { applyPresence } from './layers.mjs';
 import { laneOf, rawIn, tl } from './timeline.mjs';
 import { running } from './playback.mjs';
 import { render3dSoon } from './world3d.mjs';
-import { CUSTOM, customSceneLook } from '../shared/custom-effects.mjs';
+import { CUSTOM, customSceneLook, layerArt, paramsFrom, timedAt } from '../shared/custom-effects.mjs';
 
 // ============================================ the stage and its puppets ============================================
 export const stageEl = $('#stage'), stageFrame = $('#stage-frame'), actorsEl = $('#actors');
@@ -544,8 +544,41 @@ export function drawTransFx(sc, t = 0) {
       }
       for (const an of o.anims) an.currentTime = at * 1000;
     }
+    effectArtFx(L, t, want);
   }
   for (const [k, o] of transFx) if (!want.has(k)) { o.host.remove(); transFx.delete(k); }
+}
+
+/** What a layer's timed custom effects draw round it (shared/custom-effects.mjs art: lightning, smoke, sparks), on a canvas of its own while they play. */
+function effectArtFx(L, t, want) {
+  const fx = L.item.fx;
+  if (!fx) return;
+  for (const c of CUSTOM.values()) {
+    if (c.def.kind !== 'layer' || !c.art || !Object.keys(fx).some((k) => k.startsWith(c.def.id + ':'))) continue;
+    const tm = timedAt(c, fx, t);
+    if (!tm?.at && tm?.at !== 0) continue;
+    const r = layerRect(L);
+    if (!r) continue;
+    const key = L.key + '~' + c.def.id, start = t - tm.at;
+    want.add(key);
+    let o = transFx.get(key);
+    if (o && !o.cv) { o.host.remove(); o = null; }
+    if (!o) {
+      const host = document.createElement('div'), cv = document.createElement('canvas');
+      host.className = 'trans-fx art';
+      host.appendChild(cv);
+      stageEl.appendChild(host);
+      o = { host, cv, anims: [] };
+      transFx.set(key, o);
+    }
+    const art = layerArt(c, paramsFrom(c, fx));
+    if (running || tl.previewing) art.forEach((a, i) => { // (thunder, once as each bolt of lightning starts)
+      if (a.type !== 'lightning' || tm.at < a.at || tm.at > a.at + 0.25) return;
+      const heard = o.heard ||= {};
+      if (heard[i] !== start) { heard[i] = start; thunderSound(0.05 + a.dur * 0.08, Math.min(1, 0.4 + a.flash / 100)); }
+    });
+    drawEffectArt(o.cv, { art, at: tm.at, r, W: stageEl.clientWidth, H: stageEl.clientHeight, seed: key + start });
+  }
 }
 
 /** The art of a transition drawn on a canvas of its own (editor/trans-art.mjs): a lightning bolt, dust, a splash… */

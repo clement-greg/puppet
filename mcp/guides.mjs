@@ -55,6 +55,10 @@ export const EFFECT_EXAMPLES = {
       { type: 'feMerge', children: [{ type: 'feMergeNode', in: 'halo' }, { type: 'feMergeNode', in: 'SourceGraphic' }] }] } },
   layerFromBuiltIns: { kind: 'layer', name: 'Ghostly', help: 'Pale, see-through blue and softly glowing', params: { amount: { default: 70, min: 0, max: 100, unit: '%' } },
     fx: { saturate: '100 - amount * 0.8', brightness: '100 + amount * 0.3', hue: 'amount * 1.4', glow: 'amount / 4', glowColor: '#bfe8ff', blur: 'amount / 60' } },
+  timedLayer: { kind: 'layer', name: 'Zapped', help: 'Struck by lightning: it flashes and shudders with electricity, goes dark and sooty, then smoulders with smoke curling off it', dur: 2.5,
+    params: { power: { default: 80, min: 0, max: 100, unit: '%' }, tint: { default: '#9fd0ff' } },
+    fx: { brightness: '100 + power * 3 * (1 - ramp(at, 0.05, 0.5)) - 35 * bump(u, 0.15, 1)', electric: 'power / 8 * (1 - ramp(at, 0.6, 1.2))', electricColor: 'tint', jitter: 'power / 12 * (1 - ramp(at, 0.5, 1))', sepia: '50 * bump(u, 0.15, 1)' },
+    art: [{ type: 'lightning', at: 0, dur: 0.5, strikes: 2, color: 'tint' }, { type: 'sparks', at: 0.08, dur: 0.8 }, { type: 'smoke', at: 0.5, dur: 3, amount: 'power / 12' }] },
   transition: { kind: 'transition', name: 'Swoop', help: 'Swings in from the left on a curve, turning upright as it lands', dur: 0.9,
     in: { op: 'ramp(p, 0, 0.4)', dx: '-0.45 * (1 - easeOut(p))', dy: '-0.12 * sin(pi * (1 - easeOut(p)))', rot: '-35 * (1 - easeOut(p))', scale: 'lerp(0.6, 1, easeOut(p))' } },
   look: { kind: 'look', name: 'Toxic mist', help: 'Sickly green light and glowing spores drifting up from the ground', params: { thick: { default: 60, min: 0, max: 100, unit: '%' }, tint: { default: '#66ff88' } },
@@ -84,6 +88,7 @@ functions listed below, nothing else.
 
 ## Using one
 - layer effect: update_layer / add_art effects: { "my-pulse-glow": true } or { "my-pulse-glow": { size: 30, tint: "#ff4400" } }. Keyframe a setting with set_keyframes prop "my-pulse-glow:size".
+- timed layer effect (one with dur): update_layer effects: { "my-zapped": { start: 5 } } plays it once, 5 s into the scene (with any of its settings beside start). Before and after, the layer is as it was.
 - transition: update_layer enter / exit: "my-swoop" or { type: "my-swoop", dur: 1.2 }.
 - stage look: update_scene looks: { "my-toxic-mist": { thick: 80 } } (or true), with from / until / fade_in / fade_out as for any look.
 - scene transition: update_scene / add_scene transition: "my-slam-in", or { type: "my-slam-in", dur: 1.2, dir: "left" } (dir only if it has dirs: true).
@@ -93,6 +98,7 @@ functions listed below, nothing else.
 - Start from an example below and change it. Keep params few and meaningful (what someone would want to tweak), with sensible ranges.
 - Layer effect sizes: a filter works in the px of the layer as drawn, so multiply sizes by k (px per px of a 1000 px wide stage).
 - Anything in a layer effect's filter that uses t animates by itself (t: seconds, always running). fx (built-in effects) can only use the params.
+- A moment that happens to a layer (struck, zapped, splatted) is a timed layer effect: give it dur, and its fx and filter may use at (seconds since it started) and u (0 → 1); art draws lightning, smoke or sparks round the layer. Make it go back to normal by its end (ramp, bump).
 - Transitions: write the In with p going 0 → 1 (p is how much of the layer is there). Give out only if going should differ from the In played backwards.
 - Events: u goes 0 → 1 over dur; fade things in and out (ramp, bump) so they start and end at nothing. Add built-in events (events) for sound and spectacle: explosion and lightning bring their sound.
 - Scene transitions: the old scene is a still picture of how the last scene ended; the new one is live. Both are on the stage all through it, the old one over the new one

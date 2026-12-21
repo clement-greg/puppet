@@ -2,7 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { EASES, LIMITS, XPROPS } from '../shared/catalog.mjs';
-import { CUSTOM, customFxValues, filterAttr, paramsFrom, strengthOf } from '../shared/custom-effects.mjs';
+import { CUSTOM, customFxValues, filterAttr, paramsFrom, strengthOf, timedAt } from '../shared/custom-effects.mjs';
 import { colour, seeded, uid } from './util.mjs';
 import { anchorOf, clampR, cleanAnchor, fxProps, hex2, isAnimated, keysOf, mixColour, roundTo, transClip } from './animation.mjs';
 import { boxOf, cornerFs, cornerOf, coverWidth, madeKind, roundable } from './draw.mjs';
@@ -1116,7 +1116,7 @@ export function fxReflect(fx = {}, kk = null, below = 0) {
   if (s <= 0) return '';
   return `below ${((fx.reflectGap ?? 0) * k - 2 * below).toFixed(1)}px linear-gradient(to bottom, transparent ${(100 - len).toFixed(1)}%, rgba(0, 0, 0, ${s.toFixed(3)}))`;
 }
-export function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el: the element it is for, which some need; kk: px per px on a 1000 px stage)
+export function fxFilter(fx = {}, opacity = 100, el = null, kk = null, clock = null) { // (el: the element it is for, which some need; kk: px per px on a 1000 px stage; clock: the time a timed custom effect is at, default the stage's)
   const k = kk ?? (stageEl.clientWidth || 1000) / 1000, f = [], px = (v) => +(v * k).toFixed(2) + 'px';
   const on = (g) => fxProps(g).some((q) => fx[q] !== undefined), v = (q) => fx[q] ?? XPROPS[q].dflt;
   // distortions first (so the looks and outlines below follow the bent shape), then looks, then lighting and outlines, then the CSS ones
@@ -1167,7 +1167,9 @@ export function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el:
   if (on('echo') && v('echoGap') > 0) f.push(fxUrl(echoFilter(el, v('echo'), v('echoGap') * k, v('echoAngle'), v('echoFade') / 100)));
   for (const c of CUSTOM.values()) { // custom layer effects (shared/custom-effects.mjs): their own filter, then the built-in effects they drive
     if (c.def.kind !== 'layer' || !on(c.def.id)) continue;
-    const env = paramsFrom(c, fx), s = strengthOf(c, fx);
+    const tm = timedAt(c, fx, clock ?? stageT()); // (a timed one is off before its start and after it is over)
+    if (!tm) continue;
+    const env = { ...paramsFrom(c, fx), ...tm }, s = strengthOf(c, fx);
     if (s <= 0) continue;
     if (c.filter) f.push(fxUrl(customFilter(el, c, env, k, s)));
     if (c.fx) { const inner = fxFilter(customFxValues(c, env), 100, null, k); if (inner) f.push(inner); }
