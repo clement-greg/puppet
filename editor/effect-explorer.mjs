@@ -21,8 +21,8 @@ import { saveSoon, showLayerNow } from './property-edit.mjs';
 import { renderArtProps } from './svg-import.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, fxControl, renderStageFx, stageFxInto, stageFxOn, stageFxProps } from './stage-looks.mjs';
 import { addStageEvent, applyEventLook, evControl } from './stage-events.mjs';
-import { TRANS_ART, artLen, drawTransArt } from './trans-art.mjs';
-import { CUSTOM, customSceneLook, usedEffectIds } from '../shared/custom-effects.mjs';
+import { TRANS_ART, artLen, drawEffectArt, drawTransArt } from './trans-art.mjs';
+import { CUSTOM, customSceneLook, layerArt, paramsFrom, usedEffectIds } from '../shared/custom-effects.mjs';
 import { deleteEffect, libraryEffect, previewEffect, restoreEffects, saveEffect } from './custom-fx.mjs';
 import { copyEffect, effectForm, newEffect } from './effect-editor.mjs';
 import { ui } from './lightbox.mjs';
@@ -114,8 +114,21 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   /** Show the effect on a view: kind layer / trans / stage, at time now (transitions loop through In, a hold, then Out). */
   function paint(v, it, vals, now) {
     if (it.kind === 'layer') { // (a shockwave is a moment: while it is looked at, it plays round and round)
-      const show = it.key === 'shock' && v.live ? { ...vals, shock: Math.round(((now / 1600) % 1) * 100) } : vals;
-      v.item.style.filter = fxFilter(show, 100, v.item, kOf(v));
+      let show = it.key === 'shock' && v.live ? { ...vals, shock: Math.round(((now / 1600) % 1) * 100) } : vals;
+      const timed = CUSTOM.get(it.key)?.def.dur ? CUSTOM.get(it.key) : null; // (a timed custom effect plays round and round from 0.3 s, or shows a still from a third of the way)
+      let clock = null;
+      if (timed) {
+        const end = Math.max(timed.def.dur, ...(timed.def.art || []).map((a) => a.at + (a.dur ?? 1))), at = v.live ? (now / 1000) % (end + 1.2) - 0.3 : timed.def.dur / 3;
+        show = { ...show, [`${it.key}:start`]: 0 }; clock = at;
+        let cv = v.over.querySelector('canvas.trans-art');
+        if (!cv && timed.art) { cv = Object.assign(document.createElement('canvas'), { className: 'trans-art' }); v.over.appendChild(cv); }
+        if (cv) {
+          const W = v.view.clientWidth, H = v.view.clientHeight, b = v.item.getBoundingClientRect(), vb = v.view.getBoundingClientRect();
+          const r = { cx: b.left - vb.left + b.width / 2, cy: b.top - vb.top + b.height / 2, w: b.width * 0.6, h: b.height * 0.8 };
+          drawEffectArt(cv, { art: layerArt(timed, paramsFrom(timed, show)), at, r, W, H, seed: it.key, k: kOf(v) });
+        }
+      }
+      v.item.style.filter = fxFilter(show, 100, v.item, kOf(v), clock);
       v.item.style.webkitBoxReflect = fxReflect(show, kOf(v));
       if (it.key === 'reflect') Object.assign(v.item.style, { top: '3%', bottom: '40%' }); // (room under it for the reflection)
       return;

@@ -9,6 +9,7 @@
 //   { id: 'my-…' (letters and hyphens), kind: 'layer' | 'transition' | 'look' | 'event' | 'scene', name, help?, icon?,
 //     params?: { name: { type?: 'num' | 'color', default, min?, max?, unit?, label?, help? } }   (its settings: not for transitions)
 //     layer:      fx?: { builtInSetting: expr }  filter?: { region?, primitives: [{ type: 'feGaussianBlur', in, stdDeviation: expr, result, … }] }
+//                 dur? (a timed effect: it plays once, from its 'start' setting, and is off before and after), art?: [{ type, at, dur?, … }]
 //     transition: dur, in: { channel: expr }, out?: { channel: expr }            (u: 0 → 1 through it, p: how much of the layer is there)
 //     look:       grade?: { brightness: expr, … }, layers?: [{ gradient | color, blend, opacity }], particles?: [{ shape, count, … }]
 //     event:      dur, look?: { channel: expr }, events?: [{ at, type: built-in event, dur?, setting: expr }]
@@ -192,6 +193,15 @@ export const PARTICLE_PROPS = {
   wobble: [10, 0, 200, 'px they sway from side to side'], spin: [0, 0, 1000, 'degrees a second they turn'], twinkle: [0, 0, 100, '% they blink'],
   opacity: [80, 0, 100, '%'], glow: [0, 0, 60, 'px of glow round each'],
 };
+/** What a timed layer effect can draw round its layer on the stage (editor/trans-art.mjs drawEffectArt): type → { setting: [default, min, max, what it is] }. */
+export const LAYER_ART = {
+  lightning: { help: 'Bolts of lightning striking down onto it from above the stage, each with a flash of the stage and a glow where it hits, and a crack of thunder',
+    dur: [0.6, 0.1, 10, 'seconds the strikes take'], strikes: [3, 1, 8, 'how many bolts'], color: ['#bcd4ff', 'colour of the bolts\' glow'], flash: [55, 0, 100, '% the stage lights up as each strikes'], width: [100, 10, 400, '% thickness of the bolts'] },
+  smoke: { help: 'Thin wisps of smoke curling up from the top of it, as if it were smouldering, fading as they rise',
+    dur: [3, 0.2, 20, 'seconds it smokes'], amount: [6, 1, 30, 'how many wisps'], color: ['#7d7d7d', 'colour of the smoke'], rise: [180, 10, 800, 'how far they rise, px on a 1000 px stage'], spread: [60, 0, 100, '% of its width they come from'] },
+  sparks: { help: 'A burst of hot sparks flying out of it and falling',
+    dur: [0.9, 0.1, 10, 'seconds they fly'], amount: [24, 1, 120, 'how many sparks'], color: ['#ffe27a', 'colour of the sparks'], speed: [100, 10, 400, '% how fast they fly'] },
+};
 /** SVG filter primitives: type → { attributes: kind } (n: number(s), c: colour, e: [allowed words], r: a result name). Children for those that have them. */
 const R = 'r', N = 'n', C = 'c';
 const COMMON = { in: R, in2: R, result: R, x: N, y: N, width: N, height: N };
@@ -324,10 +334,10 @@ function cleanChannels(ch, path, names, allowed, objs = {}) {
   return out;
 }
 
-const LAYER_VARS = ['k', 't'], TRANS_VARS = ['u', 'p', 'enter'], EVENT_VARS = ['u', 'at', 'dur', 'seed'], LOOK_VARS = ['t'], SCENE_VARS = ['u', 'dirx', 'diry', 'aspect', 'seed'];
+const LAYER_VARS = ['k', 't'], TIMED_VARS = ['at', 'u'], TRANS_VARS = ['u', 'p', 'enter'], EVENT_VARS = ['u', 'at', 'dur', 'seed'], LOOK_VARS = ['t'], SCENE_VARS = ['u', 'dirx', 'diry', 'aspect', 'seed'];
 /** What names each part of a definition may use (besides its params). */
 export const VARIABLES = {
-  layer: { fx: [], filter: LAYER_VARS, note: 'filter: k (px per stage px: multiply sizes by it), t (seconds, ever on). fx: the params only.' },
+  layer: { fx: [], filter: LAYER_VARS, timed: TIMED_VARS, note: 'filter: k (px per stage px: multiply sizes by it), t (seconds, ever on). fx: the params only. A timed layer effect (with dur): fx, filter and art may also use at (seconds since it started) and u (0 → 1 through dur).' },
   transition: { channels: TRANS_VARS, note: 'u: 0 → 1 through the transition. p: how much of the layer is there (in: u, out: 1 - u). enter: 1 coming in, 0 going.' },
   look: { grade: [], particles: [], layers: LOOK_VARS, note: 'grade and particles: the params only. A layer\'s opacity may use t (seconds) to pulse or flicker.' },
   event: { channels: EVENT_VARS, note: 'u: 0 → 1 through it. at: seconds into it. dur: its length. seed: 0 to 1, the same every time for this event.' },
@@ -346,25 +356,42 @@ export function checkEffect(def) {
   const out = { id, kind, name };
   const help = text(def.help, 300, 'help'); if (help) out.help = help;
   const icon = text(def.icon, 4, 'icon'); if (icon) out.icon = icon;
-  const reserved = [...new Set([...LAYER_VARS, ...TRANS_VARS, ...EVENT_VARS, ...LOOK_VARS, ...SCENE_VARS])];
+  const reserved = [...new Set([...LAYER_VARS, ...TRANS_VARS, ...EVENT_VARS, ...LOOK_VARS, ...SCENE_VARS, ...(kind === 'layer' && def.dur !== undefined ? ['start'] : [])])];
   if ((kind === 'transition' || kind === 'scene') && def.params && Object.keys(def.params).length) fail('A transition has no params: put its numbers in its channels.');
   const params = cleanParams(def.params, reserved), pn = Object.keys(params);
   if (pn.length) out.params = params;
-  const extra = Object.keys(def).filter((k) => !['id', 'kind', 'name', 'help', 'icon', 'params', ...{ layer: ['fx', 'filter'], transition: ['dur', 'in', 'out'], look: ['grade', 'layers', 'particles'], event: ['dur', 'look', 'events'], scene: ['dur', 'dirs', 'order', 'backdrop', 'old', 'new', 'cover'] }[kind]].includes(k));
+  const extra = Object.keys(def).filter((k) => !['id', 'kind', 'name', 'help', 'icon', 'params', ...{ layer: ['fx', 'filter', 'dur', 'art'], transition: ['dur', 'in', 'out'], look: ['grade', 'layers', 'particles'], event: ['dur', 'look', 'events'], scene: ['dur', 'dirs', 'order', 'backdrop', 'old', 'new', 'cover'] }[kind]].includes(k));
   if (extra.length) fail(`A ${kind} effect has no ${extra.map((k) => `"${k}"`).join(', ')}.`);
 
   if (kind === 'layer') {
-    if (!def.fx && !def.filter) fail('A layer effect needs fx (built-in effects driven by its params) or filter (an SVG filter), or both.');
+    if (def.dur !== undefined) out.dur = numIn(def.dur, 0.1, 30, 'dur');
+    if (def.art !== undefined && !out.dur) fail('art is for a timed layer effect: give it dur (seconds) too.');
+    if (!def.fx && !def.filter && !def.art) fail('A layer effect needs fx (built-in effects driven by its params), filter (an SVG filter) or, if timed, art, or a mix.');
+    const tn = out.dur ? TIMED_VARS : [];
     if (def.fx !== undefined) {
       if (!isObj(def.fx)) fail('fx is { builtInSetting: expression }, e.g. { glow: "size", glowColor: "tint" } (get_catalog effects lists the settings).');
       out.fx = {};
       for (const [k, v] of Object.entries(def.fx)) {
         const d = XPROPS[k];
         if (!d?.fx || d.custom) fail(`fx: "${k}" is not a built-in effect setting (get_catalog effects lists them, e.g. glow, glowColor, blur, hue).`);
-        out.fx[k] = checkExpr(v, `fx.${k}`, pn);
+        out.fx[k] = checkExpr(v, `fx.${k}`, [...pn, ...tn]);
       }
     }
-    if (def.filter !== undefined) out.filter = cleanFilter(def.filter, [...pn, ...LAYER_VARS]);
+    if (def.filter !== undefined) out.filter = cleanFilter(def.filter, [...pn, ...LAYER_VARS, ...tn]);
+    if (def.art !== undefined) {
+      if (!Array.isArray(def.art) || !def.art.length || def.art.length > 8) fail('art is a list of 1 to 8 things drawn round the layer: [{ type, at (seconds into the effect), dur?, … }].');
+      out.art = def.art.map((x, i) => {
+        const at = `art[${i}]`, spec = LAYER_ART[x?.type];
+        if (!spec) fail(`${at}.type is one of ${Object.keys(LAYER_ART).join(', ')}.`);
+        const a = { type: x.type, at: numIn(x.at ?? 0, 0, out.dur, `${at}.at`) };
+        for (const [k, v] of Object.entries(x)) {
+          if (k === 'type' || k === 'at') continue;
+          if (!spec[k] || k === 'help') fail(`${at}: ${x.type} has no "${k}" (it has at, ${Object.keys(spec).filter((q) => q !== 'help').join(', ')}).`);
+          a[k] = k === 'dur' ? numIn(v, spec.dur[1], spec.dur[2], `${at}.dur`) : checkExpr(v, `${at}.${k}`, pn);
+        }
+        return a;
+      });
+    }
   } else if (kind === 'transition') {
     out.dur = numIn(def.dur ?? 0.8, 0.1, 10, 'dur');
     out.in = cleanChannels(def.in, 'in', TRANS_VARS, TRANS_CHANNELS);
@@ -467,9 +494,11 @@ const mapVals = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [
 export function compileEffect(def) {
   const pn = Object.keys(def.params || {}), c = { def, defaults: mapVals(def.params || {}, (p) => p.default) };
   const ch = (o, names) => mapVals(o, (v, k) => (k === 'wipe' ? v.map((e, i) => expr(`wipe[${i}]`, e, names)) : isObj(v) ? mapVals(v, (e, q) => expr(`${k}.${q}`, e, names)) : expr(k, v, names)));
-  if (def.fx) c.fx = mapVals(def.fx, (v, k) => expr(`fx.${k}`, v, pn));
+  const tn = def.kind === 'layer' && def.dur ? TIMED_VARS : [];
+  if (def.fx) c.fx = mapVals(def.fx, (v, k) => expr(`fx.${k}`, v, [...pn, ...tn]));
+  if (def.art) c.art = def.art.map((a) => ({ ...a, ...mapVals(Object.fromEntries(Object.entries(a).filter(([k]) => !['type', 'at', 'dur'].includes(k))), (v, k) => expr(`art.${k}`, v, pn)) }));
   if (def.filter) {
-    const names = [...pn, ...LAYER_VARS];
+    const names = [...pn, ...LAYER_VARS, ...tn];
     const prim = (p) => ({ type: p.type, attrs: Object.entries(p).filter(([k]) => k !== 'type' && k !== 'children').map(([k, v]) => {
       const kind = PRIMITIVES[p.type][k] ?? COMMON[k];
       if (kind === R || Array.isArray(kind)) return { k, fixed: v };
@@ -505,6 +534,7 @@ function tryEffect(c) {
   for (const u of [0, 0.5, 1]) {
     Object.assign(env, { u, p: u, at: u * (d.dur || 1), t: u * 3.1 });
     if (c.fx) for (const [k, f] of Object.entries(c.fx)) (XPROPS[k].type === 'color' ? col : num)(f(env), `fx.${k}`);
+    if (c.art) c.art.forEach((a, i) => { for (const [k, f] of Object.entries(a)) if (typeof f === 'function') (LAYER_ART[a.type][k][0][0] === '#' ? col : num)(f(env), `art[${i}].${k}`); });
     if (c.filter) { const walk = (p) => { for (const a of p.attrs) if (a.fs) a.fs.forEach((f) => (a.colour ? col : num)(f(env), `filter ${p.type}.${a.k}`)); p.children.forEach(walk); }; c.filter.prims.forEach(walk); }
     if (d.kind === 'scene') {
       for (const side of ['old', 'new']) if (c[side]) for (const [k, f] of Object.entries(c[side])) (Array.isArray(f) ? f : [f]).forEach((g) => num(g(env), `${side}.${k}`));
@@ -544,6 +574,7 @@ function addToTables(def) {
         : { label: q.label, type: 'num', fx: def.id, dflt: q.default, lim: lim(q), step: q.step ?? niceStep(q), unit: q.unit || '', help: q.help || q.label, custom: true };
     }
     if (!Object.keys(ps).length) XPROPS[settingKey(def.id, 'on')] = { label: 'On', type: 'num', fx: def.id, dflt: 100, lim: [0, 100], step: 1, unit: '%', help: 'How much of the effect shows', custom: true };
+    if (def.dur) XPROPS[settingKey(def.id, 'start')] = { label: 'Starts at', type: 'num', fx: def.id, dflt: 0, lim: [0, 3600], step: 0.1, unit: 's', help: `When it plays (for ${def.dur} s), in seconds from the start of the scene`, custom: true };
   } else if (def.kind === 'look') {
     for (const [p, q] of Object.entries(ps)) {
       SPROPS[settingKey(def.id, p)] = q.type === 'color' ? { g: def.id, label: q.label, type: 'color', dflt: q.default, help: q.help || q.label, custom: true }
@@ -655,6 +686,24 @@ export function paramsFrom(c, vals) {
 }
 /** How much of a param-less custom layer effect or look shows (its 'on' setting, 0 to 1). */
 export const strengthOf = (c, vals) => (c.def.params && Object.keys(c.def.params).length ? 1 : (vals?.[settingKey(c.def.id, 'on')] ?? 100) / 100);
+/** A timed layer effect at scene time t: { at (seconds since it started), u (0 → 1) } while it plays, else null (it is off). Not timed: {}. */
+export function timedAt(c, vals, t) {
+  if (!c.def.dur) return {};
+  const at = t - (+vals?.[settingKey(c.def.id, 'start')] || 0), end = Math.max(c.def.dur, ...(c.def.art || []).map((a) => a.at + (a.dur ?? LAYER_ART[a.type].dur[0])));
+  return at >= 0 && at <= end ? { at: +at.toFixed(3), u: Math.min(1, at / c.def.dur) } : null;
+}
+/** A timed layer effect's art worked out from its params: [{ type, at, dur, …settings }]. */
+export function layerArt(c, env) {
+  return (c.art || []).map((a) => {
+    const spec = LAYER_ART[a.type], out = { type: a.type, at: a.at, dur: a.dur ?? spec.dur[0] };
+    for (const [k, d] of Object.entries(spec)) {
+      if (k === 'help' || k === 'dur') continue;
+      const v = typeof a[k] === 'function' ? safe(a[k], env, d[0]) : d[0];
+      out[k] = typeof d[0] === 'string' ? (isHex(v) ? v : d[0]) : typeof v === 'number' && Number.isFinite(v) ? Math.max(d[1], Math.min(d[2], v)) : d[0];
+    }
+    return out;
+  });
+}
 const safe = (f, env, dflt) => { try { const v = f(env); return typeof v === 'number' ? (Number.isFinite(v) ? v : dflt) : v; } catch { return dflt; } };
 /** A custom layer effect's built-in settings: { glow: 30, glowColor: '#ffcc00' }, from its params. */
 export function customFxValues(c, env) {
@@ -794,7 +843,7 @@ export const FORMAT_GUIDE = {
   expressions: 'Any value can be a number, a "#rrggbb" colour, or an expression: + - * / % ^, comparisons, && || !, a ? b : c, pi, tau, and the functions below, over the params and the variables of where it is.',
   functions: Object.fromEntries(Object.entries(FUNCS).map(([k, [, a, b, h]]) => [k, `${a === b ? a : `${a}-${b}`} args${h ? ': ' + h : ''}`])),
   variables: VARIABLES,
-  layer: { fx: 'Built-in layer effects driven by the params: { glow: "size * 2", glowColor: "tint" } (setting names: get_catalog effects).', filter: 'An SVG filter graph: { region?: { x, y, width, height } (% of the layer\'s box), primitives: [{ type, in, in2, result, …attributes }] }. A list attribute (values, tableValues, kernelMatrix, baseFrequency) takes a list of expressions. Sizes are px on the layer as drawn: multiply by k to keep them the same on any stage size. Anything using t animates by itself.', primitives: Object.fromEntries(Object.entries(PRIMITIVES).map(([k, v]) => [k, Object.entries(v).map(([a, kind]) => (a === 'kids' ? `children: ${kind.join('|')}` : Array.isArray(kind) ? `${a}: ${kind.join('|')}` : kind === C ? `${a}: colour` : kind === R ? `${a}: name` : a)).join(', ')])), common: 'Every top-level primitive also takes in, in2, result, x, y, width, height. Not allowed: feImage (it loads files).' },
+  layer: { fx: 'Built-in layer effects driven by the params: { glow: "size * 2", glowColor: "tint" } (setting names: get_catalog effects).', filter: 'An SVG filter graph: { region?: { x, y, width, height } (% of the layer\'s box), primitives: [{ type, in, in2, result, …attributes }] }. A list attribute (values, tableValues, kernelMatrix, baseFrequency) takes a list of expressions. Sizes are px on the layer as drawn: multiply by k to keep them the same on any stage size. Anything using t animates by itself.', timed: 'dur (seconds) makes it a timed effect: it plays once, from its "start" setting (seconds into the scene: effects { "my-zap": { start: 5 } }), and is off before and after. Its fx, filter and art may use at (seconds since it started) and u (0 → 1 through dur), so it can flash, shake and fade back to normal.', art: { note: 'A timed effect only: [{ type, at (seconds into the effect), dur?, setting: value | expression of the params }]: drawn round the layer on the stage.', types: mapVals(LAYER_ART, (spec) => `${spec.help}. ${Object.entries(spec).filter(([k]) => k !== 'help').map(([k, [d, lo, hi, h]]) => (typeof d === 'string' ? `${k}: ${lo} (default ${d})` : `${k}: ${h} (${lo}-${hi}, default ${d})`)).join('; ')}`) }, primitives: Object.fromEntries(Object.entries(PRIMITIVES).map(([k, v]) => [k, Object.entries(v).map(([a, kind]) => (a === 'kids' ? `children: ${kind.join('|')}` : Array.isArray(kind) ? `${a}: ${kind.join('|')}` : kind === C ? `${a}: colour` : kind === R ? `${a}: name` : a)).join(', ')])), common: 'Every top-level primitive also takes in, in2, result, x, y, width, height. Not allowed: feImage (it loads files).' },
   transition: { channels: TRANS_CHANNELS, note: 'dur: its usual length (seconds). in: the channels as it comes in. out (optional): as it goes; left out, the In is played backwards. Channels it doesn\'t set are left alone.' },
   look: { grade: mapVals(GRADES, ([, unit, d]) => `${unit}, ${d} as it is`), layers: '[{ color: "#rrggbb" | gradient: { type: linear|radial|conic, angle?, x?, y? (%), shape?: circle|ellipse, repeat?, stops: [{ color, at (%), alpha? (0-1) }] }, blend?, opacity? (0-1, may use t) }]', particles: { note: '[{ shape, from, color | colors, blend?, …numbers }]: a stream of things drifting over the stage, wrapping round its edges.', shapes: PARTICLE_SHAPES, from: PARTICLE_FROM, numbers: mapVals(PARTICLE_PROPS, ([d, lo, hi, h]) => `${h} (${lo}-${hi}, default ${d})`) } },
   scene: { channels: SCENE_CHANNELS, note: 'A scene transition: dur, its usual length (seconds). old: what happens to the old scene over it, new: to the new one (both are there all through it; the new one under the old, or over it with order: "new"). dirs: true if it comes from a side (the scene panel then asks which: dirx / diry). backdrop: a colour behind both. cover: { color, a } a colour over both (a fade through black: a: "1 - abs(u * 2 - 1)"). Channels it doesn\'t set are left as they are.' },
