@@ -335,7 +335,27 @@ export function createShows(api) {
     };
   }
 
-  /** The look of a piece of art of its own type (text, shape, path, chart, a file): the fields update_layer's look and add_art set. */
+  /** A 3D layer's look (a solid, 3D text, a model, the camera or a light): its keyframable looks (objColor / lightColor, metal, zoom,
+   *  intensity, cone…, also by the field get_show shows: color, depth, bevel), and a light's shadows. Placement (z, rot_x…) is not a look. */
+  function look3d(p, look) {
+    const props = Object.entries(XPROPS).filter(([, d]) => !d.l3 && d.on && propOn(d, p));
+    const byName = new Map(props.map(([k, d]) => [k, [k, d]]));
+    for (const [k, d] of props) if (d.field && !byName.has(d.field)) byName.set(d.field, [k, d]); // color, depth, bevel
+    const shadows = p.type === 'light' && (p.light || 'spot') !== 'ambient';
+    const takes = [...byName.keys(), ...(shadows ? ['shadows'] : [])];
+    const bad = Object.keys(look).filter((k) => look[k] !== undefined && !takes.includes(k));
+    const what = label3d(p) || p.type;
+    if (bad.length) fail(`${/^[aeiou]/i.test(what) ? 'An' : 'A'} ${what} has no ${bad.join(', ')} in its look. It takes: ${takes.join(', ') || 'nothing'}.`);
+    for (const [name, v] of Object.entries(look)) {
+      if (v === undefined) continue;
+      if (name === 'shadows') { if (v) p.shadows = true; else delete p.shadows; continue; }
+      const [k, d] = byName.get(name);
+      if (d.type === 'color') { if (!isColour(v)) fail(`${name} must be a #rrggbb colour.`); p[d.field || k] = v; }
+      else { const x = num(v, ...d.lim); if (x === undefined) fail(`${name} is a number, ${d.lim[0]} to ${d.lim[1]}.`); p[d.field || k] = r2(x); }
+    }
+  }
+
+  /** The look of a piece of art of its own type (text, shape, path, chart, a file, a 3D layer): the fields update_layer's look and add_art set. */
   async function applyLook(p, look = {}) {
     const colourOrNone = (k, v, field = k) => { if (v === undefined) return; if (v === null || v === 'none' || v === false) delete p[field]; else { if (!isColour(v)) fail(`${k} must be a #rrggbb colour, or null for none.`); p[field] = v; } };
     const colourReq = (k, v, field = k) => { if (v === undefined) return; if (!isColour(v)) fail(`${k} must be a #rrggbb colour.`); p[field] = v; };
@@ -345,8 +365,9 @@ export function createShows(api) {
       vector: ['trim_start', 'trim_end', 'trim_offset', 'dash_offset'], file: ['file'] };
     const type = p.type || 'file';
     if (type === 'chart') fail('A chart\'s look is changed with chart: { … }, not look.');
+    if (KINDS_3D.includes(type)) return look3d(p, look);
     const bad = Object.keys(look).filter((k) => look[k] !== undefined && !known[type]?.includes(k));
-    if (bad.length) fail(`A ${type === 'file' ? 'picture or video' : type} has no ${bad.join(', ')}. It takes: ${known[type].join(', ')}.`);
+    if (bad.length) fail(`A ${type === 'file' ? 'picture or video' : type} has no ${bad.join(', ')}. It takes: ${(known[type] || []).join(', ')}.`);
     if (type === 'text') {
       if (look.text !== undefined) { if (!String(look.text).trim()) fail('A text needs some words.'); p.text = String(look.text); }
       if (look.font !== undefined) p.font = (await fontKey(look.font)) ?? 'rounded';
