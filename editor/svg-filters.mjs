@@ -689,6 +689,100 @@ function frostFilter(blur, grain, tint, color) {
     <feComposite in="c" in2="b" operator="arithmetic" k1="0" k2="${tint}" k3="${+(1 - tint * 0.85).toFixed(3)}" k4="0" result="m"/>
     <feComposite in="m" in2="SourceAlpha" operator="in"/>`);
 }
+/** Rippled glass on el: ribs size px wide, running angle degrees from upright, each bending what is behind it amt px (a sawtooth, like a row of
+ *  lenses), made wavy by wob px of noise, with a glint along one side of each rib (shine 0 to 1). The rib map is drawn as a picture (R, G: the bend
+ *  across the ribs; B: the glint), bigger than the layer so the wobble never pulls in its empty edge. */
+function rglassFilter(el, amt, size, wob, angle, shine) {
+  const W = el ? el.offsetWidth || 1 : 1000, H = el ? el.offsetHeight || 1 : 1000;
+  return useFilter(el, 'rglass', {}, `<feImage preserveAspectRatio="none" result="rib"/>
+    <feTurbulence type="fractalNoise" numOctaves="2" seed="5" result="n"/>
+    <feDisplacementMap in="rib" in2="n" xChannelSelector="R" yChannelSelector="G" result="m"/>
+    <feDisplacementMap in="SourceGraphic" in2="m" xChannelSelector="R" yChannelSelector="G" result="d"/>
+    <feColorMatrix in="m" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 1 0 0" result="hl"/>
+    <feComponentTransfer in="hl" result="hl2"><feFuncA type="linear"/></feComponentTransfer>
+    <feMerge result="g"><feMergeNode in="d"/><feMergeNode in="hl2"/></feMerge>
+    <feComposite in="g" in2="SourceAlpha" operator="in"/>`, (f, v) => {
+    const [ux, uy] = dirVec(v.angle + 90), P = Math.ceil(v.wob * 2 + v.size), IW = v.W + 2 * P, IH = v.H + 2 * P, N = 16;
+    let stops = '';
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, g = 2 * t - 1, c = (q) => Math.round(255 * (0.5 + 0.5 * g * q)), hl = Math.round(255 * Math.max(0, 1 - Math.abs(t - 0.82) / 0.12) ** 2);
+      stops += `<stop offset="${t.toFixed(4)}" stop-color="rgb(${c(ux)},${c(uy)},${hl})"/>`;
+    }
+    const im = f.querySelector('feImage');
+    im.setAttribute('href', svgUrl(IW, IH, `<linearGradient id="g" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="${IW / 2}" y1="${IH / 2}" x2="${(IW / 2 + ux * v.size).toFixed(2)}" y2="${(IH / 2 + uy * v.size).toFixed(2)}">${stops}</linearGradient><rect width="${IW}" height="${IH}" fill="url(#g)"/>`));
+    for (const [k, x] of Object.entries({ x: -P, y: -P, width: IW, height: IH })) im.setAttribute(k, x);
+    f.querySelector('feTurbulence').setAttribute('baseFrequency', (1 / Math.max(8, v.size * 4)).toFixed(4));
+    const [dm, dp] = f.querySelectorAll('feDisplacementMap');
+    dm.setAttribute('scale', (v.wob * 2).toFixed(2)); dp.setAttribute('scale', (v.amt * 2).toFixed(2));
+    f.querySelector('feFuncA').setAttribute('slope', (v.shine * 0.8).toFixed(3));
+  }, { W: Math.round(W), H: Math.round(H), amt: +amt.toFixed(1), size: +Math.max(2, size).toFixed(1), wob: +wob.toFixed(1), angle: Math.round(angle), shine: +shine.toFixed(2) });
+}
+/** Liquid glass: a slab of thick glass. Its outline, blurred edge px wide, is a height map: the picture is pulled in from its rounded edges by up to
+ *  bend px (the slope of the height, read off by shifting it each way), brightened a touch, lit from the top left (and faintly the bottom right),
+ *  only on its rounded rim (where the blurred outline is below full), and its middle is clear (0 to 1) see-through. */
+function lglassFilter(bend, edge, shine, clear) {
+  const d = Math.max(1, edge / 4).toFixed(2), sat = 1.2;
+  const slope = (a, b, res) => `<feComposite in="${a}" in2="${b}" operator="arithmetic" k1="0" k2="1.6" k3="-1.6" k4="0.5" result="${res}"/>`;
+  return sharedFilter(`lglass-${bend}-${edge}-${shine}-${clear}`, R10, `<feGaussianBlur in="SourceAlpha" stdDeviation="${(edge / 2).toFixed(2)}" result="b"/>
+    <feColorMatrix in="b" type="matrix" values="0 0 0 1 0  0 0 0 1 0  0 0 0 1 0  0 0 0 0 1" result="h"/>
+    <feOffset in="h" dx="-${d}" result="hl"/><feOffset in="h" dx="${d}" result="hr"/><feOffset in="h" dy="-${d}" result="hu"/><feOffset in="h" dy="${d}" result="hd"/>
+    ${slope('hl', 'hr', 'gx')}${slope('hu', 'hd', 'gy')}
+    <feColorMatrix in="gx" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="rx"/>
+    <feColorMatrix in="gy" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="ry"/>
+    <feComposite in="rx" in2="ry" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="map"/>
+    <feDisplacementMap in="SourceGraphic" in2="map" scale="${(bend * 2).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dp"/>
+    <feColorMatrix in="dp" type="saturate" values="${sat}" result="ds"/>
+    <feComponentTransfer in="ds" result="db"><feFuncR type="linear" slope="1.06" intercept="0.03"/><feFuncG type="linear" slope="1.06" intercept="0.03"/><feFuncB type="linear" slope="1.06" intercept="0.03"/><feFuncA type="linear" slope="${(1 - clear).toFixed(3)}"/></feComponentTransfer>
+    <feComposite in="db" in2="SourceAlpha" operator="in" result="body"/>
+    <feSpecularLighting in="b" surfaceScale="${(edge * 0.35).toFixed(2)}" specularConstant="1.8" specularExponent="18" lighting-color="#fff" result="s1"><feDistantLight azimuth="225" elevation="38"/></feSpecularLighting>
+    <feSpecularLighting in="b" surfaceScale="${(edge * 0.35).toFixed(2)}" specularConstant="1" specularExponent="22" lighting-color="#dfe9ff" result="s2"><feDistantLight azimuth="45" elevation="30"/></feSpecularLighting>
+    <feMerge result="s"><feMergeNode in="s1"/><feMergeNode in="s2"/></feMerge>
+    <feComposite in="SourceAlpha" in2="b" operator="arithmetic" k1="0" k2="4" k3="-4" k4="0" result="rim"/>
+    <feComposite in="s" in2="rim" operator="in" result="si"/>
+    <feComponentTransfer in="si" result="hi"><feFuncA type="linear" slope="${shine.toFixed(3)}"/></feComponentTransfer>
+    <feMerge><feMergeNode in="body"/><feMergeNode in="hi"/></feMerge>`);
+}
+/** Glass blocks: a grid of blocks size px square, each bending its piece of the picture across and down by up to amt px (a sawtooth each way),
+ *  a little blurred, with the joins between them and a sheen on each (lines 0 to 1). */
+function gblockFilter(amt, size, lines) {
+  const s = Math.max(4, Math.round(size)), w = Math.max(1, s * 0.05).toFixed(2);
+  const ramp = (x2, y2, c) => svgUrl(s, s, `<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${x2}" y2="${y2}"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="${c}"/></linearGradient><rect width="${s}" height="${s}" fill="url(#g)"/>`);
+  const sheen = svgUrl(s, s, `<linearGradient id="h" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="${(0.45 * lines).toFixed(3)}"/><stop offset="0.45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="${(0.18 * lines).toFixed(3)}"/></linearGradient><rect width="${s}" height="${s}" fill="url(#h)"/><rect x="${w / 2}" y="${w / 2}" width="${s - w}" height="${s - w}" fill="none" stroke="#2a3138" stroke-opacity="${(0.5 * lines).toFixed(3)}" stroke-width="${w}"/>`);
+  return sharedFilter(`gblock-${amt}-${s}-${lines}`, {}, `<feImage href="${ramp(s, 0, '#f00')}" x="0" y="0" width="${s}" height="${s}" result="tx"/><feTile in="tx" result="mx"/>
+    <feImage href="${ramp(0, s, '#0f0')}" x="0" y="0" width="${s}" height="${s}" result="ty"/><feTile in="ty" result="my"/>
+    <feComposite in="mx" in2="my" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="m"/>
+    <feDisplacementMap in="SourceGraphic" in2="m" scale="${(amt * 2).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dp"/>
+    <feGaussianBlur in="dp" stdDeviation="${(0.06 * amt + 0.3).toFixed(2)}" result="db"/>
+    <feImage href="${sheen}" x="0" y="0" width="${s}" height="${s}" result="ts"/><feTile in="ts" result="sh"/>
+    <feMerge result="g"><feMergeNode in="db"/><feMergeNode in="sh"/></feMerge>
+    <feComposite in="g" in2="SourceAlpha" operator="in"/>`);
+}
+/** Stained glass: its colours flattened into a few rich steps and lit up, mottled like old glass, cut into pieces about size px across (a lattice of
+ *  squares and diagonals, bent by noise so no two are alike) and along its own colour edges by lead lines lead px wide in leadColor; a of the way. */
+function stainedFilter(a, size, lead, leadColor) {
+  const K = '-1 -1 -1 -1 8 -1 -1 -1 -1', NK = '1 1 1 1 -8 1 1 1 1', poster = 'discrete" tableValues="0.08 0.4 0.72 1', s = Math.max(6, Math.round(size)), T = 2 * s;
+  const lattice = svgUrl(T, T, `<path d="M0 0H${T}M0 ${s}H${T}M0 0V${T}M${s} 0V${T}M0 0L${s} ${s}M${T} 0L${s} ${s}M0 ${T}L${s} ${s}M${T} ${T}L${s} ${s}" stroke="#000" stroke-width="${Math.max(0.5, lead * 1.4).toFixed(2)}" stroke-linecap="square" fill="none"/>`);
+  const leadLines = lead > 0 ? `<feImage href="${lattice}" x="0" y="0" width="${T}" height="${T}" result="lt"/><feTile in="lt" result="lg"/>
+    <feTurbulence type="fractalNoise" baseFrequency="${(0.7 / s).toFixed(4)}" numOctaves="2" seed="9" result="n"/>
+    <feDisplacementMap in="lg" in2="n" scale="${(s * 0.55).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="pa"/>
+    <feConvolveMatrix in="pv" order="3" kernelMatrix="${K}" preserveAlpha="true" result="ce1"/>
+    <feConvolveMatrix in="pv" order="3" kernelMatrix="${NK}" preserveAlpha="true" result="ce2"/>
+    <feComposite in="ce1" in2="ce2" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="ce"/>
+    <feColorMatrix in="ce" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.2 1.2 1.2 0 0" result="ca"/>
+    <feMorphology in="ca" operator="dilate" radius="${(lead / 2).toFixed(2)}" result="cw"/>
+    <feComponentTransfer in="cw" result="cm"><feFuncA type="linear" slope="2.5" intercept="-0.2"/></feComponentTransfer>
+    <feMerge result="la"><feMergeNode in="pa"/><feMergeNode in="cm"/></feMerge>
+    <feFlood flood-color="${leadColor}"/><feComposite in2="la" operator="in" result="lines"/>` : '';
+  return sharedFilter(`stained-${a}-${s}-${lead}-${leadColor}`, {}, `<feComponentTransfer in="SourceGraphic" result="ps"><feFuncR type="${poster}"/><feFuncG type="${poster}"/><feFuncB type="${poster}"/></feComponentTransfer>
+    <feColorMatrix in="ps" type="saturate" values="1.5" result="pv"/>
+    <feTurbulence type="fractalNoise" baseFrequency="${(3 / s).toFixed(4)}" numOctaves="2" seed="4" result="mt"/>
+    <feColorMatrix in="mt" type="matrix" values="1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 0 1" result="mg"/>
+    <feComposite in="pv" in2="mg" operator="arithmetic" k1="0.55" k2="0.85" k3="0" k4="0.02" result="glass"/>
+    ${leadLines}
+    <feMerge result="sg"><feMergeNode in="glass"/>${lead > 0 ? '<feMergeNode in="lines"/>' : ''}</feMerge>
+    <feComposite in="sg" in2="SourceAlpha" operator="in" result="si"/>
+    <feComposite in="si" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
+}
 /** Engraving: shaded with diagonal lines size px apart in ink (thicker where it is darker), crossed the other way in its darkest parts, on a pale print of its colours; a of the way. */
 function engraveFilter(a, size, ink) {
   const s = Math.max(4, Math.round(size * 2.83)), [r, g, b] = rgb01(ink, '#1f1a14').map((v) => v.toFixed(3));
@@ -833,6 +927,10 @@ export function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el:
   if (on('engrave') && v('engrave') > 0) f.push(fxUrl(engraveFilter(+(v('engrave') / 100).toFixed(2), Math.max(1.5, v('engraveSize') * k), colour(fx.engraveInk, XPROPS.engraveInk.dflt))));
   if (on('rainbow') && v('rainbow') > 0) f.push(fxUrl(rainbowFilter(+(v('rainbow') / 100).toFixed(2), +(v('rainbowSize') / 100).toFixed(2), +v('rainbowSpeed').toFixed(1), Math.round(v('rainbowAngle')))));
   if (on('frost') && (v('frost') > 0 || v('frostGrain') > 0 || v('frostTint') > 0)) f.push(fxUrl(frostFilter(+(v('frost') * k).toFixed(1), +(v('frostGrain') * k).toFixed(1), +(v('frostTint') / 100).toFixed(2), colour(fx.frostColor, XPROPS.frostColor.dflt))));
+  if (on('rglass') && (v('rglass') > 0 || v('rglassShine') > 0)) f.push(fxUrl(rglassFilter(el, v('rglass') * k, Math.max(2, v('rglassSize') * k), v('rglassWobble') * k, v('rglassAngle'), v('rglassShine') / 100)));
+  if (on('gblock') && v('gblock') >= 0) f.push(fxUrl(gblockFilter(+(v('gblock') * k).toFixed(1), Math.max(4, v('gblockSize') * k), +(v('gblockLines') / 100).toFixed(2))));
+  if (on('stained') && v('stained') > 0) f.push(fxUrl(stainedFilter(+(v('stained') / 100).toFixed(2), Math.round(Math.max(6, v('stainedSize') * k)), +(v('stainedLead') * k).toFixed(1), colour(fx.stainedColor, XPROPS.stainedColor.dflt))));
+  if (on('lglass')) f.push(fxUrl(lglassFilter(+(v('lglass') * k).toFixed(1), +Math.max(1, v('lglassEdge') * k).toFixed(1), +(v('lglassShine') / 100).toFixed(2), +(v('lglassClear') / 100).toFixed(2))));
   if (on('crt') && v('crt') > 0) f.push(fxUrl(crtFilter(+(v('crt') / 100).toFixed(2), +Math.max(1.5, v('crtLines') * k).toFixed(1), +(v('crtGlow') / 100).toFixed(2), +k.toFixed(2))));
   if (on('blueprint') && v('blueprint') > 0) f.push(fxUrl(blueprintFilter(+(v('blueprint') / 100).toFixed(2), v('blueprintGrid') * k, colour(fx.blueprintPaper, XPROPS.blueprintPaper.dflt), colour(fx.blueprintInk, XPROPS.blueprintInk.dflt))));
   if (on('dither') && v('dither') > 0) f.push(fxUrl(ditherFilter(+(v('dither') / 100).toFixed(2), Math.max(1, v('ditherSize') * k), colour(fx.ditherDark, XPROPS.ditherDark.dflt), colour(fx.ditherLight, XPROPS.ditherLight.dflt))));
