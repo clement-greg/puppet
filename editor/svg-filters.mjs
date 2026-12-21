@@ -405,14 +405,35 @@ function dispMap(key, W, H, S, fn, N = 160) {
 function mapFilter(el, kind, url, W, H, S) {
   return ownFilter(el, kind, {}, `<feImage preserveAspectRatio="none" result="m"/>
     <feDisplacementMap in="SourceGraphic" in2="m" xChannelSelector="R" yChannelSelector="G" result="d"/>
-    <feColorMatrix in="m" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0" result="a"/>
-    <feComposite in="d" in2="a" operator="in"/>`, (f, v) => {
+    <feColorMatrix in="m" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1.25 0 -0.25" result="a"/>
+    <feComposite in="d" in2="a" operator="in"/>`, (f, v) => { // (the map's blue isn't quite 0 where nothing shows: the -0.25 keeps a ghost of it from showing there)
     const im = f.querySelector('feImage');
     im.setAttribute('href', v.url);
     for (const [a, x] of Object.entries({ x: 0, y: 0, width: v.W, height: v.H })) im.setAttribute(a, x);
     f.querySelector('feDisplacementMap').setAttribute('scale', (v.S * 2).toFixed(1));
   }, { url, W, H, S });
 }
+/** Folded up like a sheet of paper, p from 0 (flat) to 1: its bottom half folds up over its top (to 0.5), then its left half over its right. The back
+ *  of a fold shows the picture through it, mirrored. */
+export function foldFilter(el, p) {
+  const W = el.offsetWidth || 1, H = el.offsetHeight || 1, q = Math.round(p * 48) / 48, S = Math.max(W, H);
+  const url = dispMap(`fold-${q}-${Math.round(W)}x${Math.round(H)}`, W, H, S, (x, y) => {
+    const a = Math.min(1, q * 2), b = Math.max(0, q * 2 - 1);
+    let sx = x, sy = y;
+    if (b > 0) { // the left half, turning about the middle line
+      const c = Math.cos(b * Math.PI), m = W / 2;
+      if (c >= 0) { if (x < m - c * m) return [0, 0, 0]; if (x < m) sx = m - (m - x) / Math.max(c, 0.02); }
+      else { const cc = -c; if (x < m) return [0, 0, 0]; if (x <= m + cc * m) sx = m - (x - m) / Math.max(cc, 0.02); }
+    }
+    const c = Math.cos(a * Math.PI), m = H / 2; // the bottom half, turning about the crease across the middle
+    if (c >= 0) { if (y > m + c * m) return [0, 0, 0]; if (y > m) sy = m + (y - m) / Math.max(c, 0.02); }
+    else { const cc = -c; if (y > m) return [0, 0, 0]; if (y >= m - cc * m) sy = m + (m - y) / Math.max(cc, 0.02); }
+    return [sx - x, sy - y, 1];
+  });
+  return mapFilter(el, 'fold', url, W, H, S);
+}
+/** A transition's ice (0 to 1): the Frozen look, pale blue with frost at its edges. */
+export const iceFilter = (i, k) => frozenFilter(+i.toFixed(2), 0.5, +(3 * k).toFixed(1), '#bfe6ff', +k.toFixed(2));
 /** Swirl on el: s (0 none to 1 a whirlpool) of a twist about its middle, strongest at the middle. */
 export function swirlFilter(el, s) {
   const W = el.offsetWidth || 1, H = el.offsetHeight || 1, q = Math.round(s * 60) / 60, R = Math.hypot(W, H) / 2, S = R * 2, cx = W / 2, cy = H / 2;
@@ -1131,7 +1152,7 @@ export function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
   Object.assign(el.style, {
     left: v.x * 100 + '%', top: v.y * 100 + '%', width: v.w * boxOf(p) * 100 + '%',
     transformOrigin: A.x === 0.5 && A.y === 0.5 ? '' : `${A.x * 100}% ${A.y * 100}%`,
-    transform: `translate(${-A.x * 100}%, ${-A.y * 100}%)${tr.dx || tr.dy ? ` translate(${((tr.dx || 0) * stageEl.clientWidth).toFixed(2)}px, ${((tr.dy || 0) * stageEl.clientHeight).toFixed(2)}px)` : ''} rotate(${(v.rot + (tr.rot || 0)).toFixed(2)}deg)${tr.scale !== undefined ? ` scale(${tr.scale.toFixed(4)})` : ''}${(tr.sx ?? 1) !== 1 || (tr.sy ?? 1) !== 1 ? ` scale(${(tr.sx ?? 1).toFixed(4)}, ${(tr.sy ?? 1).toFixed(4)})` : ''}${(v.sx ?? 1) !== 1 || (v.sy ?? 1) !== 1 ? ` scale(${v.sx.toFixed(4)}, ${v.sy.toFixed(4)})` : ''}${p.flip ? ' scaleX(-1)' : ''}`,
+    transform: `translate(${-A.x * 100}%, ${-A.y * 100}%)${tr.dx || tr.dy ? ` translate(${((tr.dx || 0) * stageEl.clientWidth).toFixed(2)}px, ${((tr.dy || 0) * stageEl.clientHeight).toFixed(2)}px)` : ''}${tr.sink ? ` translate(0, ${(tr.sink * el.offsetHeight).toFixed(2)}px)` : ''} rotate(${(v.rot + (tr.rot || 0)).toFixed(2)}deg)${tr.scale !== undefined ? ` scale(${tr.scale.toFixed(4)})` : ''}${(tr.sx ?? 1) !== 1 || (tr.sy ?? 1) !== 1 ? ` scale(${(tr.sx ?? 1).toFixed(4)}, ${(tr.sy ?? 1).toFixed(4)})` : ''}${(v.sx ?? 1) !== 1 || (v.sy ?? 1) !== 1 ? ` scale(${v.sx.toFixed(4)}, ${v.sy.toFixed(4)})` : ''}${p.flip ? ' scaleX(-1)' : ''}`,
     filter: [fxFilter(v.fx, v.opacity * (tr.op ?? 1), el), transFilter(tr, el)].filter(Boolean).join(' '),
     clipPath: transClip(tr, undefined, el.offsetWidth, el.offsetHeight),
     mixBlendMode: p.blend || '',

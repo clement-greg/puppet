@@ -81,7 +81,7 @@ import {
   add3d, addMade, artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artSizes, artWrapEl, defaultArtW, drawMade, fontOptions, openFonts, penEl, sceneLayers, setupArt, useFont,
 } from './editor/art.mjs';
 import {
-  SVGNS, addArt, animate, artLook, dissolveFilter, drawArtSel, fxFilter, fxReflect, mblurFilter, meltFilter, moveLayer, pixelsFilter, placeArt, removeArt, selectArt, selectedArt, selectedPuppet, setupSvgFilters, shatterFilter, showArt, swirlFilter, threshFilter,
+  SVGNS, addArt, animate, artLook, dissolveFilter, drawArtSel, foldFilter, iceFilter, fxFilter, fxReflect, mblurFilter, meltFilter, moveLayer, pixelsFilter, placeArt, removeArt, selectArt, selectedArt, selectedPuppet, setupSvgFilters, shatterFilter, showArt, swirlFilter, threshFilter,
 } from './editor/svg-filters.mjs';
 import {
   deleteKeys, fitTextBox, propChanged, saveSoon, selectedKeys, setProp, setupPropertyEdit, showLayerNow, stageHit,
@@ -148,14 +148,17 @@ export function transNow(item, t, sc = artShown) {
 export function transFilter(tl, el = null, kk = null) {
   if (!tl) return '';
   const f = [], k = kk ?? (stageEl.clientWidth || 1000) / 1000;
+  if (tl.fold > 0.003 && el) f.push(`url(#${foldFilter(el, tl.fold)})`);
   if (tl.dissolve !== undefined) { if (tl.dissolve < 0.005) f.push('opacity(0)'); else if (tl.dissolve < 0.995 && el) f.push(`url(#${dissolveFilter(el, tl.dissolve)})`); }
   if (tl.pixels !== undefined) { if (tl.pixels < 0.005) f.push('opacity(0)'); else if (tl.pixels < 0.995 && el) f.push(`url(#${pixelsFilter(el, tl.pixels)})`); }
   if (tl.melt > 0.002 && el) f.push(`url(#${meltFilter(el, tl.melt)})`);
   for (const kind of ['burn', 'ink', 'brush']) if (tl[kind] !== undefined) { if (tl[kind] < 0.005) f.push('opacity(0)'); else if (tl[kind] < 0.995 && el) f.push(`url(#${threshFilter(el, kind, tl[kind])})`); }
   if (tl.swirl > 0.003 && el) f.push(`url(#${swirlFilter(el, tl.swirl)})`);
+  if (tl.ice > 0.01) f.push(`url(#${iceFilter(tl.ice, k)})`);
   if (tl.shatter > 0.003 && el) f.push(`url(#${shatterFilter(el, tl.shatter)})`);
   if (tl.smear > 0.5) f.push(`url(#${mblurFilter(el, tl.smear * k, 0, 'smear')})`);
   if (tl.neon > 0.01) f.push(`saturate(${(1 + 0.6 * tl.neon).toFixed(3)}) brightness(${(1 + 0.35 * tl.neon).toFixed(3)}) drop-shadow(0 0 ${(4 * k).toFixed(1)}px rgba(255, 255, 255, ${(0.9 * tl.neon).toFixed(3)})) drop-shadow(0 0 ${(14 * k).toFixed(1)}px rgba(255, 90, 210, ${(0.7 * tl.neon).toFixed(3)}))`);
+  if (tl.shade > 0.01) f.push(`brightness(${(1 - tl.shade).toFixed(3)})`);
   if (tl.blur > 0.05) f.push(`blur(${(tl.blur * k).toFixed(2)}px)`);
   if (Math.abs(tl.hue || 0) > 0.5) f.push(`hue-rotate(${tl.hue.toFixed(1)}deg) saturate(1.6)`);
   if (tl.glow > 0.01) f.push(`brightness(${(1 + 0.9 * tl.glow).toFixed(3)}) saturate(${(1 - 0.4 * tl.glow).toFixed(3)}) drop-shadow(0 0 ${(10 * k).toFixed(1)}px rgba(150, 230, 255, ${(0.95 * tl.glow).toFixed(3)}))`);

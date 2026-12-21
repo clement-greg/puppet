@@ -4,13 +4,15 @@
 import { EASES, EVENT_TAGS, STAGE_SPOTS } from '../shared/catalog.mjs';
 import { $, seeded, wait } from './util.mjs';
 import { STAGE_MOVES } from './composition.mjs';
-import { jumpy, ramp, sampleKeys, transClip, transEnd } from './animation.mjs';
+import { jumpy, ramp, sampleKeys, transClip, transEnd, transLook } from './animation.mjs';
+import { TRANS_ART, artLen, drawTransArt } from './trans-art.mjs';
 import { artShown, comp } from './state.mjs';
 import {
   transFilter,
 } from '../app.js';
-import { fireStageEvent } from './stage-events.mjs';
+import { fireStageEvent, thunderSound } from './stage-events.mjs';
 import { fxFilter, fxReflect, fxUrl, pixelFilter, setArtVisible, showArt, svgUrl, tempFilter } from './svg-filters.mjs';
+import { MORE_BELOW, MORE_SCENE_TRANS, sceneTransMore } from './scene-trans-more.mjs';
 import { artEls, sceneLayers } from './art.mjs';
 import { ttsNote } from './library.mjs';
 import { applyPresence } from './layers.mjs';
@@ -305,6 +307,7 @@ function makeActor(cast) {
       const ws = wrap.getBoundingClientRect().width / (wrap.offsetWidth || 1) || 1, sr = stageEl.getBoundingClientRect(), z = stageEl.clientWidth / (sr.width || 1);
       mv = `translate(${((tr.dx || 0) * stageEl.clientWidth / z / ws).toFixed(2)}px, ${((tr.dy || 0) * stageEl.clientHeight / z / ws).toFixed(2)}px)`;
     }
+    if (tr.sink) mv += ` translate(0, ${(tr.sink * holder.offsetHeight * (f.y1 - f.y0)).toFixed(2)}px)`; // (down into the ground by that much of its figure)
     const tsx = tr.sx ?? 1, tsy = tr.sy ?? 1, trot = rot + (tr.rot || 0);
     holder.style.transform = [mv, trot ? `rotate(${trot.toFixed(2)}deg)` : '', k !== 1 ? `scale(${k.toFixed(4)})` : '', tsx !== 1 || tsy !== 1 ? `scale(${tsx.toFixed(4)}, ${tsy.toFixed(4)})` : '', sx !== 1 || sy !== 1 ? `scale(${sx.toFixed(4)}, ${sy.toFixed(4)})` : ''].filter(Boolean).join(' ');
     holder.style.filter = [fxFilter(p.fx || {}, 100, holder), transFilter(tr, holder)].filter(Boolean).join(' ');
@@ -515,6 +518,7 @@ export function drawTransFx(sc, t = 0) {
     if (!tr) continue;
     for (const dir of ['in', 'out']) {
       const x = tr[dir];
+      if (x && TRANS_ART[x.type]) { artFx(L, sc, dir, x, t, want); continue; }
       if (!x || !['smoke', 'beam', 'sparkle', 'zip-left', 'zip-right'].includes(x.type)) continue;
       const zip = x.type.startsWith('zip');
       const start = dir === 'in' ? rawIn(L.item) : (transEnd(L.item, sc) ?? NaN) - x.dur;
@@ -541,6 +545,33 @@ export function drawTransFx(sc, t = 0) {
     }
   }
   for (const [k, o] of transFx) if (!want.has(k)) { o.host.remove(); transFx.delete(k); }
+}
+
+/** The art of a transition drawn on a canvas of its own (editor/trans-art.mjs): a lightning bolt, dust, a splash… */
+function artFx(L, sc, dir, x, t, want) {
+  const start = dir === 'in' ? rawIn(L.item) : (transEnd(L.item, sc) ?? NaN) - x.dur, at = t - start;
+  if (!(at >= 0 && at < artLen(x.type, dir, x.dur))) return;
+  const r = layerRect(L);
+  if (!r) return;
+  const key = L.key + dir;
+  want.add(key);
+  let o = transFx.get(key);
+  if (o && !o.cv) { o.host.remove(); o = null; }
+  if (!o) {
+    const host = document.createElement('div'), cv = document.createElement('canvas');
+    host.className = 'trans-fx art';
+    host.appendChild(cv);
+    stageEl.appendChild(host);
+    o = { host, cv, anims: [] };
+    transFx.set(key, o);
+  }
+  if (x.type === 'lightning' && (running || tl.previewing)) { // (thunder, once as it strikes)
+    if (at < 0.25 && o.heard !== start) { o.heard = start; thunderSound(0.05 + x.dur * 0.08, 0.7); }
+  }
+  const tr = transLook({ type: x.type, dir, u: Math.min(1, at / x.dur) }) || {}, W = stageEl.clientWidth, H = stageEl.clientHeight, sy = (tr.scale ?? 1) * (tr.sy ?? 1), h = r.h / (sy || 1);
+  const rest = L.kind === 'puppet' ? r // (a puppet's box is where its figure stands, not where the transition has moved it; art's is where it is drawn)
+    : { cx: r.cx - (tr.dx || 0) * W, cy: r.cy - (tr.dy || 0) * H - (tr.sink || 0) * h, w: r.w / ((tr.scale ?? 1) * (tr.sx ?? 1) || 1), h };
+  drawTransArt(o.cv, { type: x.type, dir, at, dur: x.dur, r: rest, W, H, seed: key + start });
 }
 
 /** A still copy of what the stage shows now (or black), to lay over the stage while a transition plays. Canvases and video frames are copied as pictures. */
@@ -634,12 +665,14 @@ export function playSceneTrans(tr, ghost) {
   endSceneTrans();
   const ms = tr.dur * 1000, ease = 'cubic-bezier(.45,.05,.35,1)', N = actorsEl, type = tr.type, dir = tr.dir || 'right';
   const off = { right: '100%, 0', left: '-100%, 0', bottom: '0, 100%', top: '0, -100%' }[dir], away = { right: '-100%, 0', left: '100%, 0', bottom: '0, -100%', top: '0, 100%' }[dir];
-  const below = ['wipe', 'split', 'cover', 'shape', 'clock', 'ink', 'blinds', 'checker'].includes(type); // the new scene comes in over the old
+  const below = ['wipe', 'split', 'cover', 'shape', 'clock', 'ink', 'blinds', 'checker', ...MORE_BELOW].includes(type); // the new scene comes in over the old
   if (!stageEl.contains(ghost)) stageEl.appendChild(ghost);
   ghost.classList.toggle('below', below);
-  if (below || ['push', 'zoom', 'whip', 'flip', 'crosszoom', 'pixelate', 'spin', 'swap', 'iris', 'doors'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
+  if (below || ['push', 'zoom', 'whip', 'flip', 'crosszoom', 'pixelate', 'spin', 'swap', 'iris', 'doors', 'venetian', 'kaleido', 'door', 'ripple'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
   const anims = [], opt = { duration: ms, easing: ease, fill: 'both' }, extra = [];
   let raf = 0;
+  const more = MORE_SCENE_TRANS.includes(type) ? sceneTransMore(type, { ghost, N, stageEl, dir, opt, snapCopy }) : null; // (stars, brush strokes, smoke, a doorway…: scene-trans-more.mjs)
+  if (more) { anims.push(...more.anims); extra.push(...more.extra); }
   if (type === 'fade') anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { ...opt, easing: 'ease-in-out' }));
   else if (type === 'black') {
     const blk = Object.assign(document.createElement('div'), { className: 'scene-ghost' });
@@ -860,6 +893,15 @@ export function playSceneTrans(tr, ghost) {
           }
           N.style.filter = u < 0.85 && (j(4) + 1) / 2 > 0.7 ? `hue-rotate(${(j(6) * 90).toFixed(0)}deg) contrast(1.4)` : '';
         }
+        raf = requestAnimationFrame(step);
+      };
+      step();
+    } else if (more?.draw) { // (drawn frame by frame, alongside any animations of its own)
+      const t0 = performance.now();
+      const step = () => {
+        const ms0 = performance.now() - t0, u = ms0 / ms;
+        if (u >= 1) { finish(); return; }
+        more.draw(u, ms0);
         raf = requestAnimationFrame(step);
       };
       step();

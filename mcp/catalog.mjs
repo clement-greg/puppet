@@ -57,7 +57,7 @@ export const catalog = {
   art: { names: ART, arg: 'the name of a piece of art in the scene', example: '[show sign]' },
   timing: { names: ['pause'], arg: 'seconds (optional, default 0.5)', example: '[pause 2]' },
   layerTransitions: LAYER_TRANSITIONS,
-  sceneTransitions: { types: SCENE_TRANSITIONS, dirs: SCENE_TRANSITION_DIRS, note: 'dir is for push, wipe, reveal, cover and whip.' },
+  sceneTransitions: { types: SCENE_TRANSITIONS, dirs: SCENE_TRANSITION_DIRS, note: 'dir is for push, wipe, reveal, cover, whip, brush and comic.' },
   triggers: { types: TRIGGERS, note: 'How the show moves on after a scene: click (wait for a click), auto (at once), delay (after `delay` seconds).' },
 };
 

@@ -21,6 +21,7 @@ import { saveSoon, showLayerNow } from './property-edit.mjs';
 import { renderArtProps } from './svg-import.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, fxControl, renderStageFx, stageFxInto, stageFxOn, stageFxProps } from './stage-looks.mjs';
 import { addStageEvent, applyEventLook, evControl } from './stage-events.mjs';
+import { TRANS_ART, artLen, drawTransArt } from './trans-art.mjs';
 import {
   transFilter,
 } from '../app.js';
@@ -116,10 +117,16 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     const tl = transLook(n) || {}, W = v.view.clientWidth, H = v.view.clientHeight;
     Object.assign(v.item.style, {
       opacity: String(tl.op ?? 1),
-      transform: [tl.dx || tl.dy ? `translate(${((tl.dx || 0) * W).toFixed(1)}px, ${((tl.dy || 0) * H).toFixed(1)}px)` : '', tl.rot ? `rotate(${tl.rot.toFixed(1)}deg)` : '', tl.scale !== undefined ? `scale(${tl.scale.toFixed(3)})` : '', (tl.sx ?? 1) !== 1 || (tl.sy ?? 1) !== 1 ? `scale(${(tl.sx ?? 1).toFixed(3)}, ${(tl.sy ?? 1).toFixed(3)})` : ''].join(' '),
+      transform: [tl.dx || tl.dy ? `translate(${((tl.dx || 0) * W).toFixed(1)}px, ${((tl.dy || 0) * H).toFixed(1)}px)` : '', tl.sink ? `translate(0, ${(tl.sink * v.item.offsetHeight).toFixed(1)}px)` : '', tl.rot ? `rotate(${tl.rot.toFixed(1)}deg)` : '', tl.scale !== undefined ? `scale(${tl.scale.toFixed(3)})` : '', (tl.sx ?? 1) !== 1 || (tl.sy ?? 1) !== 1 ? `scale(${(tl.sx ?? 1).toFixed(3)}, ${(tl.sy ?? 1).toFixed(3)})` : ''].join(' '),
       filter: transFilter(tl, v.item, kOf(v)),
       clipPath: transClip(tl, undefined, v.item.offsetWidth, v.item.offsetHeight),
     });
+    if (!TRANS_ART[it.key]) v.art?.remove();
+    else { // (its bolt, dust, splash… over the little stage)
+      if (!v.art?.isConnected) { v.art = Object.assign(document.createElement('canvas'), { className: 'trans-art' }); v.over.appendChild(v.art); }
+      const out = t >= dur + 0.8, at = out ? t - dur - 0.8 : t, I = v.item;
+      drawTransArt(v.art, { type: it.key, dir: out ? 'out' : 'in', at: at < artLen(it.key, out ? 'out' : 'in', dur) ? at : -1, dur, r: { cx: I.offsetLeft + I.offsetWidth / 2, cy: I.offsetTop + I.offsetHeight / 2, w: I.offsetWidth, h: I.offsetHeight }, W, H, seed: it.key });
+    }
   }
   const loop = (now) => { for (const x of views) if (x.v.live || x.it.kind === 'trans') paint(x.v, x.it, x.vals, now); raf = requestAnimationFrame(loop); };
   const defaults = (it) => (it.kind === 'layer' ? Object.fromEntries(fxProps(it.key).map((k) => [k, XPROPS[k].dflt]))

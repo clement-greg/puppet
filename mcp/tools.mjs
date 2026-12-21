@@ -301,7 +301,7 @@ export function createTools({ api, render = true, site = api.base }) {
         duration: { type: ['number', 'string'], description: 'Run time in seconds, or "auto" (until its clips finish; the default).' },
         trigger: { type: ['string', 'object'], description: 'How the show moves on after it: "click", "auto", or { type: "delay", delay: seconds }.' },
         repeat: { type: ['integer', 'string', 'null'], description: 'How many times it plays before the trigger: a number (2-999), "forever" (loops until a click, Space or →, which always move on), or "once" / null (the default).' },
-        transition: { type: ['string', 'object'], description: 'How it comes in: a type (fade, black, push, wipe, split, reveal, cover, shape, bars, zoom, clock, page, whip, glitch, ink, pixelate, flip, crosszoom, blinds, curtain, checker, spin, dissolve, burn, shatter, swap, iris, doors, melt, dream, flash) or { type, dur, dir }.' },
+        transition: { type: ['string', 'object'], description: 'How it comes in: a type (fade, black, push, wipe, split, reveal, cover, shape, bars, zoom, clock, page, whip, glitch, ink, pixelate, flip, crosszoom, blinds, curtain, checker, spin, dissolve, burn, shatter, swap, iris, doors, melt, dream, flash, star, heart, brush, comic, venetian, smoke, ripple, kaleido, door, origami) or { type, dur, dir }.' },
         puppets: { type: 'array', items: { type: 'string' }, description: 'Cast members to put in it, by name.' },
       }, ['show']),
       annotations: WRITE,

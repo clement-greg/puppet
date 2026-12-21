@@ -170,7 +170,7 @@ function eventSound(ev, late = 0) {
   try { f(ac(), ev, late); } catch (e) { console.warn('[stage] no sound:', e.message); }
 }
 /** Thunder, made on the fly: a crack, then low rumbling noise rolling away, after delay seconds. */
-function thunderSound(delay = 0.4, strength = 0.8) {
+export function thunderSound(delay = 0.4, strength = 0.8) {
   try {
     const ctx = ac(), t0 = ctx.currentTime + delay, dur = 3.2, len = Math.ceil(ctx.sampleRate * dur), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
     let b = 0;
