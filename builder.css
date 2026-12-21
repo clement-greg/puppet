@@ -1076,12 +1076,10 @@ dialog.ev-edit .fxx-ctls { margin: 10px 0 14px; }
 .tl-stopline { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed rgba(47, 111, 179, .8); margin-left: -1px; }
 dialog.key-ask { max-width: 340px; }
 /* shapes made from a vector layer: each shape's fill, line and width */
-.vx-list { display: flex; flex-direction: column; gap: 3px; max-height: 420px; overflow: auto; margin-top: 4px; }
-.vx-row { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.vx-n { width: 20px; color: var(--muted); text-align: right; }
-.vx-c { display: inline-flex; align-items: center; gap: 2px; }
-.vx-c input[type=color] { width: 26px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 3px; }
-.vx-sw { width: 54px; }
+.vx-list { margin-top: 4px; }
+.vx-shape { display: flex; flex-direction: column; gap: 2px; }
+.vx-shape + .vx-shape { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 2px; }
+.vx-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--ink); }
 
 /* ---- the effect explorer ---- */
 dialog.lightbox.fxx { width: min(1180px, 95vw); height: min(780px, 90vh); max-width: none; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -1307,10 +1305,7 @@ button.eyedrop[hidden] { display: none; }
 .grad-stop button { margin-left: auto; }
 .grad-stops .grad-add { align-self: flex-start; }
 /* a vector layer's shape's gradients: ◐ in its row opens them under it */
-.vx-row .vx-g { padding: 0 4px; line-height: 18px; font-size: 12px; opacity: .55; }
-.vx-row .vx-g.on { opacity: 1; color: var(--accent, #e87722); }
-.vx-row .vx-g.open { opacity: 1; box-shadow: inset 0 0 0 1px currentColor; }
-.vx-grads { margin: 2px 0 6px 26px; padding: 4px 6px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.vx-grads { margin: 2px 0 4px 14px; padding: 4px 6px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .vx-grow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .vx-grow b { min-width: 30px; font-weight: 600; }
 .vx-grow select { font-size: 11px; padding: 1px 2px; }

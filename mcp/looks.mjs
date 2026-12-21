@@ -66,7 +66,7 @@ export const looksCatalog = {
     note: 'set_keyframes: props pos ({ x, y } per key), scale, scaleY (%), rot (degrees), opacity (0-100) on any layer; an effect setting on any layer; and on art the look props of its type below. Each key { t, value, ease }.',
     eases: EASES,
     props3d: 'A 3D layer (object3d, or a puppet / art with is3d): z (-2000..2000, % of the stage width, away from the camera), rotX, rotY (degrees); a 3D object also scaleZ (its depth, % of its scale, 100 in proportion). A light: z only; a camera: pos, rot and z, rotX, rotY.',
-    artProps: Object.fromEntries(['text', 'shape', 'path', 'vector', 'chart', 'prim', 'text3d', 'model', 'camera', 'light'].map((t) => [t, Object.entries(XPROPS).filter(([, d]) => d.on && onType(d, t)).map(([k, d]) => (d.type === 'color' ? `${k} (#rrggbb)` : d.type === 'pts' ? `${k} (points)` : `${k} ${d.lim[0]}..${d.lim[1]}`) + (d.d3 ? ' (3D charts)' : '') + (d.grad ? ` (with a ${d.grad} gradient)` : ''))])),
+    artProps: Object.fromEntries(['text', 'shape', 'path', 'vector', 'chart', 'prim', 'text3d', 'model', 'camera', 'light'].map((t) => [t, Object.entries(XPROPS).filter(([, d]) => d.on && onType(d, t) && !(d.item > 0)).map(([k, d]) => (d.type === 'color' ? `${k} (#rrggbb)` : d.type === 'pts' ? `${k} (points)` : `${k} ${d.lim[0]}..${d.lim[1]}`) + (d.item === 0 ? ' (one shape\'s own: .0 is the first, .1 the second…)' : '') + (d.d3 ? ' (3D charts)' : '') + (d.grad ? ` (with a ${d.grad} gradient)` : ''))])),
   },
   shapes: Object.keys(SHAPES),
   fonts: { builtIn: FONTS, note: 'Or the family of an added font (list_library fonts; upload_asset adds one).' },

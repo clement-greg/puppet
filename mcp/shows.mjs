@@ -717,7 +717,7 @@ export function createShows(api) {
   /** The static field a property has when it has no keys (app.js setStatic). */
   function setStatic(L, prop, k) {
     const it = L.item, d = XPROPS[prop];
-    if (d) { if (d.fx) (it.fx ||= {})[prop] = k.v; else it[d.field] = k.v; return; }
+    if (d) { if (d.fx) (it.fx ||= {})[prop] = k.v; else if (d.item !== undefined) { if (it.items?.[d.item]) it.items[d.item][d.field] = k.v; } else it[d.field] = k.v; return; }
     if (prop === 'pos') { it.x = k.x; it.y = k.y; if (L.kind === 'puppet') delete it.spot; return; }
     if (prop === 'scale') { if (L.kind === 'art') it.w = k.v; else it.scale = k.v; return; }
     if (prop === 'scaleY') { it.scaleY = k.v; return; }
