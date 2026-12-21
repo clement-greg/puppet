@@ -19,6 +19,9 @@ export const XPROPS = {
   stroke2: { label: 'Line to', type: 'color', field: 'stroke2', dflt: '#ffd76a', on: ['shape', 'path'], grad: 'stroke', help: 'A gradient line runs from the Line colour to this one' },
   strokeAngle: { label: 'Line angle', type: 'num', field: 'strokeAngle', dflt: 0, lim: [-3600, 3600], step: 1, unit: '°', on: ['shape', 'path'], grad: 'stroke', linear: true, help: 'Which way a linear gradient line runs: 0 is left to right, 90 top to bottom. Animate it to turn the gradient' },
   strokeW: { label: 'Line width', type: 'num', field: 'strokeW', dflt: 2, lim: [0, 20], step: 0.5, unit: '', on: 'shape', help: 'How thick the line is, in hundredths of the shape\'s width' },
+  points: { label: 'Points', type: 'num', field: 'points', dflt: 5, lim: [3, 100], step: 1, unit: '', on: 'shape', star: true, help: 'How many points the star has. While drawing with the Star tool, the up and down arrows add and take away points' },
+  inner: { label: 'Inner radius', type: 'num', field: 'inner', dflt: 40, lim: [1, 100], step: 1, unit: '%', on: 'shape', star: true, help: 'How far in the star\'s points go between its tips, as a percent of how far out the tips are: low is spiky, 100 a polygon. Animate it to make the star pulse' },
+  sides: { label: 'Sides', type: 'num', field: 'sides', dflt: 6, lim: [3, 100], step: 1, unit: '', on: 'shape', poly: true, help: 'How many sides the polygon has. While drawing with the Polygon tool, the up and down arrows add and take away sides' },
   corner: { label: 'Corner radius', type: 'num', field: 'corner', dflt: 0, lim: [0, 50], step: 0.5, unit: '', on: 'shape', rect: true, help: 'How rounded a rectangle\'s corners are, in hundredths of its width (as the line width). On the stage, drag the dot inside its top-left corner. Resizing it with the handles keeps the corners as they are' },
   pts: { label: 'Path', type: 'pts', field: 'pts', dflt: [], on: ['path', 'vector'], help: 'The line\'s points. Start the stopwatch, move the playhead, then edit the points (double-click the line) and a keyframe of the whole shape is set there: the points move from one shape to the next' },
   lineW: { label: 'Line width', type: 'num', field: 'strokeW', dflt: 6, lim: [0, 200], step: 0.5, unit: 'px', on: 'path', help: 'How thick the line is' + ' (px on a 1000 px wide stage; scaling the drawing doesn\'t change it)' },
@@ -419,7 +422,7 @@ export const EVENT_TAGS = { shake: 'shake', lightning: 'lightning', flash: 'flas
 export const FONTS = [['sans', 'Sans', 'system-ui, -apple-system, "Segoe UI", sans-serif'], ['rounded', 'Rounded', '"Arial Rounded MT Bold", "Nunito", system-ui, sans-serif'],
   ['serif', 'Serif', 'Georgia, "Times New Roman", serif'], ['hand', 'Handwritten', '"Chalkboard SE", "Comic Sans MS", "Marker Felt", cursive'],
   ['typewriter', 'Typewriter', '"American Typewriter", "Courier New", monospace'], ['poster', 'Poster', 'Impact, "Arial Black", sans-serif']];
-export const SHAPES = [['rect', 'Rectangle', 0.6], ['round', 'Rounded rectangle', 0.6], ['ellipse', 'Ellipse', 0.65], ['triangle', 'Triangle', 0.87], ['star', 'Star', 0.95],
+export const SHAPES = [['rect', 'Rectangle', 0.6], ['round', 'Rounded rectangle', 0.6], ['ellipse', 'Ellipse', 0.65], ['triangle', 'Triangle', 0.87], ['star', 'Star', 0.95], ['polygon', 'Polygon', 0.866],
   ['heart', 'Heart', 0.9], ['arrow', 'Arrow', 0.5], ['bubble', 'Speech bubble', 0.7]];
 
 // ---- Stage looks (scene.stageFx): effects over the whole stage ----
