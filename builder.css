@@ -837,6 +837,11 @@ body.running .stage-art * { pointer-events: none !important; }
 .pen-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 7; overflow: visible; touch-action: none; cursor: default; }
 .pen-layer[hidden], body.running .pen-layer { display: none; }
 body.pen-on .pen-layer { cursor: crosshair; }
+.shape-tool-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 8; overflow: visible; touch-action: none; cursor: crosshair; }
+.shape-tool-layer[hidden], body.running .shape-tool-layer, body.presenting .shape-tool-layer { display: none; }
+.shape-tool-layer .st-shape { fill: rgba(47, 125, 225, 0.08); stroke: #2f7de1; stroke-width: 1.25; stroke-linejoin: round; }
+.shape-tool-layer .st-mid { fill: #2f7de1; }
+.shape-tool-layer .st-tip { font: 11px system-ui, sans-serif; fill: #fff; paint-order: stroke; stroke: rgba(0, 0, 0, 0.7); stroke-width: 3px; }
 /* the Pen on a selected shape: + over its line (a point is added), − over a point (it is taken away) */
 body.pen-on .pen-layer[data-hover=add] { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M2%202l4.5%2011.5%202.5-2.2%202.6%202.6%202.3-2.3-2.6-2.6%202.2-2.5z%22%20fill%3D%22%23fff%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.2%22%20stroke-linejoin%3D%22round%22/%3E%3Cpath%20d%3D%22M17%2019h6M20%2016v6%22%20stroke%3D%22%23000%22%20stroke-width%3D%223.2%22/%3E%3Cpath%20d%3D%22M17%2019h6M20%2016v6%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.4%22/%3E%3C/svg%3E") 2 2, crosshair; }
 body.pen-on .pen-layer[data-hover=remove] { cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M2%202l4.5%2011.5%202.5-2.2%202.6%202.6%202.3-2.3-2.6-2.6%202.2-2.5z%22%20fill%3D%22%23fff%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.2%22%20stroke-linejoin%3D%22round%22/%3E%3Cpath%20d%3D%22M17%2019h6%22%20stroke%3D%22%23000%22%20stroke-width%3D%223.2%22/%3E%3Cpath%20d%3D%22M17%2019h6%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.4%22/%3E%3C/svg%3E") 2 2, crosshair; }
@@ -1159,7 +1164,7 @@ dialog.pick-dlg { width: min(560px, 94vw); }
 .tb-btn.tb-more::after { content: ''; position: absolute; right: 3px; bottom: 3px; border: 3px solid transparent; border-right-color: currentColor; border-bottom-color: currentColor; opacity: .6; }
 .tb-check { display: flex; align-items: center; gap: 6px; margin: 0 4px; color: var(--ink); font-size: 13px; white-space: nowrap; cursor: pointer; }
 .tb-check input { margin: 0; }
-#btn-pen.on { background: var(--accent); color: #fff; border-color: transparent; }
+#btn-pen.on, #tool-star.on, #tool-polygon.on { background: var(--accent); color: #fff; border-color: transparent; }
 
 /* + Add puppet: the puppets, with pictures */
 dialog.lightbox.puppet-picker { width: min(880px, 94vw); max-height: 86vh; display: flex; flex-direction: column; padding-bottom: 14px; }
@@ -1185,6 +1190,7 @@ dialog.lightbox.puppet-picker:not([open]) { display: none; }
 
 /* several layers selected in the timeline */
 .art-sel.multi-sel { z-index: 4; opacity: .85; }
+.stage-marquee { position: absolute; z-index: 6; pointer-events: none; border: 1px solid var(--accent); background: rgba(236, 124, 35, .12); }
 .multi-props { padding: 10px 12px; }
 .multi-props h4 { margin: 0 0 6px; font-size: 14px; }
 .multi-props ul { list-style: none; margin: 0 0 10px; padding: 0; max-height: 180px; overflow: auto; border: 1px solid #ead9c6; border-radius: 6px; }
@@ -1259,3 +1265,27 @@ button.eyedrop[hidden] { display: none; }
 .cap-cc-line.out { opacity: 0; }
 .cap-cc-text { padding: .08em .45em; color: #fff; background: rgba(0, 0, 0, .78); border-radius: .15em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .cap-who { font-weight: 700; }
+.pathfinder { margin: 0 0 10px; }
+.pathfinder h5 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #6b5a49; }
+.pf-btns { display: flex; gap: 4px; }
+.pf-btn { width: 32px; height: 28px; padding: 4px; display: grid; place-items: center; color: #4a3d30; }
+.pf-btn svg { width: 18px; height: 18px; }
+.pf-btn:disabled { opacity: 0.4; }
+.pathfinder .hint { margin: 6px 0 0; }
+.align-panel { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid #ead9c6; }
+.align-panel h5 { margin: 8px 0 6px; font-size: 12px; font-weight: 600; color: #6b5a49; }
+.align-panel h5:first-child { margin-top: 0; }
+.al-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.al-btn { width: 32px; height: 28px; padding: 4px; display: grid; place-items: center; color: #4a3d30; }
+.al-btn svg { width: 18px; height: 18px; }
+.al-btn:disabled { opacity: 0.4; }
+.al-split { display: flex; flex-wrap: wrap; column-gap: 20px; }
+.al-split > div { flex: none; }
+.al-split .al-row { flex-wrap: nowrap; }
+.align-panel .hint { margin: 6px 0 0; }
+.al-gap { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; font-size: 12px; color: #6b5a49; }
+.align-panel .al-gap input { flex: none; width: 46px !important; min-width: 0; height: 28px; padding: 2px 4px; }
+.al-gap input:disabled { opacity: .5; }
+.art-sel.multi-sel.key { border: 3px solid var(--accent, #e07a2e); opacity: 1; }
+.multi-props li.al-key { font-weight: 600; background: #fde7d4; }
+.multi-props li.al-key::after { content: ' · key'; font-weight: 400; color: #8a6d52; }

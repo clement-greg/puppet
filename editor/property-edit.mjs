@@ -5,15 +5,16 @@ import { XPROPS } from '../shared/catalog.mjs';
 import { STAGE_MOVES } from './composition.mjs';
 import { $ } from './util.mjs';
 import { PROP_LABEL, anchorOf, cleanVal, isAnimated, keysOf, propsFor, roundTo, scaleSplit, transformProps } from './animation.mjs';
-import { boxOf, cornerFs, cornerOf, madeKind, roundable } from './draw.mjs';
-import { artSel, artShown, comp, scene } from './state.mjs';
+import { boxOf, cornerFs, cornerOf, madeKind, polyStar, polyStarAspect, roundable } from './draw.mjs';
+import { artShown, comp, scene } from './state.mjs';
 import { ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
 import { actors, actorsEl, homeOf, laneOver, stageEl } from './stage.mjs';
 import { running } from './playback.mjs';
 import { canEdit, laneOf, layerMenu, layerOf, menuAtPointer, renderTimeline, runLen, setPlayhead, tl } from './timeline.mjs';
 import { syncProps } from './timeline-grid.mjs';
-import { selectLayer } from './timeline-select.mjs';
+import { multiLayers, pickLayer, renderDetail, selectLayer, stageMarquee } from './timeline-select.mjs';
+import { alignTo, setAlignKey } from './align.mjs';
 import { artAt, artCornerEl, artCornerEls, artEdgeEls, artEls, artFile, artRotEl, artSizeEl, artWrapEl, defaultArtW } from './art.mjs';
 import { CORNER_IN, cornerIndex, drawArtSel, placeArt, selectedArt, selectedPuppet } from './svg-filters.mjs';
 import {
@@ -78,7 +79,13 @@ export function setProp(L, prop, val) {
   if (!canEdit(L) || !scene) return;
   val = cleanVal(L, prop, val);
   let made = false;
-  if (isAnimated(L.item, prop)) { made = !keyAt(L.item, prop, tl.t); putKey(L, prop, tl.t, val); } else setStatic(L, prop, val);
+  if ((prop === 'points' || prop === 'sides') && Number.isFinite(+val)) val = Math.round(+val); // (whole points and sides)
+  if (isAnimated(L.item, prop)) { made = !keyAt(L.item, prop, tl.t); putKey(L, prop, tl.t, val); }
+  else {
+    const p = L.item, was = (prop === 'points' || prop === 'sides') && polyStar(p) && p.shape === (prop === 'points' ? 'star' : 'polygon') ? valueAt(L, prop, tl.t) : null;
+    setStatic(L, prop, val);
+    if (was != null && p.aspect > 0 && !isAnimated(p, 'aspect')) p.aspect = +(p.aspect * polyStarAspect(p.shape, val) / polyStarAspect(p.shape, was)).toFixed(4); // (more points: still regular, or as stretched as it was)
+  }
   propChanged(L, { keys: made });
 }
 /** The same layer in the scene before this one, if it is there (a puppet that was on stage in the last scene). */
@@ -308,6 +315,24 @@ function cornerDrag(e, i) {
     setProp(L, 'corner', (top / F.dw) * 100);
   });
 }
+/** Drag one of several selected layers on the stage: they all move by as much (not the locked ones). A click without a drag selects just that one. */
+function manyDrag(e, key) {
+  e.preventDefault(); e.stopPropagation();
+  const r = stageEl.getBoundingClientRect(), SW = r.width, SH = r.height, x0 = e.clientX, y0 = e.clientY;
+  const many = multiLayers().filter(canEdit).map((L) => ({ L, p: valueAt(L, 'pos', tl.t) }));
+  let moved = false;
+  const move = (ev) => {
+    if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
+    moved = true;
+    const dx = (ev.clientX - x0) / SW, dy = (ev.clientY - y0) / SH;
+    for (const { L, p } of many) setProp(L, 'pos', { x: p.x + dx, y: p.y + dy });
+  };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+    if (!moved) { if (alignTo() === 'key') { setAlignKey(key); renderDetail(); drawArtSel(); } else selectLayer(key); } // (aligning to a key object: a click makes it the key)
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+}
 /** What is under the pointer on the stage, front first: a piece of art, or a puppet (its drawn parts, not the empty box around it). */
 export function stageHit(e) {
   const obj = pick3d(e.clientX, e.clientY); // (a 3D object is drawn on a canvas: found by a ray from the camera, and stacked as its canvas is)
@@ -338,9 +363,12 @@ export function setupPropertyEdit() {
   actorsEl.addEventListener('pointerdown', (e) => {
     if (running || e.button !== 0) return;
     const hit = stageHit(e);
-    if (!hit) { if (artSel || selectedPuppet()) selectLayer(null); return; } // empty stage deselects
+    if (!hit) { stageMarquee(e, null); return; } // empty stage: a click deselects, a drag selects what the box touches
     const key = hit.art ? 'a:' + hit.art : 'p:' + hit.puppet;
+    if (layerOf(scene, key)?.item.locked) { stageMarquee(e, key); return; } // a locked layer: a click selects it, a drag draws a box as on the empty stage
     if (directOn() && directEdit(hit)) { e.preventDefault(); return; } // Direct selection: a line or shape opens its points
+    if ((e.shiftKey || e.metaKey || e.ctrlKey) && (tl.sel || tl.multi.size)) { e.preventDefault(); pickLayer({ metaKey: true }, key); return; } // adds it to the selection, or takes it out
+    if (tl.multi.has(key)) { manyDrag(e, key); return; } // one of several selected: they all move
     if (tl.sel !== key || tl.fx) selectLayer(key); // (the explorer, the Script panel and the outline follow)
     artDrag(e, 'move');
   });

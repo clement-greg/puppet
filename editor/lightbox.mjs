@@ -83,12 +83,16 @@ export const MENU_ICONS = Object.fromEntries(Object.entries({
   camera: '<rect x="1.5" y="4.5" width="9" height="7" rx="1"/><path d="M10.5 7l4-2v6l-4-2"/>',
   light: '<path d="M5.75 10.5a4 4 0 1 1 4.5 0V12h-4.5z"/><path d="M6 14h4"/>',
   caption: '<path d="M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 11H7.5L4.5 13.75V11H3a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 3 2.5z"/><path d="M4.75 5.5h6.5M4.75 8h4"/>',
+  star: '<path d="M8 1.5l1.9 4.1 4.4.5-3.3 3 .9 4.4L8 11.3l-3.9 2.2.9-4.4-3.3-3 4.4-.5z"/>',
+  polygon: '<path d="M5 2.25h6L14 8l-3 5.75H5L2 8z"/>',
   shape: '<rect x="1.75" y="1.75" width="7" height="7" rx="1"/><circle cx="10.5" cy="10.5" r="3.75"/>',
   trash: '<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.75 6.5v4.5M9.25 6.5v4.5"/>',
 }).map(([k, d]) => [k, `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`]));
 export const ui = {
   alert: (message, title = '') => openDialog({ title, message, cancel: null }),
   confirm: async (message, opts = {}) => !!(await openDialog({ message, ...opts })),
+  /** A dialog of several fields ([{ name, label, value }]): their values by name, or null if cancelled. */
+  form: (opts) => openDialog(opts),
   prompt: async (title, value, opts = {}) => (await openDialog({ title, fields: [{ name: 'v', label: opts.label || '', value }], ...opts }))?.v ?? null,
 };
 /** A small menu under a button. items: [{ label, run, danger, icon }], { label, sub: [items] } (a submenu, opened by pointing at it or clicking it), or null for a separator.

@@ -1318,7 +1318,7 @@ export function layerBox(L) {
   return { ...o, cx: o.px + dx * c - dy * s, cy: o.py + dx * s + dy * c, w: o.W0 * Math.abs(o.sx), h: o.H0 * Math.abs(o.sy) };
 }
 /** A point of a layer's box (u, v: fractions of it) on the stage (px), as it is drawn now (b: its layerBox). */
-function boxPoint(b, u, v) {
+export function boxPoint(b, u, v) {
   const th = (b.rot * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th), dx = (u - 0.5) * b.W0 * b.sx, dy = (v - 0.5) * b.H0 * b.sy;
   return { x: b.cx + dx * c - dy * s, y: b.cy + dx * s + dy * c };
 }

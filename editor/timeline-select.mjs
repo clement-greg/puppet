@@ -22,13 +22,15 @@ import {
 import { attachAutocomplete } from './autocomplete.mjs';
 import { effectsBox, habitsBox, renderArtProps } from './svg-import.mjs';
 import { propChanged, saveSoon, setProp } from './property-edit.mjs';
-import { drawArtSel, layerBox, showArt } from './svg-filters.mjs';
-import { artDefaultName, artName, artSelEl } from './art.mjs';
+import { boxPoint, drawArtSel, layerBox, showArt } from './svg-filters.mjs';
+import { artDefaultName, artName, artSelEl, sceneLayers } from './art.mjs';
 import { elevenDefault, voicePicker } from './voices.mjs';
 import { renderComposer, renderConfigHead, renderTracks, toast } from './scenes-panel.mjs';
 import { renderTrackEdit } from './library.mjs';
 import { applyPresence } from './layers.mjs';
 import { renderFxProps } from './effects-panel.mjs';
+import { PATHFINDER, PATHFINDER_ICONS, pathfind, pathfinderLayers } from './pathfinder.mjs';
+import { alignKey, alignSection, alignTo, setAlignKey } from './align.mjs';
 
 // ---- the selected layer ----
 /** Select a layer by its key ('p:<cast id>' or 'a:<art id>'): a puppet shows its script, art its properties. */
@@ -154,6 +156,44 @@ export function layerMarquee(e, tr, L) {
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up); scroll.addEventListener('scroll', onScroll);
 }
+/** Pointer down on the stage where there is nothing to drag (empty stage, or a locked layer: hitKey): a drag draws a box and selects the layers it touches
+ * (not the locked or hidden ones; added to the selection with Shift / ⌘ / Ctrl); a click without a drag selects hitKey (none: lets the selection go). */
+export function stageMarquee(e, hitKey) {
+  e.preventDefault();
+  const add = e.shiftKey || e.metaKey || e.ctrlKey, base = add ? selKeys() : [];
+  const x0 = e.clientX, y0 = e.clientY;
+  const toStage = (cx, cy) => { const r = stageEl.getBoundingClientRect(), kx = stageEl.clientWidth / (r.width || 1), ky = stageEl.clientHeight / (r.height || 1); return { x: (cx - r.left) * kx, y: (cy - r.top) * ky }; };
+  const s0 = toStage(x0, y0);
+  let box = null, picked = new Set(base);
+  const update = (ev) => {
+    const s1 = toStage(ev.clientX, ev.clientY), l = Math.min(s0.x, s1.x), t = Math.min(s0.y, s1.y), w = Math.abs(s1.x - s0.x), h = Math.abs(s1.y - s0.y);
+    Object.assign(box.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
+    picked = new Set(base);
+    for (const L of sceneLayers(scene)) {
+      if (isLocked(L) || L.item.off || (L.kind === 'art' && artShown !== scene)) continue;
+      const b = layerBox(L);
+      if (!b) continue;
+      const ps = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => boxPoint(b, u, v)), xs = ps.map((p) => p.x), ys = ps.map((p) => p.y); // (its outline, turned as it is)
+      if (Math.min(...xs) > l + w || Math.max(...xs) < l || Math.min(...ys) > t + h || Math.max(...ys) < t) continue;
+      picked.add(L.key);
+    }
+    syncSel((k) => picked.has(k));
+  };
+  const move = (ev) => {
+    if (!box) {
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      box = document.createElement('div'); box.className = 'stage-marquee'; stageEl.appendChild(box);
+    }
+    update(ev);
+  };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+    if (box) { box.remove(); selectLayers(tlRows().map((x) => x.key).filter((k) => picked.has(k))); return; } // (in the explorer's order)
+    if (hitKey) { if (add) pickLayer(e, hitKey); else if (tl.sel !== hitKey || tl.fx) selectLayer(hitKey); }
+    else if (!add && (tl.sel || tl.multi.size)) selectLayer(null); // (a click on the empty stage lets the selection go)
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+}
 /** Drag the bar of one of several selected layers: the body moves them all in time, an edge moves all their ins (or outs) by as much. Locked ones stay.
  * A click without a drag selects just that layer. */
 export function manyBarDrag(e, bar, L) {
@@ -241,8 +281,11 @@ function renderMultiProps(many) {
   for (const L of tlRows().filter((x) => tl.multi.has(x.key))) {
     const li = document.createElement('li');
     li.textContent = layerName(L) + (L.item.locked ? ' 🔒' : '') + (L.item.off ? ' (hidden)' : '');
-    li.title = 'Select just this one';
-    li.onclick = () => selectLayer(L.key);
+    const keyMode = alignTo() === 'key';
+    li.title = keyMode ? 'Make this the key object (double-click: select just this one)' : 'Select just this one';
+    if (keyMode && L.key === alignKey()) li.classList.add('al-key');
+    li.onclick = () => { if (keyMode) { setAlignKey(L.key); renderDetail(); drawArtSel(); } else selectLayer(L.key); };
+    if (keyMode) li.ondblclick = () => selectLayer(L.key);
     ul.appendChild(li);
   }
   const b = (a) => $(`[data-a="${a}"]`, box);
@@ -250,23 +293,34 @@ function renderMultiProps(many) {
   b('lock').textContent = locked ? 'Unlock all' : 'Lock all'; b('lock').onclick = () => lockMany(many, !locked);
   b('x').onclick = () => removeMany(many);
   b('x').disabled = locked || running; b('off').disabled = b('lock').disabled = running;
+  // Pathfinder (as in Illustrator): combine the selected shapes into one
+  const pf = pathfinderLayers(many);
+  const sec = document.createElement('div');
+  sec.className = 'pathfinder';
+  sec.innerHTML = `<h5>Pathfinder</h5><div class="pf-btns">${PATHFINDER.map(([k, , help]) => `<button type="button" class="pf-btn" data-pf="${k}" title="${help}" aria-label="${help}">${PATHFINDER_ICONS[k]}</button>`).join('')}</div><p class="hint"></p>`;
+  const off2 = !!pf.why || running;
+  for (const btn of $$('[data-pf]', sec)) { btn.disabled = off2; btn.onclick = () => pathfind(btn.dataset.pf); }
+  $('.hint', sec).textContent = pf.why || 'Makes one vector shape from them, where the front one is; the originals are taken out.';
+  $('.multi-acts', box).before(sec);
+  sec.before(alignSection(many, renderDetail)); // Align and distribute (as in Illustrator), above it
 }
 /** On the stage, an outline (no handles) round each of several selected layers. */
 export function drawMultiSel() {
   const els = (drawMultiSel.els ||= []); // (kept on the function: drawArtSel can run before this part of the file has)
   const many = running ? [] : multiLayers(), SW = stageEl.clientWidth, SH = stageEl.clientHeight;
+  const keyK = alignKey(); // (aligning to a key object: that one is drawn thicker)
   const boxes = [];
   for (const L of many) {
     if (L.item.off || (L.kind === 'art' && artShown !== scene)) continue;
     const b = layerBox(L);
-    if (b) boxes.push({ ...b, lock: isLocked(L) });
+    if (b) boxes.push({ ...b, lock: isLocked(L), key: L.key === keyK });
   }
   while (els.length < boxes.length) { const d = document.createElement('div'); d.className = 'art-sel multi-sel'; artSelEl.after(d); els.push(d); }
   els.forEach((d, i) => {
     const b = boxes[i];
     d.hidden = !b;
     if (!b) return;
-    d.classList.toggle('locked', b.lock);
+    d.classList.toggle('locked', b.lock); d.classList.toggle('key', b.key);
     Object.assign(d.style, { left: b.cx + 'px', top: b.cy + 'px', width: b.w + 'px', height: b.h + 'px', transform: `translate(-50%, -50%) rotate(${b.rot}deg)` });
   });
 }

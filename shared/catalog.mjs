@@ -15,6 +15,9 @@ export const XPROPS = {
   fill: { label: 'Fill', type: 'color', field: 'fill', dflt: '#e8742f', on: ['shape', 'path'], optional: true, help: 'The colour inside the shape (a drawn line is filled as if its ends were joined)' },
   stroke: { label: 'Line', type: 'color', field: 'stroke', dflt: '#1d1a17', on: ['shape', 'path'], optional: true, help: 'The colour of the line' },
   strokeW: { label: 'Line width', type: 'num', field: 'strokeW', dflt: 2, lim: [0, 20], step: 0.5, unit: '', on: 'shape', help: 'How thick the line is, in hundredths of the shape\'s width' },
+  points: { label: 'Points', type: 'num', field: 'points', dflt: 5, lim: [3, 100], step: 1, unit: '', on: 'shape', star: true, help: 'How many points the star has. While drawing with the Star tool, the up and down arrows add and take away points' },
+  inner: { label: 'Inner radius', type: 'num', field: 'inner', dflt: 40, lim: [1, 100], step: 1, unit: '%', on: 'shape', star: true, help: 'How far in the star\'s points go between its tips, as a percent of how far out the tips are: low is spiky, 100 a polygon. Animate it to make the star pulse' },
+  sides: { label: 'Sides', type: 'num', field: 'sides', dflt: 6, lim: [3, 100], step: 1, unit: '', on: 'shape', poly: true, help: 'How many sides the polygon has. While drawing with the Polygon tool, the up and down arrows add and take away sides' },
   corner: { label: 'Corner radius', type: 'num', field: 'corner', dflt: 0, lim: [0, 50], step: 0.5, unit: '', on: 'shape', rect: true, help: 'How rounded a rectangle\'s corners are, in hundredths of its width (as the line width). On the stage, drag the dot inside its top-left corner. Resizing it with the handles keeps the corners as they are' },
   pts: { label: 'Path', type: 'pts', field: 'pts', dflt: [], on: ['path', 'vector'], help: 'The line\'s points. Start the stopwatch, move the playhead, then edit the points (double-click the line) and a keyframe of the whole shape is set there: the points move from one shape to the next' },
   lineW: { label: 'Line width', type: 'num', field: 'strokeW', dflt: 6, lim: [0, 200], step: 0.5, unit: 'px', on: 'path', help: 'How thick the line is' + ' (px on a 1000 px wide stage; scaling the drawing doesn\'t change it)' },
@@ -410,7 +413,7 @@ export const EVENT_TAGS = { shake: 'shake', lightning: 'lightning', flash: 'flas
 export const FONTS = [['sans', 'Sans', 'system-ui, -apple-system, "Segoe UI", sans-serif'], ['rounded', 'Rounded', '"Arial Rounded MT Bold", "Nunito", system-ui, sans-serif'],
   ['serif', 'Serif', 'Georgia, "Times New Roman", serif'], ['hand', 'Handwritten', '"Chalkboard SE", "Comic Sans MS", "Marker Felt", cursive'],
   ['typewriter', 'Typewriter', '"American Typewriter", "Courier New", monospace'], ['poster', 'Poster', 'Impact, "Arial Black", sans-serif']];
-export const SHAPES = [['rect', 'Rectangle', 0.6], ['round', 'Rounded rectangle', 0.6], ['ellipse', 'Ellipse', 0.65], ['triangle', 'Triangle', 0.87], ['star', 'Star', 0.95],
+export const SHAPES = [['rect', 'Rectangle', 0.6], ['round', 'Rounded rectangle', 0.6], ['ellipse', 'Ellipse', 0.65], ['triangle', 'Triangle', 0.87], ['star', 'Star', 0.95], ['polygon', 'Polygon', 0.866],
   ['heart', 'Heart', 0.9], ['arrow', 'Arrow', 0.5], ['bubble', 'Speech bubble', 0.7]];
 
 // ---- Stage looks (scene.stageFx): effects over the whole stage ----

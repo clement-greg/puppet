@@ -7,7 +7,7 @@ import { is3dKind, isObject3d, isRig3d } from './space3d.mjs';
 import { modelClips, props3dOf } from './world3d.mjs';
 import { $, $$, colour, esc, uid } from './util.mjs';
 import { FX_GROUPS, TRANS_GROUPS, TRANS_HELP, cleanTrans, cleanVector, fxOn, fxProps, isAnimated, isNested, keysOf, ptCount, transEnd } from './animation.mjs';
-import { CAPS, DASHES, ENDS, JOINS, boxOf, cornerOf, coverWidth, dashKind, madeKind, pathD, pathPoly, pathSegs, roundable, subsOf } from './draw.mjs';
+import { CAPS, DASHES, ENDS, JOINS, boxOf, cornerOf, polyStarAspect, coverWidth, dashKind, madeKind, pathD, pathPoly, pathSegs, roundable, subsOf } from './draw.mjs';
 import { ART_MIME, HABITS, applyHabits, elementSubs, habitOn, unOutline } from './svg-paths.mjs';
 import { artFiles, artSel, artShown, comp, compositions, laneEds, pen, scene, setArtFiles, setArtListed, setPen } from './state.mjs';
 import { remember, settings } from './store.mjs';
@@ -343,6 +343,9 @@ function madeProps(slot, p, L) {
     if (!inp) continue;
     inp.addEventListener('input', () => {
       if (key === 'shape' && canEdit(L) && !isAnimated(p, 'corner')) { if (inp.value === 'round' && !(p.corner > 0)) p.corner = cornerOf({ ...p, corner: undefined, shape: 'round' }); else if (inp.value === 'rect' && p.shape === 'round') delete p.corner; }
+      if (key === 'shape' && canEdit(L) && (inp.value === 'star' || inp.value === 'polygon')) { // (a star or polygon comes in regular, not stretched to the old box)
+        p.aspect = +polyStarAspect(inp.value, inp.value === 'star' ? p.points ?? 5 : p.sides ?? 6).toFixed(4); q('mk-aspect').value = Math.round(p.aspect * 100);
+      }
       set(key, read(inp));
     });
     inp.addEventListener('change', () => { relabel(); if (key === 'shape') renderArtProps(); });
@@ -355,7 +358,7 @@ function madeProps(slot, p, L) {
   const look = document.createElement('div');
   look.className = 'props look';
   for (const [k, d] of Object.entries(XPROPS)) {
-    if (!onType(d, p.type) || (d.d3 && !p.d3) || (d.rect && !roundable(p))) continue; // (Depth: 3D charts only; Corner radius: rectangles)
+    if (!onType(d, p.type) || (d.d3 && !p.d3) || (d.rect && !roundable(p)) || (d.star && p.shape !== 'star') || (d.poly && p.shape !== 'polygon')) continue; // (Depth: 3D charts only; Corner radius: rectangles; Points: stars; Sides: polygons)
     const row = document.createElement('div');
     row.className = 'prop-row';
     const els = propControl(L, k, { reset: true });
