@@ -3,7 +3,7 @@
 
 import { isAnimated } from './animation.mjs';
 import { CHART_TYPES } from '../charts.js';
-import { SHAPES } from '../shared/catalog.mjs';
+import { SHAPES, XPROPS, gradOf } from '../shared/catalog.mjs';
 import { colour } from './util.mjs';
 
 // ---- text and shapes: art the editor draws itself (no file), placed, layered and animated like any other piece ----
@@ -11,6 +11,8 @@ import { colour } from './util.mjs';
 //   { id, type: 'text', text, font, size, color, bold?, italic?, align, outline?, bg?, name?, …the usual x, y, w, rot, in, out, anim… }
 //       size: the letters' height as a percent of the box's width, so the text grows and shrinks with the box (scale)
 //   { id, type: 'shape', shape, aspect, fill?, stroke?, strokeW, name?, … }
+//       fillGrad? / strokeGrad? ('linear' | 'radial'), fill2 / stroke2 (where the gradient ends), fillAngle / strokeAngle (degrees, linear),
+//       fillStops? / strokeStops? ([{ at, color }]: more colours between the two, at percents of the way)
 //       aspect: height / width; strokeW: the line's width in hundredths of the shape's; corner: a rectangle's corner radius, the same units; no fill / stroke = none
 // name: what [show …] / [hide …] call it (without one: the first line of the text, or the shape's name).
 /** A text's box width, as a multiple of its scale: where its lines wrap, without changing how big the letters are (p.box, absent = 1). */
@@ -27,9 +29,28 @@ export const cornerOf = (p) => (p.corner != null && Number.isFinite(+p.corner) ?
 /** Each corner's share of Corner radius, top left, top right, bottom right, bottom left (p.cornerF; absent: all of it). The Direct selection tool
  *  rounds one corner: the largest is then Corner radius, the others a fraction of it, so keyframing Corner radius rounds them all in proportion. */
 export const cornerFs = (p) => (Array.isArray(p?.cornerF) && p.cornerF.length === 4 ? p.cornerF.map((f) => Math.min(1, Math.max(0, +f || 0))) : [1, 1, 1, 1]);
+/** A fill's or a line's paint (k: 'fill' or 'stroke') in a drawing W × H units: its colour, or a gradient from it to p[k + '2'] (p.fillGrad /
+ *  p.strokeGrad: linear, at p[k + 'Angle'] degrees, 0 left to right, 90 top to bottom; or radial, out from the middle). { paint, defs }: paint is
+ *  '' for none; defs, the gradient to put in the drawing. Gradients span the drawing's box (x0, y0: its top left), not the line's own, so an open
+ *  line works too. p may be a vector layer's shape (one of its items): the same fields, not keyframed. */
+let gradN = 0;
+/** A gradient's colours between its first (p[k]) and its last (p[k + '2']): p.fillStops / p.strokeStops, [{ at (0-100, percent of the way), color }],
+ *  checked and in order. Not keyframed (the first and last colours are). */
+export const gradStops = (p, k) => (Array.isArray(p?.[k + 'Stops']) ? p[k + 'Stops'] : [])
+  .filter((q) => q && Number.isFinite(+q.at) && colour(q.color)).map((q) => ({ at: Math.min(100, Math.max(0, +q.at)), color: colour(q.color) })).sort((a, b) => a.at - b.at).slice(0, 16);
+export function gradPaint(p, k, W, H, x0 = 0, y0 = 0) {
+  const c = colour(p[k]), kind = gradOf(p, k);
+  if (!c || !kind) return { paint: c || '', defs: '' };
+  const c2 = colour(p[k + '2'], XPROPS[k + '2'].dflt), id = `pmg${++gradN}`, f = (v) => +v.toFixed(2);
+  const stops = [{ at: 0, color: c }, ...gradStops(p, k), { at: 100, color: c2 }].map((q) => `<stop offset="${+(q.at / 100).toFixed(4)}" stop-color="${q.color}"/>`).join('');
+  if (kind === 'radial') return { paint: `url(#${id})`, defs: `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${f(x0 + W / 2)}" cy="${f(y0 + H / 2)}" r="${f(Math.max(W, H) / 2)}">${stops}</radialGradient>` };
+  const a = ((+(p[k + 'Angle'] ?? XPROPS[k + 'Angle'].dflt) || 0) * Math.PI) / 180, dx = Math.cos(a), dy = Math.sin(a), L = (Math.abs(W * dx) + Math.abs(H * dy)) / 2;
+  return { paint: `url(#${id})`, defs: `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${f(x0 + W / 2 - dx * L)}" y1="${f(y0 + H / 2 - dy * L)}" x2="${f(x0 + W / 2 + dx * L)}" y2="${f(y0 + H / 2 + dy * L)}">${stops}</linearGradient>` };
+}
+const defsOf = (...ps) => { const d = ps.map((x) => x.defs).join(''); return d ? `<defs>${d}</defs>` : ''; };
 /** A shape's drawing: an SVG as wide as its box (100 units), as tall as its aspect says. */
 export function shapeSvg(p) {
-  const W = 100, H = Math.max(2, 100 * (p.aspect > 0 ? p.aspect : 0.6)), stroke = colour(p.stroke), fill = colour(p.fill);
+  const W = 100, H = Math.max(2, 100 * (p.aspect > 0 ? p.aspect : 0.6)), gs = gradPaint(p, 'stroke', W, H), gf = gradPaint(p, 'fill', W, H), stroke = gs.paint, fill = gf.paint;
   const sw = stroke ? Math.min(20, Math.max(0, +p.strokeW || 0)) : 0, s = sw / 2;
   const X = (u) => +(s + u * (W - 2 * s)).toFixed(2), Y = (v) => +(s + v * (H - 2 * s)).toFixed(2), P = (u, v) => `${X(u)} ${Y(v)}`;
   const poly = (a) => `<polygon points="${a.map(([u, v]) => X(u) + ',' + Y(v)).join(' ')}"/>`;
@@ -52,7 +73,7 @@ export function shapeSvg(p) {
       body = `<path d="M${+(x0 + a).toFixed(2)} ${y0} L${+(x1 - b).toFixed(2)} ${y0}${arc(b, x1, y0 + b)} L${x1} ${+(y1 - c).toFixed(2)}${arc(c, x1 - c, y1)} L${+(x0 + d).toFixed(2)} ${y1}${arc(d, x0, y1 - d)} L${x0} ${+(y0 + a).toFixed(2)}${arc(a, x0 + a, y0)} Z"/>`;
     }
   }
-  return `<svg viewBox="0 0 ${W} ${+H.toFixed(2)}" xmlns="http://www.w3.org/2000/svg" fill="${fill || 'none'}" stroke="${stroke || 'none'}" stroke-width="${sw}" stroke-linejoin="round">${body}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${+H.toFixed(2)}" xmlns="http://www.w3.org/2000/svg" fill="${fill || 'none'}" stroke="${stroke || 'none'}" stroke-width="${sw}" stroke-linejoin="round">${defsOf(gf, gs)}${body}</svg>`;
 }
 
 // ---- drawn lines (the pen tool): art the editor draws from points, like a shape ----
@@ -156,10 +177,10 @@ export const hitW = (w) => (14 * 0.1) / Math.max(1e-4, Math.abs(w) || 1); // (14
 /** A line's drawing: an SVG as wide as its box (100 units), as tall as its aspect says. w: the box's width now, as a fraction of the stage (so the
  *  line is the same thickness at any scale); sw: the line's width in box units instead (thumbnails). */
 export function pathSvg(p, { w = p.w, sw: swU, hit = true } = {}) {
-  const A = Math.max(0.001, +p.aspect || 0.5), H = 100 * A, fill = colour(p.fill), d = pathD(p.pts, p.closed);
+  const A = Math.max(0.001, +p.aspect || 0.5), H = 100 * A, gf = gradPaint(p, 'fill', 100, H), gs = gradPaint(p, 'stroke', 100, H), fill = gf.paint, d = pathD(p.pts, p.closed);
   const sw = swU ?? (Math.max(0, +p.strokeW || 0) * 0.1) / Math.max(1e-4, Math.abs(w) || 1);
-  let body = fill ? `<path d="${d}" fill="${fill}" stroke="none"${hit ? ' pointer-events="visibleFill"' : ''}/>` : '';
-  body += strokeSvg(p.pts, p.closed, { ...p, stroke: colour(p.stroke), sw });
+  let body = defsOf(gf, gs) + (fill ? `<path d="${d}" fill="${fill}" stroke="none"${hit ? ' pointer-events="visibleFill"' : ''}/>` : '');
+  body += strokeSvg(p.pts, p.closed, { ...p, stroke: gs.paint, sw });
   if (hit) body += `<path d="${d}" fill="none" stroke="transparent" stroke-width="${+Math.max(sw, hitW(w)).toFixed(3)}" pointer-events="stroke"/>`; // (a line is picked by its line, not its box)
   return `<svg viewBox="0 0 100 ${+H.toFixed(3)}" xmlns="http://www.w3.org/2000/svg" pointer-events="none">${body}</svg>`;
 }
@@ -167,18 +188,27 @@ export function pathSvg(p, { w = p.w, sw: swU, hit = true } = {}) {
 // ---- shapes made from a vector layer (an SVG drawing): one layer, many shapes, like an After Effects shape layer made from an Illustrator file ----
 //   { id, type: 'vector', pts: [[points], …] (one list per sub-path, as a line's pts), cl: [closed?, …], items: [{ subs: [sub-path indices], fill?,
 //     fo? (fill opacity), rule? ('evenodd'), stroke?, so?, sw (line width in box units: 100 = the box's width; it scales with the layer), cap?, join?,
-//     dash? (line widths) }, …] back to front, aspect, trimStart?, trimEnd?, trimOffset?, dashOffset?, …the usual x, y, w, rot, in, out, anim… }
+//     dash? (line widths), and a fill's or a line's gradient as a shape's or a line's has (fillGrad, fill2, fillAngle, fillStops; strokeGrad…:
+//     spanning that shape's own box, not keyframed) }, …] back to front, aspect, trimStart?, trimEnd?, trimOffset?, dashOffset?, …the usual x, y, w, rot, in, out, anim… }
 //   Its Path property (anim.pts) keys a whole set of sub-paths; trim applies to every stroked sub-path at once.
 /** A line's or a group's points as a list of sub-paths [{ pts, closed }]. v: a value of its Path property (the shape at some time). */
 export const subsOf = (p, v = p.pts) => (p.type === 'vector' ? (v || []).map((pts, i) => ({ pts, closed: !!p.cl?.[i] })) : [{ pts: v || [], closed: !!p.closed }]);
 export const fromSubs = (p, subs) => (p.type === 'vector' ? subs.map((s) => s.pts) : subs[0].pts);
+/** The box a vector layer's shape's gradients span: round its own sub-paths, in box units (only worked out when it has a gradient). */
+function gradBox(it, ss) {
+  if (!gradOf(it, 'fill') && !gradOf(it, 'stroke')) return { x: 0, y: 0, w: 0, h: 0 };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const s of ss) for (const q of pathPoly(s.pts, s.closed)) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+  return { x: x0 * 100, y: y0 * 100, w: Math.max(0.01, (x1 - x0) * 100), h: Math.max(0.01, (y1 - y0) * 100) };
+}
 export function vectorSvg(p, { w = p.w, hit = true, thumb = false } = {}) {
   const A = Math.max(0.001, +p.aspect || 0.5), H = 100 * A, subs = subsOf(p);
   let body = '';
   for (const it of p.items || []) {
     const ss = (it.subs || []).map((i) => subs[i]).filter((s) => s?.pts.length);
     if (!ss.length) continue;
-    const d = ss.map((s) => pathD(s.pts, s.closed)).join(' '), fill = colour(it.fill), stroke = colour(it.stroke);
+    const d = ss.map((s) => pathD(s.pts, s.closed)).join(' '), bb = gradBox(it, ss), gf = gradPaint(it, 'fill', bb.w, bb.h, bb.x, bb.y), gs = gradPaint(it, 'stroke', bb.w, bb.h, bb.x, bb.y), fill = gf.paint, stroke = gs.paint;
+    body += defsOf(gf, gs);
     if (fill) body += `<path d="${d}" fill="${fill}" fill-rule="${it.rule === 'evenodd' ? 'evenodd' : 'nonzero'}"${it.fo < 1 ? ` fill-opacity="${+it.fo.toFixed(3)}"` : ''} stroke="none"${hit ? ' pointer-events="visibleFill"' : ''}/>`;
     if (stroke && it.sw > 0) for (const s of ss) body += strokeSvg(s.pts, s.closed, { ...(thumb ? {} : p), stroke, sw: thumb ? Math.max(it.sw, 3) : it.sw, cap: it.cap || 'butt', join: it.join || 'miter', dash: thumb ? null : it.dash, so: it.so });
     if (hit) body += `<path d="${d}" fill="none" stroke="transparent" stroke-width="${+Math.max(it.sw || 0, hitW(w)).toFixed(3)}" pointer-events="stroke"/>`;

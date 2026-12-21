@@ -2,12 +2,12 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { CHART_TYPES, PALETTE } from '../charts.js';
-import { BLENDS, FONTS_3D, LIGHT_TYPES, PRIMS, SHAPES, TRANSITIONS, TRANS_DUR, XPROPS, onType } from '../shared/catalog.mjs';
+import { BLENDS, FONTS_3D, GRADS, LIGHT_TYPES, PRIMS, SHAPES, TRANSITIONS, TRANS_DUR, XPROPS, gradOf, gradOn, onType } from '../shared/catalog.mjs';
 import { is3dKind, isObject3d, isRig3d } from './space3d.mjs';
 import { modelClips, props3dOf } from './world3d.mjs';
 import { $, $$, colour, esc, uid } from './util.mjs';
-import { FX_GROUPS, TRANS_GROUPS, TRANS_HELP, cleanTrans, cleanVector, fxOn, fxProps, isAnimated, isNested, keysOf, ptCount, transEnd } from './animation.mjs';
-import { CAPS, DASHES, ENDS, JOINS, boxOf, cornerOf, coverWidth, dashKind, madeKind, pathD, pathPoly, pathSegs, roundable, subsOf } from './draw.mjs';
+import { FX_GROUPS, TRANS_GROUPS, TRANS_HELP, cleanTrans, cleanVector, fxOn, fxProps, isAnimated, isNested, keysOf, mixColour, ptCount, transEnd } from './animation.mjs';
+import { CAPS, DASHES, ENDS, JOINS, boxOf, gradStops, cornerOf, coverWidth, dashKind, madeKind, pathD, pathPoly, pathSegs, roundable, subsOf } from './draw.mjs';
 import { ART_MIME, HABITS, applyHabits, elementSubs, habitOn, unOutline } from './svg-paths.mjs';
 import { artFiles, artSel, artShown, comp, compositions, laneEds, pen, scene, setArtFiles, setArtListed, setPen } from './state.mjs';
 import { remember, settings } from './store.mjs';
@@ -16,7 +16,7 @@ import { save } from './shows.mjs';
 import { actors, stageEl, stageFrame } from './stage.mjs';
 import { run, running, timelineSpace, typing } from './playback.mjs';
 import { canEdit, editorFlush, isLocked, layerOf, palette, r1, rawIn, renderTimeline, sceneIndex, setPlayhead, spanIn, tl, toggleLock } from './timeline.mjs';
-import { deleteClip, propControl, refreshKeySel, selectClip } from './timeline-grid.mjs';
+import { deleteClip, propControl, propViews, refreshKeySel, selectClip } from './timeline-grid.mjs';
 import { lockMany, multiLayers, propsBox, removeMany, renderDetail, selectLayer } from './timeline-select.mjs';
 import { PUPPET_MIME, addPuppetToScene, applyPresence, placeLayer, removeLayer } from './layers.mjs';
 import { assetEmpty, assetRow, filterAssets, toast } from './scenes-panel.mjs';
@@ -33,19 +33,30 @@ import { openEffectExplorer } from './effect-explorer.mjs';
 import { fxDropTarget, selectFx, transDropTarget } from './effects-panel.mjs';
 
 // ---- reading an SVG drawing into shapes (Create shapes from vector layer) ----
-/** A computed CSS colour (or an SVG paint: url(#gradient) gives its first stop's colour) as { hex, alpha }, or null for none. */
+/** A computed CSS colour, or an SVG paint, as { hex, alpha }, or null for none. url(#gradient): its first stop's colour, and grad: { kind, last, stops
+ *  (the colours between, [{ at, color }]), angle } for a gradient of two or more colours. The gradient is made to span the shape: where the file's
+ *  starts and ends inside it, a gradientTransform and the stops' opacity are not kept. */
 function paintOf(v, root) {
   v = String(v || '').trim();
   if (!v || v === 'none' || v === 'transparent') return null;
   const url = v.match(/url\(\s*["']?#([^"')]+)["']?\s*\)/);
   if (url) {
     const g = root.querySelector('#' + CSS.escape(url[1]));
-    const ref = g?.getAttribute('href') || g?.getAttribute('xlink:href'); // (a gradient can take its stops from another)
-    const stop = g && (g.querySelector('stop') || (ref?.startsWith('#') ? root.querySelector('#' + CSS.escape(ref.slice(1)))?.querySelector('stop') : null));
-    if (!stop) return null;
-    const cs = getComputedStyle(stop), p = paintOf(cs.stopColor, root);
-    const so = parseFloat(cs.stopOpacity);
-    return p && { ...p, alpha: p.alpha * (Number.isFinite(so) ? so : 1) };
+    if (!g) return null;
+    let from = g; // (a gradient can take its stops from another)
+    for (let i = 0; i < 8 && from && !from.querySelector('stop'); i++) { const ref = from.getAttribute('href') || from.getAttribute('xlink:href'); from = ref?.startsWith('#') ? root.querySelector('#' + CSS.escape(ref.slice(1))) : null; }
+    const stops = from ? [...from.querySelectorAll('stop')].map((st) => {
+      const cs = getComputedStyle(st), p = paintOf(cs.stopColor, root), so = parseFloat(cs.stopOpacity), o = String(st.getAttribute('offset') ?? '0').trim();
+      return p && { ...p, alpha: p.alpha * (Number.isFinite(so) ? so : 1), at: Math.min(100, Math.max(0, o.endsWith('%') ? parseFloat(o) : parseFloat(o) * 100)) || 0 };
+    }).filter(Boolean) : [];
+    if (!stops.length) return null;
+    const first = stops[0];
+    if (stops.length < 2 || stops.every((q) => q.hex === first.hex)) return { hex: first.hex, alpha: first.alpha };
+    const last = stops[stops.length - 1], span = last.at - first.at || 100, kind = g.localName === 'radialGradient' ? 'radial' : 'linear';
+    const num = (a, d) => { const x = String(g.getAttribute(a) ?? '').trim(); if (!x) return d; return x.endsWith('%') ? parseFloat(x) / 100 : parseFloat(x); };
+    const angle = kind === 'linear' ? Math.round((Math.atan2(num('y2', 0) - num('y1', 0), num('x2', 1) - num('x1', 0)) * 180) / Math.PI) || 0 : undefined;
+    const grad = { kind, last: last.hex, angle, stops: stops.slice(1, -1).map((q) => ({ at: +(((q.at - first.at) / span) * 100).toFixed(1), color: q.hex })).filter((q) => q.at >= 0 && q.at <= 100).slice(0, 16) };
+    return { hex: first.hex, alpha: first.alpha, grad };
   }
   const m = v.match(/rgba?\(([^)]+)\)/);
   if (!m) return null;
@@ -94,9 +105,9 @@ async function readSvgShapes(f) {
       if (!subs.length) continue;
       const fill = paintOf(cs.fill, svg), stroke = paintOf(cs.stroke, svg), sw = (parseFloat(cs.strokeWidth) || 0) * k;
       const sh = { subs, rule: cs.fillRule, cap: cs.strokeLinecap, join: cs.strokeLinejoin };
-      if (fill) { sh.fill = fill.hex; sh.fo = fill.alpha * f1(cs.fillOpacity) * op; }
+      if (fill) { sh.fill = fill.hex; sh.fo = fill.alpha * f1(cs.fillOpacity) * op; if (fill.grad) sh.fillG = fill.grad; }
       if (stroke && sw > 0) {
-        sh.stroke = stroke.hex; sh.so = stroke.alpha * f1(cs.strokeOpacity) * op; sh.sw = sw;
+        sh.stroke = stroke.hex; sh.so = stroke.alpha * f1(cs.strokeOpacity) * op; sh.sw = sw; if (stroke.grad) sh.strokeG = stroke.grad;
         const da = cs.strokeDasharray && cs.strokeDasharray !== 'none' ? cs.strokeDasharray.split(/[\s,]+/).map(parseFloat).filter(Number.isFinite) : [];
         if (da.some((v) => v > 0)) sh.dash = da.map((v) => +((v * k) / sw).toFixed(3));
       }
@@ -125,6 +136,7 @@ export async function shapesFromVector(id) {
       pts.push(sp.pts.map((q) => { const o = { x: R(q.x), y: R(q.y) }; if (q.ix !== undefined) { o.ix = R(q.ix); o.iy = R(q.iy); } if (q.ox !== undefined) { o.ox = R(q.ox); o.oy = R(q.oy); } if (q.s) o.s = 1; return o; }));
     }
     if (sh.fill) { it.fill = sh.fill; if (sh.fo < 0.999) it.fo = +sh.fo.toFixed(3); if (sh.rule === 'evenodd') it.rule = 'evenodd'; }
+    for (const k of ['fill', 'stroke']) { const g = sh[k + 'G']; if (!g || !sh[k]) continue; it[k + 'Grad'] = g.kind; it[k + '2'] = g.last; if (g.angle !== undefined) it[k + 'Angle'] = g.angle; if (g.stops.length) it[k + 'Stops'] = g.stops; } // (the file's gradients)
     if (sh.stroke) { it.stroke = sh.stroke; it.sw = +((sh.sw / W) * 100).toFixed(4); if (sh.so < 0.999) it.so = +sh.so.toFixed(3); it.cap = sh.cap; it.join = sh.join; if (sh.dash) it.dash = sh.dash; } else it.sw = 0;
     return it;
   });
@@ -355,24 +367,98 @@ function madeProps(slot, p, L) {
   const look = document.createElement('div');
   look.className = 'props look';
   for (const [k, d] of Object.entries(XPROPS)) {
-    if (!onType(d, p.type) || (d.d3 && !p.d3) || (d.rect && !roundable(p))) continue; // (Depth: 3D charts only; Corner radius: rectangles)
+    if (!onType(d, p.type) || (d.d3 && !p.d3) || (d.rect && !roundable(p)) || !gradOn(d, p)) continue; // (Depth: 3D charts only; Corner radius: rectangles; a gradient's colour and angle: while there is one)
     const row = document.createElement('div');
-    row.className = 'prop-row';
+    row.className = 'prop-row' + (d.grad ? ' grad-sub' : '');
     const els = propControl(L, k, { reset: true });
     row.append(...els);
+    if (k === 'fill' || k === 'stroke') { // Solid, or a gradient from this colour to a second one (its own rows, below)
+      const kind = document.createElement('select');
+      kind.className = 'pk-grad';
+      kind.title = `${d.label}: one colour, or a gradient from it to a second colour (linear: across, at an angle; radial: out from the middle)`;
+      kind.innerHTML = GRADS.map(([v, l]) => `<option value="${v}"${v === gradOf(p, k) ? ' selected' : ''}>${l}</option>`).join('');
+      kind.disabled = !colour(p[d.field]) && !isAnimated(p, k);
+      kind.onchange = () => {
+        if (!canEdit(L)) { kind.value = gradOf(p, k); return; }
+        if (kind.value) { p[k + 'Grad'] = kind.value; if (!colour(p[k + '2'])) p[k + '2'] = XPROPS[k + '2'].dflt; } else delete p[k + 'Grad'];
+        redraw(); renderArtProps(); renderTimeline();
+      };
+      els[2].prepend(kind);
+    }
     if (d.optional) {
       const on = colour(p[d.field]) || isAnimated(p, k), box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!on, title: `${d.label}: on or off` });
       els[1].prepend(box);
       row.classList.toggle('off', !on);
       box.onchange = () => {
         if (!canEdit(L)) { box.checked = !box.checked; return; }
-        if (box.checked) p[d.field] = d.dflt; else { delete p[d.field]; if (p.anim) { delete p.anim[k]; if (!Object.keys(p.anim).length) delete p.anim; } }
+        if (box.checked) p[d.field] = d.dflt; else { delete p[d.field]; delete p[k + 'Grad']; if (p.anim) { delete p.anim[k]; if (!Object.keys(p.anim).length) delete p.anim; } }
         redraw(); renderArtProps(); renderTimeline();
       };
     }
     look.appendChild(row);
+    if (d.grad && !d.linear) look.appendChild(gradStopsEditor(p, L, d.grad, redraw)); // (after its last colour: the colours between)
   }
   slot.appendChild(look);
+}
+/** A gradient's colours between its first and last: a bar showing the gradient, with a marker for each (drag it along; click the bar to add one
+ *  there), and a row for each (its colour, where it is, remove). k: 'fill' or 'stroke'. */
+function gradStopsEditor(p, L, k, redraw) {
+  const box = document.createElement('div'), field = k + 'Stops';
+  box.className = 'grad-stops';
+  const ends = () => [colour(p[k], '#888888'), colour(p[k + '2'], XPROPS[k + '2'].dflt)];
+  const all = () => { const [a, b] = ends(); return [{ at: 0, color: a }, ...gradStops(p, k), { at: 100, color: b }]; };
+  const colourAt = (at) => { const s = all(), i = Math.max(1, s.findIndex((q) => q.at >= at)), A = s[i - 1], B = s[i]; return mixColour(A.color, B.color, B.at > A.at ? (at - A.at) / (B.at - A.at) : 0); };
+  const store = (list) => { if (list.length) p[field] = list.map((q) => ({ at: +(+q.at).toFixed(1), color: q.color })); else delete p[field]; };
+  const bar = document.createElement('div');
+  bar.className = 'grad-bar';
+  bar.title = 'The gradient, first colour to last. Click the bar to add a colour there; drag a marker to move it';
+  const paintBar = () => { bar.style.background = `linear-gradient(to right, ${all().map((q) => `${q.color} ${q.at}%`).join(', ')})`; };
+  paintBar();
+  propViews.add({ el: bar, sync: paintBar }); // (the first or last colour changed)
+  const atOf = (e) => { const r = bar.getBoundingClientRect(); return Math.min(100, Math.max(0, ((e.clientX - r.left) / Math.max(1, r.width)) * 100)); };
+  bar.onclick = (e) => {
+    if (e.target !== bar || !canEdit(L)) return;
+    const at = atOf(e);
+    store([...gradStops(p, k), { at, color: colourAt(at) }].slice(0, 16)); redraw(); renderArtProps();
+  };
+  gradStops(p, k).forEach((q, i) => {
+    const mark = document.createElement('span');
+    mark.className = 'grad-mark';
+    Object.assign(mark.style, { left: q.at + '%', background: q.color });
+    mark.title = `${q.color} at ${+q.at.toFixed(1)}%: drag to move it`;
+    mark.onpointerdown = (e) => {
+      if (e.button !== 0 || !canEdit(L)) return;
+      e.preventDefault(); mark.setPointerCapture(e.pointerId);
+      const list = gradStops(p, k);
+      mark.onpointermove = (ev) => { list[i].at = atOf(ev); mark.style.left = list[i].at + '%'; store(list); paintBar(); redraw(); };
+      mark.onpointerup = mark.onpointercancel = () => { mark.onpointermove = mark.onpointerup = mark.onpointercancel = null; renderArtProps(); };
+    };
+    bar.appendChild(mark);
+  });
+  box.appendChild(bar);
+  gradStops(p, k).forEach((q, i) => {
+    const row = document.createElement('div');
+    row.className = 'grad-stop';
+    row.innerHTML = `<input type="color" class="pk-colour" title="This colour"><label title="Where it is, as a percent of the way from the first colour to the last"><input type="number" min="0" max="100" step="1"> %</label><button type="button" class="small" title="Take this colour out">×</button>`;
+    const [col, at] = row.querySelectorAll('input'), list = () => gradStops(p, k);
+    col.value = q.color; at.value = +q.at.toFixed(1);
+    col.oninput = () => { if (!canEdit(L)) return; const l = list(); l[i].color = col.value; store(l); paintBar(); redraw(); };
+    col.onchange = () => renderArtProps();
+    at.onchange = () => { if (!canEdit(L)) return; const l = list(); l[i].at = Math.min(100, Math.max(0, +at.value || 0)); store(l); redraw(); renderArtProps(); };
+    row.querySelector('button').onclick = () => { if (!canEdit(L)) return; store(list().filter((_, j) => j !== i)); redraw(); renderArtProps(); };
+    box.appendChild(row);
+  });
+  const add = document.createElement('button');
+  add.type = 'button'; add.className = 'small grad-add'; add.textContent = '+ Colour';
+  add.title = 'Add a colour to the gradient, in the middle of its widest stretch (or click the bar where you want it)';
+  add.onclick = () => {
+    if (!canEdit(L)) return;
+    const s = all(); let at = 50, gap = -1;
+    for (let i = 1; i < s.length; i++) if (s[i].at - s[i - 1].at > gap) { gap = s[i].at - s[i - 1].at; at = (s[i].at + s[i - 1].at) / 2; }
+    store([...gradStops(p, k), { at, color: colourAt(at) }].slice(0, 16)); redraw(); renderArtProps();
+  };
+  box.appendChild(add);
+  return box;
 }
 /** A 3D layer's own settings: a primitive's shape, 3D text's words and font, a model's animation, the camera's kind, a light's kind and shadows,
  *  how an object takes light and shadows; then its keyframable looks (colour, metal, roughness, depth, bevel, zoom, intensity, cone…). */
@@ -462,6 +548,7 @@ function vectorSettings(slot, p, L) {
       <label class="vx-c" title="Fill: tick for a fill, untick for none"><input type="checkbox" class="vx-fon"${it.fill ? ' checked' : ''}><input type="color" class="vx-fill"></label>
       <label class="vx-c" title="Line: tick for a line, untick for none"><input type="checkbox" class="vx-son"${it.stroke ? ' checked' : ''}><input type="color" class="vx-stroke"></label>
       <input type="number" class="vx-sw" min="0" max="100" step="0.1" title="Line width, as a percent of the layer's width (it scales with the layer)">
+      <button type="button" class="vx-g${gradOf(it, 'fill') || gradOf(it, 'stroke') ? ' on' : ''}${vxOpen.has(p.id + ':' + n) ? ' open' : ''}" title="Gradients: its fill or its line as a gradient, linear or radial, with as many colours as you like">◐</button>
       <button type="button" class="vx-x" title="Delete this shape (its points too, in every Path keyframe)">✕</button>`;
     const fill = $('.vx-fill', row), stroke = $('.vx-stroke', row), sw = $('.vx-sw', row);
     fill.value = colour(it.fill, '#888888'); stroke.value = colour(it.stroke, '#1d1a17'); sw.value = +(it.sw || 0).toFixed(2);
@@ -471,10 +558,41 @@ function vectorSettings(slot, p, L) {
     stroke.oninput = () => { if (!can()) return; it.stroke = stroke.value; $('.vx-son', row).checked = true; redraw(); };
     sw.oninput = () => { if (!can()) return; it.sw = Math.min(100, Math.max(0, +sw.value || 0)); redraw(); };
     $('.vx-x', row).onclick = () => removeShape(L, n);
+    const key = p.id + ':' + n;
+    $('.vx-g', row).onclick = () => { if (vxOpen.has(key)) vxOpen.delete(key); else vxOpen.add(key); renderArtProps(); };
+    for (const inp of [fill, stroke, $('.vx-fon', row), $('.vx-son', row)]) inp.addEventListener('change', () => { if (vxOpen.has(key)) renderArtProps(); }); // (the gradient's first colour, or on / off)
     row.onpointerenter = () => flashShape(L, n, true); row.onpointerleave = () => flashShape(L, n, false);
     list.appendChild(row);
+    if (vxOpen.has(key)) list.appendChild(vxGradients(it, L, redraw));
   });
   if (p.items.length > MAX) list.insertAdjacentHTML('beforeend', `<div class="hint">…and ${p.items.length - MAX} more</div>`);
+}
+/** Which vector shapes have their gradients open in the list ('<layer id>:<shape index>'), so they stay open as the panel is drawn again. */
+const vxOpen = new Set();
+/** A vector layer's shape's gradients: for its fill and its line (while it has one), Solid / Linear / Radial, the last colour, the angle, and the
+ *  colours between (the same editor as a shape's). Not keyframed, as the rest of a vector shape's look. */
+function vxGradients(it, L, redraw) {
+  const box = document.createElement('div');
+  box.className = 'vx-grads';
+  for (const [k, label] of [['fill', 'Fill'], ['stroke', 'Line']]) {
+    if (!colour(it[k])) { box.insertAdjacentHTML('beforeend', `<div class="vx-grow hint">${label}: none (tick it in the row above for a gradient)</div>`); continue; }
+    const kind = gradOf(it, k), row = document.createElement('div');
+    row.className = 'vx-grow';
+    row.innerHTML = `<b>${label}</b><select title="One colour, or a gradient across this shape (linear: at an angle; radial: out from its middle)">${GRADS.map(([v, l]) => `<option value="${v}"${v === kind ? ' selected' : ''}>${l}</option>`).join('')}</select>`
+      + (kind ? `<label title="The gradient's last colour (the first is the colour in the row above)">to <input type="color" class="pk-colour"></label>` : '')
+      + (kind === 'linear' ? `<label title="Which way it runs: 0 is left to right, 90 top to bottom">Angle <input type="number" min="-360" max="360" step="1"> °</label>` : '');
+    const sel = $('select', row), to = $('input[type=color]', row), ang = $('input[type=number]', row);
+    sel.onchange = () => {
+      if (!canEdit(L)) { sel.value = kind; return; }
+      if (sel.value) { it[k + 'Grad'] = sel.value; if (!colour(it[k + '2'])) it[k + '2'] = XPROPS[k + '2'].dflt; } else delete it[k + 'Grad'];
+      redraw(); renderArtProps();
+    };
+    if (to) { to.value = colour(it[k + '2'], XPROPS[k + '2'].dflt); to.oninput = () => { if (!canEdit(L)) return; it[k + '2'] = to.value; redraw(); }; to.onchange = () => renderArtProps(); }
+    if (ang) { ang.value = it[k + 'Angle'] ?? XPROPS[k + 'Angle'].dflt; ang.onchange = () => { if (!canEdit(L)) return; it[k + 'Angle'] = Math.min(3600, Math.max(-3600, +ang.value || 0)); redraw(); }; }
+    box.appendChild(row);
+    if (kind) box.appendChild(gradStopsEditor(it, L, k, redraw));
+  }
+  return box;
 }
 /** A drawn line's own settings: its points, closed or open, its dashes, ends, corners and arrowheads. What is set here is what the pen draws next. */
 function pathSettings(slot, p, L) {
