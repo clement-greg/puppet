@@ -35,10 +35,32 @@ const transPick = $('#sc-trans-pick');
 export function renderSceneTrans() {
   const x = sceneTrans(scene), type = x?.type || 'none';
   for (const b of transPick.children) { b.classList.toggle('on', b.dataset.k === type); b.setAttribute('aria-checked', b.dataset.k === type); b.disabled = !scene; }
+  const now = $('#sc-trans-now');
+  now.classList.toggle('none', !x);
+  now.innerHTML = x ? `<span class="st-ic">${SCENE_TRANS_ICON[x.type]}</span><span class="st-l"></span>` : '<span class="st-l">None</span>';
+  $('.st-l', now).textContent ||= SCENE_TRANS.find(([k]) => k === x.type)[1];
+  now.title = x ? SCENE_TRANS_HELP[x.type] : '';
+  $('#sc-trans-explore').disabled = !scene;
+  if (!scene) closeTransPick();
   $('#sc-trans-opts').hidden = !x;
   $('#sc-trans-dir').hidden = !x || !transHasDir(x.type);
   if (x) { $('#sc-trans-dir').value = x.dir || 'right'; $('#sc-trans-dur').value = x.dur; }
   renderStageFx();
+}
+/** The gallery of every scene transition, as a popover under the Explore button. */
+function openTransPick() {
+  const btn = $('#sc-trans-explore');
+  transPick.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
+  const r = btn.getBoundingClientRect(), w = transPick.offsetWidth, h = transPick.offsetHeight;
+  transPick.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+  transPick.style.top = `${r.bottom + 4 + h <= innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - h)}px`;
+  (transPick.querySelector('button.on') || transPick.firstElementChild)?.focus();
+}
+function closeTransPick() {
+  if (transPick.hidden) return;
+  transPick.hidden = true;
+  $('#sc-trans-explore').setAttribute('aria-expanded', 'false');
 }
 /** Show a scene's transition on the stage in the editor: from the scene before (as it is near its end), or from black for the first. */
 function previewSceneTrans(sc) {
@@ -324,11 +346,20 @@ export function setupScenesPanel2() {
       if (k === 'none') delete scene.transition;
       else scene.transition = { type: k, dur: scene.transition?.type === k ? scene.transition.dur : SCENE_TRANS_DUR[k], dir: scene.transition?.dir };
       cleanSceneTrans(scene);
+      closeTransPick(); $('#sc-trans-explore').focus();
       save(); renderSceneTrans(); renderComposer();
       if (k !== 'none') previewSceneTrans(scene);
     };
     transPick.appendChild(b);
   }
+  // the popover: the Explore button opens and closes it; a click elsewhere, Esc, a scroll or a resize closes it
+  $('#sc-trans-explore').onclick = () => (transPick.hidden ? openTransPick() : closeTransPick());
+  document.addEventListener('mousedown', (e) => { if (!transPick.contains(e.target) && !e.target.closest('#sc-trans-explore')) closeTransPick(); }, true);
+  transPick.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); closeTransPick(); $('#sc-trans-explore').focus(); }
+  });
+  addEventListener('resize', closeTransPick);
+  document.addEventListener('scroll', (e) => { if (!transPick.contains(e.target)) closeTransPick(); }, true);
   $('#sc-trans-dir').innerHTML = SCENE_DIRS.map(([d, l]) => `<option value="${d}">${l}</option>`).join('');
   $('#sc-trans-dir').onchange = (e) => { const x = sceneTrans(scene); if (!x) return; x.dir = e.target.value; save(); previewSceneTrans(scene); };
   $('#sc-trans-dur').onchange = (e) => { const x = sceneTrans(scene); if (!x) return; x.dur = +e.target.value; cleanSceneTrans(scene); save(); renderSceneTrans(); renderComposer(); };

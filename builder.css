@@ -975,7 +975,14 @@ body.fx-dragging-trans .fx-well, body.fx-dragging-layer .fx-box { border-color: 
 .trans-fx.smoke { inset: 0; overflow: hidden; }
 
 /* scene transitions: the gallery in the Scenes panel, and the still of the scene before laid over (or under) the stage while one plays */
-.sc-trans-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; margin-bottom: 8px; }
+.sc-trans-cur { gap: 6px 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.sc-trans-cur button { white-space: nowrap; }
+.sc-trans-now { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; white-space: nowrap; font-weight: 600; }
+.sc-trans-now .st-ic { font-size: 18px; line-height: 1; }
+.sc-trans-now.none { font-weight: normal; color: var(--muted); }
+/* the gallery: a popover under the Explore button (the stage stays in view, so a pick's preview can be seen) */
+.sc-trans-pick { position: fixed; z-index: 1000; display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; width: min(380px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); overflow: auto; padding: 8px; background: var(--panel, #fff); border: 1px solid var(--line, #ddd); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .18); }
+.sc-trans-pick[hidden] { display: none; }
 .sc-trans-pick button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 4px; min-width: 0; font-size: 11px; line-height: 1.2; }
 .sc-trans-pick .st-ic { font-size: 18px; line-height: 1; }
 .sc-trans-pick .st-l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
