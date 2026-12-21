@@ -19,7 +19,7 @@ import { evDrag, stageEventsChanged } from './stage-events.mjs';
 import { selectFx } from './effects-panel.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, fxControl, renderStageFx, stageFxOn, stageFxProps, stageFxReady, sval } from './stage-looks.mjs';
 import { editPoints, shapesFromVector } from './svg-import.mjs';
-import { KEY_EPS, propChanged } from './property-edit.mjs';
+import { KEY_EPS, matchPrevScene, prevSceneLayer, propChanged } from './property-edit.mjs';
 import { drawArtSel, showArt } from './svg-filters.mjs';
 import { artFile, artName, sceneLayers } from './art.mjs';
 import { renderTrackEdit } from './library.mjs';
@@ -131,6 +131,7 @@ export function layerMenu(L, at) {
     { label: L.item.locked ? 'Unlock' : 'Lock', run: () => toggleLock(L) },
     ...(art && ['path', 'vector'].includes(art.type) ? [{ label: 'Edit points', run: () => editPoints(art.id) }] : []),
     ...(svg ? [null, { label: 'Create shapes from vector layer', run: () => shapesFromVector(art.id) }] : []),
+    ...(L.kind === 'puppet' && prevSceneLayer(L) ? [null, { label: 'Match end of previous scene', run: () => matchPrevScene(L) }] : []),
     null,
     { label: 'Take out of this scene', danger: true, run: () => removeLayer(L) },
   ]);

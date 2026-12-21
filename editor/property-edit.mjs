@@ -3,14 +3,14 @@
 
 import { XPROPS } from '../shared/catalog.mjs';
 import { $ } from './util.mjs';
-import { PROP_LABEL, anchorOf, cleanVal, isAnimated, keysOf, roundTo, scaleSplit } from './animation.mjs';
+import { PROP_LABEL, anchorOf, cleanVal, isAnimated, keysOf, propsFor, roundTo, scaleSplit, transformProps } from './animation.mjs';
 import { boxOf, cornerFs, cornerOf, madeKind, roundable } from './draw.mjs';
-import { artSel, artShown, scene } from './state.mjs';
+import { artSel, artShown, comp, scene } from './state.mjs';
 import { ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
 import { actors, actorsEl, homeOf, laneOver, stageEl } from './stage.mjs';
 import { running } from './playback.mjs';
-import { canEdit, laneOf, layerMenu, layerOf, menuAtPointer, renderTimeline, setPlayhead, tl } from './timeline.mjs';
+import { canEdit, laneOf, layerMenu, layerOf, menuAtPointer, renderTimeline, runLen, setPlayhead, tl } from './timeline.mjs';
 import { syncProps } from './timeline-grid.mjs';
 import { selectLayer } from './timeline-select.mjs';
 import { artAt, artCornerEl, artCornerEls, artEdgeEls, artEls, artFile, artRotEl, artSizeEl, artWrapEl, defaultArtW } from './art.mjs';
@@ -79,6 +79,26 @@ export function setProp(L, prop, val) {
   let made = false;
   if (isAnimated(L.item, prop)) { made = !keyAt(L.item, prop, tl.t); putKey(L, prop, tl.t, val); } else setStatic(L, prop, val);
   propChanged(L, { keys: made });
+}
+/** The same layer in the scene before this one, if it is there (a puppet that was on stage in the last scene). */
+export function prevSceneLayer(L) {
+  const i = comp.scenes.indexOf(scene), prev = i > 0 ? comp.scenes[i - 1] : null;
+  return prev && L ? layerOf(prev, L.key) : null;
+}
+/** Start this scene where the scene before left the layer: each of its properties (position, scale, rotation, opacity, 3D, the effects that
+ *  were on) at the end of the scene before becomes its value at the start of this one. A property with keys here gets (or moves) its key at 0. */
+export function matchPrevScene(L) {
+  const P = prevSceneLayer(L);
+  if (!P || !canEdit(L)) return;
+  const end = runLen(comp.scenes[comp.scenes.indexOf(scene) - 1]);
+  const props = [...new Set([...transformProps(L), ...propsFor(P)])].filter((k) => k !== 'scaleY' || scaleSplit(P.item) || scaleSplit(L.item));
+  for (const prop of props) {
+    let v = prop === 'scaleY' && !scaleSplit(P.item) ? 100 * valueAt(P, 'scale', end) : valueAt(P, prop, end);
+    if (v == null) continue;
+    v = cleanVal(L, prop, v);
+    if (isAnimated(L.item, prop)) putKey(L, prop, 0, v); else setStatic(L, prop, v);
+  }
+  propChanged(L, { keys: true });
 }
 /** The stopwatch is on: the key at the playhead, or a new one with the value there. */
 function addKeyHere(L, prop) {
