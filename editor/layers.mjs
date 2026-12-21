@@ -115,7 +115,32 @@ export function triggerText(t = { type: 'click' }, repeat) { // repeat: the scen
 }
 export function renderSceneHead() {
   $('#scene-num').textContent = scene ? `Scene ${sceneIndex() + 1}` : 'No scenes yet';
-  $('#scene-trigger-badge').textContent = scene ? triggerText(scene.trigger, scene.repeat) : '';
+  const b = $('#scene-trigger-badge');
+  b.hidden = !scene;
+  b.title = scene ? `Replay: ${triggerText(scene.trigger, scene.repeat)}. Click to change` : '';
+  b.classList.toggle('on', !!scene?.repeat); // (it repeats or loops)
+  b.dataset.mode = scene?.repeat === 'forever' ? 'forever' : scene?.repeat > 1 ? 'times' : 'once';
+}
+/** The replay menu: how often the scene plays, and how the show moves on after it. */
+function replayMenu(anchor) {
+  if (!scene) return;
+  const r = scene.repeat, t = scene.trigger || { type: 'click' };
+  const changed = () => { save(); renderTrigger(); renderSceneHead(); renderComposer(); };
+  const setRepeat = (v) => { if (v) scene.repeat = v; else Reflect.deleteProperty(scene, 'repeat'); changed(); };
+  const setTrig = (type, delay = t.delay ?? 2) => { scene.trigger = { type, delay }; changed(); };
+  menuAt(anchor, [
+    { note: 'This scene plays' },
+    { label: 'Once', current: !r, run: () => setRepeat(null) },
+    { label: r > 1 ? `${r} times` : 'Several times', current: r > 1, sub: [2, 3, 4, 5, 10].map((n) => ({ label: `${n} times`, current: r === n, run: () => setRepeat(n) })) },
+    { label: 'Loop forever (until a click)', current: r === 'forever', run: () => setRepeat('forever') },
+    null,
+    { note: 'Then the show moves on' },
+    { label: 'Automatically', current: t.type === 'auto', run: () => setTrig('auto') },
+    { label: t.type === 'delay' ? `After ${+t.delay || 0}s` : 'After a delay', current: t.type === 'delay', sub: [1, 2, 3, 5, 10].map((d) => ({ label: `${d} seconds`, current: t.type === 'delay' && +t.delay === d, run: () => setTrig('delay', d) })) },
+    { label: 'On a click', current: t.type === 'click', run: () => setTrig('click') },
+    null,
+    { label: 'More scene settings…', run: () => focusConfig() },
+  ]);
 }
 
 
@@ -200,5 +225,5 @@ export function setupLayers2() {
   new ResizeObserver(() => { if (!tl.pps && scene) { clearTimeout(tl.fitT); tl.fitT = setTimeout(() => { tl.fit = 0; renderTimeline(); }, 120); } }).observe($('#tl-scroll'));
   $('#scene-name').addEventListener('input', () => { if (!scene) return; scene.name = $('#scene-name').value; save(); renderConfigHead(); clearTimeout(cardT); setCardT(setTimeout(renderComposer, 150)); });
   $('#scene-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); (activeLane || laneEds[0])?.ed.focus(); } });
-  $('#scene-trigger-badge').onclick = () => focusConfig();
+  $('#scene-trigger-badge').onclick = (e) => replayMenu(e.currentTarget);
 }
