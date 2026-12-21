@@ -17,6 +17,8 @@
 // PUT  /api/shows?path=Folder/Name[&overwrite=1][&base=<modified>] (a composition) saves it there (moving it if it was elsewhere; 409 { exists } if another show is;
 //      409 { stale, modified } if its file was saved since base, by another page)
 // DELETE /api/shows?path= moves one to data/shows/.trash    POST /api/shows/folder { path } makes a folder
+//   Each of these also sends open pages `event: shows` { id, path, deleted?, from } on /api/livereload, so an editor shows a change made
+//   elsewhere (by Claude through the MCP tools, say) without a reload. from: the X-Page header of the page that made it (it ignores its own).
 // GET  /api/store      → { settings, scripts, customVoices }   PUT / PATCH (merge keys) / DELETE /api/store/<key>  (files in data/)
 // GET  /api/effects    → { effects: [definition…] }: custom layer effects, layer transitions, stage looks, stage events and scene transitions (shared/custom-effects.mjs)
 //      PUT /api/effects[?overwrite=1] (a definition) checks and saves one → { effect } (422 { error } if it is wrong; 409 { exists } if its id is taken)
@@ -626,6 +628,12 @@ if (process.env.LIVE_RELOAD !== '0') {
   setInterval(() => { for (const c of liveClients) c.write(': ping\n\n'); }, 25000).unref();
 }
 
+/** Tell open pages a show changed on the server (saved, deleted, a folder made): they fetch the shows again (editor/history.mjs syncShows). */
+function notifyShows(req, info) {
+  const data = JSON.stringify({ ...info, from: String(req.headers['x-page'] || '').slice(0, 40) || null });
+  for (const c of liveClients) c.write(`event: shows\ndata: ${data}\n\n`);
+}
+
 const json = (res, status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 
 // ---- puppet packages ----
@@ -751,13 +759,16 @@ const appServer = http.createServer(async (req, res) => {
       if (!comp || typeof comp !== 'object' || !comp.id || !Array.isArray(comp.scenes)) return json(res, 400, { error: 'Not a composition' });
       if (!showsIndex.has(comp.id)) scanShows(); // (a file put there by hand since: know where it is)
       const out = writeShow(rel, comp, { overwrite: searchParams.get('overwrite') === '1', base: +searchParams.get('base') || 0 });
+      if (!out.conflict && !out.stale) notifyShows(req, { id: comp.id, path: out.path });
       return json(res, out.conflict || out.stale ? 409 : 200, out.conflict ? { exists: rel } : out);
     }
     if (pathname === '/api/shows' && req.method === 'DELETE') { // ?path=: to data/shows/.trash
       const rel = showRel(searchParams.get('path'));
       if (!rel) return json(res, 400, { error: 'No such show' });
       toTrash(rel);
-      for (const [id, p] of showsIndex) if (p === rel) showsIndex.delete(id);
+      let gone = null;
+      for (const [id, p] of showsIndex) if (p === rel) { showsIndex.delete(id); gone = id; }
+      notifyShows(req, { id: gone, path: rel, deleted: true });
       return json(res, 200, { deleted: rel });
     }
     if (pathname === '/api/shows/folder' && req.method === 'POST') { // { path }: a new folder (and any folders on the way to it)
@@ -767,6 +778,7 @@ const appServer = http.createServer(async (req, res) => {
       const keep = path.join(SHOWS_DIR, ...rel.split('/'), '.keep'); // (blob storage has no empty folders: this file keeps it there)
       fs.writeFileSync(keep, '');
       blob.sync(keep);
+      notifyShows(req, { id: null, path: rel, folder: true });
       return json(res, 200, { path: rel });
     }
     if (pathname === '/api/store/compositions' && req.method === 'PUT') { // (a page from before shows were files: each composition goes to its file)

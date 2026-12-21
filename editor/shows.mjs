@@ -15,7 +15,7 @@ import { noteHistory, writeShows } from './history.mjs';
 export const showPaths = new WeakMap(); // composition → its path on the server: 'Folder/Sub/Name' (no .json)
 export const showSaved = new WeakMap(); // composition → the JSON its file holds, so only what changed is written
 export const showStamp = new WeakMap(); // composition → the time of its file when loaded or last saved here (a file saved since, by another page, isn't overwritten without asking)
-const LOCAL_SHOWS = 'edgar.compositions';
+export const LOCAL_SHOWS = 'edgar.compositions';
 export const showFolder = (p) => (p && p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 export const showBase = (p) => (p ? p.slice(p.lastIndexOf('/') + 1) : '');
 export const showSafe = (name) => String(name || '').replace(/[\/\\<>:"|?*\x00-\x1f]+/g, '-').replace(/^[.\s]+/, '').trim().slice(0, 100) || 'Untitled show';
@@ -25,6 +25,8 @@ export function freeShowPath(folder, name, except = null) {
   const taken = new Set(compositions.filter((c) => c !== except).map((c) => (showPaths.get(c) || '').toLowerCase()));
   for (let i = 1; ; i++) { const p = joinPath(folder, showSafe(name) + (i > 1 ? ` (${i})` : '')); if (!taken.has(p.toLowerCase())) return p; }
 }
+/** This page, to the server: a show it saves is sent back to the open pages tagged with this (event: shows), so it knows the change is its own. */
+export const PAGE_ID = uid();
 export async function fetchShows() {
   const r = await fetch('/api/shows');
   if (!r.ok) throw new Error('the server said ' + r.status);
