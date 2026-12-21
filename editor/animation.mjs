@@ -22,7 +22,8 @@ export const FX_GROUPS = [['shadow', 'Drop shadow'], ['glow', 'Glow'], ['blur', 
   ['glitchfx', 'Glitch'], ['neon', 'Neon tube'], ['wcolor', 'Watercolour'], ['wave', 'Flag wave'], ['chalk', 'Chalk / crayon'], ['shine', 'Shine sweep'],
   ['thermal', 'Thermal vision'], ['frost', 'Frosted glass'], ['rglass', 'Rippled glass'], ['lglass', 'Liquid glass'], ['gblock', 'Glass blocks'], ['stained', 'Stained glass'],
   ['engrave', 'Engraving'], ['crt', 'CRT screen'], ['rainbow', 'Rainbow shimmer'],
-  ['blueprint', 'Blueprint'], ['dither', 'Dither (retro screen)'], ['night', 'Night vision']];
+  ['blueprint', 'Blueprint'], ['dither', 'Dither (retro screen)'], ['night', 'Night vision'],
+  ['fire', 'On fire'], ['electric', 'Electric'], ['metallic', 'Metallic'], ['frozen', 'Frozen'], ['mosaic', 'Mosaic tiles'], ['xray', 'X-ray']];
 /** What each effect does, in a line (the effect explorer shows it). */
 export const FX_GROUP_HELP = {
   shadow: 'A shadow under it, as if it stood in front of the stage', glow: 'A soft halo of light round its edge', blur: 'Out of focus',
@@ -56,6 +57,12 @@ export const FX_GROUP_HELP = {
   blueprint: 'Drawn as pale lines on blue paper with a grid, like an inventor\'s plan or the map for a heist',
   dither: 'Just two colours, shaded with a pattern of dots, like an old computer or a handheld game\'s screen',
   night: 'Seen through night-vision goggles: all in bright green, fizzing with grain',
+  fire: 'Flames licking up off it: burning, a fire spirit, a hot new product, magic fire in any colour',
+  electric: 'Crackling arcs of electricity round it: a shock, a power-up, a robot short-circuiting, a spell',
+  metallic: 'Turned to polished metal, with bands of reflections and shining edges: gold, silver, chrome, bronze',
+  frozen: 'Frozen solid in cracked blue ice, with frost creeping in from its edge',
+  mosaic: 'Laid in small square tiles with grout between them, like a Roman floor or a pool wall',
+  xray: 'Seen as an X-ray: pale and glowing where it is dense, see-through where it is not',
 };
 export const fxProps = (g) => Object.keys(XPROPS).filter((k) => XPROPS[k].fx === g);
 export const keysOf = (item, prop) => item?.anim?.[prop] || [];
@@ -148,7 +155,7 @@ export function cleanEvents(sc) {
   const list = (Array.isArray(sc.events) ? sc.events : []).filter((x) => x && STAGE_EVENTS[x.type] && Number.isFinite(+x.t) && +x.t >= 0).map((x) => {
     const d = STAGE_EVENTS[x.type], ev = { id: typeof x.id === 'string' && x.id ? x.id : uid(), t: Math.round(+x.t * 10) / 10, type: x.type,
       dur: Math.round(Math.min(10, Math.max(0.1, +x.dur > 0 ? +x.dur : d.dur)) * 100) / 100 };
-    for (const [k, p] of Object.entries(d.props)) ev[k] = p.type === 'color' ? (/^#[0-9a-f]{6}$/i.test(x[k] || '') ? x[k] : p.dflt) : Number.isFinite(+x[k]) ? Math.min(p.lim[1], Math.max(p.lim[0], +x[k])) : p.dflt;
+    for (const [k, p] of Object.entries(d.props)) ev[k] = p.type === 'text' ? (typeof x[k] === 'string' ? x[k].slice(0, 200) : p.dflt) : p.type === 'color' ? (/^#[0-9a-f]{6}$/i.test(x[k] || '') ? x[k] : p.dflt) : Number.isFinite(+x[k]) ? Math.min(p.lim[1], Math.max(p.lim[0], +x[k])) : p.dflt;
     if (x.off === true) ev.off = true; // (switched off with its eye on the timeline: kept, but it doesn't play)
     return ev;
   }).sort((a, b) => a.t - b.t);
@@ -169,7 +176,8 @@ export function eventLook(list) {
   let out = null;
   for (const { ev, at } of list) {
     if (!(at >= 0 && at < ev.dur)) continue;
-    out ||= { dx: 0, dy: 0, rot: 0, scale: 1, ox: 50, oy: 50, flash: [], dark: [], vig: [], bolts: [], iris: null, glitch: 0, frame: 0, blur: 0, impact: 0, sepia: 0, spot: null, hue: 0, trippy: 0 };
+    out ||= { dx: 0, dy: 0, rot: 0, scale: 1, ox: 50, oy: 50, flash: [], dark: [], vig: [], bolts: [], iris: null, glitch: 0, frame: 0, blur: 0, impact: 0, sepia: 0, spot: null, hue: 0, trippy: 0,
+      parts: [], timeScale: 1, still: 0, cool: 0, vhs: 0, card: null, mblur: 0 };
     const u = at / ev.dur, r = seeded(ev.id), p = Array.from({ length: 5 }, () => r() * Math.PI * 2);
     if (ev.type === 'shake') {
       const dec = (1 - u) ** 2, w = 2 * Math.PI * ev.speed * at;
@@ -226,9 +234,64 @@ export function eventLook(list) {
       const env = Math.sin(Math.PI * u) ** 0.7, s = ev.strength / 100, w = 2 * Math.PI * 0.45 * at;
       out.hue += env * 360 * ev.speed * at; out.trippy = Math.max(out.trippy, s * env);
       out.rot += 2.5 * s * env * Math.sin(w + p[0]); out.scale *= 1 + 0.035 * s * env * (0.5 + 0.5 * Math.sin(w * 1.3 + p[1])); out.dx += 12 * s * env * Math.sin(w * 0.7 + p[2]);
+    } else if (ev.type === 'explosion') { // a flash, a jolt that rumbles away; the fireball, smoke and bits are drawn (stage-event-art.mjs)
+      const s = ev.strength / 100, dec = (1 - ramp(u, 0, 0.7)) ** 2, w = 2 * Math.PI * 14 * at;
+      out.flash.push({ color: '#ffffff', a: s * (at < 0.03 ? at / 0.03 : 1 - ramp(at, 0.03, 0.22)) }, { color: ev.color, a: 0.45 * s * (1 - ramp(u, 0, 0.35)) });
+      out.dx += 30 * s * dec * Math.sin(w + p[0]); out.dy += 24 * s * dec * Math.sin(w * 1.21 + p[1]); out.rot += 0.8 * s * dec * Math.sin(w * 0.8 + p[2]);
+      out.parts.push({ ev, at, u });
+    } else if (['cannon', 'hearts', 'sparkles', 'crack', 'splat', 'rewind'].includes(ev.type)) {
+      out.parts.push({ ev, at, u });
+      if (ev.type === 'crack') { const dec = (1 - ramp(at, 0, 0.35)) ** 2; out.dx += 14 * dec * Math.sin(at * 90 + p[0]); out.dy += 10 * dec * Math.sin(at * 77 + p[1]); }
+      if (ev.type === 'rewind') { // jumpy picture, washed-out colours, in and out quickly
+        const s = ev.strength / 100, env = ramp(u, 0, 0.08) * (1 - ramp(u, 0.9, 1)), fr = at * 24;
+        out.vhs = Math.max(out.vhs, s * env); out.dx += 10 * s * env * jumpy(fr / 24, 31); out.dy += 4 * s * env * jumpy(fr / 24, 32);
+      }
+    } else if (ev.type === 'fireworks') {
+      out.parts.push({ ev, at, u });
+      const b = at - FW_RISE; if (b >= 0) out.flash.push({ color: ev.color, a: 0.22 * (1 - ramp(b, 0, 0.5)) });
+    } else if (ev.type === 'freeze') { // snaps in and holds still (the puppets too), washed out; a flash as it freezes; eases out at the end
+      const snap = EASES.out(ramp(at, 0, 0.12)), back = EASES.inout(ramp(u, 0.9, 1)), e = snap * (1 - back);
+      out.scale *= 1 + (ev.zoom / 100) * e; out.still = Math.max(out.still, (ev.strength / 100) * e);
+      out.flash.push({ color: '#ffffff', a: 0.7 * (at < 0.03 ? at / 0.03 : 1 - ramp(at, 0.03, 0.3)) });
+      if (u < 0.92) out.timeScale = 0;
+    } else if (ev.type === 'slowmo') { // everyone slows (the puppets' own clocks), the picture cools and softens, the camera creeps in
+      const env = EASES.inout(ramp(u, 0, 0.15)) * (1 - EASES.inout(ramp(u, 0.85, 1)));
+      out.timeScale = Math.min(out.timeScale, 1 + (ev.speed / 100 - 1) * env); out.cool = Math.max(out.cool, (ev.strength / 100) * env);
+      out.scale *= 1 + 0.06 * env * EASES.inout(u);
+    } else if (ev.type === 'timecard') {
+      out.card = { text: ev.text, color: ev.color, ink: ev.ink, a: EASES.inout(ramp(u, 0, 0.18)) * (1 - EASES.inout(ramp(u, 0.82, 1))) };
+    } else if (ev.type === 'whip') { // out to the side, accelerating, a moment off, then back, decelerating; blurred along the move
+      const s = ev.strength / 100, side = ev.side < 0 ? -1 : 1, pos = (x) => (x < 0.4 ? EASES.in(x / 0.4) : x < 0.55 ? 1 : 1 - EASES.out((x - 0.55) / 0.45));
+      out.dx += side * 900 * s * pos(u); out.mblur = Math.max(out.mblur, Math.abs(pos(Math.min(1, u + 0.02)) - pos(Math.max(0, u - 0.02))) * 300 * s);
+    } else if (ev.type === 'rack') { // out of focus, then pulled sharp
+      const e = 1 - EASES.inout(ramp(u, 0.1, 0.85));
+      out.blur += ev.blur * e; out.scale *= 1 + 0.025 * e;
+    } else if (ev.type === 'speedlines') {
+      out.parts.push({ ev, at, u });
+      const env = EASES.out(ramp(u, 0, 0.12)) * (1 - EASES.inout(ramp(u, 0.75, 1)));
+      out.scale *= 1 + 0.07 * env; out.ox = ev.x; out.oy = ev.y;
+    } else if (ev.type === 'push') { // slow push in, hold, ease back
+      const e = EASES.inout(ramp(u, 0, 0.55)) * (1 - EASES.inout(ramp(u, 0.82, 1)));
+      out.scale *= 1 + (ev.amount / 100) * e; out.ox = ev.x; out.oy = ev.y;
+    } else if (ev.type === 'white') { // fades out to a colour, holds, fades back
+      const a = EASES.inout(ramp(u, 0, 0.3)) * (1 - EASES.inout(ramp(u, 0.7, 1)));
+      out.dark.push({ color: ev.color, a: a * (ev.strength / 100) });
+    } else if (ev.type === 'paparazzi') { // each camera's pop lifts the whole stage a little too
+      out.parts.push({ ev, at, u });
+      const pops = papPops(ev);
+      let a = 0;
+      for (const q of pops) { const d = at - q.t; if (d >= 0 && d < 0.14) a += 0.3 * (1 - d / 0.14) ** 2; }
+      if (a > 0) out.flash.push({ color: '#ffffff', a: Math.min(0.6, a) });
     }
   }
   return out;
+}
+/** Fireworks: seconds the rocket takes to climb before it bursts. */
+export const FW_RISE = 0.45;
+/** Paparazzi: when and where each camera flashes ([{ t (seconds into it), x, y (0 to 1 of the stage), s (size) }]), the same for the same event. */
+export function papPops(ev) {
+  const r = seeded('pap' + ev.id), n = Math.round(4 + 22 * (ev.amount / 100)), span = Math.max(0.2, ev.dur - 0.25);
+  return Array.from({ length: n }, () => ({ t: r() * span, x: 0.04 + 0.92 * r(), y: 0.15 + 0.8 * r(), s: 0.6 + 0.8 * r() })).sort((a, b) => a.t - b.t);
 }
 /** A scene's events playing at time t (and any fired by actions: live, [{ ev, at0 }] against now in seconds). */
 export const eventsAt = (sc, t, live = [], now = 0) => [...sceneEvents(sc).filter((ev) => !ev.off).map((ev) => ({ ev, at: t - ev.t })), ...live.map((x) => ({ ev: x.ev, at: now - x.at0 }))];

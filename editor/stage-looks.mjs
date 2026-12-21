@@ -13,6 +13,7 @@ import { editLookTime, fmtT, lookSettingCtl, removeLook, renderTimeline, tl } fr
 import { animate } from './svg-filters.mjs';
 import { openEffectExplorer } from './effect-explorer.mjs';
 import { evLast, renderStageEvents } from './stage-events.mjs';
+import { stageFxMore2 } from './stage-looks-more.mjs';
 
 // ---- stage looks: effects over the whole stage, a scene's own (scene.stageFx = { prop: value }; a look is on while it has a value there) ----
 // They are drawn in a layer over the puppets and art (#stage-fx): grain, vignette, scanlines and rays as overlays, and the colour changes as
@@ -20,7 +21,11 @@ import { evLast, renderStageEvents } from './stage-events.mjs';
 export var STAGE_FX_GROUPS = [['film', 'Film look'], ['tv', 'Old TV'], ['rays', 'Light rays'], ['rain', 'Rain'], ['snow', 'Snow'], ['leaves', 'Falling leaves'], ['confetti', 'Confetti'],
   ['fog', 'Fog'], ['water', 'Underwater'], ['tod', 'Time of day'], ['letterbox', 'Letterbox'], ['bokeh', 'Bokeh lights'], ['flare', 'Lens flare'], ['dream', 'Dream'],
   ['fireflies', 'Fireflies'], ['embers', 'Embers'], ['dust', 'Dust motes'], ['lamp', 'Stage spotlight'],
-  ['stars', 'Starry sky'], ['disco', 'Disco lights'], ['search', 'Searchlights'], ['aurora', 'Northern lights'], ['clouds', 'Drifting clouds']];
+  ['stars', 'Starry sky'], ['disco', 'Disco lights'], ['search', 'Searchlights'], ['aurora', 'Northern lights'], ['clouds', 'Drifting clouds'],
+  ['cctv', 'Security camera'], ['vhs', 'Camcorder'], ['binoc', 'Binoculars'], ['scope', 'Telescope'], ['keyhole', 'Keyhole'],
+  ['haze', 'Heat haze'], ['sand', 'Sandstorm'], ['hail', 'Hail'], ['drops', 'Raindrops on the lens'],
+  ['police', 'Police lights'], ['candle', 'Candlelight'], ['spooky', 'Spooky'], ['nvg', 'Night vision'], ['heatcam', 'Heat camera'],
+  ['warp', 'Hyperspace'], ['code', 'Code rain'], ['sparkle', 'Magic sparkles'], ['fireworks', 'Fireworks']];
 export var STAGE_FX_HELP = { film: 'Grain, flicker, a vignette and a faded tint, like old film', tv: 'Scanlines, a rounded glass screen and a rolling bar, like an old television', rays: 'Beams of light spilling across the stage from a window or a lamp',
   rain: 'Slanting rain streaking down, and the light a little greyer', snow: 'Snowflakes drifting down and swaying', leaves: 'Leaves or petals tumbling down on the wind',
   confetti: 'Coloured confetti fluttering down: a party, a win', fog: 'Fog drifting across, thickest near the ground', water: 'A blue-green tint, rippling light and rising bubbles',
@@ -31,7 +36,25 @@ export var STAGE_FX_HELP = { film: 'Grain, flicker, a vignette and a faded tint,
   stars: 'Twinkling stars across the sky, and now and then a shooting star: a night out, a wish, outer space', disco: 'Coloured spots sweeping over a darkened stage, with glints from a mirror ball: a party, a dance-off',
   search: 'Beams of light swinging across the sky from below: a premiere, a prison break, a city at night',
   aurora: 'Curtains of green and violet light rippling across the night sky: the far north, a magic night, another world',
-  clouds: 'Soft clouds drifting across the sky on the wind: a summer\'s day, a daydream, time passing' };
+  clouds: 'Soft clouds drifting across the sky on the wind: a summer\'s day, a daydream, time passing',
+  cctv: 'A cheap security camera: grey and grainy, dark round the edges, with its number, REC and a running clock: a heist, a break-in, caught on tape',
+  vhs: 'An old home video: soft, bled, over-bright colours, a noisy tracking band, PLAY and a date stamp: a memory, found footage',
+  binoc: 'Looking through binoculars: two round eyepieces with the rest in the dark. Keyframe where they look to scan about',
+  scope: 'Looking through a telescope: one round view darkening to its rim, with crosshairs if you like: a lookout, a stakeout, a spy',
+  keyhole: 'Peeking through an old keyhole in a dark door: snooping, a secret, what is going on in there',
+  haze: 'Hot air shimmering up from the ground, bending what is behind it: a desert, a hot road, a forge',
+  sand: 'A sandstorm: the light gone yellow and flat, dust clouds and grit racing past on the wind',
+  hail: 'Hailstones falling hard and bouncing where they hit the ground',
+  drops: 'Raindrops on the camera\'s glass, now and then running down, the stage behind a little misted: a rainy window, a sad car ride',
+  police: 'Red and blue lights flashing in turns from either side on a darkened street: the police are here',
+  candle: 'A warm, flickering pool of candlelight with the room in the dark round it: a ghost story, a power cut, a dinner for two',
+  spooky: 'Cold, sickly light, dark edges and glowing mist creeping along the ground: a haunted house, a graveyard, a curse',
+  nvg: 'The whole stage seen through night-vision goggles: bright green and fizzing, framed by the goggles if you like',
+  heatcam: 'The whole stage seen through a heat camera: false colours from cold blue to white hot',
+  warp: 'Stars streaking out from a point as the ship jumps to light speed: space travel, a time machine, a big launch',
+  code: 'Columns of glowing characters raining down the screen: hacking, inside the computer, a digital world',
+  sparkle: 'Little four-pointed glints twinkling in and out as they float up: magic, a fairy, something precious',
+  fireworks: 'Fireworks going up and bursting in the sky one after another: a celebration, New Year, a happy ending' };
 /** A canvas over the stage, w × h px, redrawn about 60 times a second by draw(ctx, seconds) while it is on the page. */
 function particleLayer(host, w, h, draw, css = '') {
   const dpr = Math.min(2, devicePixelRatio || 1), cv = document.createElement('canvas');
@@ -350,6 +373,7 @@ function stageFxMore(host, fx, w, h, layer, filters, on) {
       ctx.globalAlpha = 1;
     });
   }
+  stageFxMore2(host, fx, w, h, { layer, filters, on, particleLayer, noiseTile, sval, grainLayer: (op) => grainLayer(layer, w, op) });
   if (on('lamp') && v('lamp') > 0) { // a pool of light: dark round it, a little of its colour in it
     const x = (sval(fx, 'lampX') / 100) * w, y = (sval(fx, 'lampY') / 100) * h, R = Math.max(2, (sval(fx, 'lampSize') / 100) * w), s2 = v('lampSoft'), c = col('lampColor');
     const r0 = R * (1 - 0.85 * s2), r1 = R * (1 + 0.6 * s2) + 1, at = `circle at ${x.toFixed(1)}px ${y.toFixed(1)}px`;
@@ -375,6 +399,14 @@ function makeGrainTiles() { // (a few tiles of noise, swapped and shifted each f
     return `url(${cv.toDataURL()})`;
   });
 }
+/** A layer of film grain over a stage w px wide, at opacity op, flickering about 24 times a second. */
+function grainLayer(layer, w, op) {
+  grainTiles ||= makeGrainTiles();
+  const g = layer(`mix-blend-mode: overlay; opacity: ${op.toFixed(3)}; background-size: ${Math.max(60, w / 6).toFixed(0)}px`);
+  let last = 0;
+  animate(g, (now) => { if (now - last < 42) return; last = now; g.style.backgroundImage = grainTiles[(Math.random() * 4) | 0]; g.style.backgroundPosition = `${(Math.random() * 160) | 0}px ${(Math.random() * 160) | 0}px`; });
+  return g;
+}
 /** Draw the stage looks fx into host (a layer over a stage w × h px). */
 export function stageFxInto(host, fx, w, h) {
   host.replaceChildren();
@@ -392,12 +424,7 @@ export function stageFxInto(host, fx, w, h) {
   if (on('film')) {
     if (v('filmTone') > 0) filters.push(`sepia(${(v('filmTone') * 0.8).toFixed(2)}) contrast(${(1 + 0.12 * v('filmTone')).toFixed(3)})`);
     if (v('filmVignette') > 0) layer(`background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,${(0.85 * v('filmVignette')).toFixed(3)}) 100%)`);
-    if (v('filmGrain') > 0) {
-      grainTiles ||= makeGrainTiles();
-      const g = layer(`mix-blend-mode: overlay; opacity: ${(0.6 * v('filmGrain')).toFixed(3)}; background-size: ${Math.max(60, w / 6).toFixed(0)}px`);
-      let last = 0;
-      animate(g, (now) => { if (now - last < 42) return; last = now; g.style.backgroundImage = grainTiles[(Math.random() * 4) | 0]; g.style.backgroundPosition = `${(Math.random() * 160) | 0}px ${(Math.random() * 160) | 0}px`; });
-    }
+    if (v('filmGrain') > 0) grainLayer(layer, w, 0.6 * v('filmGrain'));
     if (v('filmFlicker') > 0) {
       const fl = layer('background: #000; opacity: 0'), a = v('filmFlicker');
       fl._dyn = true; // (sets its own opacity: applyLookTimes leaves it, and it follows host._k.film)

@@ -3,16 +3,17 @@
 
 import { STAGE_EVENTS } from '../shared/catalog.mjs';
 import { $, seeded, uid, wait } from './util.mjs';
-import { eventLook, eventsAt, liveEvents, newStageEvent, sceneEvents } from './animation.mjs';
+import { boomSound, clickSound, drawCard, drawEventArt, scratchSound } from './stage-event-art.mjs';
+import { eventLook, eventsAt, liveEvents, newStageEvent, papPops, sceneEvents } from './animation.mjs';
 import { scene } from './state.mjs';
 import { menuAt } from './lightbox.mjs';
 import { save } from './shows.mjs';
-import { ac, actorsEl, stageEl } from './stage.mjs';
+import { ac, actors, actorsEl, stageEl } from './stage.mjs';
 import { running, sceneTok } from './playback.mjs';
 import { fmtT, grab, r1, renderTimeline, setPlayhead, tl } from './timeline.mjs';
 import { applyPresence } from './layers.mjs';
 import { toast } from './scenes-panel.mjs';
-import { SVGNS, fxUrl, hashN, rgbFilter } from './svg-filters.mjs';
+import { SVGNS, fxUrl, hashN, mblurFilter, rgbFilter } from './svg-filters.mjs';
 import { applyLookAnim, applyLookTimes, fxControl } from './stage-looks.mjs';
 import { openEffectExplorer } from './effect-explorer.mjs';
 import { selectFx } from './effects-panel.mjs';
@@ -43,6 +44,8 @@ export function applyEventLook(look, cam, over, w, h) {
   const cf = []; // (a glitch splits the colours and shifts them; dizzy blurs)
   if (look?.glitch > 0.01) { const g = look.glitch, j = (s) => hashN(look.frame, s); cf.push(fxUrl(rgbFilter(Math.round(18 * g * k * (0.5 + 0.5 * Math.abs(j(1)))), j(2) > 0 ? 0 : 180)), `hue-rotate(${(j(3) * 70 * g).toFixed(0)}deg) contrast(${(1 + 0.4 * g).toFixed(2)}) saturate(${(1 + 0.8 * g).toFixed(2)})`); }
   if (look?.blur > 0.2) cf.push(`blur(${(look.blur * k).toFixed(1)}px)`);
+  if (look?.mblur > 0.5) cf.push(fxUrl(mblurFilter(cam, look.mblur * k, 0, 'evmblur'))); // (a whip pan's smear along its move)
+  if (cam === actorsEl) setTimeScale(look?.timeScale ?? 1);
   if (cf.length || cam._evFilter) { cam.style.filter = cf.join(' '); cam._evFilter = cf.length > 0; }
   if (!over) return;
   let fl = over._flash, bo = over._bolt, dk = over._dark, ir = over._iris, vg = over._vig, bf = over._bf;
@@ -62,6 +65,9 @@ export function applyEventLook(look, cam, over, w, h) {
   const bfs = []; // (over all of the stage, its backdrop too: a flashback fades to sepia; an impact frame is a stark negative)
   if (look?.sepia > 0.005) { const s = look.sepia; bfs.push(`sepia(${(0.85 * s).toFixed(3)}) saturate(${(1 - 0.35 * s).toFixed(3)}) brightness(${(1 + 0.08 * s).toFixed(3)}) contrast(${(1 - 0.12 * s).toFixed(3)})`); }
   if (look?.impact > 0.01) bfs.push(`grayscale(1) invert(${look.impact.toFixed(3)}) contrast(${(1 + 5 * look.impact).toFixed(2)})`);
+  if (look?.still > 0.005) { const s = look.still; bfs.push(`saturate(${(1 - 0.7 * s).toFixed(3)}) sepia(${(0.2 * s).toFixed(3)}) brightness(${(1 + 0.12 * s).toFixed(3)}) contrast(${(1 - 0.18 * s).toFixed(3)})`); }
+  if (look?.cool > 0.005) { const c = look.cool; bfs.push(`saturate(${(1 - 0.35 * c).toFixed(3)}) hue-rotate(${(-12 * c).toFixed(1)}deg) brightness(${(1 + 0.05 * c).toFixed(3)}) contrast(${(1 - 0.1 * c).toFixed(3)}) blur(${(1.2 * c * k).toFixed(2)}px)`); }
+  if (look?.vhs > 0.005) { const v = look.vhs; bfs.push(`saturate(${(1 - 0.55 * v).toFixed(3)}) contrast(${(1 + 0.25 * v).toFixed(3)}) brightness(${(1 + 0.06 * v).toFixed(3)}) hue-rotate(${(8 * v).toFixed(1)}deg)`); }
   if (look?.trippy > 0.005) bfs.push(`hue-rotate(${(look.hue % 360).toFixed(1)}deg) saturate(${(1 + 1.6 * look.trippy).toFixed(3)}) contrast(${(1 + 0.15 * look.trippy).toFixed(3)})`);
   const bfv = bfs.join(' ');
   if (bf.style.backdropFilter !== bfv) { bf.style.backdropFilter = bfv; bf.style.webkitBackdropFilter = bfv; }
@@ -84,6 +90,22 @@ export function applyEventLook(look, cam, over, w, h) {
   const f = look?.flash.filter((x) => x.a > 0.003) || [];
   fl.style.opacity = f.length ? String(Math.min(1, f.reduce((a, x) => a + x.a, 0)).toFixed(3)) : '0';
   if (f.length) fl.style.background = f.reduce((a, x) => (x.a > a.a ? x : a)).color;
+  let cv = over._art, cd = over._card;
+  if (!cv) {
+    cv = over._art = Object.assign(document.createElement('canvas'), { className: 'ev-art' });
+    cd = over._card = Object.assign(document.createElement('div'), { className: 'ev-card' });
+    over.append(cv, cd);
+  }
+  const parts = look?.parts || [];
+  if (parts.length || cv._drawn) { // (explosions, bursts, cracks… drawn afresh each frame, then cleared once they are over)
+    const dpr = Math.min(2, devicePixelRatio || 1), W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr));
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    drawEventArt(ctx, parts, w, h);
+    cv._drawn = parts.length > 0;
+  }
+  drawCard(cd, look?.card, w);
   const b = look?.bolts || [];
   if (!b.length) { if (bo.childElementCount) { bo.replaceChildren(); bo._key = ''; } return; }
   bo.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -94,6 +116,14 @@ export function applyEventLook(look, cam, over, w, h) {
   }
   bo.style.opacity = String(Math.min(1, Math.max(...b.map((x) => x.a))).toFixed(3));
 }
+/** How fast the puppets' own clocks run (a stage event's slow motion or freeze frame): 1 is normal. */
+let curScale = 1;
+function setTimeScale(s) {
+  s = Math.round(s * 1000) / 1000;
+  if (s === curScale) return;
+  curScale = s;
+  for (const a of actors.values()) if (a.puppet) a.puppet._timeScale = s;
+}
 export var evLast = { sc: null, t: 0 }, evRaf = 0; // (var: the stage is drawn before this end of the file has been read)
 /** The stage events of scene sc at its time t (and those fired by actions), on the stage. No scene: clear them. */
 export function drawStageEvents(sc, t = 0) {
@@ -102,13 +132,13 @@ export function drawStageEvents(sc, t = 0) {
   evLast = { sc, t, at: performance.now() };
   let over = document.getElementById('stage-events');
   const look = sc || liveEvents.length ? eventLook(eventsAt(sc, t, liveEvents, performance.now() / 1000)) : null;
-  if (!over && !look) { actorsEl.style.transform = ''; return; }
+  if (!over && !look) { actorsEl.style.transform = ''; setTimeScale(1); return; }
   if (!over) { over = Object.assign(document.createElement('div'), { id: 'stage-events', className: 'stage-events' }); stageEl.appendChild(over); }
   applyEventLook(look, actorsEl, over, stageEl.clientWidth, stageEl.clientHeight);
-  if (running && sc && sceneTok.sc === sc) for (const ev of sceneEvents(sc)) { // (thunder for the timeline's lightning, once as each strikes)
-    if (ev.off || ev.type !== 'lightning' || !(t >= ev.t && t < ev.t + 0.25)) continue;
+  if (running && sc && sceneTok.sc === sc) for (const ev of sceneEvents(sc)) { // (the sounds of the timeline's events: thunder, a boom…, once as each starts)
+    if (ev.off || !EVENT_SOUNDS[ev.type] || !(t >= ev.t && t < ev.t + 0.25)) continue;
     const heard = (sceneTok.thunder ||= new Set());
-    if (!heard.has(ev.id)) { heard.add(ev.id); thunderSound(0.25 + seeded(ev.id)() * 0.5, ev.strength / 100); }
+    if (!heard.has(ev.id)) { heard.add(ev.id); eventSound(ev, t - ev.t); }
   }
 }
 /** Fire a stage event now, from an [action] (mult: × its strength). Resolves when it is over. */
@@ -116,7 +146,7 @@ export function fireStageEvent(type, mult = 1) {
   const ev = newStageEvent(type, 0, mult), x = { ev, at0: performance.now() / 1000 };
   ev.id = uid(); // (a fresh shake each time)
   liveEvents.push(x);
-  if (type === 'lightning' && (running || tl.previewing)) thunderSound(0.25 + Math.random() * 0.5, ev.strength / 100);
+  if (running || tl.previewing) eventSound(ev);
   const loop = () => {
     const now = performance.now() / 1000;
     for (let i = liveEvents.length - 1; i >= 0; i--) if (now - liveEvents[i].at0 > liveEvents[i].ev.dur) liveEvents.splice(i, 1);
@@ -126,6 +156,18 @@ export function fireStageEvent(type, mult = 1) {
   };
   if (!evRaf) evRaf = requestAnimationFrame(loop);
   return wait(ev.dur * 1000);
+}
+/** The sound a stage event makes, if any, made on the fly: from `late` seconds into it (a scene that started playing part way through). */
+const EVENT_SOUNDS = {
+  lightning: (ctx, ev, late) => thunderSound(Math.max(0, 0.25 + seeded(ev.id)() * 0.5 - late), ev.strength / 100),
+  explosion: (ctx, ev, late) => { if (late < 0.2) boomSound(ctx, ctx.currentTime + 0.01, ev.strength / 100); },
+  freeze: (ctx, ev, late) => { if (late < 0.2) scratchSound(ctx, ctx.currentTime + 0.01); },
+  paparazzi: (ctx, ev, late) => { for (const q of papPops(ev)) if (q.t >= late) clickSound(ctx, ctx.currentTime + 0.01 + q.t - late, 0.18 + 0.2 * q.s); },
+};
+function eventSound(ev, late = 0) {
+  const f = EVENT_SOUNDS[ev.type];
+  if (!f) return;
+  try { f(ac(), ev, late); } catch (e) { console.warn('[stage] no sound:', e.message); }
 }
 /** Thunder, made on the fly: a crack, then low rumbling noise rolling away, after delay seconds. */
 function thunderSound(delay = 0.4, strength = 0.8) {
@@ -148,7 +190,7 @@ function thunderSound(delay = 0.4, strength = 0.8) {
 export function stageEventMenu(anchor) {
   if (!scene) { toast('Select a scene first.'); return; }
   menuAt(anchor, [
-    { note: `Add at the playhead (${fmtT(tl.t)}). It happens to the whole stage; or put [shake], [lightning], [flash], [zoomPunch], [iris], [blackout], [glitch], [dizzy], [heartbeat], [impact], [flashback], [roll], [spotlight], [tilt] or [trippy] in a line to have it on a word.` },
+    { note: `Add at the playhead (${fmtT(tl.t)}). It happens to the whole stage; or put ${Object.keys(STAGE_EVENTS).map((k) => `[${k}]`).join(', ').replace(/, ([^,]*)$/, ' or $1')} in a line to have it on a word.` },
     ...Object.entries(STAGE_EVENTS).map(([type, d]) => ({ label: `${d.icon}  ${d.label}`, run: () => addStageEvent(type, tl.t) })),
     null,
     { label: '✨ Explore stage events…', run: () => openEffectExplorer({ tab: 'events' }) },
@@ -176,7 +218,7 @@ export function stageEventsChanged() {
 export function previewStageEvent(ev) {
   if (running || !scene) return;
   const sc = scene, t0 = performance.now(), my = (previewStageEvent.tok = {});
-  if (ev.type === 'lightning') thunderSound(0.2, ev.strength / 100);
+  eventSound(ev);
   const step = () => {
     if (previewStageEvent.tok !== my || running || scene !== sc) return;
     const at = (performance.now() - t0) / 1000;
@@ -210,6 +252,15 @@ export function evDrag(e, mark, ev) {
 }
 /** The settings of one stage event of the selected scene: selected, they show in the Properties panel. */
 function editStageEvent(ev) { selectFx({ kind: 'event', id: ev.id }); }
+/** A control for one of a stage event's settings: words (type 'text') in a text box, else a slider or colour (fxControl). */
+export function evControl(def, value, onInput) {
+  if (def.type !== 'text') return fxControl(def, value, onInput);
+  const row = Object.assign(document.createElement('label'), { className: 'fxx-ctl', title: def.help || '' });
+  const i = Object.assign(document.createElement('input'), { type: 'text', value: value ?? '', maxLength: 200, className: 'fxx-text' });
+  i.oninput = () => onInput(i.value);
+  row.append(Object.assign(document.createElement('span'), { textContent: def.label }), i);
+  return row;
+}
 /** The selected scene's stage events, in the Scenes panel: each one (click it for its settings, ✕ takes it away), and + to add one. */
 export function renderStageEvents() {
   const box = $('#sc-events');

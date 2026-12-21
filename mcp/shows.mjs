@@ -839,7 +839,8 @@ export function createShows(api) {
       for (const [k, p] of Object.entries(d.props)) {
         const v = x[k];
         if (v === undefined) { ev[k] = p.dflt; continue; }
-        if (p.type === 'color') { if (!/^#[0-9a-f]{6}$/i.test(v || '')) fail(`event ${i + 1}: ${k} must be a #rrggbb colour.`); ev[k] = v; }
+        if (p.type === 'text') { if (typeof v !== 'string') fail(`event ${i + 1}: ${k} is text.`); ev[k] = v.slice(0, 200); }
+        else if (p.type === 'color') { if (!/^#[0-9a-f]{6}$/i.test(v || '')) fail(`event ${i + 1}: ${k} must be a #rrggbb colour.`); ev[k] = v; }
         else { const n = num(v, ...p.lim); if (n === undefined) fail(`event ${i + 1}: ${k} is a number, ${p.lim.join(' to ')}.`); ev[k] = r2(n); }
       }
       for (const k of Object.keys(x)) if (!['t', 'type', 'dur', 'id'].includes(k) && !(k in d.props)) fail(`event ${i + 1}: ${x.type} has no "${k}". Its settings: ${Object.keys(d.props).join(', ')}.`);

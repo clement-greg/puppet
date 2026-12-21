@@ -1095,6 +1095,7 @@ dialog.lightbox.fxx:not([open]) { display: none; }
 label.fxx-ctl { display: grid !important; grid-template-columns: 92px 1fr 58px 18px; align-items: center; gap: 6px; margin: 0 !important; font-size: 12px; color: var(--muted); }
 label.fxx-ctl input[type=range] { width: 100%; margin: 0; padding: 0; }
 label.fxx-ctl input.fxx-num { width: 58px; padding: 2px 4px; margin: 0; }
+label.fxx-ctl input.fxx-text { grid-column: 2 / -1; width: 100%; padding: 3px 6px; margin: 0; }
 label.fxx-ctl input[type=color] { width: 44px; height: 24px; padding: 0; margin: 0; }
 label.fxx-ctl i { font-style: normal; }
 .fxx-acts { margin-top: 4px; }

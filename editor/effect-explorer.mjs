@@ -20,7 +20,7 @@ import { drawArtSel, fxFilter, fxReflect } from './svg-filters.mjs';
 import { saveSoon, showLayerNow } from './property-edit.mjs';
 import { renderArtProps } from './svg-import.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, fxControl, renderStageFx, stageFxInto, stageFxOn, stageFxProps } from './stage-looks.mjs';
-import { addStageEvent, applyEventLook } from './stage-events.mjs';
+import { addStageEvent, applyEventLook, evControl } from './stage-events.mjs';
 import {
   transFilter,
 } from '../app.js';
@@ -105,7 +105,9 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     }
     if (it.kind === 'stage') { const key = JSON.stringify(vals) + v.view.clientWidth; if (v.key !== key) { v.key = key; stageFxInto(v.over, vals, v.view.clientWidth, v.view.clientHeight); } return; }
     if (it.kind === 'event') { // (round and round while looked at; else a still of its strongest moment)
-      const still = { shake: 0.12, lightning: 0.04, flash: 0.06, zoomPunch: 0.18, iris: 0.5, blackout: 0.5, glitch: 0.1, dizzy: 0.45, heartbeat: 0.3375, impact: 0.08, flashback: 0.5, roll: 0.4, spotlight: 0.5, tilt: 0.5, trippy: 0.45 }[it.key] * vals.dur, at = v.live ? (now / 1000) % (vals.dur + 0.9) : still;
+      const still = { shake: 0.12, lightning: 0.04, flash: 0.06, zoomPunch: 0.18, iris: 0.5, blackout: 0.5, glitch: 0.1, dizzy: 0.45, heartbeat: 0.3375, impact: 0.08, flashback: 0.5, roll: 0.4, spotlight: 0.5, tilt: 0.5, trippy: 0.45,
+        explosion: 0.12, cannon: 0.3, fireworks: 0.3, hearts: 0.45, sparkles: 0.3, freeze: 0.3, slowmo: 0.5, rewind: 0.3, timecard: 0.5, whip: 0.3, rack: 0.3, speedlines: 0.4,
+        push: 0.6, crack: 0.3, splat: 0.25, white: 0.5, paparazzi: 0.3 }[it.key] * vals.dur, at = v.live ? (now / 1000) % (vals.dur + 0.9) : still;
       applyEventLook(eventLook([{ ev: vals, at }]), v.item, v.over, v.view.clientWidth, v.view.clientHeight);
       return;
     }
@@ -161,7 +163,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     else if (it.kind === 'stage') for (const k of stageFxProps(it.key)) ctls.appendChild(fxControl(SPROPS[k], vals[k], (x) => { vals[k] = x; repaint(); }));
     else if (it.kind === 'event') {
       ctls.appendChild(fxControl({ label: 'Length', lim: [0.1, 10], step: 0.05, unit: 's', help: 'How long it lasts' }, vals.dur, (x) => { vals.dur = x; }));
-      for (const [k, p] of Object.entries(STAGE_EVENTS[it.key].props)) ctls.appendChild(fxControl(p, vals[k], (x) => { vals[k] = x; }));
+      for (const [k, p] of Object.entries(STAGE_EVENTS[it.key].props)) ctls.appendChild(evControl(p, vals[k], (x) => { vals[k] = x; }));
     }
     else ctls.appendChild(fxControl({ label: 'Duration', lim: [0.1, 5], step: 0.1, unit: 's', help: 'How long it takes' }, vals.dur, (x) => { vals.dur = x; }));
     detail.appendChild(ctls);

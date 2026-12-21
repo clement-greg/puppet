@@ -3,7 +3,7 @@
 
 import { EASES, LIMITS, XPROPS } from '../shared/catalog.mjs';
 import { colour, seeded, uid } from './util.mjs';
-import { anchorOf, clampR, cleanAnchor, fxProps, hex2, isAnimated, keysOf, roundTo, transClip } from './animation.mjs';
+import { anchorOf, clampR, cleanAnchor, fxProps, hex2, isAnimated, keysOf, mixColour, roundTo, transClip } from './animation.mjs';
 import { boxOf, cornerFs, cornerOf, coverWidth, madeKind, roundable } from './draw.mjs';
 import { artSel, artShown, pen, scene, setArtSel, setArtShown } from './state.mjs';
 import { save } from './shows.mjs';
@@ -898,6 +898,162 @@ function nightFilter(a, gain, grain) {
   }
   return id;
 }
+/** On fire on el: flames height px high licking up off it, tongues size px wide rising at speed ×, in a colour (paler at their hearts, deeper at
+ *  their edges); over (0 to 1) of them burn over it as well as behind. Its outline is smeared upwards and torn into tongues by noise that scrolls
+ *  up: the noise is drawn as a picture (a tile that repeats top to bottom, drawn twice) so it can slide without a seam. */
+function fireFilter(el, height, size, speed, color, over) {
+  const W = el ? el.offsetWidth || 1 : 1000, H = el ? el.offsetHeight || 1 : 1000;
+  return useFilter(el, 'fire', {}, '', (f, v) => {
+    const padX = v.size * 1.6, padTop = v.h + v.size * 2, padBot = v.size, T = Math.ceil(v.H + padTop + padBot), IW = Math.ceil(v.W + 2 * padX);
+    for (const [k, x] of Object.entries({ x: -padX / v.W, y: -padTop / v.H, width: 1 + (2 * padX) / v.W, height: 1 + (padTop + padBot) / v.H })) f.setAttribute(k, x.toFixed(4));
+    const noise = svgUrl(IW, 2 * T, `<filter id="n" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency="${(1 / v.size).toFixed(4)} ${(1 / (v.size * 2.2)).toFixed(4)}" numOctaves="3" seed="3" stitchTiles="stitch"/><feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1"/></filter><g id="a"><rect width="${IW}" height="${T}" filter="url(#n)"/></g><use href="#a" y="${T}"/>`);
+    const deep = mixColour(v.color, '#5a0000', 0.45), core = mixColour(v.color, '#fff6cf', 0.8), a = (res, s, b) => `<feComponentTransfer in="heat" result="${res}"><feFuncA type="linear" slope="${s}" intercept="${b}"/></feComponentTransfer>`;
+    f.innerHTML = `<feImage href="${noise}" x="${-padX}" y="${-padTop}" width="${IW}" height="${2 * T}" preserveAspectRatio="none" result="nz"/>
+      <feGaussianBlur in="SourceAlpha" stdDeviation="${(v.size * 0.2).toFixed(2)}" result="b"/>
+      <feGaussianBlur in="SourceAlpha" stdDeviation="${(v.size * 0.3).toFixed(2)} ${(v.h * 0.45).toFixed(2)}" result="tall"/>
+      <feOffset in="tall" dy="${(-v.h * 0.5).toFixed(2)}" result="up"/>
+      <feMerge result="base"><feMergeNode in="up"/><feMergeNode in="b"/></feMerge>
+      <feDisplacementMap in="base" in2="nz" scale="${(v.size * 1.6).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="fl"/>
+      <feColorMatrix in="nz" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 2.4 0 -0.7" result="na"/>
+      <feComposite in="fl" in2="na" operator="arithmetic" k1="2.2" k2="0.1" k3="0" k4="0" result="heat"/>
+      ${a('h1', 1.5, -0.05)}<feFlood flood-color="${deep}"/><feComposite in2="h1" operator="in" result="c1"/>
+      ${a('h2', 2.2, -0.9)}<feFlood flood-color="${v.color}"/><feComposite in2="h2" operator="in" result="c2"/>
+      ${a('h3', 3, -2.1)}<feFlood flood-color="${core}"/><feComposite in2="h3" operator="in" result="c3"/>
+      <feMerge result="fire"><feMergeNode in="c1"/><feMergeNode in="c2"/><feMergeNode in="c3"/></feMerge>
+      <feMerge result="fw"><feMergeNode in="c1"/><feMergeNode in="c2"/></feMerge>
+      <feMorphology in="SourceAlpha" operator="erode" radius="${(v.size * 0.3).toFixed(2)}" result="er"/>
+      <feGaussianBlur in="er" stdDeviation="${(v.size * 0.25).toFixed(2)}" result="erb"/>
+      <feComposite in="fw" in2="SourceAlpha" operator="in" result="fi"/>
+      <feComposite in="fi" in2="erb" operator="out" result="fin"/>
+      <feComponentTransfer in="fin" result="fo"><feFuncA type="linear" slope="${v.over}"/></feComponentTransfer>
+      <feMerge><feMergeNode in="fire"/><feMergeNode in="SourceGraphic"/><feMergeNode in="fo"/></feMerge>`;
+    f._fire = { im: f.querySelector('feImage'), top: -padTop, T, rate: v.size * 5 * v.speed };
+    if (!svgFx.anims.has(f)) animate(f, (now) => { const o = f._fire; if (o.rate) o.im.setAttribute('y', (o.top - (((now / 1000) * o.rate) % o.T)).toFixed(1)); });
+  }, { W: Math.round(W), H: Math.round(H), h: +Math.max(1, height).toFixed(1), size: +Math.max(3, size).toFixed(1), speed: +speed.toFixed(1), color, over: +over.toFixed(2) });
+}
+/** Electric: arcs reach px round it (and fainter over it), twisting at size px, jumping to a new place rate times a second, glowing in a colour
+ *  with white cores. The arcs are the thin contour lines where fractal noise crosses one half, kept near its outline. */
+function electricFilter(reach, size, rate, color) {
+  const spike = Array.from({ length: 23 }, (_, i) => (i === 11 ? 1 : 0)).join(' ');
+  const id = sharedFilter(`electric-${reach}-${size}-${rate}-${color}`, { x: '-40%', y: '-40%', width: '180%', height: '180%' },
+    `<feTurbulence type="fractalNoise" baseFrequency="${(1 / size).toFixed(4)}" numOctaves="3" seed="1" result="n"/>
+    <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0" result="na"/>
+    <feComponentTransfer in="na" result="ln"><feFuncA type="table" tableValues="${spike}"/></feComponentTransfer>
+    <feMorphology in="SourceAlpha" operator="dilate" radius="${(reach * 0.5).toFixed(2)}" result="dl"/>
+    <feGaussianBlur in="dl" stdDeviation="${(reach * 0.4).toFixed(2)}" result="hb"/>
+    <feComponentTransfer in="hb" result="halo"><feFuncA type="linear" slope="1.8"/></feComponentTransfer>
+    <feComposite in="ln" in2="halo" operator="in" result="arcs"/>
+    <feComposite in="arcs" in2="SourceAlpha" operator="out" result="ao"/>
+    <feComposite in="arcs" in2="SourceAlpha" operator="in" result="ai"/>
+    <feComponentTransfer in="ai" result="ai2"><feFuncA type="linear" slope="0.4"/></feComponentTransfer>
+    <feMerge result="arc"><feMergeNode in="ao"/><feMergeNode in="ai2"/></feMerge>
+    <feFlood flood-color="${color}"/><feComposite in2="arc" operator="in" result="ca"/>
+    <feGaussianBlur in="ca" stdDeviation="${(1 + reach * 0.08).toFixed(2)}" result="g1"/>
+    <feGaussianBlur in="ca" stdDeviation="${(reach * 0.3).toFixed(2)}" result="g2"/>
+    <feGaussianBlur in="SourceAlpha" stdDeviation="${(reach * 0.35).toFixed(2)}" result="eg"/>
+    <feFlood flood-color="${color}" flood-opacity="0.45"/><feComposite in2="eg" operator="in" result="edge"/>
+    <feMerge result="gl"><feMergeNode in="edge"/><feMergeNode in="g2"/><feMergeNode in="g1"/><feMergeNode in="g1"/></feMerge>
+    <feComponentTransfer in="gl" result="glf"><feFuncA type="linear" slope="1"/></feComponentTransfer>
+    <feFlood flood-color="#ffffff"/><feComposite in2="arc" operator="in" result="core"/>
+    <feMerge><feMergeNode in="glf"/><feMergeNode in="SourceGraphic"/><feMergeNode in="ca"/><feMergeNode in="core"/></feMerge>`);
+  const f = svgFx.shared.get(id);
+  if (rate > 0 && !svgFx.anims.has(f)) {
+    const turb = f.querySelector('feTurbulence'), fa = f.querySelector('feComponentTransfer[result="glf"] feFuncA');
+    let last = -1;
+    animate(f, (now) => {
+      const fr = Math.floor((now / 1000) * rate);
+      if (fr === last) return;
+      last = fr;
+      turb.setAttribute('seed', String((fr % 997) + 1));
+      fa.setAttribute('slope', (0.65 + 0.35 * Math.abs(hashN(fr, 12))).toFixed(3));
+    });
+  }
+  return id;
+}
+/** Metallic: its brightness mapped onto bands of reflected light and dark (bands of them: 1 is soft, more is mirror-like), tinted a metal colour,
+ *  its rounded edges lit from the top left (shine 0 to 1); a of the way. k: px per px on a 1000 px stage. */
+function metallicFilter(a, color, bands, shine, k) {
+  const tv = [0.12];
+  for (let i = 1; i <= 2 * bands; i++) tv.push(i % 2 ? +(0.88 + 0.12 * (i / (2 * bands))).toFixed(3) : +(0.28 + 0.1 * Math.abs(hashN(i, 7))).toFixed(3));
+  tv.push(1);
+  const fn = (c) => `<feFunc${c} type="table" tableValues="${tv.join(' ')}"/>`, e = Math.max(1, 3 * k).toFixed(2);
+  return sharedFilter(`metallic-${a}-${color}-${bands}-${shine}-${k}`, {}, `<feColorMatrix in="SourceGraphic" type="matrix" values="${LUM_MATRIX}" result="l"/>
+    <feComponentTransfer in="l" result="bd">${fn('R')}${fn('G')}${fn('B')}</feComponentTransfer>
+    <feComposite in="bd" in2="l" operator="arithmetic" k1="0" k2="0.75" k3="0.3" k4="0" result="mx"/>
+    <feFlood flood-color="${color}" result="c"/>
+    <feComposite in="mx" in2="c" operator="arithmetic" k1="1.15" k2="0.15" k3="0" k4="0" result="tn"/>
+    <feComposite in="tn" in2="SourceAlpha" operator="in" result="mt"/>
+    <feGaussianBlur in="SourceAlpha" stdDeviation="${e}" result="bl"/>
+    <feSpecularLighting in="bl" surfaceScale="${(4 * k + 1).toFixed(2)}" specularConstant="1.1" specularExponent="22" lighting-color="#fff" result="sp"><feDistantLight azimuth="225" elevation="48"/></feSpecularLighting>
+    <feComposite in="sp" in2="SourceAlpha" operator="in" result="spi"/>
+    <feComposite in="mt" in2="spi" operator="arithmetic" k1="0" k2="1" k3="${shine}" k4="0" result="lit"/>
+    <feComposite in="lit" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
+}
+/** Frozen: its brightness mapped onto shades of an ice colour (keeping a little of its own colours), cracked with thin white lines (cracks 0 to 1),
+ *  white frost frost px in from its edge, a cold halo round it; a of the way. k: px per px on a 1000 px stage. */
+function frozenFilter(a, cracks, frost, color, k) {
+  const [r, g, b] = rgb01(color, '#9fdcff'), ch = (c) => [c * 0.18 + 0.03, c * 0.6, c, c + (1 - c) * 0.7, 1].map((x) => x.toFixed(3)).join(' ');
+  const spike = Array.from({ length: 31 }, (_, i) => (i === 15 ? 1 : 0)).join(' ');
+  const frostPart = frost > 0 ? `<feGaussianBlur in="SourceAlpha" stdDeviation="${(frost * 0.5).toFixed(2)}" result="fb"/>
+    <feComposite in="SourceAlpha" in2="fb" operator="arithmetic" k1="0" k2="3" k3="-3" k4="0" result="rim"/>
+    <feTurbulence type="fractalNoise" baseFrequency="${(0.45 / Math.max(0.6, k)).toFixed(4)}" numOctaves="2" seed="11" result="fn"/>
+    <feColorMatrix in="fn" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  2.2 0 0 0 -0.75" result="fw"/>
+    <feComposite in="fw" in2="rim" operator="in" result="frost"/>` : '';
+  return sharedFilter(`frozen-${a}-${cracks}-${frost}-${color}-${k}`, R10, `<feColorMatrix in="SourceGraphic" type="matrix" values="${LUM_MATRIX}" result="l"/>
+    <feComponentTransfer in="l" result="ice"><feFuncR type="table" tableValues="${ch(r)}"/><feFuncG type="table" tableValues="${ch(g)}"/><feFuncB type="table" tableValues="${ch(b)}"/></feComponentTransfer>
+    <feComposite in="ice" in2="SourceGraphic" operator="arithmetic" k1="0" k2="0.85" k3="0.15" k4="0" result="ic"/>
+    <feTurbulence type="fractalNoise" baseFrequency="${(1 / (70 * k)).toFixed(4)}" numOctaves="3" seed="21" result="cn"/>
+    <feColorMatrix in="cn" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1 0 0 0 0" result="cw"/>
+    <feComponentTransfer in="cw" result="cl"><feFuncA type="table" tableValues="${spike}"/></feComponentTransfer>
+    <feComponentTransfer in="cl" result="cr"><feFuncA type="linear" slope="${(cracks * 0.9).toFixed(3)}"/></feComponentTransfer>
+    ${frostPart}
+    <feGaussianBlur in="SourceAlpha" stdDeviation="${(2.5 * k).toFixed(2)}" result="bl"/>
+    <feSpecularLighting in="bl" surfaceScale="${(3 * k + 1).toFixed(2)}" specularConstant="0.9" specularExponent="30" lighting-color="#fff" result="sp"><feDistantLight azimuth="225" elevation="50"/></feSpecularLighting>
+    <feComposite in="sp" in2="SourceAlpha" operator="in" result="spi"/>
+    <feMerge result="fz"><feMergeNode in="ic"/><feMergeNode in="cr"/>${frost > 0 ? '<feMergeNode in="frost"/>' : ''}</feMerge>
+    <feComposite in="fz" in2="spi" operator="arithmetic" k1="0" k2="1" k3="0.6" k4="0" result="fl"/>
+    <feComposite in="fl" in2="SourceAlpha" operator="in" result="fi"/>
+    <feGaussianBlur in="SourceAlpha" stdDeviation="${(5 * k).toFixed(2)}" result="hb"/>
+    <feFlood flood-color="${mixColour(color, '#ffffff', 0.4)}" flood-opacity="${(0.55 * a).toFixed(3)}"/><feComposite in2="hb" operator="in" result="halo"/>
+    <feComposite in="fi" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0" result="mixd"/>
+    <feMerge><feMergeNode in="halo"/><feMergeNode in="mixd"/></feMerge>`);
+}
+/** Mosaic tiles: one colour per s × s tile (picked from its middle), each a shade lighter or darker (vary 0 to 1), with a sheen and grout px of
+ *  grout between them in a colour. */
+function mosaicFilter(s, grout, color, vary) {
+  s = Math.max(3, Math.round(s));
+  const dots = (src, res) => `<feComposite in="${src}" in2="dots" operator="in"/><feMorphology operator="dilate" radius="${(s / 2).toFixed(1)}" result="${res}"/>`;
+  const g = Math.min(grout, s / 2);
+  const tile = svgUrl(s, s, `<linearGradient id="h" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.28"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.16"/></linearGradient><rect width="${s}" height="${s}" fill="url(#h)"/>${g > 0 ? `<rect x="${g / 2}" y="${g / 2}" width="${s - g}" height="${s - g}" fill="none" stroke="${color}" stroke-width="${g}"/>` : ''}`);
+  return sharedFilter(`mosaic-${s}-${grout}-${color}-${vary}`, {}, `<feFlood x="${Math.floor(s / 2)}" y="${Math.floor(s / 2)}" width="1" height="1" flood-color="#000"/>
+    <feComposite width="${s}" height="${s}"/><feTile result="dots"/>
+    ${dots('SourceGraphic', 'px')}
+    <feTurbulence type="fractalNoise" baseFrequency="0.37" numOctaves="1" seed="8" result="n"/>
+    <feColorMatrix in="n" type="matrix" values="1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 0 1" result="ng"/>
+    ${dots('ng', 'tn')}
+    <feComposite in="px" in2="tn" operator="arithmetic" k1="${(2 * vary).toFixed(3)}" k2="${(1 - vary).toFixed(3)}" k3="0" k4="0" result="sh"/>
+    <feImage href="${tile}" x="0" y="0" width="${s}" height="${s}" result="ti"/><feTile in="ti" result="tt"/>
+    <feMerge result="m"><feMergeNode in="sh"/><feMergeNode in="tt"/></feMerge>
+    <feComposite in="m" in2="px" operator="in"/>`);
+}
+/** X-ray: its darks turned to a glowing colour (dense parts bright), its lights faint and see-through, with a glow (0 to 1); a of the way.
+ *  k: px per px on a 1000 px stage. */
+function xrayFilter(a, color, glow, k) {
+  const inv = '-0.2126 -0.7152 -0.0722 0 1';
+  return sharedFilter(`xray-${a}-${color}-${glow}-${k}`, R10, `<feColorMatrix in="SourceGraphic" type="matrix" values="${inv}  ${inv}  ${inv}  0 0 0 1 0" result="iv"/>
+    <feComponentTransfer in="iv" result="gm"><feFuncR type="gamma" exponent="1.3"/><feFuncG type="gamma" exponent="1.3"/><feFuncB type="gamma" exponent="1.3"/></feComponentTransfer>
+    <feFlood flood-color="${color}" result="c"/>
+    <feComposite in="gm" in2="c" operator="arithmetic" k1="1.1" k2="0.18" k3="0.04" k4="0" result="tn"/>
+    <feColorMatrix in="gm" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.75 0 0 0 0.25" result="al"/>
+    <feComposite in="tn" in2="al" operator="in" result="ta"/>
+    <feComposite in="ta" in2="SourceAlpha" operator="in" result="x"/>
+    <feGaussianBlur in="x" stdDeviation="${(4 * k).toFixed(2)}" result="g1"/>
+    <feGaussianBlur in="SourceAlpha" stdDeviation="${(6 * k).toFixed(2)}" result="hb"/>
+    <feFlood flood-color="${color}" flood-opacity="${(0.35 * glow).toFixed(3)}"/><feComposite in2="hb" operator="in" result="halo"/>
+    <feComposite in="x" in2="g1" operator="arithmetic" k1="0" k2="1" k3="${(glow * 0.9).toFixed(3)}" k4="0" result="xg"/>
+    <feMerge result="xr"><feMergeNode in="halo"/><feMergeNode in="xg"/></feMerge>
+    <feComposite in="xr" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
+}
 /** The -webkit-box-reflect of a layer's Reflection (fx), or ''. k: px per px on a 1000 px stage; below: px of empty box under the drawn part. */
 export function fxReflect(fx = {}, kk = null, below = 0) {
   if (!fxProps('reflect').some((q) => fx[q] !== undefined)) return '';
@@ -935,6 +1091,10 @@ export function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el:
   if (on('blueprint') && v('blueprint') > 0) f.push(fxUrl(blueprintFilter(+(v('blueprint') / 100).toFixed(2), v('blueprintGrid') * k, colour(fx.blueprintPaper, XPROPS.blueprintPaper.dflt), colour(fx.blueprintInk, XPROPS.blueprintInk.dflt))));
   if (on('dither') && v('dither') > 0) f.push(fxUrl(ditherFilter(+(v('dither') / 100).toFixed(2), Math.max(1, v('ditherSize') * k), colour(fx.ditherDark, XPROPS.ditherDark.dflt), colour(fx.ditherLight, XPROPS.ditherLight.dflt))));
   if (on('night') && v('night') > 0) f.push(fxUrl(nightFilter(+(v('night') / 100).toFixed(2), +(v('nightGain') / 100).toFixed(2), +(v('nightGrain') / 100).toFixed(2))));
+  if (on('metallic') && v('metallic') > 0) f.push(fxUrl(metallicFilter(+(v('metallic') / 100).toFixed(2), colour(fx.metallicColor, XPROPS.metallicColor.dflt), Math.round(v('metallicBands')), +(v('metallicShine') / 100).toFixed(2), +k.toFixed(2))));
+  if (on('frozen') && v('frozen') > 0) f.push(fxUrl(frozenFilter(+(v('frozen') / 100).toFixed(2), +(v('frozenCracks') / 100).toFixed(2), +(v('frozenFrost') * k).toFixed(1), colour(fx.frozenColor, XPROPS.frozenColor.dflt), +k.toFixed(2))));
+  if (on('xray') && v('xray') > 0) f.push(fxUrl(xrayFilter(+(v('xray') / 100).toFixed(2), colour(fx.xrayColor, XPROPS.xrayColor.dflt), +(v('xrayGlow') / 100).toFixed(2), +k.toFixed(2))));
+  if (on('mosaic')) f.push(fxUrl(mosaicFilter(v('mosaic') * k, +(v('mosaicGrout') * k).toFixed(1), colour(fx.mosaicColor, XPROPS.mosaicColor.dflt), +(v('mosaicVary') / 100).toFixed(2))));
   if (on('chalk') && v('chalk') > 0) f.push(fxUrl(chalkFilter(el, v('chalk') / 100, Math.max(0.4, v('chalkGrain') * k), v('chalkAngle'))));
   if (on('overlay') && v('overlay') > 0) f.push(fxUrl(overlayFilter(+(v('overlay') / 100).toFixed(2), colour(fx.overlayColor, XPROPS.overlayColor.dflt), colour(fx.overlayColor2, XPROPS.overlayColor2.dflt), Math.round(v('overlayAngle')), +(v('overlayShade') / 100).toFixed(2))));
   if (on('rgb') && v('rgb') > 0) f.push(fxUrl(rgbFilter(v('rgb') * k, v('rgbAngle'))));
@@ -943,6 +1103,8 @@ export function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el:
   if (on('bevel') && v('bevel') > 0) f.push(fxUrl(bevelFilter(el, v('bevel') * k, v('bevelAngle'))));
   if (on('shine') && v('shine') > 0) f.push(fxUrl(shineFilter(+(v('shine') / 100).toFixed(2), Math.round(v('shineWidth')), +v('shineEvery').toFixed(1), Math.round(v('shineAngle')), colour(fx.shineColor, XPROPS.shineColor.dflt))));
   if (on('neon')) f.push(fxUrl(neonFilter(+Math.max(0.3, v('neon') * k).toFixed(1), +(v('neonGlow') * k).toFixed(1), colour(fx.neonColor, XPROPS.neonColor.dflt), +(v('neonFill') / 100).toFixed(2), +(v('neonFlicker') / 100).toFixed(2))));
+  if (on('electric') && v('electric') > 0) f.push(fxUrl(electricFilter(+(v('electric') * k).toFixed(1), +Math.max(3, v('electricSize') * k).toFixed(1), Math.round(v('electricRate')), colour(fx.electricColor, XPROPS.electricColor.dflt))));
+  if (on('fire') && v('fire') > 0) f.push(fxUrl(fireFilter(el, v('fire') * k, Math.max(3, v('fireSize') * k), v('fireSpeed'), colour(fx.fireColor, XPROPS.fireColor.dflt), v('fireOver') / 100)));
   if (on('rim') && v('rim') > 0) f.push(fxUrl(rimFilter(el, v('rim') * k, v('rimAngle'), colour(fx.rimColor, XPROPS.rimColor.dflt))));
   if (on('sticker')) { const r = +(v('sticker') * k).toFixed(1); if (r > 0) f.push(fxUrl(stickerFilter(colour(fx.stickerColor, '#ffffff'), r))); }
   if (el && on('spot')) f.push(fxUrl(spotFilter(el, fx)));
