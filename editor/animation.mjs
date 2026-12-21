@@ -20,7 +20,8 @@ export const FX_GROUPS = [['shadow', 'Drop shadow'], ['glow', 'Glow'], ['blur', 
   ['bevel', 'Emboss / bevel'], ['pixel', 'Pixelate'], ['halftone', 'Halftone dots'], ['holo', 'Hologram'], ['mblur', 'Motion blur'], ['shock', 'Shockwave'],
   ['rgb', 'RGB split'], ['overlay', 'Colour overlay'], ['reflect', 'Reflection'], ['long', 'Long shadow'], ['echo', 'Echo trail'], ['jitter', 'Jitter'], ['sketch', 'Ink sketch'],
   ['glitchfx', 'Glitch'], ['neon', 'Neon tube'], ['wcolor', 'Watercolour'], ['wave', 'Flag wave'], ['chalk', 'Chalk / crayon'], ['shine', 'Shine sweep'],
-  ['thermal', 'Thermal vision'], ['frost', 'Frosted glass'], ['engrave', 'Engraving'], ['crt', 'CRT screen'], ['rainbow', 'Rainbow shimmer'],
+  ['thermal', 'Thermal vision'], ['frost', 'Frosted glass'], ['rglass', 'Rippled glass'], ['lglass', 'Liquid glass'], ['gblock', 'Glass blocks'], ['stained', 'Stained glass'],
+  ['engrave', 'Engraving'], ['crt', 'CRT screen'], ['rainbow', 'Rainbow shimmer'],
   ['blueprint', 'Blueprint'], ['dither', 'Dither (retro screen)'], ['night', 'Night vision']];
 /** What each effect does, in a line (the effect explorer shows it). */
 export const FX_GROUP_HELP = {
@@ -45,6 +46,10 @@ export const FX_GROUP_HELP = {
   shine: 'A glint of light sweeping across it every few seconds: polished, shiny, brand new',
   thermal: 'False colours of a heat camera, from cold blue to white hot: a spy, a predator\'s eye, a robot\'s view',
   frost: 'Seen through frosted glass: blurred, scattered and milky, with its outline kept sharp',
+  rglass: 'Seen through ribbed, rippled glass: a shower door, a bathroom window, an old pub',
+  lglass: 'A slab of thick, clear glass: its rounded edges bend the picture and catch the light',
+  gblock: 'Seen through a wall of glass blocks: each one bends its own piece of the picture',
+  stained: 'A stained-glass window: rich, glowing pieces of colour held in dark lead lines',
   engrave: 'Shaded with fine lines, crossed in the shadows, like an old banknote, a book plate or a wanted poster',
   crt: 'On an old screen: scanlines, colours split at the edges, a glow and a faint flicker',
   rainbow: 'Rainbow colours running across it, like a shiny foil card or a soap bubble',
