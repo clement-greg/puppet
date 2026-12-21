@@ -7,7 +7,7 @@ There are two ways in, with the same tools:
 - **The deployed site** (`https://<your site>/mcp`): add it to Claude as a connector; you sign in with your Google account, as for the site. Nothing to install. See *Connecting to the site*.
 - **On your computer** (`mcp/server.mjs`, over stdio): for Claude Code or Claude Desktop with a PuppetMaster server running locally. See *Running it on your computer*.
 
-Like the rest of the project it needs no `npm install` (Node 22 or later, for its built-in WebSocket). Pictures of puppets need Chrome, Edge or Chromium on the machine the server runs on; it runs one headless, out of sight. Without one, `render_puppet` is left out and everything else works.
+Like the rest of the project it needs no `npm install` (Node 22 or later, for its built-in WebSocket). Pictures of puppets need Chrome, Edge or Chromium on the machine the server runs on; it runs one headless, out of sight. Without one, `render_puppet` and `render_scene` are left out and everything else works.
 
 ## Connecting to the site
 
@@ -84,6 +84,7 @@ What you'll see in PuppetMaster: a new puppet appears in **+ Add puppet**. A sho
 | `get_puppet` | An installed puppet's manifest, and its drawing. |
 | `check_puppet` | The server's own package check (`/api/puppets/check`), without installing. |
 | `render_puppet` | A picture: an installed puppet or a drawing not installed yet, as a grid of poses, faces, mouth frames, gestures, or cells of your own. A drawing not installed is checked too, and refused if it has scripts or event handlers. |
+| `render_scene` | Pictures of a show's scene at the times you give (seconds into it), drawn by the editor itself as File › Export frame makes them: backdrops, art, puppets' places and properties, layer effects, custom timed effects and their art, transitions, stage looks and events. The editor is opened read-only in the headless browser (every request but a GET is refused). Puppets stand at rest: clips' gestures and mouths play only live. |
 | `install_puppet` | Install a checked puppet (`replace` to update one). |
 | `uninstall_puppet` | Uninstall one; refused while a show's cast uses it. |
 | `list_shows`, `get_show` | The shows, and one show's cast, scenes, puppets' places, clips (with ids) and art. |

@@ -246,8 +246,10 @@ async function start() {
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('Could not connect to the browser.')); });
   let next = 1;
   const waiting = new Map();
+  const listeners = new Set(); // (msg) => void: the browser's events (a method, no id), e.g. Fetch.requestPaused
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
+    if (msg.method && !msg.id) { for (const fn of listeners) try { fn(msg); } catch (e) { log(`render: ${e.message}`); } return; }
     const w = msg.id && waiting.get(msg.id);
     if (!w) return;
     waiting.delete(msg.id);
@@ -260,7 +262,8 @@ async function start() {
   });
   proc.on('exit', () => { browser = null; for (const w of waiting.values()) w.reject(new Error('The browser stopped.')); waiting.clear(); });
   log(`browser started: ${path.basename(exe)}`);
-  return { proc, ws, send, dir };
+  const on = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+  return { proc, ws, send, on, dir };
 }
 
 function stop() {
@@ -274,13 +277,17 @@ process.on('exit', stop);
 for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { stop(); if (!process.listenerCount(sig)) process.exit(0); });
 
 let queue = Promise.resolve(); // one picture at a time
-const INSTALL_WAIT = 45 * 1000; // ms: how long a picture asked for during the install waits for it
+const INSTALL_WAIT = 45 * 1000; // ms: how long a picture asked for during the install waits for it (just after a start the kept browser is usually seconds away)
 
 /** A PNG (base64) of renderSheet(opts) on /render.html, and what it reported: { png, width, height, problems }.
  *  api (see api.mjs) says where the server is, and the headers the browser's requests to it carry. */
 export async function renderSheet(opts, api) {
+  return inQueue(() => draw(opts, api));
+}
+
+/** Wait (a little) for the browser to be installed, then run job() when the pictures before it are done. */
+async function inQueue(job) {
   if (installing && !canRender()) {
-    // just after a start the kept browser is usually seconds away: wait for it a little rather than turn the picture down
     if (!installError) await Promise.race([installing, new Promise((r) => setTimeout(r, INSTALL_WAIT).unref?.())]);
     if (!canRender()) {
       throw new Error(installError
@@ -289,10 +296,10 @@ export async function renderSheet(opts, api) {
     }
   }
   clearTimeout(idleTimer);
-  const job = queue.then(() => draw(opts, api));
-  queue = job.catch(() => {});
-  job.finally(() => { clearTimeout(idleTimer); idleTimer = setTimeout(stop, IDLE); idleTimer.unref?.(); }).catch(() => {});
-  return job;
+  const p = queue.then(job);
+  queue = p.catch(() => {});
+  p.finally(() => { clearTimeout(idleTimer); idleTimer = setTimeout(stop, IDLE); idleTimer.unref?.(); }).catch(() => {});
+  return p;
 }
 
 async function draw(opts, { base, headers = {} }) {
@@ -326,4 +333,108 @@ async function draw(opts, { base, headers = {} }) {
   } finally {
     send('Target.closeTarget', { targetId }).catch(() => {});
   }
+}
+
+// ---- a scene at given times: the editor itself, read-only --------------------------------------------------------------
+// The editor (index.html) is opened on the show and scene, its playhead set to each time, and the frame taken with its own
+// File › Export frame (stagePicture in editor/frame-export.mjs): the stage as the editor draws it, without the editor's furniture
+// (selection handles, ghosts of layers outside their in / out). So layer effects, custom timed effects and their art, stage
+// looks and events, the puppets' places and properties at that moment and backdrops are all drawn by the same code as the editor's.
+// The page can't change anything: every request it makes but a GET (or HEAD) is refused by the browser (Fetch.requestPaused
+// below), and the server's headers (the cookie, or its internal key) go only to the server itself, never to another site.
+const OPEN_SHOW = 'puppetmaster.openShow'; // (editor/shows.mjs: the show this tab opens at load)
+
+/** PNGs of a scene: renderScene({ showId, sceneId, times: [s…], width }, api) → { frames: [{ t, png, width, height }], length, problems }. */
+export async function renderScene(opts, api) {
+  return inQueue(() => drawScene(opts, api));
+}
+
+async function drawScene({ showId, sceneId, times, width = 960 }, { base, headers = {} }) {
+  browser ||= await start();
+  const { send, on } = browser;
+  const origin = new URL(base).origin;
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  const problems = [];
+  let off = () => {};
+  try {
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const s = (m, p) => send(m, p, sessionId);
+    off = on((msg) => {
+      if (msg.sessionId !== sessionId) return;
+      if (msg.method === 'Fetch.requestPaused') {
+        const { requestId, request } = msg.params;
+        if (!['GET', 'HEAD'].includes(request.method)) { s('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(() => {}); return; }
+        let same = false;
+        try { same = new URL(request.url).origin === origin; } catch { /* not a URL */ }
+        const add = same ? headers : {};
+        const h = Object.entries(request.headers || {}).filter(([k]) => !Object.keys(add).some((a) => a.toLowerCase() === k.toLowerCase()));
+        s('Fetch.continueRequest', { requestId, ...(same && Object.keys(add).length ? { headers: [...h, ...Object.entries(add)].map(([name, value]) => ({ name, value: String(value) })) } : {}) }).catch(() => {});
+      } else if (msg.method === 'Runtime.exceptionThrown') {
+        const d = msg.params.exceptionDetails;
+        problems.push(String(d.exception?.description || d.text).split('\n')[0]);
+      }
+    });
+    await s('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
+    await s('Page.enable');
+    await s('Runtime.enable');
+    // the show to open at load, and nothing kept from an earlier picture (this browser's copy of the shows, its settings)
+    await s('Page.addScriptToEvaluateOnNewDocument', { source: `try { if (location.origin === ${JSON.stringify(origin)}) { localStorage.clear(); sessionStorage.setItem(${JSON.stringify(OPEN_SHOW)}, ${JSON.stringify(showId)}); } } catch {}` });
+    await s('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await s('Page.navigate', { url: `${base}/index.html` });
+    // wait for the editor to be set up (app.js ends with window.theatre and takes the loading screen away)
+    for (let i = 0; ; i++) {
+      const { result } = await s('Runtime.evaluate', { expression: `!!(window.theatre && window.theatre.comp && window.theatre.comp.id === ${JSON.stringify(showId)})`, returnByValue: true });
+      if (result.value === true) break;
+      if (i > 300) throw new Error(`The editor (${base}/index.html) did not open the show in time.${problems.length ? ` Errors on the page: ${problems.slice(0, 3).join('; ')}` : ''}`);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const ev = await s('Runtime.evaluate', { expression: `(${pageScene})(${JSON.stringify({ sceneId, times, width })})`, awaitPromise: true, returnByValue: true, timeout: 120000 });
+    if (ev.exceptionDetails) throw new Error('Drawing failed: ' + (ev.exceptionDetails.exception?.description || ev.exceptionDetails.text).split('\n')[0]);
+    const r = ev.result.value;
+    return { ...r, problems: [...new Set([...problems, ...r.problems])] };
+  } finally {
+    off();
+    send('Target.closeTarget', { targetId }).catch(() => {});
+  }
+}
+
+/** Runs in the editor's page (so it is written as plain browser code, and sent as text). */
+async function pageScene({ sceneId, times, width }) {
+  const { theatre } = window;
+  const { setPlayhead, runLen } = await import('/editor/timeline.mjs');
+  const { stagePicture, FRAME_W } = await import('/editor/frame-export.mjs');
+  const sc = theatre.comp.scenes.find((x) => x.id === sceneId);
+  if (!sc) throw new Error('The scene is not in the show the editor opened.');
+  theatre.selectScene(sc);
+  const problems = [];
+  const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  /** Until the pictures, videos and fonts on the stage are in (at most a few seconds). */
+  async function loaded() {
+    const stage = document.getElementById('stage') || document.body;
+    const until = Date.now() + 8000;
+    await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 3000))]);
+    for (;;) {
+      const waiting = [...stage.querySelectorAll('img')].filter((i) => !i.complete).length + [...stage.querySelectorAll('video')].filter((v) => v.readyState < 2).length;
+      if (!waiting || Date.now() > until) { if (waiting) problems.push(`${waiting} picture(s) or video(s) on the stage did not load in time.`); break; }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  await frame();
+  await loaded();
+  const end = runLen(sc);
+  const scale = Math.min(1, Math.max(0.1, width / FRAME_W));
+  const toB64 = (blob) => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result).replace(/^data:[^,]*,/, '')); f.onerror = rej; f.readAsDataURL(blob); });
+  const frames = [];
+  for (const t0 of times) {
+    const t = Math.max(0, +t0 || 0);
+    setPlayhead(t);
+    await frame();
+    await loaded();
+    await frame();
+    const blob = await stagePicture('image/png', scale);
+    const bmp = await createImageBitmap(blob);
+    frames.push({ t, png: await toB64(blob), width: bmp.width, height: bmp.height });
+    bmp.close();
+  }
+  return { frames, length: end, problems };
 }
