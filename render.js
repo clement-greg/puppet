@@ -45,6 +45,13 @@
     }
   }
 
+  /** What is installed under this id, when it is a 3D puppet (rig "model"), else null. */
+  async function loadModel({ puppet, svg }) {
+    if (svg || !puppet || puppet === 'edgar') return null;
+    const p = (await (await fetch('/api/puppets', { cache: 'no-store' })).json()).find((x) => x.id === puppet);
+    return p?.rig === 'model' ? p : null;
+  }
+
   async function loadSvg({ puppet, svg }) {
     let text = svg;
     if (!text && puppet === 'edgar') {
@@ -82,6 +89,22 @@
     return [vb.x, vb.y, vb.width, vb.height * 0.45];
   }
 
+  /** A 3D puppet's body in its cell: a box shaped like its stand-in drawing, as big as fits (or its head filling the cell). */
+  function bodyIn(Body, kind, p, svg, fig, head, cell) {
+    const vb = svg.viewBox.baseVal, fw = fig.clientWidth || cell.w, fh = fig.clientHeight || cell.h - 24;
+    const k = head ? fh / 128 : Math.min(fw / vb.width, fh / vb.height), w = vb.width * k, h = vb.height * k;
+    const box = document.createElement('div');
+    Object.assign(box.style, { position: 'absolute', width: `${w}px`, height: `${h}px`, left: `${(fw - w) / 2}px`, top: head ? `${-26 * k}px` : `${(fh - h) / 2}px` });
+    Object.assign(fig.style, { position: 'relative', overflow: 'hidden' });
+    svg.style.width = svg.style.height = '100%';
+    box.appendChild(svg); fig.appendChild(box);
+    const b = new Body(kind.url, p, kind.model);
+    b.canvas.style.filter = svg.style.filter;
+    box.appendChild(b.canvas);
+    b.puppet = p; // (drawn once, when every copy is frozen: a sheet of them is too much to draw every frame)
+    return b;
+  }
+
   window.renderSheet = async function renderSheet(opts = {}) {
     const view = VIEWS[opts.view] || VIEWS.poses;
     const cells = Array.isArray(opts.cells) && opts.cells.length ? opts.cells : view.cells;
@@ -94,7 +117,8 @@
     sheet.style.gridTemplateColumns = `repeat(${columns}, ${cellSize.w}px)`;
     sheet.style.gridAutoRows = `${cellSize.h}px`;
 
-    const template = await loadSvg(opts);
+    const kind = await loadModel(opts), Body = kind ? (await import('/editor/body3d.mjs')).Body3d : null, bodies = [];
+    const template = kind ? EdgarPuppet.modelSvg(kind.model) : await loadSvg(opts);
     const puppets = [];
     cells.forEach((c, i) => {
       const cell = document.createElement('div');
@@ -113,14 +137,15 @@
       if (opts.hue) svg.style.filter = `hue-rotate(${+opts.hue}deg)`;
       fig.appendChild(svg);
       try {
-        const p = EdgarPuppet.create(svg, { idPrefix: prefix, autoBlink: false, idle: false });
-        if (c.zoom === 'head') svg.setAttribute('viewBox', headBox(svg, prefix).map((v) => v.toFixed(1)).join(' '));
+        const p = EdgarPuppet.create(svg, { idPrefix: prefix, autoBlink: false, idle: false, model: kind?.model });
+        if (kind) { const b = bodyIn(Body, kind, p, svg, fig, c.zoom === 'head', cellSize); bodies.push(b); }
+        else if (c.zoom === 'head') svg.setAttribute('viewBox', headBox(svg, prefix).map((v) => v.toFixed(1)).join(' '));
         if (c.expression) p.setExpression(c.expression);
         if (c.pose) p.hold(c.pose);
         if (c.mouth) p.setMouth(c.mouth);
         if (c.eyes) p.setEyes(c.eyes);
         p.lookAt(...(c.look || [0, 0]));
-        if (c.gesture && !EdgarPuppet.GESTURES[c.gesture]) throw new Error('Unknown gesture: ' + c.gesture);
+        if (c.gesture && !p._gestureKey(c.gesture)) throw new Error('Unknown gesture: ' + c.gesture);
         puppets.push({ p, c });
       } catch (e) {
         cell.classList.add('error');
@@ -129,11 +154,12 @@
       }
     });
 
+    if (bodies.length && (await Promise.all(bodies.map((b) => b.ready))).includes(false)) problems.push('The 3D model could not be drawn (see the server\'s log).');
     // each gesture starts so that it is `at` of the way through when everything freezes
     const t0 = performance.now();
     for (const { p, c } of puppets) {
       if (!c.gesture) continue;
-      const dur = EdgarPuppet.GESTURES[c.gesture].dur || 1000, into = Math.min(0.98, Math.max(0, c.at ?? 0.35)) * dur;
+      const dur = p._gestureDef(p._gestureKey(c.gesture)).dur || 1000, into = Math.min(0.98, Math.max(0, c.at ?? 0.35)) * dur;
       const start = () => { p.gesture(c.gesture).catch(() => {}); if (p._gesture) p._gesture.t0 = t0 + SETTLE - into; };
       if (SETTLE - into > 0) setTimeout(start, SETTLE - into); else start();
     }
@@ -142,6 +168,7 @@
     const until = performance.now() + 1e9; // (not Infinity: the puppet's thaw timer would treat that as no delay at all)
     for (const { p } of puppets) p.freezeUntil = until;
     await new Promise((r) => requestAnimationFrame(r));
+    for (const b of bodies) if (b.loaded) b.settle(1.5);
     const box = sheet.getBoundingClientRect();
     return { width: Math.ceil(box.width), height: Math.ceil(box.height), problems };
   };

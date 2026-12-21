@@ -32,8 +32,11 @@ export function load3d() {
 }
 /** What a scene's 3D objects are waiting for, for a picture of it: 'loading' (three.js, a model or a font), 'failed' (3D can't be drawn here), or null (all in). */
 export function state3d(sc = artShown) {
-  const objs = (sc?.art || []).filter(isObject3d);
-  if (!objs.length) return null;
+  const objs = (sc?.art || []).filter(isObject3d), bodies = (sc?.lanes || []).map((l) => actors.get(l.who)?.body).filter(Boolean);
+  if (bodies.some((b) => !b.loaded && !b.failed)) return 'loading';
+  if (!objs.length && !bodies.length) return null;
+  if (bodies.some((b) => b.failed)) return 'failed';
+  if (!objs.length && !bodies.some((b) => b.in3d)) return null;
   if (failed) return 'failed';
   return !THREE || objs.some((p) => { const e = G.objs.get(p.id); return !e || (!e.ready && !e.failed); }) ? 'loading' : null;
 }
@@ -58,8 +61,11 @@ function setup() {
 
 // ---- when to draw: at once (a playing scene's frame), or once on the next frame (an edit, the playhead) ----
 let raf = 0;
-export function render3dSoon() {
+let idleAt = 0;
+/** gently: a 3D puppet standing about in the editor, which is drawn at up to 30 frames a second. */
+export function render3dSoon(gently = false) {
   if (raf) return;
+  if (gently === true) { const now = performance.now(); if (now - idleAt < 30 || !THREE) return; idleAt = now; }
   raf = requestAnimationFrame(() => { raf = 0; render3d(); });
 }
 
@@ -179,9 +185,36 @@ function dropObject(id) {
   const e = G.objs.get(id);
   if (!e) return;
   G.scene.remove(e.root);
+  if (e.body) { G.objs.delete(id); return; } // (a 3D puppet's: it is still the puppet's own)
   e.root.traverse((o) => { if (o.isMesh && o.geometry && ![...geoCache.values()].includes(o.geometry)) o.geometry.dispose(); });
   for (const m of e.mats) m.dispose();
   G.objs.delete(id);
+}
+/** Put a 3D puppet in the space, standing where its card would: its own size, and turned about its anchor point. Gives what styleSolo needs. */
+function poseBody(L, a, t, W, H) {
+  const id = 'p:' + L.cast.id, b = a.body, q = a.live(), p = a.props || {}, tr = p.tr || {}, s = q.h / W, k = tr.scale ?? 1;
+  let e = G.objs.get(id);
+  if (b.loaded && !e) { e = { id, body: b, root: b.root, ready: true, mats: [], mixer: null, clips: [] }; b.root.traverse((o) => { o.userData.id = id; }); G.scene.add(b.root); G.objs.set(id, e); }
+  if (e) {
+    if (b.root.parent !== G.scene) G.scene.add(b.root);
+    b.pose();
+    const m = objectMatrix({ x: q.x / W, y: q.y / H, z: valueAt(L, 'z', t), rx: valueAt(L, 'rotX', t), ry: valueAt(L, 'rotY', t), rz: (+p.rot || 0) + (tr.rot || 0), sx: s * (p.sx ?? 1) * (tr.sx ?? 1) * k, sy: s * (p.sy ?? 1) * (tr.sy ?? 1) * k, sz: s * k }, H / W);
+    b.root.matrix.fromArray(m).multiply(new THREE.Matrix4().makeTranslation((q.fx - q.x) / q.h, -(q.fy - q.y) / q.h - (tr.sink || 0), 0)); // (from its anchor point to its feet)
+    b.root.matrixWorldNeedsUpdate = true;
+  }
+  return { e, v: { x: q.x / W, y: q.y / H, fx: p.fx, tr, op: q.op * Math.max(0, (p.opacity ?? 100) / 100) * (tr.op ?? 1), hue: L.cast.hue || 0, blend: p.blend || '' } };
+}
+/** The 3D puppets that are drawn in the space (the others draw themselves on their own canvas). */
+function claimBodies(keys) {
+  for (const a of actors.values()) {
+    if (!a.body) continue;
+    const on = keys.has('p:' + a.cast.id);
+    if (on === !!a.body.in3d) continue;
+    a.body.in3d = on;
+    a.body.canvas.style.display = on ? 'none' : '';
+    a.svg.classList.toggle('in-space', on);
+    if (!on) dropObject('p:' + a.cast.id);
+  }
 }
 /** Put a 3D object where it is at t, as it looks then. */
 function poseObject(e, L, t, aspect, look) {
@@ -278,7 +311,7 @@ function layerCanvas(i, W, H, pr) {
   return c;
 }
 /** An object that needs its own canvas, for what CSS does to it: effects, a blend mode, a transition. */
-const solo = (L, v) => !!(L.art.blend || Object.keys(v.fx || {}).length || (v.tr && Object.keys(v.tr).length));
+const solo = (L, v) => !!(L.art?.blend || v.blend || v.hue || v.op < 0.999 || Object.keys(v.fx || {}).length || (v.tr && Object.keys(v.tr).length));
 
 /** Take everything 3D off the stage (a scene with none, or three.js gone). */
 function clear3d() {
@@ -286,6 +319,7 @@ function clear3d() {
   for (const c of G.canvases) c.remove();
   for (const id of [...G.objs.keys()]) dropObject(id);
   if (THREE) for (const id of [...G.lights.keys()]) dropLight(id);
+  claimBodies(new Set());
   G.groups = [];
   G.cam = null;
 }
@@ -302,7 +336,7 @@ export function render3d(sc = artShown, t = stageT()) {
   const cam = (G.cam = cameraAt(lays, t, W, H));
   const lights = lightsAt(lays, t, W, H);
   // cards
-  const cards = new Set();
+  const cards = new Set(), bodies = new Set();
   const runs = [], order = []; // order: what is stacked, back to front: { el } | { run }
   let run = null;
   for (const L of lays) {
@@ -317,6 +351,15 @@ export function render3d(sc = artShown, t = stageT()) {
       const c = cardMatrix(cam, W, H, { ax, ay, z: valueAt(L, 'z', t), rx: valueAt(L, 'rotX', t), ry: valueAt(L, 'rotY', t) });
       w.style.visibility = c.behind ? 'hidden' : '';
       if (!c.behind) w.style.transform = `matrix3d(${c.m.map((n) => +n.toPrecision(9)).join(',')})`;
+      const a = L.kind === 'puppet' ? actors.get(L.cast.id) : null;
+      if (a?.body && !failed) { // (a 3D puppet: the card is only there to be clicked and measured, it stands there itself)
+        bodies.add(L.key);
+        w.style.filter = '';
+        const { e, v } = THREE ? poseBody(L, a, t, W, H) : { e: null, v: { tr: {}, op: 1 } }, off = presence(el) === 'off' || !a.here && v.op < 0.01 || c.behind;
+        if (e) e.root.visible = !off;
+        run.push({ obj: L, e, v, card: w, depth: c.depth, solo: solo(L, v), hidden: off });
+        continue;
+      }
       w.style.filter = lights.length ? `brightness(${Math.max(0, Math.min(2.5, cardLight(c.at, c.normal, lights))).toFixed(3)})` : '';
       run.push({ el: w, depth: c.depth });
     } else if (isObject3d(L.art)) {
@@ -333,6 +376,7 @@ export function render3d(sc = artShown, t = stageT()) {
       run.push({ obj: L, e, v, depth, solo: solo(L, v), hidden: look === 'off' || depth <= NEAR });
     }
   }
+  claimBodies(bodies);
   for (const k of [...G.wraps.keys()]) if (!cards.has(k) || !G.wraps.get(k).firstChild) unwrap(k);
   // the objects of each run, far to near: neighbours share a canvas
   const groups = [];
@@ -352,7 +396,7 @@ export function render3d(sc = artShown, t = stageT()) {
   let z = 1;
   for (const o of order) {
     if (o.el) { o.el.style.zIndex = String(z++); continue; }
-    for (const it of o.run) { if (it.el) it.el.style.zIndex = String(z++); else it.z = z++; }
+    for (const it of o.run) { if (it.el) it.el.style.zIndex = String(z++); else { it.z = z++; for (const g of it.group) if (g.card) g.card.style.zIndex = String(it.z); } }
   }
   G.groups = groups;
   placeBadges(lays, cam, W, H);
@@ -360,7 +404,7 @@ export function render3d(sc = artShown, t = stageT()) {
   poseLights(lights);
   drawGroups(groups, cam, W, H);
   // objects no longer in the scene
-  const ids = new Set((sc.art || []).filter(isObject3d).map((p) => p.id));
+  const ids = new Set([...(sc.art || []).filter(isObject3d).map((p) => p.id), ...bodies]);
   for (const id of [...G.objs.keys()]) if (!ids.has(id)) dropObject(id);
   if (!document.body.classList.contains('running')) drawArtSel(); // (the selection outline: where the camera now sees it)
 }
@@ -390,7 +434,7 @@ function drawGroups(groups, cam, W, H) {
     cv.ctx.clearRect(0, 0, cv.width, cv.height);
     cv.ctx.drawImage(r.domElement, 0, 0, cv.width, cv.height);
     cv.style.zIndex = String(g.z);
-    cv.dataset.ids = g.group.map((it) => it.obj.art.id).join(' ');
+    cv.dataset.ids = g.group.map((it) => it.obj.key).join(' ');
     styleSolo(cv, g, cam, W, H);
   }
   for (const e of all) e.root.visible = shown.get(e);
@@ -416,10 +460,11 @@ export function snapshot3d(id) {
 /** What CSS does to an object with a canvas of its own: its effects, blend mode and transition (moved about its middle on the stage). */
 function styleSolo(cv, g, cam, W, H) {
   const it = g.solo ? g.group[0] : null, v = it?.v, tr = v?.tr || {};
-  if (!it) { cv.style.filter = cv.style.mixBlendMode = cv.style.clipPath = cv.style.transform = ''; return; }
+  if (!it) { cv.style.filter = cv.style.mixBlendMode = cv.style.clipPath = cv.style.transform = cv.style.opacity = ''; return; }
   const at = project(cam, W, H, toWorld(v.x, v.y, valueAt(it.obj, 'z', stageT()), H / W));
-  cv.style.filter = [fxFilter(v.fx, 100, cv), transFilter(tr, cv)].filter(Boolean).join(' ');
-  cv.style.mixBlendMode = it.obj.art.blend || '';
+  cv.style.opacity = v.op < 0.999 ? String(+v.op.toFixed(3)) : '';
+  cv.style.filter = [v.hue ? `hue-rotate(${v.hue}deg)` : '', fxFilter(v.fx || {}, 100, cv), transFilter(tr, cv)].filter(Boolean).join(' ');
+  cv.style.mixBlendMode = it.obj.art?.blend || v.blend || '';
   cv.style.transformOrigin = `${at.x}px ${at.y}px`;
   cv.style.transform = tr.dx || tr.dy ? `translate(${((tr.dx || 0) * W).toFixed(2)}px, ${((tr.dy || 0) * H).toFixed(2)}px)` : '';
   cv.style.clipPath = transClip(tr, undefined, W, H) || '';
@@ -446,7 +491,7 @@ function placeBadges(lays, cam, W, H) {
 }
 
 // ---- the editor: picking and outlining 3D layers ----
-/** The 3D object under a point on the screen (client px), with its stacking: { id, z }, or null. */
+/** The 3D object (or 3D puppet) under a point on the screen (client px), with its stacking: { id (its art's), puppet (its cast id), z }, or null. */
 export function pick3d(clientX, clientY) {
   if (!THREE || !G.groups.length) return null;
   const r = stageEl.getBoundingClientRect(), W = stageEl.clientWidth, H = stageEl.clientHeight, k = r.width / (W || 1);
@@ -456,9 +501,11 @@ export function pick3d(clientX, clientY) {
   for (const g of G.groups) for (const it of g.group) {
     if (it.hidden || !it.e?.ready) continue;
     const hit = G.ray.intersectObject(it.e.root, true)[0];
-    if (hit && (!best || g.z > best.z || (g.z === best.z && hit.distance < best.dist))) best = { id: it.obj.art.id, z: g.z, dist: hit.distance };
+    if (hit && (!best || g.z > best.z || (g.z === best.z && hit.distance < best.dist))) best = { id: it.obj.key, z: g.z, dist: hit.distance };
   }
-  return best;
+  if (!best) return null;
+  const id = best.id.slice(2);
+  return best.id[0] === 'p' ? { puppet: id, z: best.z } : { id, z: best.z };
 }
 /** Where a 3D layer is drawn on the stage (px), upright (the outline the editor draws): see layerBox. */
 export function box3d(L) {

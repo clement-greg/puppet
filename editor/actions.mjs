@@ -4,6 +4,7 @@
 import { EVENT_TAGS, STAGE_EVENTS, STAGE_SPOTS } from '../shared/catalog.mjs';
 import { STAGE_MOVES } from './composition.mjs';
 import { artFiles, comp } from './state.mjs';
+import { modelActions, modelClips } from './model-actions.mjs';
 
 // ---- stage geometry and the action catalog ------------------------------------------------------------------
 export const SPOT_ARROWS = { topLeft: '↖', topCenter: '↑', topRight: '↗', left: '←', center: '●', right: '→', bottomLeft: '↙', bottomCenter: '↓', bottomRight: '↘' };
@@ -28,6 +29,7 @@ export const ACTION = (() => {
     if (STAGE_MOVES[n] || stageOther.has(n) || EVENT_TAGS[n]) return 'stage'; // (EVENT_TAGS: custom events come and go)
     if (G.has(n)) return 'gesture';
     if (F.has(n) || n.startsWith('mouth')) return 'face';
+    if (modelActions().some((a) => a.action.toLowerCase() === n)) return 'gesture';
     return 'other';
   }
   function label(name, arg) {
@@ -55,13 +57,16 @@ export const ACTION = (() => {
   }
   const verbGroups = () => [
     { label: 'Cast', verbs: ['after'] },
+    ...(modelActions().length ? [{ label: 'From the 3D model', verbs: modelActions().map((a) => a.action) }] : []),
     { label: 'Gestures', verbs: gestures }, { label: 'Poses (held)', verbs: [...poses, 'release'] },
     { label: 'Expression', verbs: expressions }, { label: 'Eyes', verbs: [...eyes, ...gaze] }, { label: 'Mouth', verbs: mouths },
     { label: 'Stage', verbs: [...stageVerbs, ...Object.entries(EVENT_TAGS).filter(([, v]) => v.startsWith('my-')).map(([k]) => k)] }, { label: 'Art', verbs: ['show', 'hide'] }, { label: 'Timing', verbs: ['pause'] },
   ];
   const T = (list) => list.map((x) => `[${x}]`);
+  /** Each 3D puppet's own actions, under its name. */
+  const modelTitles = () => comp.cast.map((c) => ({ title: `${c.name}'s own (3D model)`, items: T((modelClips.get(c.kind) || []).map((k) => k.action)) })).filter((g) => g.items.length);
   const paletteGroups = [
-    { id: 'gesture', kind: 'gesture', label: 'Gestures', items: () => [{ title: 'Gestures', items: T(gestures) }, { title: 'Poses (held until released)', items: T([...poses, 'release']) }] },
+    { id: 'gesture', kind: 'gesture', label: 'Gestures', items: () => [...comp?.cast.length ? modelTitles() : [], { title: 'Gestures', items: T(gestures) }, { title: 'Poses (held until released)', items: T([...poses, 'release']) }] },
     { id: 'face', kind: 'face', label: 'Face', items: () => [{ title: 'Expression', items: T(expressions) }, { title: 'Eyes', items: T([...eyes, ...gaze]) }, { title: 'Mouth (held)', items: T(mouths) }] },
     { id: 'stage', kind: 'stage', label: 'Stage', spotPicker: true, items: ({ spot }) => [
       { title: 'Go to the chosen spot', items: [`[move ${spot}]`, `[poof ${spot}]`, `[fade ${spot}]`, `[teleport ${spot}]`, `[jumpTo ${spot}]`] },

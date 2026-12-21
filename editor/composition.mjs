@@ -2,6 +2,7 @@
 // Moved out of app.js: plain functions and data, no DOM and no editor state, so they can be read and tested on their own.
 
 import { uid } from './util.mjs';
+import { modelActions } from './model-actions.mjs';
 
 // ---- stage geometry and the action catalog ------------------------------------------------------------------
 export const STAGE_MOVES = { move: 'walk', walk: 'walk', glide: 'walk', poof: 'poof', fade: 'fade', teleport: 'beam', beam: 'beam', transport: 'beam', jumpto: 'instant', instant: 'instant' };
@@ -68,6 +69,8 @@ export function wordCount(text) { return String(text).replace(/\[[^\]]*(?:\]|$)/
 export function pauseSecs(text) { let n = 0; for (const m of String(text).matchAll(/\[pause(?:[ :]+([\d.]+))?\s*\]/gi)) n += Math.min(10, parseFloat(m[1]) || 0.5); return n; }
 /** How long an action takes, about: a gesture its length, a walk a second or so, the rest a moment. */
 export function actPartSecs(name) {
+  const own = modelActions().find((a) => a.action.toLowerCase() === String(name).toLowerCase()); // (a 3D puppet's own)
+  if (own) return own.dur;
   const n = String(name).toLowerCase(), G = EdgarPuppet.GESTURES, k = Object.keys(G).find((x) => x.toLowerCase() === n);
   if (k) return (G[k].dur || 1000) / 1000;
   if (STAGE_MOVES[n]) return STAGE_MOVES[n] === 'instant' ? 0.1 : 1.2;

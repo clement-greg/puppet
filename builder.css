@@ -1221,6 +1221,7 @@ dialog.ev-edit h4 small { text-transform: none; letter-spacing: 0; font-weight: 
 /* ---- 3D layers (editor/world3d.mjs): cards in the camera's space, the canvases 3D objects are drawn on, and the camera and light badges ---- */
 .space3d { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; }
 .space3d > * { pointer-events: auto; }
+.puppet-svg.in-space { visibility: hidden; } /* (a 3D puppet in 3D space: drawn there, this is its empty stand-in) */
 .stage-3d { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .stage-art.obj3d { left: 0; top: 0; width: 1px; height: 1px; visibility: hidden; pointer-events: none; }
 .stage-art.rig3d { width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: rgba(29, 26, 23, .78); border: 1.5px solid rgba(255, 255, 255, .85); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); display: grid; place-items: center; cursor: move; transition: none; }

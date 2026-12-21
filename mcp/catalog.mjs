@@ -90,8 +90,9 @@ const SPOT_SET = new Set([...SPOTS, ...SPOT_ALIASES].map((s) => s.replace(/[-_\s
 const TAG_RE = /^\[([A-Za-z]+)(?:[ :]+([\w.-]+))?((?:\s*\+\s*[A-Za-z]+(?:[ :]+[\w.-]+)?)*)\s*\]$/; // the puppet's own (parseTags in puppet.js)
 
 /** One action (name + arg) checked: a problem, or null. artNames: what [show …] may name (null: don't check). */
-function checkAction(name, arg, artNames) {
+function checkAction(name, arg, artNames, own = []) {
   const n = name.toLowerCase();
+  if (own.some((a) => a.toLowerCase() === n)) return arg ? `[${name} ${arg}] takes nothing after the name` : null; // (a 3D puppet's own animation)
   if (n === 'pause') return arg && !(parseFloat(arg) >= 0) ? `[pause ${arg}]: the pause is a number of seconds` : null;
   if (n === 'after' || n === 'as') return `[${name}] is from the old scripts and does nothing in a clip: place the clip at a later time instead`;
   if (KNOWN.bare.has(n)) return arg ? `[${name} ${arg}] takes nothing after the name` : null;
@@ -108,7 +109,7 @@ function checkAction(name, arg, artNames) {
 }
 
 /** Problems with a clip's text: [{ tag, problem }]. */
-export function checkClipText(text, { artNames = null } = {}) {
+export function checkClipText(text, { artNames = null, own = [] } = {}) {
   const out = [];
   for (const m of String(text).matchAll(/\[[^\]]*\]?/g)) {
     const tag = m[0];
@@ -116,7 +117,7 @@ export function checkClipText(text, { artNames = null } = {}) {
     const t = TAG_RE.exec(tag.replace(/\s+\]$/, ']'));
     if (!t) { out.push({ tag, problem: `${tag} is not an action (one name, maybe one word after it, or names joined with +). It would be spoken aloud.` }); continue; }
     const parts = t[3] ? tag.slice(1, -1).split('+').map((s) => s.trim().split(/[ :]+/)) : [[t[1], t[2]]];
-    for (const [name, arg] of parts) { const p = checkAction(name, arg || '', artNames); if (p) out.push({ tag, problem: p }); }
+    for (const [name, arg] of parts) { const p = checkAction(name, arg || '', artNames, own); if (p) out.push({ tag, problem: p }); }
   }
   return out;
 }
@@ -125,7 +126,7 @@ export function checkClipText(text, { artNames = null } = {}) {
 export const hasWords = (text) => String(text).replace(/\[[^\]]*(?:\]|$)/g, ' ').split(/\s+/).some((w) => /[\p{L}\p{N}]/u.test(w));
 
 /** About how long a clip takes (as the app estimates it: clipEstimate in app.js). */
-export function clipEstimate(kind, text) {
+export function clipEstimate(kind, text, own = []) {
   const pause = [...String(text).matchAll(/\[pause(?:[ :]+([\d.]+))?\s*\]/gi)].reduce((a, m) => a + Math.min(10, parseFloat(m[1]) || 0.5), 0);
   if (kind !== 'act') return Math.max(0.4, pause + String(text).replace(/\[[^\]]*(?:\]|$)/g, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length * 0.38);
   let n = pause;
@@ -133,6 +134,8 @@ export function clipEstimate(kind, text) {
     const parts = m[1].split('+').map((x) => x.trim().split(/[ :]+/)[0]).filter(Boolean);
     if (!parts.length || parts[0].toLowerCase() === 'pause') continue;
     n += Math.max(...parts.map((p) => {
+      const mine = own.find((x) => x.action.toLowerCase() === p.toLowerCase());
+      if (mine) return mine.dur;
       const g = GESTURES.find((x) => x.toLowerCase() === p.toLowerCase());
       if (g) return (P.GESTURES[g].dur || 1000) / 1000;
       if (KNOWN.move.has(p.toLowerCase())) return ['jumpto', 'instant'].includes(p.toLowerCase()) ? 0.1 : 1.2;

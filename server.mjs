@@ -33,7 +33,7 @@
 //      ?list adds lines: [{ key, text, voiceId, modelId, created, bytes }]; DELETE /api/tts/cache/<key> removes one
 // Puppet packages (see puppet-package.mjs and docs/PUPPET_PACKAGE.md): installed puppets are puppets/<id>/{puppet.json, puppet.svg, README.md?, preview.png?}
 // GET  /api/puppets            → [{ id, name, about, rig, defaults, url, … }]
-// POST /api/puppets[?replace=1] (a .puppet zip, or JSON { manifest, svg, readme? }) installs one → { puppet, warnings }; 422 { error, problems, warnings }; 409 { exists }
+// POST /api/puppets[?replace=1] (a .puppet zip, JSON { manifest, svg, readme? }, or a .glb model with ?name=) installs one → { puppet, warnings }; 422 { error, problems, warnings }; 409 { exists }
 // POST /api/puppets/check      (the same body) → { ok, manifest, problems, warnings }: checks a package without installing it
 // POST /api/puppets/export     JSON { manifest, svg? } → a .puppet file: an installed puppet (by manifest.id) with the manifest's fields changed, or a drawing sent along (Edgar)
 // GET  /api/puppets/<id>/export → its .puppet file    GET /api/puppets/starter → the starter puppet (docs/puppet-starter)    DELETE /api/puppets/<id>
@@ -51,7 +51,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { unzip, checkPackage, createLibrary, packFiles } from './puppet-package.mjs';
+import { unzip, checkPackage, createLibrary, packFiles, LIMIT as PUPPET_LIMIT } from './puppet-package.mjs';
 import { createBlobStore } from './blob-store.mjs';
 import { createAuth } from './auth.mjs';
 import { createOAuth } from './oauth.mjs';
@@ -650,11 +650,16 @@ const puppetLib = createLibrary(PUPPETS_DIR);
 async function readRaw(req, max) {
   const parts = [];
   let n = 0;
-  for await (const c of req) { n += c.length; if (n > max) throw Object.assign(new Error('That is too large (max 15 MB).'), { status: 413 }); parts.push(c); }
+  for await (const c of req) { n += c.length; if (n > max) throw Object.assign(new Error(`That is too large (max ${Math.round(max / 1048576)} MB).`), { status: 413 }); parts.push(c); }
   return Buffer.concat(parts);
 }
 /** A package from a request body: a zip (.puppet), or JSON { manifest, svg, readme? } (the files of a folder, picked one by one). */
-function packageFrom(buf) {
+function packageFrom(buf, req) {
+  if (buf.toString('latin1', 0, 4) === 'glTF') { // a 3D model alone (?name=): a puppet of its own, its manifest made up
+    const name = (new URL(req.url, 'http://x').searchParams.get('name') || 'New puppet').replace(/[^\p{L}\p{N} .'-]+/gu, ' ').trim().slice(0, 40) || 'New puppet';
+    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 32);
+    return new Map([['puppet.json', Buffer.from(JSON.stringify({ format: 'edgar-puppet', formatVersion: 1, id: id.length > 1 ? id : 'new-puppet', name, rig: 'model', about: '3D puppet' }))], ['puppet.glb', buf]]);
+  }
   if (buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50) return unzip(buf);
   let body;
   try { body = JSON.parse(buf.toString('utf8')); } catch { throw Object.assign(new Error('That is not a puppet package: send a .puppet (zip) file, or puppet.json and puppet.svg.'), { status: 415 }); }
@@ -864,7 +869,7 @@ const appServer = http.createServer(async (req, res) => {
     }
     if (pathname === '/api/puppets' && req.method === 'GET') return json(res, 200, puppetLib.list());
     if ((pathname === '/api/puppets' || pathname === '/api/puppets/check') && req.method === 'POST') {
-      const pkg = checkPackage(packageFrom(await readRaw(req, 15 * 1024 * 1024)));
+      const pkg = checkPackage(packageFrom(await readRaw(req, PUPPET_LIMIT.zip), req));
       if (pathname.endsWith('/check')) return json(res, 200, { ok: !pkg.problems.length, manifest: pkg.manifest, problems: pkg.problems, warnings: pkg.warnings });
       if (pkg.problems.length) return json(res, 422, { error: `That puppet can't be installed: ${pkg.problems.length} problem${pkg.problems.length > 1 ? 's' : ''}.`, problems: pkg.problems, warnings: pkg.warnings });
       try {

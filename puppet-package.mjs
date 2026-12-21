@@ -3,6 +3,7 @@
 // A .puppet file is a zip with, at its top (or inside one folder):
 //   puppet.json   the manifest: who the puppet is (see checkManifest)
 //   puppet.svg    the rigged drawing (see checkSvg, and docs/PUPPET_PACKAGE.md for the whole contract)
+//   puppet.glb    instead of puppet.svg, for a 3D puppet (rig "model"): a rigged glTF model, whose animations are actions (see glb-info.mjs)
 //   README.md     optional: notes for people
 //   preview.png   optional: a picture of it
 // Installed puppets live in puppets/<id>/ as those same files. No dependencies: the zip is read and written with zlib.
@@ -10,12 +11,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { checkModel } from './glb-info.mjs';
 
 export const FORMAT = 'edgar-puppet';
 export const FORMAT_VERSION = 1;
-export const RIGS = ['cutout', 'edgar'];
-const LIMIT = { zip: 15 * 1024 * 1024, svg: 10 * 1024 * 1024, json: 64 * 1024, readme: 256 * 1024, preview: 2 * 1024 * 1024, files: 40 };
-const FILES = ['puppet.json', 'puppet.svg', 'README.md', 'preview.png'];
+export const RIGS = ['cutout', 'edgar', 'model'];
+export const LIMIT = { zip: 40 * 1024 * 1024, svg: 10 * 1024 * 1024, glb: 40 * 1024 * 1024, json: 64 * 1024, readme: 256 * 1024, preview: 2 * 1024 * 1024, files: 40 };
+const FILES = ['puppet.json', 'puppet.svg', 'puppet.glb', 'README.md', 'preview.png'];
 const RESERVED = new Set(['edgar', 'starter', 'export']); // edgar is built into the page; the others are API paths
 // the mouth frames a puppet can have (see FRAMES in puppet.js): rest is required, the rest fall back to it
 const MOUTHS = ['rest', 'small', 'AH', 'OH', 'OO', 'EE', 'FV', 'laugh', 'frown', 'pout', 'grimace', 'grin'];
@@ -51,7 +53,7 @@ export function zip(entries) {
 
 /** The files in a zip: Map of name → Buffer. Folders, macOS litter and anything too big or too many are refused or skipped. */
 export function unzip(buf) {
-  if (buf.length > LIMIT.zip) throw err('That package is too large (max 15 MB).', 413);
+  if (buf.length > LIMIT.zip) throw err('That package is too large (max 40 MB).', 413);
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 0xffff); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) throw err('That file is not a puppet package (not a zip).', 415);
@@ -70,11 +72,12 @@ export function unzip(buf) {
     const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
     const raw = buf.subarray(start, start + csize);
     total += usize;
-    if (usize > LIMIT.svg || total > LIMIT.zip * 2) throw err(`${name} in the package is too large.`, 413);
+    const max = /\.glb$/i.test(name) ? LIMIT.glb : LIMIT.svg;
+    if (usize > max || total > LIMIT.zip * 2) throw err(`${name} in the package is too large.`, 413);
     let data;
     if (method === 0) data = Buffer.from(raw);
     else if (method === 8) {
-      try { data = zlib.inflateRawSync(raw, { maxOutputLength: LIMIT.svg }); } catch { throw err(`${name} in the package can't be unpacked.`, 422); }
+      try { data = zlib.inflateRawSync(raw, { maxOutputLength: max }); } catch { throw err(`${name} in the package can't be unpacked.`, 422); }
     } else throw err(`${name} in the package is packed in a way this can't read (method ${method}).`, 422);
     out.set(name, data);
   }
@@ -191,7 +194,7 @@ export function checkManifest(m) {
   const name = String(m.name ?? '').trim();
   if (!name || name.length > 40) problems.push('"name" must be 1 to 40 characters (it is the puppet\'s default name in a cast).');
   else if (!/^[\p{L}\p{N}][\p{L}\p{N} .'-]*$/u.test(name)) problems.push('"name" can only have letters, digits, spaces, dots, apostrophes and dashes (it is used in [after Name]).');
-  if (!RIGS.includes(m.rig)) problems.push(`"rig" must be one of: ${RIGS.join(', ')} (new puppets: "cutout").`);
+  if (!RIGS.includes(m.rig)) problems.push(`"rig" must be one of: ${RIGS.join(', ')} (new puppets: "cutout"; a 3D model: "model").`);
   const str = (v, n) => (v == null ? undefined : String(v).slice(0, n));
   const d = m.defaults && typeof m.defaults === 'object' ? m.defaults : {};
   const scale = +d.scale, hue = +d.hue, voice = d.voice && typeof d.voice === 'object' ? d.voice : {};
@@ -205,6 +208,7 @@ export function checkManifest(m) {
       voice: { elevenVoice: str(voice.elevenVoice, 64) || '', model: str(voice.model, 64) || '', description: str(voice.description, 500) || '' },
     },
   };
+  if (m.rig === 'model' && m.model && typeof m.model === 'object') manifest.model = m.model; // (what the model has in it: worked out from the file when it is installed, see checkModel)
   for (const k of Object.keys(manifest)) if (manifest[k] === undefined) delete manifest[k];
   return { manifest, problems };
 }
@@ -225,15 +229,26 @@ export function scopeClasses(text, id) {
 export function checkPackage(files) {
   const problems = [], warnings = [];
   for (const name of files.keys()) if (!FILES.includes(name)) warnings.push(`${name} is not part of a puppet package and was left out.`);
-  const rawJson = files.get('puppet.json'), rawSvg = files.get('puppet.svg');
+  const rawJson = files.get('puppet.json'), rawSvg = files.get('puppet.svg'), rawGlb = files.get('puppet.glb');
   if (!rawJson) problems.push('The package has no puppet.json (the manifest).');
-  if (!rawSvg) problems.push('The package has no puppet.svg (the drawing).');
-  if (!rawJson || !rawSvg) return { manifest: null, files, problems, warnings };
+  if (!rawSvg && !rawGlb) problems.push('The package has no puppet.svg (the drawing) or puppet.glb (a 3D model).');
+  if (!rawJson || !(rawSvg || rawGlb)) return { manifest: null, files, problems, warnings };
   if (rawJson.length > LIMIT.json) return { manifest: null, files, problems: ['puppet.json is too large.'], warnings };
   let json;
   try { json = JSON.parse(rawJson.toString('utf8').replace(/^﻿/, '')); } catch (e) { return { manifest: null, files, problems: [`puppet.json is not valid JSON: ${e.message}`], warnings }; }
   const m = checkManifest(json);
   problems.push(...m.problems);
+  if (json.rig === 'model') {
+    if (!rawGlb) return { manifest: m.manifest, files, problems: [...problems, 'A puppet with the "model" rig needs puppet.glb.'], warnings };
+    if (rawGlb.length > LIMIT.glb) return { manifest: m.manifest, files, problems: [...problems, 'puppet.glb is too large (max 40 MB).'], warnings };
+    const g = checkModel(rawGlb, json.model);
+    problems.push(...g.problems); warnings.push(...g.warnings);
+    if (m.manifest && g.model) m.manifest.model = g.model;
+    files.delete('puppet.svg');
+    return { manifest: m.manifest, files: extras(files, warnings), problems, warnings };
+  }
+  if (!rawSvg) return { manifest: m.manifest, files, problems: [...problems, 'The package has no puppet.svg (the drawing). For a 3D model, "rig" must be "model".'], warnings };
+  files.delete('puppet.glb');
   const svgText = rawSvg.toString('utf8'), s = checkSvg(svgText, RIGS.includes(json.rig) ? json.rig : 'cutout');
   problems.push(...s.problems); warnings.push(...s.warnings);
   // a drawing's <style> rules are shared by the whole page (one copy for all the puppets of a kind), so its class names are made its own
@@ -242,10 +257,14 @@ export function checkPackage(files) {
     const scoped = scopeClasses(svgText, m.manifest.id);
     if (scoped !== svgText) files.set('puppet.svg', Buffer.from(scoped));
   }
+  return { manifest: m.manifest, files: extras(files, warnings), problems, warnings };
+}
+/** The optional files, left out when they are no good. */
+function extras(files, warnings) {
   if (files.get('README.md')?.length > LIMIT.readme) { warnings.push('README.md is too large and was left out.'); files.delete('README.md'); }
   const png = files.get('preview.png');
   if (png && (png.length > LIMIT.preview || png.readUInt32BE(0) !== 0x89504e47)) { warnings.push('preview.png is not a PNG picture under 2 MB and was left out.'); files.delete('preview.png'); }
-  return { manifest: m.manifest, files, problems, warnings };
+  return files;
 }
 
 // ---- the installed puppets ------------------------------------------------------------------------------------------------
@@ -261,8 +280,8 @@ export function createLibrary(dir) {
       try {
         const f = folder(id), m = checkManifest(JSON.parse(fs.readFileSync(path.join(f, 'puppet.json'), 'utf8')));
         if (m.problems.length || m.manifest.id !== id) { console.warn(`[puppets] ${id}: ${m.problems[0] || `its id is "${m.manifest.id}", not the folder's name`}`); continue; }
-        const v = Math.round(fs.statSync(path.join(f, 'puppet.svg')).mtimeMs);
-        const p = { ...m.manifest, url: `/puppets/${id}/puppet.svg?v=${v}` };
+        const art = m.manifest.rig === 'model' ? 'puppet.glb' : 'puppet.svg', v = Math.round(fs.statSync(path.join(f, art)).mtimeMs);
+        const p = { ...m.manifest, url: `/puppets/${id}/${art}?v=${v}` };
         if (fs.existsSync(path.join(f, 'preview.png'))) p.preview = `/puppets/${id}/preview.png?v=${v}`;
         out.push(p);
       } catch (e) { console.warn(`[puppets] ${id}: ${e.message}`); }
@@ -281,8 +300,7 @@ export function createLibrary(dir) {
     fs.mkdirSync(tmp, { recursive: true });
     try {
       fs.writeFileSync(path.join(tmp, 'puppet.json'), JSON.stringify(manifest, null, 2) + '\n');
-      fs.writeFileSync(path.join(tmp, 'puppet.svg'), files.get('puppet.svg'));
-      for (const k of ['README.md', 'preview.png']) if (files.get(k)) fs.writeFileSync(path.join(tmp, k), files.get(k));
+      for (const k of ['puppet.svg', 'puppet.glb', 'README.md', 'preview.png']) if (files.get(k)) fs.writeFileSync(path.join(tmp, k), files.get(k));
       if (fs.existsSync(f)) fs.rmSync(f, { recursive: true, force: true });
       fs.renameSync(tmp, f);
     } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }

@@ -5,11 +5,11 @@ A **puppet package** is one file, `name.puppet`, that carries a puppet from one 
 | File | | What it is |
 |---|---|---|
 | `puppet.json` | required | The manifest: its id, name, rig and defaults. |
-| `puppet.svg` | required | The rigged drawing. |
+| `puppet.svg` | required | The rigged drawing. (A 3D puppet has `puppet.glb` instead: see *3D puppets*.) |
 | `README.md` | optional | Notes for people: who drew it, how it was made. |
 | `preview.png` | optional | A picture of it, up to 2 MB. |
 
-**In the app:** **+ Add puppet** in the Assets panel lists the installed puppets, and has **Import a puppet…**, the puppet editor (below), this guide, **Download the starter puppet** and **Uninstall a puppet…**. You can also drop a `.puppet` file on the Assets panel. Import accepts a `.puppet` or `.zip`, or the loose files picked together (`puppet.json` + `puppet.svg`), or a rigged `.svg` alone (its manifest is made from the file name). **✎** on a puppet → **Export…** saves it as a `.puppet`, with that cast member's name, colour, size and voice as the package's defaults. Installed puppets live on the server in `puppets/<id>/`.
+**In the app:** **+ Add puppet** in the Assets panel lists the installed puppets, and has **Import a puppet…**, the puppet editor (below), this guide, **Download the starter puppet** and **Uninstall a puppet…**. You can also drop a `.puppet` file on the Assets panel. Import accepts a `.puppet` or `.zip`, or the loose files picked together (`puppet.json` + `puppet.svg`), or a rigged `.svg` alone (its manifest is made from the file name), or a rigged 3D model (`.glb`) alone. **✎** on a puppet → **Export…** saves it as a `.puppet`, with that cast member's name, colour, size and voice as the package's defaults. Installed puppets live on the server in `puppets/<id>/`.
 
 Every import is checked. Anything that would break the puppet or the page is a **problem**, and the puppet is not installed; the app lists them all. Something the puppet just can't do (no eyebrows, say) is a **warning**: it is installed, and the warnings are shown.
 
@@ -70,7 +70,7 @@ The work, for an AI or a person:
 | `format`, `formatVersion` | required | Always `"edgar-puppet"` and `1`. |
 | `id` | required | 2–32 characters: lower-case letters, digits and dashes, starting with a letter. It names the puppet's folder and its class names, so it should be unique. Not `edgar`, `starter` or `export`. |
 | `name` | required | Its default name in a cast (1–40 characters: letters, digits, spaces, `.` `'` `-`). |
-| `rig` | required | `"cutout"` for every new puppet. (`"edgar"` is Edgar's own drawing, whose rig is built for his exact shape.) |
+| `rig` | required | `"cutout"` for every new drawn puppet, `"model"` for a 3D model (see *3D puppets*). (`"edgar"` is Edgar's own drawing, whose rig is built for his exact shape.) |
 | `about` | | A few words, shown in the **+ Add puppet** menu ("cat in a space suit"). |
 | `description` | | Who it is: looks and personality. |
 | `author`, `license`, `version`, `created` | | Credit and history. |
@@ -176,6 +176,36 @@ Exactly one frame shows at a time; the lip sync switches between them as the pup
 - No `<script>`, `<foreignObject>`, `<iframe>`, event attributes (`onclick`…), `javascript:` links, or anything loaded from the internet (`href="https://…"`, `@import`, `url(https://…)`). Embed images as `data:` URLs if you must; flat vector shapes are better.
 - Ids must be unique. Gradients and clip paths are fine (each copy of the puppet gets its own ids).
 - Up to 10 MB. Smaller is faster: a few hundred shapes is plenty.
+
+---
+
+## 3D puppets
+
+A rigged 3D model can be a puppet too: `"rig": "model"`, with the model as `puppet.glb` in place of `puppet.svg`. It speaks, lip-syncs and does the same `[actions]`, poses and faces as a drawn puppet, and the animations in the file become `[actions]` of its own.
+
+The quickest way in is to import the `.glb` by itself (**+ Add puppet → Import a puppet…**): its name comes from the file's name, and the manifest is written for you.
+
+**The model:** one glTF binary (`.glb`) with everything inside it, up to 40 MB, with no Draco, Meshopt or Basis compression. It stands upright in glTF's usual way (Y up, facing +Z), arms at its sides or out in a T or A pose; it is scaled to the stage whatever its size.
+
+**Bones** are found by name. Blender's (`upper_arm.L`), Mixamo's (`mixamorig:LeftForeArm`), Unreal's (`upperarm_l`) and VRM's (`J_Bip_L_UpperArm`) names are all understood. The parts used are `hips`, `spine`, `chest`, `neck`, `head`, `jaw`, and for each side (`.L` is the model's own left) `upperArm`, `foreArm`, `hand`, `thigh`, `shin`, `foot`, `eye`, `lid`, `brow`, `mouth`. A missing part just doesn't move, and the check warns about the ones that matter.
+
+**The mouth** uses the first of these the model has: mouth shape keys, a jaw bone, or else a mouth drawn onto its face.
+
+**Its animations:** each one is an `[action]` named after it in camel case: "Wave at passing car" is `[waveAtPassingCar]`. Three names mean something more: **Idle** loops while it stands doing nothing, **Walk** is its walk across the stage, and one named like a built-in action (Wave) is used instead of the built-in one. The mouth still follows the voice while an animation plays.
+
+The manifest's `model` is filled in by the check. You only write these, if you need them:
+
+```json
+"model": {
+  "turn": 180,
+  "bones": { "head": "Bone.012" },
+  "actions": { "sayHi": "Wave at passing car" }
+}
+```
+
+`turn` turns it to face front (degrees). `bones` says which bone a part is, when its name doesn't. `actions` names an animation's `[action]` yourself (letters only).
+
+A 3D puppet's hands keep the shape they were modelled in, so it has no fist or pointing hand. The puppet editor is for drawings only.
 
 ---
 

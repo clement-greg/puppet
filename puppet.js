@@ -741,7 +741,7 @@
       }
       const find = (obj) => Object.keys(obj).find((k) => k.toLowerCase() === n);
       let k;
-      if ((k = find(GESTURES))) this.gesture(k);
+      if ((k = this._gestureKey(n))) this.gesture(k);
       else if ((k = find(EXPRESSIONS))) this.setExpression(k);
       else if ((k = find(POSES))) this.hold(k);
       else if (n === 'rest' || n === 'release') this.hold(null);
@@ -772,6 +772,7 @@
       const defs = names.map((n) => (typeof n === 'string' ? this._gestureDef(n) : n)).filter(Boolean);
       return {
         dur: Math.max(...defs.map((d) => d.dur)),
+        own: defs.some((d) => d.own),
         pose: (t) => {
           const out = {};
           for (const d of defs) {
@@ -1671,7 +1672,78 @@
     }
   }
 
+  /**
+   * A 3D puppet: a rigged glTF model. The brain is the same (speech, lip sync, tags, gestures, poses, blinking, gaze); it draws nothing itself, it works out
+   * what every part should be doing and editor/body3d.mjs turns the model's bones to it each frame (onFrame). The model's own animations are gestures too
+   * (options.model.clips: [{ action, clip, dur }]), and come before a built-in one of the same name: [wave] is the model's own Wave if it has one.
+   * Its svg is an empty stand-in (EdgarPuppet.modelSvg) that is as big as the figure: what the stage measures and clicks.
+   */
+  class ModelPuppet extends CutoutPuppet {
+    _bind($) {
+      this.unit = this.faceUnit = 1;
+      this.el = { shadow: $('shadow') };
+      this.eyesOpen = [1, 1];
+      this.clip = null; // the model's own animation playing now: { clip, t (s) }
+      this.limbs = {};
+      for (const [name, d] of Object.entries(LIMBS)) {
+        const right = name.endsWith('R'), isArm = name.startsWith('arm'), at = Math.atan2(d.w[1] - d.s[1], d.w[0] - d.s[0]) * 180 / Math.PI;
+        const L = { name, s: d.s, rest: { e: [...d.e], w: [...d.w], rot: 0 }, cur: { e: [...d.e], w: [...d.w], rot: 0 }, shapes: null, shape: 'open', override: null, right, arm: isArm, on: 0,
+          edgarRest: at, edgarLen: Math.hypot(d.w[0] - d.s[0], d.w[1] - d.s[1]) };
+        if (isArm) Object.assign(L, { restA: 97, restB: -5, outRest: [CutoutPuppet._out(at, right), 94.5], ang: { a: 97, b: -5, h: 0 } });
+        else L.ang = { turn: 0, lift: 0, foot: 0 };
+        this.limbs[name] = L;
+      }
+    }
+    get _clips() { return this.opts?.model?.clips || []; }
+    _clipFor(name) { const n = String(name).toLowerCase(); return this._clips.find((c) => c.action.toLowerCase() === n); }
+    _gestureKey(name) { return this._clipFor(name)?.action || super._gestureKey(name); }
+    _gestureDef(name) {
+      let c = this._clipFor(name), loop = false;
+      if (!c && name === 'march') { c = ['walk', 'walking', 'walkCycle', 'walkInPlace'].map((n) => this._clipFor(n)).find(Boolean); loop = !!c; } // (walking across the stage: its own walk, round and round)
+      if (!c) return super._gestureDef(name);
+      return { own: true, dur: loop ? GESTURES.march.dur : c.dur * 1000, pose: (t) => { this._clipNext = { clip: c.clip, t: loop ? (t / 1000) % c.dur : Math.min(t / 1000, c.dur) }; return {}; } };
+    }
+    _pointerLook(e) {
+      const r = this.svg.getBoundingClientRect();
+      this._look.manual = true;
+      this._look.tx = clamp((e.clientX - r.left - r.width / 2) / (r.width * 0.8), -1, 1);
+      this._look.ty = clamp((e.clientY - r.top - r.height * 0.15) / (r.height * 0.6), -1, 1);
+    }
+    /** Stop talking and acting: one of the model's own animations stops too (they can be long; a built-in gesture is left to finish). */
+    stop(opts = {}) {
+      super.stop(opts);
+      if (opts.keepActions || !this._gesture?.def.own) return;
+      const g = this._gesture;
+      this._gesture = null;
+      g.resolve(false);
+    }
+    _renderBrows() {}
+    _renderEyes(blinkF) { this.eyesOpen = [0, 1].map((i) => (this._eyeOverride[i] ?? this.face.eyeOpen) * blinkF[i]); }
+    _renderHead() {}
+    _renderLimb() {}
+    _stepLimb(L, tgt, k, top) {
+      super._stepLimb(L, tgt, k, top);
+      L.on = lerp(L.on, top ? 1 : 0, Math.min(1, k * 0.7)); // how much this limb is the gesture's or pose's, not the model's own idle's
+    }
+    _renderRoot(R) {
+      const air = clamp(-R.y / 120, 0, 0.6), c = this._shadowC ||= [+this.el.shadow?.getAttribute('cx') || 0, +this.el.shadow?.getAttribute('cy') || 0];
+      this.el.shadow?.setAttribute('transform', `translate(${(R.x + c[0]).toFixed(2)} ${c[1]}) scale(${(1 - air * 0.5).toFixed(3)}) translate(${-c[0]} ${-c[1]})`);
+      this.clip = this._clipNext || null;
+      this._clipNext = null;
+      this.onFrame?.();
+    }
+  }
+  /** The stand-in drawing of a 3D puppet (see ModelPuppet), from its manifest's model: { box: [w, h, d] }. Its figure is 440 units tall, its feet at y 478. */
+  EdgarPuppet.modelSvg = (model) => {
+    const [w, h] = model?.box || [0.5, 1], fw = Math.min(900, Math.max(60, (440 * w) / (h || 1))), W = Math.max(320, Math.ceil(fw + 60)), cx = W / 2, hw = Math.min(fw, 120);
+    const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg" class="puppet-svg" data-rig="model" data-unit="1" viewBox="0 0 ${W} 500" role="img" data-figure="${cx - fw / 2} 38 ${fw} 440">
+<ellipse id="shadow" cx="${cx}" cy="477" rx="${Math.min(fw * 0.42, 130)}" ry="11" opacity=".2"/><g fill-opacity="0"><rect id="body" x="${cx - fw / 2}" y="38" width="${fw}" height="440"/><rect id="head" x="${cx - hw / 2}" y="38" width="${hw}" height="105"/></g>
+${FRAMES.map((f) => `<g id="mouth-${f}"${f === 'rest' ? '' : ' display="none"'}/>`).join('')}</svg>`, 'image/svg+xml');
+    return document.importNode(doc.documentElement, true);
+  };
+
   EdgarPuppet.FRAMES = FRAMES;
+  EdgarPuppet.OPENNESS = OPENNESS;
   EdgarPuppet.GESTURES = GESTURES;
   EdgarPuppet.POSES = POSES;
   EdgarPuppet.EYE_TAGS = EYE_TAGS;
@@ -1686,6 +1758,7 @@
   EdgarPuppet.textToTimeline = textToTimeline;
   global.EdgarPuppet = EdgarPuppet;
   global.CutoutPuppet = CutoutPuppet;
-  /** The right puppet class for a drawing: data-rig="cutout" on the <svg> → CutoutPuppet. */
-  EdgarPuppet.create = (svg, options) => (svg.getAttribute('data-rig') === 'cutout' ? new CutoutPuppet(svg, options) : new EdgarPuppet(svg, options));
+  global.ModelPuppet = ModelPuppet;
+  /** The right puppet class for a drawing: data-rig on the <svg>: "cutout" → CutoutPuppet, "model" → ModelPuppet. */
+  EdgarPuppet.create = (svg, options) => new ({ cutout: CutoutPuppet, model: ModelPuppet }[svg.getAttribute('data-rig')] || EdgarPuppet)(svg, options);
 })(window);

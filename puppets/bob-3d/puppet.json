@@ -1,0 +1,48 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "bob-3d",
+  "name": "Bob 3D",
+  "rig": "model",
+  "about": "3D puppet",
+  "description": "",
+  "version": "1.0.0",
+  "defaults": {
+    "scale": 1,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": ""
+    }
+  },
+  "model": {
+    "box": [
+      0.6948,
+      1.9293,
+      0.4221
+    ],
+    "clips": [
+      {
+        "action": "wave",
+        "clip": "Wave",
+        "dur": 3.042
+      },
+      {
+        "action": "waveAtPassingCar",
+        "clip": "Wave at passing car",
+        "dur": 14.042
+      },
+      {
+        "action": "idle",
+        "clip": "Idle",
+        "dur": 4.042
+      },
+      {
+        "action": "walkOutAndWave",
+        "clip": "Walk out and wave",
+        "dur": 19.042
+      }
+    ]
+  }
+}
