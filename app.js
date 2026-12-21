@@ -13,6 +13,7 @@ import { createScriptEditor, createActionPalette } from './script-editor.js';
 import { setupEffectsPanel } from './editor/effects-panel.mjs';
 import { setupEyedropper } from './editor/eyedropper.mjs';
 import { setupSettings } from './editor/settings.mjs';
+import { setShapeTool, setupShapeTools } from './editor/shape-tools.mjs';
 import { initDock } from './dock.js';
 import { chartSvg, newChart, CHART_TYPES, PALETTE } from './charts.js';
 import {
@@ -394,7 +395,7 @@ $('#btn-insert-menu').onclick = inScene((e) => menuAt(e.currentTarget, [
 ]));
 // ---- the toolbar: its icons, the tools, insert ----
 for (const b of $$('#toolbar [data-icon]')) b.innerHTML = MENU_ICONS[b.dataset.icon] || '';
-$('#tool-select').onclick = () => { penTool(false); setHand(false); setDirect(false); };
+$('#tool-select').onclick = () => { penTool(false); setHand(false); setDirect(false); setShapeTool(null); };
 $('#tool-direct').onclick = () => setDirect(true);
 $('#tool-hand').onclick = () => setHand(!document.body.classList.contains('hand-on'));
 $('#tb-text').onclick = inScene(() => addMade('text'));
@@ -426,4 +427,5 @@ setupStageLooks(); // stage-looks.mjs
 setupEffectExplorer(); // effect-explorer.mjs
 setupEffectsPanel(); // effects-panel.mjs
 setupEyedropper(); // eyedropper.mjs: a pipette button after every colour swatch
+setupShapeTools(); // shape-tools.mjs: the Star and Polygon tools
 setupPreviewZoom(); // preview-zoom.mjs

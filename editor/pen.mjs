@@ -16,6 +16,7 @@ import { selectArt, selectedArt, showArt } from './svg-filters.mjs';
 import { propChanged } from './property-edit.mjs';
 import { pv, pvReady } from './preview-zoom.mjs';
 import { drawPen, editPoints, editedPath, endEditPoints, workPts } from './svg-import.mjs';
+import { shapeToolShown } from './shape-tools.mjs';
 
 // ---- the pen tool (P): click for corner points, click and drag for smooth curves, like Illustrator. Click the first point to close the
 // shape; Enter, Esc or a double-click ends an open line. Shift keeps a segment or a handle to 45°. Backspace takes the last point back.
@@ -75,10 +76,10 @@ export function penShown() {
   document.body.classList.toggle('pen-on', penOut);
   $('#btn-pen')?.classList.toggle('on', penOut);
   if (penOut) document.body.classList.remove('hand-on', 'direct-on'); // (one tool at a time)
-  const hand = document.body.classList.contains('hand-on'), direct = document.body.classList.contains('direct-on');
+  const hand = document.body.classList.contains('hand-on'), direct = document.body.classList.contains('direct-on'), shapeOut = shapeToolShown(penOut || hand || direct);
   $('#tool-hand')?.classList.toggle('on', hand);
   $('#tool-direct')?.classList.toggle('on', direct);
-  $('#tool-select')?.classList.toggle('on', !penOut && !hand && !direct);
+  $('#tool-select')?.classList.toggle('on', !penOut && !hand && !direct && !shapeOut);
   drawPen();
 }
 /** The line being drawn becomes a piece of art (two points at least), and the pen goes on to the next one. */

@@ -48,6 +48,25 @@ export function gradPaint(p, k, W, H, x0 = 0, y0 = 0) {
   return { paint: `url(#${id})`, defs: `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${f(x0 + W / 2 - dx * L)}" y1="${f(y0 + H / 2 - dy * L)}" x2="${f(x0 + W / 2 + dx * L)}" y2="${f(y0 + H / 2 + dy * L)}">${stops}</linearGradient>` };
 }
 const defsOf = (...ps) => { const d = ps.map((x) => x.defs).join(''); return d ? `<defs>${d}</defs>` : ''; };
+/** Does a shape have points or sides to count (a star or a polygon, drawn like Illustrator's Star and Polygon tools)? */
+export const polyStar = (p) => p?.type === 'shape' && (p.shape === 'star' || p.shape === 'polygon');
+/** A star's or polygon's corners about its middle, at a radius of 1 for its tips (y down): a star has a tip at the top, a polygon a flat bottom
+ *  edge, as Illustrator draws them. n: points or sides; inner: a star's inner radius as a share of its outer one. */
+export function polyStarPts(shape, n, inner) {
+  n = Math.min(100, Math.max(3, Math.round(+n || (shape === 'star' ? 5 : 6))));
+  if (shape === 'star') { const r = Math.min(1, Math.max(0.01, inner)); return Array.from({ length: 2 * n }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / n, q = i % 2 ? r : 1; return [q * Math.cos(a), q * Math.sin(a)]; }); }
+  return Array.from({ length: n }, (_, i) => { const a = Math.PI / 2 + Math.PI / n + (2 * Math.PI * i) / n; return [Math.cos(a), Math.sin(a)]; });
+}
+const polyCount = (p) => (p.shape === 'star' ? p.points ?? 5 : p.sides ?? 6);
+/** The box round a star's tips or a polygon's corners (its inner points don't move it, so animating Inner radius doesn't either), at a radius of 1:
+ *  { x0, y0, w, h }. Its middle is at 0, 0. */
+export function polyStarBox(shape, n) {
+  const pts = polyStarPts(shape, n, 1).filter((_, i) => shape !== 'star' || i % 2 === 0), xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys);
+  return { x0, y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+}
+/** The height ÷ width of a star or polygon that isn't stretched. */
+export const polyStarAspect = (shape, n) => { const b = polyStarBox(shape, n); return b.h / b.w; };
 /** A shape's drawing: an SVG as wide as its box (100 units), as tall as its aspect says. */
 export function shapeSvg(p) {
   const W = 100, H = Math.max(2, 100 * (p.aspect > 0 ? p.aspect : 0.6)), gs = gradPaint(p, 'stroke', W, H), gf = gradPaint(p, 'fill', W, H), stroke = gs.paint, fill = gf.paint;
@@ -59,7 +78,11 @@ export function shapeSvg(p) {
     case 'ellipse': body = `<ellipse cx="${W / 2}" cy="${H / 2}" rx="${W / 2 - s}" ry="${H / 2 - s}"/>`; break;
     case 'triangle': body = poly([[0.5, 0], [1, 1], [0, 1]]); break;
     case 'arrow': body = poly([[0, 0.3], [0.6, 0.3], [0.6, 0], [1, 0.5], [0.6, 1], [0.6, 0.7], [0, 0.7]]); break;
-    case 'star': body = poly(Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.2 : 0.5; return [0.5 + r * Math.cos(a), 0.53 + r * 1.06 * Math.sin(a)]; })); break;
+    case 'star': case 'polygon': { // (fitted to the box round its tips: a box as tall as polyStarAspect draws it regular)
+      const n = polyCount(p), b = polyStarBox(p.shape, n);
+      body = poly(polyStarPts(p.shape, n, (p.inner ?? 40) / 100).map(([x, y]) => [(x - b.x0) / b.w, (y - b.y0) / b.h]));
+      break;
+    }
     case 'heart': body = `<path d="M${P(0.5, 0.27)} C${P(0.5, 0)} ${P(0, 0)} ${P(0, 0.32)} C${P(0, 0.62)} ${P(0.4, 0.78)} ${P(0.5, 1)} C${P(0.6, 0.78)} ${P(1, 0.62)} ${P(1, 0.32)} C${P(1, 0)} ${P(0.5, 0)} ${P(0.5, 0.27)} Z"/>`; break;
     case 'bubble': {
       const b = 0.76, r = Math.min(W, H * b) * 0.22, ru = r / (W - 2 * s), rv = r / (H - 2 * s);

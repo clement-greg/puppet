@@ -5,7 +5,7 @@ import { XPROPS } from '../shared/catalog.mjs';
 import { STAGE_MOVES } from './composition.mjs';
 import { $ } from './util.mjs';
 import { PROP_LABEL, anchorOf, cleanVal, isAnimated, keysOf, propsFor, roundTo, scaleSplit, transformProps } from './animation.mjs';
-import { boxOf, cornerFs, cornerOf, madeKind, roundable } from './draw.mjs';
+import { boxOf, cornerFs, cornerOf, madeKind, polyStar, polyStarAspect, roundable } from './draw.mjs';
 import { artShown, comp, scene } from './state.mjs';
 import { ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
@@ -79,7 +79,13 @@ export function setProp(L, prop, val) {
   if (!canEdit(L) || !scene) return;
   val = cleanVal(L, prop, val);
   let made = false;
-  if (isAnimated(L.item, prop)) { made = !keyAt(L.item, prop, tl.t); putKey(L, prop, tl.t, val); } else setStatic(L, prop, val);
+  if ((prop === 'points' || prop === 'sides') && Number.isFinite(+val)) val = Math.round(+val); // (whole points and sides)
+  if (isAnimated(L.item, prop)) { made = !keyAt(L.item, prop, tl.t); putKey(L, prop, tl.t, val); }
+  else {
+    const p = L.item, was = (prop === 'points' || prop === 'sides') && polyStar(p) && p.shape === (prop === 'points' ? 'star' : 'polygon') ? valueAt(L, prop, tl.t) : null;
+    setStatic(L, prop, val);
+    if (was != null && p.aspect > 0 && !isAnimated(p, 'aspect')) p.aspect = +(p.aspect * polyStarAspect(p.shape, val) / polyStarAspect(p.shape, was)).toFixed(4); // (more points: still regular, or as stretched as it was)
+  }
   propChanged(L, { keys: made });
 }
 /** The same layer in the scene before this one, if it is there (a puppet that was on stage in the last scene). */
