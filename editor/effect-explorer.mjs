@@ -1,9 +1,9 @@
 // The effect explorer: every layer effect, transition and stage look, live on a sample, to try out and add; and the user's own (★) effects, to edit and delete.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
-import { SPROPS, STAGE_EVENTS, TRANSITIONS, TRANS_DUR, XPROPS } from '../shared/catalog.mjs';
+import { SCENE_DIRS, SCENE_TRANS, SCENE_TRANS_DUR, SPROPS, STAGE_EVENTS, TRANSITIONS, TRANS_DUR, XPROPS } from '../shared/catalog.mjs';
 import { $, $$ } from './util.mjs';
-import { FX_GROUPS, FX_GROUP_HELP, TRANS_HELP, cleanTrans, eventLook, fxOn, fxProps, newStageEvent, transClip, transLook } from './animation.mjs';
+import { FX_GROUPS, FX_GROUP_HELP, SCENE_TRANS_HELP, TRANS_HELP, cleanSceneTrans, cleanTrans, eventLook, fxOn, fxProps, newStageEvent, transClip, transHasDir, transLook } from './animation.mjs';
 import { scene } from './state.mjs';
 import { save } from './shows.mjs';
 import { freshenShow } from './history.mjs';
@@ -11,7 +11,7 @@ import { actors } from './stage.mjs';
 import { canEdit, fmtT, layerName, renderTimeline, tl } from './timeline.mjs';
 import { renderDetail } from './timeline-select.mjs';
 import { applyPresence } from './layers.mjs';
-import { toast } from './scenes-panel.mjs';
+import { renderComposer, renderSceneTrans, toast } from './scenes-panel.mjs';
 import { artAt, artEls, drawMade } from './art.mjs';
 import { madeKind } from './draw.mjs';
 import { isObject3d } from './space3d.mjs';
@@ -22,7 +22,7 @@ import { renderArtProps } from './svg-import.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, fxControl, renderStageFx, stageFxInto, stageFxOn, stageFxProps } from './stage-looks.mjs';
 import { addStageEvent, applyEventLook, evControl } from './stage-events.mjs';
 import { TRANS_ART, artLen, drawTransArt } from './trans-art.mjs';
-import { CUSTOM, usedEffectIds } from '../shared/custom-effects.mjs';
+import { CUSTOM, customSceneLook, usedEffectIds } from '../shared/custom-effects.mjs';
 import { deleteEffect, libraryEffect, previewEffect, restoreEffects, saveEffect } from './custom-fx.mjs';
 import { effectForm } from './effect-editor.mjs';
 import { ui } from './lightbox.mjs';
@@ -78,7 +78,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   $('dialog.fxx')?.remove();
   const dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox fxx' });
   dlg.innerHTML = `<div class="fxx-head"><h2>Effect explorer</h2>
-      <div class="fxx-tabs" role="tablist"><button type="button" data-tab="layer">Layer effects</button><button type="button" data-tab="trans">Transitions</button><button type="button" data-tab="stage">Stage looks</button><button type="button" data-tab="events">Stage events</button></div>
+      <div class="fxx-tabs" role="tablist"><button type="button" data-tab="layer">Layer effects</button><button type="button" data-tab="trans">Transitions</button><button type="button" data-tab="stage">Stage looks</button><button type="button" data-tab="events">Stage events</button><button type="button" data-tab="scene">Scene transitions</button></div>
       <span class="spacer"></span><span class="fxx-for"></span><button type="button" class="fxx-close" title="Close (Esc)">✕</button></div>
     <div class="fxx-body"><div class="fxx-grid"></div><aside class="fxx-detail"></aside></div>`;
   document.body.appendChild(dlg);
@@ -96,8 +96,14 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) close(); });
 
   /** A little stage with the sample on it. */
-  function makeView(big) {
+  function makeView(big, kind) {
     const view = Object.assign(document.createElement('div'), { className: 'fxx-view' + (big ? ' big' : '') });
+    if (kind === 'scene') { // (two little scenes, night going to day, and what goes behind and over them)
+      const part = (cls) => { const d = Object.assign(document.createElement('div'), { className: `fxx-sc ${cls}` }); view.appendChild(d); return d; };
+      const bd = part('bd'), pane = (cls) => { const d = part(cls), it = Object.assign(document.createElement('div'), { className: 'fxx-item' }); it.appendChild(sample.cloneNode(true)); d.appendChild(it); return d; };
+      const nw = pane('new'), old = pane('old'), cover = part('cover');
+      return { view, bd, old, nw, cover };
+    }
     const item = Object.assign(document.createElement('div'), { className: 'fxx-item' });
     item.appendChild(sample.cloneNode(true));
     const over = Object.assign(document.createElement('div'), { className: 'fxx-over' });
@@ -112,6 +118,16 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
       v.item.style.filter = fxFilter(show, 100, v.item, kOf(v));
       v.item.style.webkitBoxReflect = fxReflect(show, kOf(v));
       if (it.key === 'reflect') Object.assign(v.item.style, { top: '3%', bottom: '40%' }); // (room under it for the reflection)
+      return;
+    }
+    if (it.kind === 'scene') { // (round and round: the old scene, the transition, the new scene)
+      const c = CUSTOM.get(it.key);
+      if (!c) return;
+      const dur = vals.dur, cyc = dur + 1.4, t = v.live ? (now / 1000) % cyc : dur * 0.5, u = Math.min(1, Math.max(0, (t - 0.5) / dur));
+      const x = customSceneLook(c, u, vals.dir, v.view.clientWidth, v.view.clientHeight, 0.5), top = c.def.order === 'new';
+      Object.assign(v.old.style, x.old, { zIndex: top ? 1 : 2 }); Object.assign(v.nw.style, x.new, { zIndex: top ? 2 : 1 });
+      v.bd.style.background = c.def.backdrop || 'transparent';
+      v.cover.style.background = x.cover?.color || 'transparent'; v.cover.style.opacity = String(x.cover?.a || 0);
       return;
     }
     if (it.kind === 'stage') { const key = JSON.stringify(vals) + v.view.clientWidth; if (v.key !== key) { v.key = key; stageFxInto(v.over, vals, v.view.clientWidth, v.view.clientHeight); } return; }
@@ -139,14 +155,16 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
       drawTransArt(v.art, { type: it.key, dir: out ? 'out' : 'in', at: at < artLen(it.key, out ? 'out' : 'in', dur) ? at : -1, dur, r: { cx: I.offsetLeft + I.offsetWidth / 2, cy: I.offsetTop + I.offsetHeight / 2, w: I.offsetWidth, h: I.offsetHeight }, W, H, seed: it.key });
     }
   }
-  const loop = (now) => { for (const x of views) if (x.v.live || x.it.kind === 'trans') paint(x.v, x.it, x.vals, now); raf = requestAnimationFrame(loop); };
+  const loop = (now) => { for (const x of views) if (x.v.live || x.it.kind === 'trans' || x.it.kind === 'scene') paint(x.v, x.it, x.vals, now); raf = requestAnimationFrame(loop); };
   const defaults = (it) => (it.kind === 'layer' ? Object.fromEntries(fxProps(it.key).map((k) => [k, XPROPS[k].dflt]))
-    : it.kind === 'stage' ? Object.fromEntries(stageFxProps(it.key).map((k) => [k, SPROPS[k].dflt])) : it.kind === 'event' ? newStageEvent(it.key, 0) : { dur: TRANS_DUR[it.key] });
+    : it.kind === 'stage' ? Object.fromEntries(stageFxProps(it.key).map((k) => [k, SPROPS[k].dflt])) : it.kind === 'event' ? newStageEvent(it.key, 0)
+    : it.kind === 'scene' ? { dur: SCENE_TRANS_DUR[it.key], dir: (scene?.transition?.type === it.key && scene.transition.dir) || 'right' } : { dur: TRANS_DUR[it.key] });
   const itemsOf = () => ({ // (again each time: custom effects come and go)
     layer: FX_GROUPS.map(([key, label]) => ({ kind: 'layer', key, label, help: FX_GROUP_HELP[key] })),
     trans: TRANSITIONS.map(([key, label]) => ({ kind: 'trans', key, label, help: TRANS_HELP[key] })),
     stage: STAGE_FX_GROUPS.map(([key, label]) => ({ kind: 'stage', key, label, help: STAGE_FX_HELP[key] })),
     events: Object.entries(STAGE_EVENTS).map(([key, d]) => ({ kind: 'event', key, label: `${d.icon} ${d.label}`, help: d.help })),
+    scene: SCENE_TRANS.filter(([key]) => CUSTOM.get(key)?.def.kind === 'scene').map(([key, label]) => ({ kind: 'scene', key, label, help: SCENE_TRANS_HELP[key] })), // (only your own: the built-in ones are in the Scene panel)
   });
   let items = itemsOf();
   function showTab(t, pick) {
@@ -157,7 +175,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     views = [];
     for (const it of items[t]) {
       const card = Object.assign(document.createElement('button'), { type: 'button', className: 'fxx-card', title: it.help || '' });
-      const v = makeView(false), vals = defaults(it);
+      const v = makeView(false, it.kind), vals = defaults(it);
       card.append(v.view, Object.assign(document.createElement('span'), { textContent: it.label }));
       card.onmouseenter = () => { v.live = true; };
       card.onmouseleave = () => { v.live = false; paint(v, it, vals, 0); };
@@ -166,6 +184,10 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
       views.push({ v, it, vals });
     }
     requestAnimationFrame(() => { for (const x of views) paint(x.v, x.it, x.vals, 0); });
+    if (!items[t].length) { // (no scene transitions of your own yet)
+      detail.replaceChildren(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'Scene transitions of your own show here, made by an AI with the PuppetMaster MCP tools (create_effect, kind scene). The built-in ones are in the Scene panel\'s Transition picker.' }));
+      return;
+    }
     const i = Math.max(0, items[t].findIndex((it) => it.key === pick));
     select(items[t][i], grid.children[i]);
     grid.children[i]?.scrollIntoView({ block: 'nearest' });
@@ -173,7 +195,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   function select(it, card, edit = false) {
     for (const c of grid.children) c.classList.toggle('on', c === card);
     views = views.filter((x) => !x.detail);
-    const vals = defaults(it), v = makeView(true);
+    const vals = defaults(it), v = makeView(true, it.kind);
     v.live = true;
     cur = { it, vals, v };
     detail.replaceChildren();
@@ -187,7 +209,15 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
       ctls.appendChild(fxControl({ label: 'Length', lim: [0.1, 10], step: 0.05, unit: 's', help: 'How long it lasts' }, vals.dur, (x) => { vals.dur = x; }));
       for (const [k, p] of Object.entries(STAGE_EVENTS[it.key].props)) ctls.appendChild(evControl(p, vals[k], (x) => { vals[k] = x; }));
     }
-    else ctls.appendChild(fxControl({ label: 'Duration', lim: [0.1, 5], step: 0.1, unit: 's', help: 'How long it takes' }, vals.dur, (x) => { vals.dur = x; }));
+    else ctls.appendChild(fxControl({ label: 'Duration', lim: [0.1, it.kind === 'scene' ? 10 : 5], step: 0.1, unit: 's', help: 'How long it takes' }, vals.dur, (x) => { vals.dur = x; }));
+    if (it.kind === 'scene' && transHasDir(it.key)) { // (where the new scene comes from)
+      const row = Object.assign(document.createElement('label'), { className: 'fxx-ctl' }), sel = document.createElement('select');
+      for (const [d, l] of SCENE_DIRS) sel.add(new Option(l, d));
+      sel.value = vals.dir; sel.onchange = () => { vals.dir = sel.value; };
+      sel.style.gridColumn = '2 / -1';
+      row.append(Object.assign(document.createElement('span'), { textContent: 'Direction' }), sel);
+      ctls.appendChild(row);
+    }
  detail.appendChild(ctls);
     if (edit) { views.push({ v, it, vals, detail: true }); requestAnimationFrame(repaint); return; } // (editing: the draft's preview and its settings, no more)
     const acts = Object.assign(document.createElement('div'), { className: 'row wrap fxx-acts' });
@@ -215,6 +245,11 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
       const tag = `[${it.key}]`;
       btn(`Copy ${tag}`, () => { navigator.clipboard?.writeText(tag).then(() => toast(`${tag} copied: paste it into a line`), () => toast(tag)); });
       detail.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: `It goes on the scene's timeline at the playhead (move the playhead first, or drag its marker on the ruler after). Or write ${tag} in a puppet's line to have it on that word; a number after it, like [${it.key} 2], is × its strength.` }));
+    } else if (it.kind === 'scene') {
+      if (scene) btn(scene.transition?.type === it.key ? `Update on ${scene.name || 'this scene'}` : `Use to come into ${scene.name || 'this scene'}`, () => {
+        scene.transition = { type: it.key, dur: vals.dur, dir: vals.dir };
+        cleanSceneTrans(scene); save(); renderSceneTrans(); renderComposer(); toast(`${scene.name || 'This scene'} comes in with ${it.label}`); select(it, card);
+      }, true);
     } else if (scene) btn(stageFxOn(scene.stageFx, it.key) ? 'Update in this scene' : 'Use in this scene', () => {
       scene.stageFx = { ...(scene.stageFx || {}), ...vals };
       save(); applyStageFx(scene, true); renderStageFx(); toast(`${scene.name || 'This scene'}: ${it.label}`); select(it, card);
@@ -235,7 +270,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   for (const b of $$('.fxx-tabs button', dlg)) b.onclick = () => { if (!editing) showTab(b.dataset.tab); };
 
   // ---- editing one of the user's own effects: the form where the grid was, the draft live in the detail ----
-  const KIND_OF = { layer: 'layer', trans: 'transition', stage: 'look', event: 'event' };
+  const KIND_OF = { layer: 'layer', trans: 'transition', stage: 'look', event: 'event', scene: 'scene' };
   function enterEdit(it) {
     const def = libraryEffect(it.key);
     if (!def || def.kind !== KIND_OF[it.kind]) return;

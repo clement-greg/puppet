@@ -2,9 +2,9 @@
 // tables (the Effects panel's groups, the transition picker's groups, the stage looks) as well as the shared catalog's (shared/custom-effects.mjs).
 // They are fetched again when the page is focused, so an effect an AI has just made through the MCP tools shows up without a reload.
 
-import { STAGE_EVENTS, TRANSITIONS } from '../shared/catalog.mjs';
+import { SCENE_TRANS, STAGE_EVENTS, TRANSITIONS } from '../shared/catalog.mjs';
 import { CUSTOM, carriedEffects, onCustomEffects, registerCustomEffects } from '../shared/custom-effects.mjs';
-import { FX_GROUPS, FX_GROUP_HELP, TRANS_GROUPS, TRANS_HELP } from './animation.mjs';
+import { FX_GROUPS, FX_GROUP_HELP, SCENE_TRANS_HELP, SCENE_TRANS_ICON, TRANS_GROUPS, TRANS_HELP } from './animation.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP } from './stage-looks.mjs';
 import { compositions } from './state.mjs';
 
@@ -27,10 +27,15 @@ export function setupCustomFx() {
         if (!g[1].includes(def.id)) g[1].push(def.id);
       }
       if (def.kind === 'event' && STAGE_EVENTS[def.id]) STAGE_EVENTS[def.id].label = star(def.name);
+      if (def.kind === 'scene') {
+        const st = SCENE_TRANS.find(([k]) => k === def.id); if (st) st[1] = star(def.name);
+        SCENE_TRANS_ICON[def.id] = def.icon || '✦'; SCENE_TRANS_HELP[def.id] = help;
+      }
     },
     remove(id, def) {
       if (def.kind === 'layer') { drop(FX_GROUPS, id); delete FX_GROUP_HELP[id]; }
       if (def.kind === 'look') { drop(STAGE_FX_GROUPS, id); delete STAGE_FX_HELP[id]; }
+      if (def.kind === 'scene') { delete SCENE_TRANS_ICON[id]; delete SCENE_TRANS_HELP[id]; }
       if (def.kind === 'transition') {
         delete TRANS_HELP[id];
         const g = TRANS_GROUPS.find(([k]) => k === MINE);

@@ -65,11 +65,17 @@ export const EFFECT_EXAMPLES = {
     look: { dx: 'strength / 100 * 40 * (1 - u) ^ 2 * sin(at * 70)', dy: 'strength / 100 * 25 * (1 - u) ^ 2 * sin(at * 53 + 1)', scale: '1 + 0.06 * strength / 100 * (1 - ramp(u, 0, 0.3))',
       flash: { color: '#ffffff', a: 'strength / 100 * (1 - ramp(at, 0, 0.25))' }, vig: { color: '#ff5a1a', a: '0.6 * strength / 100 * bump(u, 0, 0.6)' } },
     events: [{ at: 0.05, type: 'explosion', strength: 'strength', size: 35 }] },
+  scene: { kind: 'scene', name: 'Slam in', icon: '⇚', help: 'The new scene slams in from the side over the old one, which shrinks back into the dark, with a flash as it lands', dur: 1, dirs: true, order: 'new', backdrop: '#000000',
+    old: { scale: 'lerp(1, 0.82, easeInOut(u))', brightness: '1 - 0.6 * u', blur: '4 * u' },
+    new: { dx: 'dirx * (1 - easeOut(ramp(u, 0, 0.7)))', dy: 'diry * (1 - easeOut(ramp(u, 0, 0.7)))', rot: 'dirx * 4 * (1 - ramp(u, 0, 0.7))' },
+    cover: { color: '#ffffff', a: '0.7 * bump(u, 0.62, 0.9)' } },
+  sceneIris: { kind: 'scene', name: 'Peephole', help: 'The old scene closes to a small circle, then the new one opens out of it', dur: 1.4, backdrop: '#000000',
+    old: { iris: 'lerp(0.6, 0.06, easeInOut(ramp(u, 0, 0.45)))', op: '1 - ramp(u, 0.45, 0.5)' }, new: { iris: 'lerp(0.06, 0.6, easeInOut(ramp(u, 0.5, 1)))', op: 'ramp(u, 0.45, 0.5)' } },
 };
 
 export const EFFECTS_GUIDE = `# Making custom effects
 
-You can make new **layer effects**, **layer transitions**, **stage looks** and **stage events**. create_effect checks one and saves it in the theatre's
+You can make new **layer effects**, **layer transitions**, **stage looks**, **stage events** and **scene transitions**. create_effect checks one and saves it in the theatre's
 library, where it sits beside the built-in ones: in the editor's Effects panel (under ★ Mine) and in every tool that takes an effect. A show that uses one
 carries a copy of it, so it still plays if the effect is later changed or deleted.
 
@@ -80,6 +86,7 @@ functions listed below, nothing else.
 - layer effect: update_layer / add_art effects: { "my-pulse-glow": true } or { "my-pulse-glow": { size: 30, tint: "#ff4400" } }. Keyframe a setting with set_keyframes prop "my-pulse-glow:size".
 - transition: update_layer enter / exit: "my-swoop" or { type: "my-swoop", dur: 1.2 }.
 - stage look: update_scene looks: { "my-toxic-mist": { thick: 80 } } (or true), with from / until / fade_in / fade_out as for any look.
+- scene transition: update_scene / add_scene transition: "my-slam-in", or { type: "my-slam-in", dur: 1.2, dir: "left" } (dir only if it has dirs: true).
 - stage event: update_scene events: [{ t: 3, type: "my-big-boom", strength: 90 }], or from a clip as [mybigboom] (its id without "my-" and hyphens; [mybigboom 2] is twice as strong only if it has a strength or amount param).
 
 ## Tips
@@ -88,6 +95,8 @@ functions listed below, nothing else.
 - Anything in a layer effect's filter that uses t animates by itself (t: seconds, always running). fx (built-in effects) can only use the params.
 - Transitions: write the In with p going 0 → 1 (p is how much of the layer is there). Give out only if going should differ from the In played backwards.
 - Events: u goes 0 → 1 over dur; fade things in and out (ramp, bump) so they start and end at nothing. Add built-in events (events) for sound and spectacle: explosion and lightning bring their sound.
+- Scene transitions: the old scene is a still picture of how the last scene ended; the new one is live. Both are on the stage all through it, the old one over the new one
+  (order: "new" puts the new one on top), so something must move, fade or clip the top one out of the way by u = 1. A fade through a colour is cover: { color, a: "bump(u, 0, 1)" }.
 - create_effect tries every expression with the default params and tells you exactly what is wrong. Then use the effect in a scene and look at it in the editor.
 
 ## The format
@@ -109,7 +118,7 @@ export const guides = {
     read: () => `# Pip, the starter puppet\n\n## puppet.json\n\`\`\`json\n${read('docs', 'puppet-starter', 'puppet.json').trim()}\n\`\`\`\n\n## puppet.svg\n\`\`\`xml\n${read('docs', 'puppet-starter', 'puppet.svg').trim()}\n\`\`\`\n`,
   },
   shows: { title: 'How shows, scenes, clips and [actions] work, and how to write one with these tools', read: () => SHOWS_GUIDE },
-  effects: { title: 'How to make custom layer effects, transitions, stage looks and stage events (create_effect), with examples', read: () => EFFECTS_GUIDE },
+  effects: { title: 'How to make custom layer effects, layer transitions, stage looks, stage events and scene transitions (create_effect), with examples', read: () => EFFECTS_GUIDE },
 };
 
 export const MAKE_PUPPET = (description) => `Make a new puppet for PuppetMaster: ${description || '(ask me what character I want)'}

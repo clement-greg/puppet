@@ -19,6 +19,7 @@ import { applyPresence } from './layers.mjs';
 import { laneOf, rawIn, tl } from './timeline.mjs';
 import { running } from './playback.mjs';
 import { render3dSoon } from './world3d.mjs';
+import { CUSTOM, customSceneLook } from '../shared/custom-effects.mjs';
 
 // ============================================ the stage and its puppets ============================================
 export const stageEl = $('#stage'), stageFrame = $('#stage-frame'), actorsEl = $('#actors');
@@ -665,10 +666,11 @@ export function playSceneTrans(tr, ghost) {
   endSceneTrans();
   const ms = tr.dur * 1000, ease = 'cubic-bezier(.45,.05,.35,1)', N = actorsEl, type = tr.type, dir = tr.dir || 'right';
   const off = { right: '100%, 0', left: '-100%, 0', bottom: '0, 100%', top: '0, -100%' }[dir], away = { right: '-100%, 0', left: '100%, 0', bottom: '0, -100%', top: '0, 100%' }[dir];
-  const below = ['wipe', 'split', 'cover', 'shape', 'clock', 'ink', 'blinds', 'checker', ...MORE_BELOW].includes(type); // the new scene comes in over the old
+  const mine = CUSTOM.get(type)?.def.kind === 'scene' ? CUSTOM.get(type) : null; // (one of the user's own: drawn frame by frame from its channels)
+  const below = mine ? mine.def.order === 'new' : ['wipe', 'split', 'cover', 'shape', 'clock', 'ink', 'blinds', 'checker', ...MORE_BELOW].includes(type); // the new scene comes in over the old
   if (!stageEl.contains(ghost)) stageEl.appendChild(ghost);
   ghost.classList.toggle('below', below);
-  if (below || ['push', 'zoom', 'whip', 'flip', 'crosszoom', 'pixelate', 'spin', 'swap', 'iris', 'doors', 'venetian', 'kaleido', 'door', 'ripple'].includes(type)) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
+  if (below || ['push', 'zoom', 'whip', 'flip', 'crosszoom', 'pixelate', 'spin', 'swap', 'iris', 'doors', 'venetian', 'kaleido', 'door', 'ripple'].includes(type) || mine) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
   const anims = [], opt = { duration: ms, easing: ease, fill: 'both' }, extra = [];
   let raf = 0;
   const more = MORE_SCENE_TRANS.includes(type) ? sceneTransMore(type, { ghost, N, stageEl, dir, opt, snapCopy }) : null; // (stars, brush strokes, smoke, a doorway…: scene-trans-more.mjs)
@@ -804,10 +806,26 @@ export function playSceneTrans(tr, ghost) {
       anims.forEach((an) => an.cancel());
       ghost.remove(); extra.forEach((x) => x.remove());
       N.style.background = ''; N.style.maskImage = N.style.webkitMaskImage = ''; N.style.filter = ''; N.style.clipPath = ''; ghost.style.filter = '';
+      if (mine) Object.assign(N.style, { transform: '', transformOrigin: '', opacity: '' });
       done();
     };
     sceneTransEnd = finish;
-    if (type === 'bars') { // horizontal bars of the old scene drop out in a random order
+    if (mine) { // (its backdrop under both scenes, its cover over both, and each scene's channels set every frame)
+      const W = stageEl.clientWidth, H = stageEl.clientHeight, seed = Math.random(), t0 = performance.now();
+      if (mine.def.backdrop) { const b = Object.assign(document.createElement('div'), { className: 'scene-ghost below' }); b.style.background = mine.def.backdrop; stageEl.insertBefore(b, N); extra.push(b); }
+      const cover = Object.assign(document.createElement('div'), { className: 'scene-ghost' });
+      cover.style.cssText = 'z-index: 4; opacity: 0; pointer-events: none';
+      stageEl.appendChild(cover); extra.push(cover);
+      const step = () => {
+        const u = (performance.now() - t0) / ms;
+        if (u >= 1) { finish(); return; }
+        const x = customSceneLook(mine, u, dir, W, H, seed);
+        Object.assign(ghost.style, x.old); Object.assign(N.style, x.new);
+        cover.style.background = x.cover?.color || 'transparent'; cover.style.opacity = String(x.cover?.a || 0);
+        raf = requestAnimationFrame(step);
+      };
+      step();
+    } else if (type === 'bars') { // horizontal bars of the old scene drop out in a random order
       const n = 28, order = [...Array(n).keys()], rand = seeded('bars' + performance.now());
       for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
       const t0 = performance.now();

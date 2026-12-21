@@ -32,7 +32,8 @@ const TRANS = { type: ['string', 'object', 'null'], description: 'A layer transi
 const effectSummary = (d) => ({ id: d.id, kind: d.kind, name: d.name, ...(d.help ? { help: d.help } : {}),
   ...(d.params ? { settings: Object.fromEntries(Object.entries(d.params).map(([k, p]) => [k, p.type === 'color' ? p.default : { default: p.default, range: [p.min, p.max] }])) } : {}),
   use: { layer: `update_layer effects: { "${d.id}": true${d.params ? ` | { ${Object.keys(d.params).join(', ')} }` : ''} }`, transition: `update_layer enter / exit: "${d.id}" (about ${d.dur}s)`,
-    look: `update_scene looks: { "${d.id}": true${d.params ? ` | { ${Object.keys(d.params).join(', ')} }` : ''} }`, event: `update_scene events: [{ t, type: "${d.id}" }], or [${eventTag(d.id)}] in a clip` }[d.kind] });
+    look: `update_scene looks: { "${d.id}": true${d.params ? ` | { ${Object.keys(d.params).join(', ')} }` : ''} }`, event: `update_scene events: [{ t, type: "${d.id}" }], or [${eventTag(d.id)}] in a clip`,
+    scene: `update_scene transition: ${d.dirs ? `{ type: "${d.id}", dir: right | left | bottom | top }` : `"${d.id}"`} (about ${d.dur}s)` }[d.kind] });
 /** Settings any layer has (update_layer; add_art takes them too). */
 const LAYER_PROPS = {
   rot: numb('Rotation, degrees.'), opacity: numb('0-100 (100: solid).'), scale_y: { type: ['number', 'null'], description: 'Height apart from width, % (-300 to 300; negative flips it upside down); null links it to the width again.' },
@@ -63,7 +64,7 @@ export function createTools({ api, render = true, site = api.base }) {
     // ---- reading up -------------------------------------------------------------------------------------------------------
     {
       name: 'get_guide',
-      description: 'Read a guide. "effects": how to make custom layer effects, transitions, stage looks and stage events (read before create_effect). "puppet-rig": how a puppet\'s drawing must be built and rigged (read before making a puppet). "starter-puppet": Pip, a complete working puppet to copy. "shows": how shows, scenes, clips and [actions] work (read before writing a show).',
+      description: 'Read a guide. "effects": how to make custom layer effects, layer transitions, stage looks, stage events and scene transitions (read before create_effect). "puppet-rig": how a puppet\'s drawing must be built and rigged (read before making a puppet). "starter-puppet": Pip, a complete working puppet to copy. "shows": how shows, scenes, clips and [actions] work (read before writing a show).',
       inputSchema: obj({ topic: str('Which guide.', { enum: Object.keys(guides) }) }, ['topic']),
       annotations: READ,
       run: ({ topic }) => {
@@ -101,7 +102,7 @@ export function createTools({ api, render = true, site = api.base }) {
     // ---- custom effects -----------------------------------------------------------------------------------------------------
     {
       name: 'list_effects',
-      description: 'The custom effects in the library (made with create_effect): layer effects, transitions, stage looks and stage events, each with its settings and how to use it. kind narrows the list.',
+      description: 'The custom effects in the library (made with create_effect): layer effects, layer transitions, stage looks, stage events and scene transitions, each with its settings and how to use it. kind narrows the list.',
       inputSchema: obj({ kind: str('Only this kind.', { enum: KINDS }) }),
       annotations: READ,
       run: async ({ kind } = {}) => {
@@ -122,9 +123,9 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'create_effect',
-      description: 'Make a new effect and keep it in the library, for this show and every future one: a layer effect (an SVG filter and/or built-in effects driven by its own settings), a layer transition, a stage look (a colour grade, overlays, particles) or a stage event (camera moves, flashes, built-in events). Read get_guide "effects" first: it has the format and examples. Every expression is checked and tried; the error says what to fix. Then use it like a built-in one (the result says how), and look at it in the editor (Effects panel, ★ Mine).',
+      description: 'Make a new effect and keep it in the library, for this show and every future one: a layer effect (an SVG filter and/or built-in effects driven by its own settings), a layer transition, a stage look (a colour grade, overlays, particles), a stage event (camera moves, flashes, built-in events) or a scene transition (what happens to the old scene and the new one as the show moves on). Read get_guide "effects" first: it has the format and examples. Every expression is checked and tried; the error says what to fix. Then use it like a built-in one (the result says how), and look at it in the editor (Effects panel, ★ Mine).',
       inputSchema: obj({
-        effect: { type: 'object', description: '{ id? ("my-…"; made from the name if left out), kind: layer | transition | look | event, name, help?, icon?, params?, and the parts of its kind } (get_guide "effects").' },
+        effect: { type: 'object', description: '{ id? ("my-…"; made from the name if left out), kind: layer | transition | look | event | scene, name, help?, icon?, params?, and the parts of its kind } (get_guide "effects").' },
         overwrite: { type: 'boolean', description: 'Replace the effect with the same id (to change one). Shows that use it pick up the change when next saved.' },
       }, ['effect']),
       annotations: WRITE,
@@ -356,7 +357,7 @@ export function createTools({ api, render = true, site = api.base }) {
         duration: { type: ['number', 'string'], description: 'Run time in seconds, or "auto" (until its clips finish; the default).' },
         trigger: { type: ['string', 'object'], description: 'How the show moves on after it: "click", "auto", or { type: "delay", delay: seconds }.' },
         repeat: { type: ['integer', 'string', 'null'], description: 'How many times it plays before the trigger: a number (2-999), "forever" (loops until a click, Space or →, which always move on), or "once" / null (the default).' },
-        transition: { type: ['string', 'object'], description: 'How it comes in: a type (fade, black, push, wipe, split, reveal, cover, shape, bars, zoom, clock, page, whip, glitch, ink, pixelate, flip, crosszoom, blinds, curtain, checker, spin, dissolve, burn, shatter, swap, iris, doors, melt, dream, flash, star, heart, brush, comic, venetian, smoke, ripple, kaleido, door, origami) or { type, dur, dir }.' },
+        transition: { type: ['string', 'object'], description: 'How it comes in: a type (fade, black, push, wipe, split, reveal, cover, shape, bars, zoom, clock, page, whip, glitch, ink, pixelate, flip, crosszoom, blinds, curtain, checker, spin, dissolve, burn, shatter, swap, iris, doors, melt, dream, flash, star, heart, brush, comic, venetian, smoke, ripple, kaleido, door, origami, or a custom one like "my-slam-in": list_effects kind scene) or { type, dur, dir }.' },
         puppets: { type: 'array', items: { type: 'string' }, description: 'Cast members to put in it, by name.' },
       }, ['show']),
       annotations: WRITE,
@@ -368,7 +369,7 @@ export function createTools({ api, render = true, site = api.base }) {
       inputSchema: obj({
         show: SHOW, scene: SCENE, name: str('A new name.'), duration: { type: ['number', 'string', 'null'], description: 'Seconds, or "auto".' },
         trigger: { type: ['string', 'object'] }, repeat: { type: ['integer', 'string', 'null'], description: 'How many times it plays before the trigger: a number (2-999), "forever" (loops until a click, Space or →, which always move on), or "once" / null (the default).' },
-        transition: { type: ['string', 'object', 'null'], description: 'A type, { type, dur, dir }, or "none".' },
+        transition: { type: ['string', 'object', 'null'], description: 'A type (get_catalog sceneTransitions, or a custom one from list_effects kind scene), { type, dur, dir }, or "none".' },
         transition_to_all: { type: 'boolean', description: 'Give every scene this scene\'s transition (after changing it).' },
         looks: { type: ['object', 'null'], description: 'Stage looks (built-in, or custom ones from list_effects like "my-toxic-mist"): { <look>: true (its defaults) | false (off) | { setting: value | [{ t, v, ease? }] (keyframes), from?, until?, fade_in?, fade_out? } }; null takes them all off. A setting given a list of keyframes changes over the scene (ease: linear, in, out, inout, hold; [] takes its keyframes away); given a value it is the same all through. A look is on for the whole scene unless from / until (seconds) say when it starts and stops; it fades in over fade_in s from its start (1 s by default when it starts after 0) and out over fade_out s before its stop (1 s by default); until: null is to the end. Looks (film, tv, rays, rain, snow, leaves, confetti, fog, water, tod, letterbox, bokeh, flare, dream) and their settings: get_catalog looks.stageLooks.' },
         events: { type: ['array', 'null'], description: 'Stage events at times in the scene: [{ t (seconds), type (a custom one from list_effects like "my-big-boom", or shake, lightning, flash, zoomPunch, iris, blackout, glitch, dizzy, heartbeat, impact, flashback, roll, spotlight, tilt, trippy), dur?, setting: value… }]. Replaces them all; [] or null for none. Settings: get_catalog looks.stageEvents.', items: { type: 'object' } },

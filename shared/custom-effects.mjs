@@ -1,4 +1,4 @@
-// Custom effects: layer effects, layer transitions, stage looks and stage events that are made, not built in (by an AI through the MCP
+// Custom effects: layer effects, layer transitions, stage looks, stage events and scene transitions that are made, not built in (by an AI through the MCP
 // tools, or by hand), kept in the theatre's library (data/effects.json, GET/PUT/DELETE /api/effects) and copied into each show that uses one
 // (comp.effects), so a show still plays when it is moved or the library loses the effect.
 //
@@ -6,23 +6,25 @@
 // here into a tree and evaluated against a fixed set of names and functions. Nothing in a definition can run script, load a file or reach
 // the network: SVG filters are built from allowlisted primitives with setAttribute, and stage looks from gradients and particles we draw.
 //
-//   { id: 'my-…' (letters and hyphens), kind: 'layer' | 'transition' | 'look' | 'event', name, help?, icon?,
+//   { id: 'my-…' (letters and hyphens), kind: 'layer' | 'transition' | 'look' | 'event' | 'scene', name, help?, icon?,
 //     params?: { name: { type?: 'num' | 'color', default, min?, max?, unit?, label?, help? } }   (its settings: not for transitions)
 //     layer:      fx?: { builtInSetting: expr }  filter?: { region?, primitives: [{ type: 'feGaussianBlur', in, stdDeviation: expr, result, … }] }
 //     transition: dur, in: { channel: expr }, out?: { channel: expr }            (u: 0 → 1 through it, p: how much of the layer is there)
 //     look:       grade?: { brightness: expr, … }, layers?: [{ gradient | color, blend, opacity }], particles?: [{ shape, count, … }]
-//     event:      dur, look?: { channel: expr }, events?: [{ at, type: built-in event, dur?, setting: expr }] }
+//     event:      dur, look?: { channel: expr }, events?: [{ at, type: built-in event, dur?, setting: expr }]
+//     scene:      dur, dirs?, order?: 'old' | 'new', backdrop?, old?: { channel: expr }, new?: { channel: expr }, cover?: { color, a }
+//                 (a scene transition: what happens to the old scene and the new one; u: 0 → 1 through it, dirx / diry: where the new one comes from) }
 //
 // Registering one (registerCustomEffects) adds it to the shared catalog's tables (XPROPS, SPROPS, TRANSITIONS, TRANS_DUR, STAGE_EVENTS,
-// EVENT_TAGS), so everything that reads them (the pickers, the effect explorer, the cleaners, keyframes, the MCP checks) knows it.
+// EVENT_TAGS, SCENE_TRANS, SCENE_TRANS_DUR, DIR_TRANSITIONS), so everything that reads them (the pickers, the effect explorer, the cleaners, keyframes, the MCP checks) knows it.
 // Code that keeps tables of its own (the editor's groups, the MCP's stripped copies) adds a hook with onCustomEffects.
 // A layer effect's settings are XPROPS keys '<id>:<param>' (fx: id); a stage look's are SPROPS keys '<id>:<param>' (g: id); a stage event's
-// settings are its params, as a built-in event's are. A transition has none.
+// settings are its params, as a built-in event's are. A transition (layer or scene) has none.
 
-import { EASES, EVENT_TAGS, SPROPS, STAGE_EVENTS, TRANSITIONS, TRANS_DUR, XPROPS } from './catalog.mjs';
+import { DIR_TRANSITIONS, EASES, EVENT_TAGS, SCENE_TRANS, SCENE_TRANS_DUR, SPROPS, STAGE_EVENTS, TRANSITIONS, TRANS_DUR, XPROPS } from './catalog.mjs';
 
 export const ID_RE = /^my(-[a-z]+)+$/;
-export const KINDS = ['layer', 'transition', 'look', 'event'];
+export const KINDS = ['layer', 'transition', 'look', 'event', 'scene'];
 const PARAM_RE = /^[a-z][a-zA-Z0-9]{0,23}$/;
 const MAX_EXPR = 400;
 export const MAX_EFFECTS = 300;
@@ -167,6 +169,15 @@ export const EVENT_CHANNELS = {
   impact: 'a stark negative, 0 to 1', still: 'washed out, 0 to 1', cool: 'soft and cool, 0 to 1', vhs: 'a worn tape, 0 to 1', timeScale: 'how fast the puppets move (1 normal, 0 frozen)',
   flash: '{ color, a }: lightened with a colour, a 0 to 1', dark: '{ color, a }: covered with a colour', vig: '{ color, a }: a colour round the edges',
   spot: '{ x, y (%), r (% of the width), a }: dark but for a pool of light', iris: '{ x, y (%), r (% of the width), color }: a circle, the rest covered',
+};
+/** A scene transition's channels, for the old scene and for the new one (see sceneSideCss). */
+export const SCENE_CHANNELS = {
+  op: 'opacity, 0 to 1', dx: 'moved right, in stage widths', dy: 'moved down, in stage heights', scale: 'size, times (1 as it is)', sx: 'width, times', sy: 'height, times',
+  rot: 'turned, degrees', rotX: 'tipped back (in 3D), degrees', rotY: 'turned round (in 3D), degrees', ox: 'the point it turns and scales round, % across (50)', oy: '% down (50)',
+  blur: 'blur, px on a 1000 px stage', brightness: 'times (1 as it is)', contrast: 'times (1)', saturate: 'times (1)', hue: 'colours turned, degrees',
+  grayscale: '0 to 1', sepia: '0 to 1', invert: '0 to 1',
+  iris: 'shown through a circle, its radius in stage diagonals (0 none, 0.5 all of it from the middle, 1 all of it from anywhere)', ix: 'the circle\'s middle, % across (50)', iy: '% down (50)',
+  wipe: '[left, right, top, bottom]: fractions cut off each side (not with iris)',
 };
 const EVENT_OBJ = { flash: ['color', 'a'], dark: ['color', 'a'], vig: ['color', 'a'], spot: ['x', 'y', 'r', 'a'], iris: ['x', 'y', 'r', 'color'] };
 /** A stage look's colour grade: name → [CSS filter, unit, as it is]. */
@@ -313,13 +324,14 @@ function cleanChannels(ch, path, names, allowed, objs = {}) {
   return out;
 }
 
-const LAYER_VARS = ['k', 't'], TRANS_VARS = ['u', 'p', 'enter'], EVENT_VARS = ['u', 'at', 'dur', 'seed'], LOOK_VARS = ['t'];
+const LAYER_VARS = ['k', 't'], TRANS_VARS = ['u', 'p', 'enter'], EVENT_VARS = ['u', 'at', 'dur', 'seed'], LOOK_VARS = ['t'], SCENE_VARS = ['u', 'dirx', 'diry', 'aspect', 'seed'];
 /** What names each part of a definition may use (besides its params). */
 export const VARIABLES = {
   layer: { fx: [], filter: LAYER_VARS, note: 'filter: k (px per stage px: multiply sizes by it), t (seconds, ever on). fx: the params only.' },
   transition: { channels: TRANS_VARS, note: 'u: 0 → 1 through the transition. p: how much of the layer is there (in: u, out: 1 - u). enter: 1 coming in, 0 going.' },
   look: { grade: [], particles: [], layers: LOOK_VARS, note: 'grade and particles: the params only. A layer\'s opacity may use t (seconds) to pulse or flicker.' },
   event: { channels: EVENT_VARS, note: 'u: 0 → 1 through it. at: seconds into it. dur: its length. seed: 0 to 1, the same every time for this event.' },
+  scene: { channels: SCENE_VARS, note: 'u: 0 → 1 through it. dirx, diry: where the new scene comes from (right: dirx 1; left: -1; bottom: diry 1; top: -1; without dirs, as right). aspect: the stage\'s height / width. seed: 0 to 1, new each time it plays.' },
 };
 
 /** A definition checked and tidied (plain JSON, as stored), or an Error with what to fix. Every expression is compiled, then tried. */
@@ -334,11 +346,11 @@ export function checkEffect(def) {
   const out = { id, kind, name };
   const help = text(def.help, 300, 'help'); if (help) out.help = help;
   const icon = text(def.icon, 4, 'icon'); if (icon) out.icon = icon;
-  const reserved = [...new Set([...LAYER_VARS, ...TRANS_VARS, ...EVENT_VARS, ...LOOK_VARS])];
-  if (kind === 'transition' && def.params && Object.keys(def.params).length) fail('A transition has no params: put its numbers in its channels.');
+  const reserved = [...new Set([...LAYER_VARS, ...TRANS_VARS, ...EVENT_VARS, ...LOOK_VARS, ...SCENE_VARS])];
+  if ((kind === 'transition' || kind === 'scene') && def.params && Object.keys(def.params).length) fail('A transition has no params: put its numbers in its channels.');
   const params = cleanParams(def.params, reserved), pn = Object.keys(params);
   if (pn.length) out.params = params;
-  const extra = Object.keys(def).filter((k) => !['id', 'kind', 'name', 'help', 'icon', 'params', ...{ layer: ['fx', 'filter'], transition: ['dur', 'in', 'out'], look: ['grade', 'layers', 'particles'], event: ['dur', 'look', 'events'] }[kind]].includes(k));
+  const extra = Object.keys(def).filter((k) => !['id', 'kind', 'name', 'help', 'icon', 'params', ...{ layer: ['fx', 'filter'], transition: ['dur', 'in', 'out'], look: ['grade', 'layers', 'particles'], event: ['dur', 'look', 'events'], scene: ['dur', 'dirs', 'order', 'backdrop', 'old', 'new', 'cover'] }[kind]].includes(k));
   if (extra.length) fail(`A ${kind} effect has no ${extra.map((k) => `"${k}"`).join(', ')}.`);
 
   if (kind === 'layer') {
@@ -392,6 +404,19 @@ export function checkEffect(def) {
         }
         return e;
       });
+    }
+  }
+  if (kind === 'scene') {
+    out.dur = numIn(def.dur ?? 1, 0.1, 10, 'dur');
+    if (def.dirs !== undefined) { if (typeof def.dirs !== 'boolean') fail('dirs is true (it comes from a side: right, left, bottom, top, as dirx / diry) or false.'); if (def.dirs) out.dirs = true; }
+    if (def.order !== undefined) { if (!['old', 'new'].includes(def.order)) fail('order is "old" (the old scene is drawn over the new one: the usual) or "new" (the new one over the old).'); if (def.order === 'new') out.order = 'new'; }
+    if (def.backdrop !== undefined) { if (!isHex(def.backdrop)) fail('backdrop is a #rrggbb colour, behind both scenes (where neither covers the stage).'); out.backdrop = def.backdrop.toLowerCase(); }
+    if (!def.old && !def.new) fail('A scene transition needs old (what happens to the old scene) or new (to the new one), or both, e.g. { old: { op: "1 - u" } }.');
+    for (const side of ['old', 'new']) if (def[side] !== undefined) out[side] = cleanChannels(def[side], side, SCENE_VARS, SCENE_CHANNELS);
+    if (def.cover !== undefined) {
+      if (!isObj(def.cover)) fail('cover is { color, a }: a colour over both scenes, a (0 to 1) of the way, e.g. { color: "#000000", a: "1 - abs(u * 2 - 1)" }.');
+      out.cover = { color: checkExpr(def.cover.color ?? '#000000', 'cover.color', SCENE_VARS), a: checkExpr(def.cover.a ?? 0, 'cover.a', SCENE_VARS) };
+      for (const k of Object.keys(def.cover)) if (!['color', 'a'].includes(k)) fail(`cover has no "${k}" (it has color, a).`);
     }
   }
   const c = compileEffect(out); // (then try it, so an expression that only fails when run — a colour where a number goes — is caught now)
@@ -467,6 +492,8 @@ export function compileEffect(def) {
   }));
   if (def.particles) c.particles = def.particles.map((s) => ({ ...s, colors: s.colors.map((e) => expr('color', e, pn)), ...mapVals(Object.fromEntries(Object.keys(PARTICLE_PROPS).filter((k) => s[k] !== undefined).map((k) => [k, s[k]])), (v, k) => expr(k, v, pn)) }));
   if (def.look) c.look = ch(def.look, [...pn, ...EVENT_VARS]);
+  for (const side of ['old', 'new']) if (def.kind === 'scene' && def[side]) c[side] = ch(def[side], SCENE_VARS);
+  if (def.cover) c.cover = { color: expr('cover.color', def.cover.color, SCENE_VARS), a: expr('cover.a', def.cover.a, SCENE_VARS) };
   if (def.events) c.events = def.events.map((e) => ({ ...e, ...mapVals(Object.fromEntries(Object.entries(e).filter(([k]) => !['at', 'type', 'dur'].includes(k) && STAGE_EVENTS[e.type].props[k]?.type !== 'text')), (v, k) => expr(k, v, pn)) }));
   return c;
 }
@@ -474,12 +501,15 @@ const num = (v, at) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw
 const col = (v, at) => { if (!isHex(v)) throw new Error(`${at} gave ${String(v)}, not a #rrggbb colour`); return v; };
 /** Run every expression of a compiled effect at a few moments with its default params, so one that fails when run is found now. */
 function tryEffect(c) {
-  const d = c.def, env = { ...c.defaults, k: 1, t: 0.37, u: 0.5, p: 0.5, enter: 1, at: 0.4, dur: d.dur || 1, seed: 0.5 };
+  const d = c.def, env = { ...c.defaults, k: 1, t: 0.37, u: 0.5, p: 0.5, enter: 1, at: 0.4, dur: d.dur || 1, seed: 0.5, dirx: 1, diry: 0, aspect: 0.5625 };
   for (const u of [0, 0.5, 1]) {
     Object.assign(env, { u, p: u, at: u * (d.dur || 1), t: u * 3.1 });
     if (c.fx) for (const [k, f] of Object.entries(c.fx)) (XPROPS[k].type === 'color' ? col : num)(f(env), `fx.${k}`);
     if (c.filter) { const walk = (p) => { for (const a of p.attrs) if (a.fs) a.fs.forEach((f) => (a.colour ? col : num)(f(env), `filter ${p.type}.${a.k}`)); p.children.forEach(walk); }; c.filter.prims.forEach(walk); }
-    for (const dir of ['in', 'out']) if (c[dir]) for (const [k, f] of Object.entries(c[dir])) (Array.isArray(f) ? f : [f]).forEach((g) => num(g(env), `${dir}.${k}`));
+    if (d.kind === 'scene') {
+      for (const side of ['old', 'new']) if (c[side]) for (const [k, f] of Object.entries(c[side])) (Array.isArray(f) ? f : [f]).forEach((g) => num(g(env), `${side}.${k}`));
+      if (c.cover) { col(c.cover.color(env), 'cover.color'); num(c.cover.a(env), 'cover.a'); }
+    } else for (const dir of ['in', 'out']) if (c[dir]) for (const [k, f] of Object.entries(c[dir])) (Array.isArray(f) ? f : [f]).forEach((g) => num(g(env), `${dir}.${k}`));
     if (c.grade) for (const [k, f] of Object.entries(c.grade)) num(f(env), `grade.${k}`);
     if (c.layers) c.layers.forEach((l, i) => {
       if (l.color) col(l.color(env), `layers[${i}].color`);
@@ -527,6 +557,11 @@ function addToTables(def) {
     STAGE_EVENTS[def.id] = { label: def.name, icon: def.icon || '✦', dur: def.dur, help: def.help || def.name, custom: true,
       props: mapVals(ps, (q) => (q.type === 'color' ? { label: q.label, type: 'color', dflt: q.default, help: q.help || q.label } : { label: q.label, dflt: q.default, lim: lim(q), step: q.step, unit: q.unit ?? '', help: q.help || q.label })) };
     EVENT_TAGS[eventTag(def.id)] = def.id;
+  } else if (def.kind === 'scene') {
+    const st = SCENE_TRANS.find(([k]) => k === def.id);
+    if (st) st[1] = def.name; else SCENE_TRANS.push([def.id, def.name]);
+    SCENE_TRANS_DUR[def.id] = def.dur;
+    if (def.dirs && !DIR_TRANSITIONS.includes(def.id)) DIR_TRANSITIONS.push(def.id);
   }
 }
 function removeFromTables(def) {
@@ -534,6 +569,11 @@ function removeFromTables(def) {
   for (const k of Object.keys(SPROPS)) if (SPROPS[k].custom && SPROPS[k].g === def.id) delete SPROPS[k];
   const i = TRANSITIONS.findIndex(([k]) => k === def.id);
   if (i >= 0 && def.kind === 'transition') { TRANSITIONS.splice(i, 1); delete TRANS_DUR[def.id]; }
+  if (def.kind === 'scene') {
+    const j = SCENE_TRANS.findIndex(([k]) => k === def.id); if (j >= 0) SCENE_TRANS.splice(j, 1);
+    delete SCENE_TRANS_DUR[def.id];
+    const d = DIR_TRANSITIONS.indexOf(def.id); if (d >= 0) DIR_TRANSITIONS.splice(d, 1);
+  }
   if (STAGE_EVENTS[def.id]?.custom) { delete STAGE_EVENTS[def.id]; delete EVENT_TAGS[eventTag(def.id)]; }
 }
 const niceStep = (q) => { const r = q.max - q.min; return r <= 2 ? 0.01 : r <= 20 ? 0.1 : 1; };
@@ -592,6 +632,7 @@ export function usedEffectIds(comp) {
     for (const l of sc.lanes || []) { item(l); for (const cl of l.clips || []) for (const m of String(cl.text || '').matchAll(/\[([A-Za-z]+)/g)) { const id = tags.get(m[1].toLowerCase()); if (id) ids.add(id); } }
     for (const k of [...Object.keys(sc.stageFx || {}), ...Object.keys(sc.lookAnim || {}), ...Object.keys(sc.lookTimes || {})]) { const id = idOf(k); if (id) ids.add(id); }
     for (const ev of sc.events || []) { const id = idOf(ev?.type); if (id) ids.add(id); }
+    const st = idOf(sc.transition?.type); if (st) ids.add(st);
   }
   return [...ids];
 }
@@ -635,6 +676,47 @@ export function customTransLook(c, n) {
     if (typeof v === 'number' && Number.isFinite(v)) out[k] = ['scale', 'sx', 'sy'].includes(k) ? Math.max(0.001, v) : v;
   }
   return out;
+}
+/**
+ * A custom scene transition at u (0 → 1), on a W × H stage, the new scene coming from dir: what to do to each scene as CSS (sceneSideCss),
+ * and the colour over both: { old, new, cover: { color, a } | null }.
+ */
+export function customSceneLook(c, u, dir = 'right', W = 1000, H = 562, seed = 0.5) {
+  const d = c.def.dirs ? { right: [1, 0], left: [-1, 0], bottom: [0, 1], top: [0, -1] }[dir] || [1, 0] : [1, 0];
+  const env = { u, dirx: d[0], diry: d[1], aspect: H / (W || 1), seed };
+  const side = (ch) => {
+    const v = {};
+    for (const [k, f] of Object.entries(ch || {})) {
+      if (k === 'wipe') { const w = f.map((g) => clamp01(safe(g, env, 0))); while (w.length < 4) w.push(0); v.wipe = w; continue; }
+      const x = safe(f, env, NaN);
+      if (typeof x === 'number' && Number.isFinite(x)) v[k] = x;
+    }
+    return sceneSideCss(v, W, H);
+  };
+  let cover = null;
+  if (c.cover) { const a = clamp01(safe(c.cover.a, env, 0)), color = safe(c.cover.color, env, '#000000'); if (a > 0) cover = { color: isHex(color) ? color : '#000000', a }; }
+  return { old: side(c.old), new: side(c.new), cover };
+}
+/** A scene's channels (SCENE_CHANNELS) as CSS: { transform, transformOrigin, filter, opacity, clipPath } ('' where it is left alone). */
+export function sceneSideCss(v, W, H) {
+  const n = (k, d) => (v[k] ?? d), f = (x) => +x.toFixed(4), tr = [];
+  if (v.rotX !== undefined || v.rotY !== undefined) tr.push('perspective(1800px)');
+  if (v.dx || v.dy) tr.push(`translate(${f(n('dx', 0) * W)}px, ${f(n('dy', 0) * H)}px)`);
+  if (v.rot) tr.push(`rotate(${f(v.rot)}deg)`);
+  if (v.rotX) tr.push(`rotateX(${f(v.rotX)}deg)`);
+  if (v.rotY) tr.push(`rotateY(${f(v.rotY)}deg)`);
+  const s = Math.max(0, n('scale', 1)), sx = s * Math.max(0, n('sx', 1)), sy = s * Math.max(0, n('sy', 1));
+  if (sx !== 1 || sy !== 1) tr.push(`scale(${f(sx)}, ${f(sy)})`);
+  const fl = [];
+  if (v.blur > 0) fl.push(`blur(${f((v.blur * W) / 1000)}px)`);
+  for (const k of ['brightness', 'contrast', 'saturate']) if (v[k] !== undefined && v[k] !== 1) fl.push(`${k}(${f(Math.max(0, v[k]))})`);
+  if (v.hue) fl.push(`hue-rotate(${f(v.hue)}deg)`);
+  for (const k of ['grayscale', 'sepia', 'invert']) if (v[k] > 0) fl.push(`${k}(${f(clamp01(v[k]))})`);
+  let clip = '';
+  if (v.iris !== undefined) clip = `circle(${f(Math.max(0, v.iris) * Math.hypot(W, H))}px at ${f(n('ix', 50))}% ${f(n('iy', 50))}%)`;
+  else if (v.wipe) { const [l, r, t, b] = v.wipe.map((x) => f(x * 100)); clip = `inset(${t}% ${r}% ${b}% ${l}%)`; }
+  return { transform: tr.join(' '), transformOrigin: v.ox !== undefined || v.oy !== undefined ? `${f(n('ox', 50))}% ${f(n('oy', 50))}%` : '', filter: fl.join(' '),
+    opacity: v.op !== undefined ? String(f(clamp01(v.op))) : '', clipPath: clip };
 }
 /**
  * Add what a custom stage event does, at seconds into it, to out (eventLook's look). Returns its built-in sub-events playing then:
@@ -715,5 +797,6 @@ export const FORMAT_GUIDE = {
   layer: { fx: 'Built-in layer effects driven by the params: { glow: "size * 2", glowColor: "tint" } (setting names: get_catalog effects).', filter: 'An SVG filter graph: { region?: { x, y, width, height } (% of the layer\'s box), primitives: [{ type, in, in2, result, …attributes }] }. A list attribute (values, tableValues, kernelMatrix, baseFrequency) takes a list of expressions. Sizes are px on the layer as drawn: multiply by k to keep them the same on any stage size. Anything using t animates by itself.', primitives: Object.fromEntries(Object.entries(PRIMITIVES).map(([k, v]) => [k, Object.entries(v).map(([a, kind]) => (a === 'kids' ? `children: ${kind.join('|')}` : Array.isArray(kind) ? `${a}: ${kind.join('|')}` : kind === C ? `${a}: colour` : kind === R ? `${a}: name` : a)).join(', ')])), common: 'Every top-level primitive also takes in, in2, result, x, y, width, height. Not allowed: feImage (it loads files).' },
   transition: { channels: TRANS_CHANNELS, note: 'dur: its usual length (seconds). in: the channels as it comes in. out (optional): as it goes; left out, the In is played backwards. Channels it doesn\'t set are left alone.' },
   look: { grade: mapVals(GRADES, ([, unit, d]) => `${unit}, ${d} as it is`), layers: '[{ color: "#rrggbb" | gradient: { type: linear|radial|conic, angle?, x?, y? (%), shape?: circle|ellipse, repeat?, stops: [{ color, at (%), alpha? (0-1) }] }, blend?, opacity? (0-1, may use t) }]', particles: { note: '[{ shape, from, color | colors, blend?, …numbers }]: a stream of things drifting over the stage, wrapping round its edges.', shapes: PARTICLE_SHAPES, from: PARTICLE_FROM, numbers: mapVals(PARTICLE_PROPS, ([d, lo, hi, h]) => `${h} (${lo}-${hi}, default ${d})`) } },
+  scene: { channels: SCENE_CHANNELS, note: 'A scene transition: dur, its usual length (seconds). old: what happens to the old scene over it, new: to the new one (both are there all through it; the new one under the old, or over it with order: "new"). dirs: true if it comes from a side (the scene panel then asks which: dirx / diry). backdrop: a colour behind both. cover: { color, a } a colour over both (a fade through black: a: "1 - abs(u * 2 - 1)"). Channels it doesn\'t set are left as they are.' },
   event: { channels: EVENT_CHANNELS, events: 'events: [{ at (seconds into this one), type (a built-in stage event), dur?, setting: value | expression of the params }]: built-in events it sets off, e.g. a flash and a shake at the moment of impact.', note: 'dur: its usual length (seconds). It fires from a clip as [<its id without "my-" and hyphens>], e.g. my-big-boom → [mybigboom].' },
 };

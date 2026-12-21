@@ -18,7 +18,7 @@
 //      409 { stale, modified } if its file was saved since base, by another page)
 // DELETE /api/shows?path= moves one to data/shows/.trash    POST /api/shows/folder { path } makes a folder
 // GET  /api/store      → { settings, scripts, customVoices }   PUT / PATCH (merge keys) / DELETE /api/store/<key>  (files in data/)
-// GET  /api/effects    → { effects: [definition…] }: custom layer effects, transitions, stage looks and stage events (shared/custom-effects.mjs)
+// GET  /api/effects    → { effects: [definition…] }: custom layer effects, layer transitions, stage looks, stage events and scene transitions (shared/custom-effects.mjs)
 //      PUT /api/effects[?overwrite=1] (a definition) checks and saves one → { effect } (422 { error } if it is wrong; 409 { exists } if its id is taken)
 //      DELETE /api/effects/<id> takes one out of the library (shows that use it carry their own copy)
 // GET  /api/audio       → [{ name, file, url }]         POST (raw sound file body, ?name=) adds    DELETE /api/audio/<file>

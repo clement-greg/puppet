@@ -33,6 +33,7 @@ export function renderTrigger() {
 // ---- the transition into the selected scene (in the Scenes panel) ----
 const transPick = $('#sc-trans-pick');
 export function renderSceneTrans() {
+  fillTransPick();
   const x = sceneTrans(scene), type = x?.type || 'none';
   for (const b of transPick.children) { b.classList.toggle('on', b.dataset.k === type); b.setAttribute('aria-checked', b.dataset.k === type); b.disabled = !scene; }
   const now = $('#sc-trans-now');
@@ -335,8 +336,13 @@ export function setupScenesPanel1() {
   });
 }
 
-/** The wiring this part of the page needs (app.js calls it where this code used to be, so it runs in the same order). */
-export function setupScenesPanel2() {
+/** The gallery's buttons, one per scene transition: made again when the list has changed (the user's own ★ ones come and go). */
+let filled = '';
+function fillTransPick() {
+  const sig = JSON.stringify(SCENE_TRANS.map(([k, l]) => [k, l, SCENE_TRANS_ICON[k]]));
+  if (sig === filled) return;
+  filled = sig;
+  transPick.replaceChildren();
   for (const [k, label] of SCENE_TRANS) {
     const b = document.createElement('button');
     b.type = 'button'; b.dataset.k = k; b.title = SCENE_TRANS_HELP[k]; b.setAttribute('role', 'radio');
@@ -352,6 +358,11 @@ export function setupScenesPanel2() {
     };
     transPick.appendChild(b);
   }
+}
+
+/** The wiring this part of the page needs (app.js calls it where this code used to be, so it runs in the same order). */
+export function setupScenesPanel2() {
+  fillTransPick();
   // the popover: the Explore button opens and closes it; a click elsewhere, Esc, a scroll or a resize closes it
   $('#sc-trans-explore').onclick = () => (transPick.hidden ? openTransPick() : closeTransPick());
   document.addEventListener('mousedown', (e) => { if (!transPick.contains(e.target) && !e.target.closest('#sc-trans-explore')) closeTransPick(); }, true);
