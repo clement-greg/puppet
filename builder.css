@@ -1385,3 +1385,6 @@ dialog.fxx.editing .fxx-tabs { opacity: .45; pointer-events: none; }
 .fxx-sc.new { background: linear-gradient(#7fb7f0, #cfe6fb 62%, #a7cf7a 62%); }
 .fxx-sc.bd { z-index: 0; }
 .fxx-sc.cover { z-index: 3; }
+.fxx-new { border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
+dialog.fxx.editing .fxx-new { display: none; }
+.fxx-tabs button { white-space: nowrap; }

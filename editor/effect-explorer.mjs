@@ -24,7 +24,7 @@ import { addStageEvent, applyEventLook, evControl } from './stage-events.mjs';
 import { TRANS_ART, artLen, drawTransArt } from './trans-art.mjs';
 import { CUSTOM, customSceneLook, usedEffectIds } from '../shared/custom-effects.mjs';
 import { deleteEffect, libraryEffect, previewEffect, restoreEffects, saveEffect } from './custom-fx.mjs';
-import { effectForm } from './effect-editor.mjs';
+import { copyEffect, effectForm, newEffect } from './effect-editor.mjs';
 import { ui } from './lightbox.mjs';
 import { comp } from './state.mjs';
 import {
@@ -79,7 +79,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   const dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox fxx' });
   dlg.innerHTML = `<div class="fxx-head"><h2>Effect explorer</h2>
       <div class="fxx-tabs" role="tablist"><button type="button" data-tab="layer">Layer effects</button><button type="button" data-tab="trans">Transitions</button><button type="button" data-tab="stage">Stage looks</button><button type="button" data-tab="events">Stage events</button><button type="button" data-tab="scene">Scene transitions</button></div>
-      <span class="spacer"></span><span class="fxx-for"></span><button type="button" class="fxx-close" title="Close (Esc)">✕</button></div>
+      <span class="spacer"></span><button type="button" class="fxx-new" title="Make an effect of your own, starting from a small working recipe">＋ New</button><span class="fxx-for"></span><button type="button" class="fxx-close" title="Close (Esc)">✕</button></div>
     <div class="fxx-body"><div class="fxx-grid"></div><aside class="fxx-detail"></aside></div>`;
   document.body.appendChild(dlg);
   const name = L ? layerName(L) : null, sample = explorerSample(L), grid = $('.fxx-grid', dlg), detail = $('.fxx-detail', dlg);
@@ -167,8 +167,10 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     scene: SCENE_TRANS.filter(([key]) => CUSTOM.get(key)?.def.kind === 'scene').map(([key, label]) => ({ kind: 'scene', key, label, help: SCENE_TRANS_HELP[key] })), // (only your own: the built-in ones are in the Scene panel)
   });
   let items = itemsOf();
+  const KIND_NAME = { layer: 'layer effect', trans: 'transition', stage: 'stage look', events: 'stage event', scene: 'scene transition' }; // (by tab)
   function showTab(t, pick) {
     tab = t;
+    $('.fxx-new', dlg).title = `Make a new ${KIND_NAME[t]} of your own, starting from a small working recipe`;
     items = itemsOf();
     for (const b of $$('.fxx-tabs button', dlg)) b.classList.toggle('on', b.dataset.tab === t);
     grid.replaceChildren();
@@ -185,7 +187,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     }
     requestAnimationFrame(() => { for (const x of views) paint(x.v, x.it, x.vals, 0); });
     if (!items[t].length) { // (no scene transitions of your own yet)
-      detail.replaceChildren(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'Scene transitions of your own show here, made by an AI with the PuppetMaster MCP tools (create_effect, kind scene). The built-in ones are in the Scene panel\'s Transition picker.' }));
+      detail.replaceChildren(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'Scene transitions of your own show here: make one with ＋ New scene transition, or have an AI make one with the PuppetMaster MCP tools. The built-in ones are in the Scene panel\'s Transition picker.' }));
       return;
     }
     const i = Math.max(0, items[t].findIndex((it) => it.key === pick));
@@ -258,7 +260,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     if (c) { // (one of the user's own: edit it, or take it out of the library)
       const mine = Object.assign(document.createElement('div'), { className: 'row wrap fxx-acts fxx-mine' });
       const b = (label, run, cls = '') => { const x = Object.assign(document.createElement('button'), { type: 'button', textContent: label, className: cls }); x.onclick = run; mine.appendChild(x); };
-      if (libraryEffect(it.key)) { b('✎ Edit…', () => enterEdit(it)); b('Delete…', () => removeCustom(it), 'danger'); }
+      if (libraryEffect(it.key)) { b('✎ Edit…', () => enterEdit(it)); b('Duplicate…', () => enterEdit(it, copyEffect(c.def, taken))); b('Delete…', () => removeCustom(it), 'danger'); }
       else b('Save to my library', async () => { try { await saveEffect(c.def); toast(`${it.label}: in your library`); showTab(tab, it.key); } catch (e) { ui.alert(e.message); } });
       detail.append(Object.assign(document.createElement('p'), { className: 'hint', textContent: libraryEffect(it.key) ? 'One of your own effects, in your library.' : 'One of your own effects, not in your library: a show that uses it keeps a copy of it.' }), mine);
     }
@@ -268,25 +270,34 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     requestAnimationFrame(repaint);
   }
   for (const b of $$('.fxx-tabs button', dlg)) b.onclick = () => { if (!editing) showTab(b.dataset.tab); };
+  const newBtn = $('.fxx-new', dlg);
+  newBtn.onclick = () => { if (!editing) enterEdit({ kind: TAB_KIND[tab] }, newEffect(KIND_OF[TAB_KIND[tab]], taken)); };
 
   // ---- editing one of the user's own effects: the form where the grid was, the draft live in the detail ----
-  const KIND_OF = { layer: 'layer', trans: 'transition', stage: 'look', event: 'event', scene: 'scene' };
-  function enterEdit(it) {
-    const def = libraryEffect(it.key);
+  const KIND_OF = { layer: 'layer', trans: 'transition', stage: 'look', event: 'event', scene: 'scene' }; // (an item's kind → its definition's)
+  const TAB_KIND = { layer: 'layer', trans: 'trans', stage: 'stage', events: 'event', scene: 'scene' }; // (a tab → its items' kind)
+  /** Is an id in use: in the library, or carried by a show that is open? (A draft being previewed is neither.) */
+  const taken = (id) => !!libraryEffect(id) || CUSTOM.get(id)?.from === 'show';
+  /** Edit one of your own effects (it), or make a new one: fresh, a definition to start from (a starter recipe, or a copy). */
+  function enterEdit(it, fresh = null) {
+    const def = fresh || libraryEffect(it.key), isNew = !!fresh;
     if (!def || def.kind !== KIND_OF[it.kind]) return;
+    if (isNew) it = { kind: it.kind, key: def.id, label: `★ ${def.name}`, help: def.help };
     const pane = Object.assign(document.createElement('div'), { className: 'fxx-edit' });
     const head = Object.assign(document.createElement('div'), { className: 'row fxe-head' });
-    head.append(Object.assign(document.createElement('h3'), { textContent: `Edit ${it.label}` }));
+    head.append(Object.assign(document.createElement('h3'), { textContent: isNew ? `New ${KIND_NAME[tab]}` : `Edit ${it.label}` }));
     const saveBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Save', className: 'primary', disabled: true });
     let shown = JSON.stringify(def);
     views = [];
     const form = effectForm(def, (d) => {
-      saveBtn.disabled = !d || JSON.stringify(d) === JSON.stringify(def);
-      if (!d || JSON.stringify(d) === shown) return;
+      saveBtn.disabled = !d || (!isNew && JSON.stringify(d) === JSON.stringify(def));
+      if (!d || (JSON.stringify(d) === shown && !isNew)) return;
       shown = JSON.stringify(d);
       previewEffect(d);
+      it = { ...it, key: d.id };
       select({ ...it, label: `★ ${d.name}`, help: d.help || d.name }, null, true);
-    });
+    }, { isNew, taken });
+    if (isNew) saveBtn.textContent = 'Save to my library';
     const cancel = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Cancel' });
     const foot = Object.assign(document.createElement('div'), { className: 'row lb-buttons fxe-foot' });
     foot.append(cancel, saveBtn);
@@ -300,16 +311,18 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
       if (!d) return;
       saveBtn.disabled = true;
       try {
-        const out = await saveEffect(d);
+        const out = await saveEffect(d, { isNew });
         editing = null; pane.remove(); dlg.classList.remove('editing');
         if (comp && usedEffectIds(comp).includes(out.id)) save(); // (the open show carries a copy of what it uses: bring it up to date)
         afterChange();
-        toast(`★ ${out.name}: saved`);
+        toast(isNew ? `★ ${out.name}: in your library, ready to use` : `★ ${out.name}: saved`);
         showTab(tab, out.id);
       } catch (e) { saveBtn.disabled = false; ui.alert(e.message, 'Not saved'); }
     };
-    select({ ...it }, null, true);
-    form.el.querySelector('input')?.focus();
+    if (!isNew) select({ ...it }, null, true); // (a new one: its first good draft has shown it already)
+    const first = form.el.querySelector('input');
+    first?.focus();
+    if (isNew) first?.select();
   }
   /** Stop editing (asking first if there are changes). False: the user stayed. */
   async function leaveEdit() {

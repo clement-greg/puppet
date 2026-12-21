@@ -92,9 +92,10 @@ async function call(method, url, body) {
   if (!r.ok) throw new Error(data.error || `The server said ${r.status}`);
   return data;
 }
-/** Save an effect to the library (replacing the one with its id) and make it the one known. Returns the definition as stored. */
-export async function saveEffect(def) {
-  const { effect } = await call('PUT', '/api/effects?overwrite=1', def);
+/** Save an effect to the library (replacing the one with its id, unless isNew: then one with its id is an error) and make it the one known.
+ *  Returns the definition as stored. */
+export async function saveEffect(def, { isNew = false } = {}) {
+  const { effect } = await call('PUT', `/api/effects${isNew ? '' : '?overwrite=1'}`, def);
   preview = null;
   library = [effect, ...library.filter((d) => d.id !== effect.id)];
   await loadCustomEffects();
