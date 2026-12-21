@@ -67,7 +67,7 @@ export const MENU_ICONS = Object.fromEntries(Object.entries({
   export: '<path d="M8 10V2M5 4.8L8 1.8l3 3M2.5 9.5v4h11v-4"/>',
   import: '<path d="M8 2v8M5 7l3 3 3-3M2.5 9.5v4h11v-4"/>',
   select: '<path d="M3.5 1.75v11.5l3-3 2 4.5 2-.9-2-4.4h4.25z" fill="currentColor" stroke-width="1"/>',
-  direct: '<path d="M3.5 1.75v11.5l3-3 2 4.5 2-.9-2-4.4h4.25z" fill="#fff" stroke-width="1.1"/>',
+  direct: '<path d="M3.5 1.75v11.5l3-3 2 4.5 2-.9-2-4.4h4.25z" fill="none" stroke-width="1.1"/>',
   hand: '<path d="M5 8.5V3.25a1 1 0 0 1 2 0V7.5M7 7V2.25a1 1 0 0 1 2 0V7M9 7V3a1 1 0 0 1 2 0v4.5M11 7.5V5a1 1 0 0 1 2 0v4.5c0 3-1.75 5-4.5 5H8c-1.75 0-2.75-.75-3.75-2.25L2.5 9.6a1 1 0 0 1 1.6-1.2L5 9.5"/>',
   pen: '<path d="M8 1.5l5 5.5-2.5 6.5h-5L3 7z"/><circle cx="8" cy="8.5" r="1.25"/><path d="M8 1.5v5.75M5.5 13.5h5v1.5h-5z"/>',
   play: '<path d="M4.5 2.5v11l9-5.5z" fill="currentColor"/>',
