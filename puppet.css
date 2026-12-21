@@ -14,7 +14,8 @@
 .stage { position: relative; width: min(100cqw, calc(100cqh * 16 / 9)); aspect-ratio: 16 / 9; background: var(--stage); overflow: hidden; }
 .actors { position: absolute; inset: 0; z-index: 1; }
 /* one puppet: the wrapper moves, fades and scales; the SVG inside carries the colour */
-.actor { position: absolute; transform-origin: 50% 50%; will-change: transform; }
+/* (no will-change: a GPU layer per puppet, each the stage's full height, runs Chrome out of tile memory full screen on a big display, and puppets blink out in pieces) */
+.actor { position: absolute; transform-origin: 50% 50%; }
 .actor-holder { width: 100%; height: 100%; } /* between the wrapper and the svg: the rotation and opacity properties (see app.js) */
 .actor-holder > svg { display: block; width: 100%; height: 100%; overflow: visible; }
 
