@@ -40,7 +40,7 @@ Call get_catalog for every name. The common ones:
 1. list_library to see the puppets and art; create_show with a cast (or get_show on an existing one).
 2. For each scene: add_scene (or use "Scene 1"), add_art for a backdrop, place_puppet to set where each puppet stands, then add_clips with all the scene's lines and actions in one call.
 3. validate_show, and fix every problem.
-4. Look at it: render_scene draws a scene at the times you give (seconds into it, e.g. [0.5, 4, 7.5]), as the editor shows it at its playhead: backdrops, art, where the puppets are, layer effects, custom timed effects part-way through (give a time between its start and start + its length), stage looks and events. Puppets stand at rest (their clips' gestures and mouths play only live). Fix what looks wrong and look again.
+4. Don't render it to check your work unless the user asks you to look at it or review it: a person usually reviews the show and gives feedback. When asked, render_scene draws a scene at the times you give (seconds into it, e.g. [0.5, 4, 7.5]), as the editor shows it at its playhead: backdrops, art, where the puppets are, layer effects, custom timed effects part-way through (give a time between its start and start + its length), stage looks and events. Puppets stand at rest (their clips' gestures and mouths play only live).
 5. Tell the user to open the show in PuppetMaster (the ▾ next to the show's name → Open…) and press ▶ to play it. Voices use ElevenLabs if the server has a key; "Silent rehearsal" plays it without sound.
 
 Keep lines short and natural, give every puppet something to do while others talk (a [headNod], [lookLeft]), and use expressions to show how they feel.

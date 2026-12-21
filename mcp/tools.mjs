@@ -262,7 +262,7 @@ export function createTools({ api, render = true, site = api.base }) {
         + 'Everything the editor shows at its playhead is there: backdrops and art, the puppets where they are and as their properties make them at that moment, layer effects, '
         + 'custom effects (timed ones with their lightning, smoke, sparks... part-way through), transitions in and out, stage looks and stage events. '
         + 'Not drawn: the puppets\' gestures, mouths and expressions from clips (those play live with the voices; the puppets stand at rest), and captions. '
-        + 'Use it after changing a scene, at the moments that matter (e.g. a timed effect\'s start + a fraction of its length), and fix what looks wrong.',
+        + 'Use it only when the user asks you to look at or review a scene (a person usually reviews it), at the moments that matter (e.g. a timed effect\'s start + a fraction of its length).',
       inputSchema: obj({
         show: SHOW,
         scene: SCENE,
@@ -709,7 +709,7 @@ export function createTools({ api, render = true, site = api.base }) {
 - Making a puppet: read get_guide "puppet-rig" and "starter-puppet" first. Then write puppet.json and puppet.svg, check_puppet until it has no problems, render_puppet (with svg) and look at the pictures, fix what looks wrong, then install_puppet.
 - Writing a show: read get_guide "shows" first, list_library, then create_show / add_scene / place_puppet / add_clips, and validate_show at the end.
 - [actions] in clips must be names from get_catalog: anything else is spoken aloud.`
-      + (render ? '\n- To see a scene, render_scene draws it at the times you give, as the editor does.' : '\n- render_puppet and render_scene are not available on this server (no browser to draw with): check_puppet still checks the rig.'),
+      + (render ? '\n- render_scene draws a scene at the times you give, as the editor does: use it only when the user asks you to look at or review a scene, not to check your own work (a person usually reviews it).' : '\n- render_puppet and render_scene are not available on this server (no browser to draw with): check_puppet still checks the rig.'),
     tools: offered,
     resources,
     prompts,
