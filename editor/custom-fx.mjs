@@ -52,12 +52,54 @@ export async function loadCustomEffects() {
   for (const b of bad) console.warn(`[effects] custom effect ${b.id} left out: ${b.error}`);
   return JSON.stringify([...CUSTOM.keys()].map((k) => [k, CUSTOM.get(k).def])) !== before;
 }
-/** Fetch them again whenever the page is focused; onChange() when the set changed (to redraw what shows them). */
+const changed = [];
+const tellChanged = () => { for (const f of changed) f(); };
+/** Fetch them again whenever the page is focused; onChange() when the set changed (to redraw what shows them), here or after an edit. */
 export function watchCustomEffects(onChange) {
+  changed.push(onChange);
   let busy = false;
   window.addEventListener('focus', async () => {
-    if (busy) return;
+    if (busy || preview) return; // (not while one is being edited: its draft is what is registered)
     busy = true;
     try { if (await loadCustomEffects()) onChange(); } finally { busy = false; }
   });
+}
+
+// ---- editing and deleting them (the effect explorer's ★ effects) ----
+/** The library's copy of an effect (null: it is only in a show that uses it). */
+export const libraryEffect = (id) => library.find((d) => d.id === id) || null;
+let preview = null;
+/** Show a draft (checked) in place of the effect it edits, everywhere, until restoreEffects() or a save. */
+export function previewEffect(def) {
+  preview = def;
+  registerCustomEffects([def, ...library.filter((d) => d.id !== def.id)], (compositions || []).flatMap(carriedEffects));
+}
+/** Back to the saved effects after a preview. */
+export function restoreEffects() {
+  if (!preview) return;
+  preview = null;
+  registerCustomEffects(library, (compositions || []).flatMap(carriedEffects));
+  tellChanged();
+}
+async function call(method, url, body) {
+  const r = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `The server said ${r.status}`);
+  return data;
+}
+/** Save an effect to the library (replacing the one with its id) and make it the one known. Returns the definition as stored. */
+export async function saveEffect(def) {
+  const { effect } = await call('PUT', '/api/effects?overwrite=1', def);
+  preview = null;
+  library = [effect, ...library.filter((d) => d.id !== effect.id)];
+  await loadCustomEffects();
+  tellChanged();
+  return effect;
+}
+/** Take an effect out of the library. Shows that use it keep their own copy (and it stays known, from them, while one is loaded). */
+export async function deleteEffect(id) {
+  await call('DELETE', `/api/effects/${encodeURIComponent(id)}`);
+  library = library.filter((d) => d.id !== id);
+  await loadCustomEffects();
+  tellChanged();
 }

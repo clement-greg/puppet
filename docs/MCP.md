@@ -102,7 +102,7 @@ What you'll see in PuppetMaster: a new puppet appears in **+ Add puppet**. A sho
 | `delete_asset`, `search_google_fonts` | Delete art (taken out of every show first, as the editor does), a sound or an added font; find a Google Fonts family to add. |
 | `validate_show` | The whole show checked. |
 | `list_effects`, `get_effect` | The custom effects in the library (layer effects, transitions, stage looks, stage events), and one effect's whole definition. |
-| `create_effect`, `delete_effect` | Save a custom effect to the library (`overwrite` to replace one): a recipe of the built-in pieces, and for layer effects and looks an SVG filter of its own, checked first. It is marked ★ in the editor and can be used in any show. Shows keep a copy of the effects they use, so deleting one from the library does not break them. |
+| `create_effect`, `delete_effect` | Save a custom effect to the library (`overwrite` to replace one): a recipe of the built-in pieces, and for layer effects and looks an SVG filter of its own, checked first. It is marked ★ in the editor, where the Effect explorer can also edit and delete it, and can be used in any show. Shows keep a copy of the effects they use, so deleting one from the library does not break them. |
 
 Everything goes through the server's HTTP API, never its files, so its checks, storage sync and the open editor pages all stay in step. A show is saved with the time it was read: if it changed in the editor meanwhile, the tool reads it again and redoes its change, rather than overwriting yours.
 

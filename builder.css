@@ -1343,3 +1343,37 @@ dialog.settings-dlg { width: min(640px, 94vw); }
 .panel-menu li.user-menu-who:hover { background: none; }
 .panel-menu li.user-menu-who b { font-weight: 600; color: var(--ink); }
 .panel-menu li.user-menu-who span { color: var(--muted); font-size: 12px; }
+
+/* Editing one of the user's own effects in the effect explorer (editor/effect-editor.mjs): the form where the grid was. */
+dialog.fxx.editing .fxx-grid { display: none; }
+dialog.fxx.editing .fxx-tabs { opacity: .45; pointer-events: none; }
+.fxx-edit { overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fxe-head h3 { margin: 0; font-size: 16px; }
+.fxe { display: flex; flex-direction: column; gap: 8px; }
+.fxe h4 { margin: 8px 0 0; font-size: 13px; }
+.fxe .hint { margin: 0; }
+.fxe label { display: flex; flex-direction: column; gap: 3px; margin: 0; font-size: 12px; color: var(--muted); }
+.fxe label input, .fxe label textarea { margin: 0; font-size: 13px; color: var(--ink); }
+.fxe-row { display: flex; gap: 10px; }
+.fxe-grow { flex: 1; }
+.fxe-icon { width: 56px; text-align: center; }
+.fxe-params { display: flex; flex-direction: column; gap: 4px; }
+.fxe-param, .fxe-cols { display: flex; gap: 4px; align-items: center; }
+.fxe-param > *, .fxe-cols > * { flex: 0 0 70px; }
+.fxe-param > :nth-child(1), .fxe-cols > :nth-child(1) { flex-basis: 110px; }
+.fxe-param > :nth-child(2), .fxe-cols > :nth-child(2) { flex: 1 1 auto; }
+.fxe-param > .fxe-unit, .fxe-cols > :nth-child(6) { flex-basis: 56px; }
+.fxe-param > :not(input) { flex: none; } /* (the ✕, and the eyedropper the page puts beside a colour) */
+.fxe-param > .fxe-del { margin-left: auto; width: 26px; }
+.fxe-cols { font-size: 11px; color: var(--muted); padding-right: 30px; }
+.fxe-cols:not(:has(+ .fxe-params > *)) { display: none; }
+.fxe-param input { margin: 0; padding: 3px 6px; min-width: 0; font-size: 12px; }
+.fxe-param input[type=color] { height: 26px; padding: 0 2px; }
+.fxe-key { font-family: ui-monospace, Menlo, monospace; }
+.fxe-del { padding: 2px 0; border: 0; background: none; color: var(--muted); }
+.fxe-recipe { font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.45; min-height: 220px; resize: vertical; white-space: pre; tab-size: 2; }
+.fxe-status { margin: 0; font-size: 12px; padding: 6px 8px; border-radius: 6px; }
+.fxe-status.ok { color: var(--muted); background: var(--panel); }
+.fxe-status.bad { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.fxe-foot { margin-top: auto; padding-top: 6px; }
+.fxx-mine { margin-top: 0; }

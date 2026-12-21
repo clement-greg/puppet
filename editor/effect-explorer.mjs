@@ -1,4 +1,4 @@
-// The effect explorer: every layer effect, transition and stage look, live on a sample, to try out and add.
+// The effect explorer: every layer effect, transition and stage look, live on a sample, to try out and add; and the user's own (★) effects, to edit and delete.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { SPROPS, STAGE_EVENTS, TRANSITIONS, TRANS_DUR, XPROPS } from '../shared/catalog.mjs';
@@ -22,6 +22,11 @@ import { renderArtProps } from './svg-import.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, fxControl, renderStageFx, stageFxInto, stageFxOn, stageFxProps } from './stage-looks.mjs';
 import { addStageEvent, applyEventLook, evControl } from './stage-events.mjs';
 import { TRANS_ART, artLen, drawTransArt } from './trans-art.mjs';
+import { CUSTOM, usedEffectIds } from '../shared/custom-effects.mjs';
+import { deleteEffect, libraryEffect, previewEffect, restoreEffects, saveEffect } from './custom-fx.mjs';
+import { effectForm } from './effect-editor.mjs';
+import { ui } from './lightbox.mjs';
+import { comp } from './state.mjs';
 import {
   transFilter,
 } from '../app.js';
@@ -80,9 +85,14 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   const name = L ? layerName(L) : null, sample = explorerSample(L), grid = $('.fxx-grid', dlg), detail = $('.fxx-detail', dlg);
   $('.fxx-for', dlg).textContent = L ? `For: ${name}` : scene ? `Stage looks go on: ${scene.name || 'this scene'}` : '';
   let views = [], raf = 0, cur = null;
-  const close = () => { cancelAnimationFrame(raf); dlg.close(); dlg.remove(); };
+  let editing = null; // the custom effect being edited: { form, it, pane }
+  const close = async () => {
+    if (editing && !(await leaveEdit())) return;
+    cancelAnimationFrame(raf); dlg.close(); dlg.remove();
+  };
   $('.fxx-close', dlg).onclick = close;
-  dlg.addEventListener('close', () => { cancelAnimationFrame(raf); dlg.remove(); });
+  dlg.addEventListener('cancel', (e) => { if (editing) { e.preventDefault(); close(); } }); // (Esc: ask first if an edit isn't saved)
+  dlg.addEventListener('close', () => { cancelAnimationFrame(raf); restoreEffects(); dlg.remove(); });
   dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) close(); });
 
   /** A little stage with the sample on it. */
@@ -106,10 +116,10 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     }
     if (it.kind === 'stage') { const key = JSON.stringify(vals) + v.view.clientWidth; if (v.key !== key) { v.key = key; stageFxInto(v.over, vals, v.view.clientWidth, v.view.clientHeight); } return; }
     if (it.kind === 'event') { // (round and round while looked at; else a still of its strongest moment)
-      const still = { shake: 0.12, lightning: 0.04, flash: 0.06, zoomPunch: 0.18, iris: 0.5, blackout: 0.5, glitch: 0.1, dizzy: 0.45, heartbeat: 0.3375, impact: 0.08, flashback: 0.5, roll: 0.4, spotlight: 0.5, tilt: 0.5, trippy: 0.45,
+      const still = ({ shake: 0.12, lightning: 0.04, flash: 0.06, zoomPunch: 0.18, iris: 0.5, blackout: 0.5, glitch: 0.1, dizzy: 0.45, heartbeat: 0.3375, impact: 0.08, flashback: 0.5, roll: 0.4, spotlight: 0.5, tilt: 0.5, trippy: 0.45,
         explosion: 0.12, cannon: 0.3, fireworks: 0.3, hearts: 0.45, sparkles: 0.3, freeze: 0.3, slowmo: 0.5, rewind: 0.3, timecard: 0.5, whip: 0.3, rack: 0.3, speedlines: 0.4,
         push: 0.6, crack: 0.3, splat: 0.25, white: 0.5, paparazzi: 0.3, earthquake: 0.45, stomp: 0.06, shockwave: 0.3, pow: 0.4, money: 0.5, balloons: 0.55, meteor: 0.25,
-        rainbow: 0.55, wind: 0.45, alarm: 0.111, countdown: 0.15, tvoff: 0.12, drain: 0.5, glory: 0.5, caption: 0.6, censor: 0.5 }[it.key] * vals.dur, at = v.live ? (now / 1000) % (vals.dur + 0.9) : still;
+        rainbow: 0.55, wind: 0.45, alarm: 0.111, countdown: 0.15, tvoff: 0.12, drain: 0.5, glory: 0.5, caption: 0.6, censor: 0.5 }[it.key] ?? 0.3) * vals.dur, at = v.live ? (now / 1000) % (vals.dur + 0.9) : still;
       applyEventLook(eventLook([{ ev: vals, at }]), v.item, v.over, v.view.clientWidth, v.view.clientHeight);
       return;
     }
@@ -132,14 +142,16 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   const loop = (now) => { for (const x of views) if (x.v.live || x.it.kind === 'trans') paint(x.v, x.it, x.vals, now); raf = requestAnimationFrame(loop); };
   const defaults = (it) => (it.kind === 'layer' ? Object.fromEntries(fxProps(it.key).map((k) => [k, XPROPS[k].dflt]))
     : it.kind === 'stage' ? Object.fromEntries(stageFxProps(it.key).map((k) => [k, SPROPS[k].dflt])) : it.kind === 'event' ? newStageEvent(it.key, 0) : { dur: TRANS_DUR[it.key] });
-  const items = {
+  const itemsOf = () => ({ // (again each time: custom effects come and go)
     layer: FX_GROUPS.map(([key, label]) => ({ kind: 'layer', key, label, help: FX_GROUP_HELP[key] })),
     trans: TRANSITIONS.map(([key, label]) => ({ kind: 'trans', key, label, help: TRANS_HELP[key] })),
     stage: STAGE_FX_GROUPS.map(([key, label]) => ({ kind: 'stage', key, label, help: STAGE_FX_HELP[key] })),
     events: Object.entries(STAGE_EVENTS).map(([key, d]) => ({ kind: 'event', key, label: `${d.icon} ${d.label}`, help: d.help })),
-  };
-  function showTab(t) {
+  });
+  let items = itemsOf();
+  function showTab(t, pick) {
     tab = t;
+    items = itemsOf();
     for (const b of $$('.fxx-tabs button', dlg)) b.classList.toggle('on', b.dataset.tab === t);
     grid.replaceChildren();
     views = [];
@@ -154,9 +166,11 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
       views.push({ v, it, vals });
     }
     requestAnimationFrame(() => { for (const x of views) paint(x.v, x.it, x.vals, 0); });
-    select(items[t][0], grid.firstElementChild);
+    const i = Math.max(0, items[t].findIndex((it) => it.key === pick));
+    select(items[t][i], grid.children[i]);
+    grid.children[i]?.scrollIntoView({ block: 'nearest' });
   }
-  function select(it, card) {
+  function select(it, card, edit = false) {
     for (const c of grid.children) c.classList.toggle('on', c === card);
     views = views.filter((x) => !x.detail);
     const vals = defaults(it), v = makeView(true);
@@ -174,7 +188,8 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
       for (const [k, p] of Object.entries(STAGE_EVENTS[it.key].props)) ctls.appendChild(evControl(p, vals[k], (x) => { vals[k] = x; }));
     }
     else ctls.appendChild(fxControl({ label: 'Duration', lim: [0.1, 5], step: 0.1, unit: 's', help: 'How long it takes' }, vals.dur, (x) => { vals.dur = x; }));
-    detail.appendChild(ctls);
+ detail.appendChild(ctls);
+    if (edit) { views.push({ v, it, vals, detail: true }); requestAnimationFrame(repaint); return; } // (editing: the draft's preview and its settings, no more)
     const acts = Object.assign(document.createElement('div'), { className: 'row wrap fxx-acts' });
     const btn = (label, run, primary) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label, className: primary ? 'primary' : '' }); b.onclick = run; acts.appendChild(b); };
     const relayer = () => { showLayerNow(L); drawArtSel(); applyPresence(); saveSoon(); if (L.kind === 'art') renderArtProps(); else renderDetail(); renderTimeline(); };
@@ -204,12 +219,85 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
       scene.stageFx = { ...(scene.stageFx || {}), ...vals };
       save(); applyStageFx(scene, true); renderStageFx(); toast(`${scene.name || 'This scene'}: ${it.label}`); select(it, card);
     }, true);
+    const c = CUSTOM.get(it.key);
+    if (c) { // (one of the user's own: edit it, or take it out of the library)
+      const mine = Object.assign(document.createElement('div'), { className: 'row wrap fxx-acts fxx-mine' });
+      const b = (label, run, cls = '') => { const x = Object.assign(document.createElement('button'), { type: 'button', textContent: label, className: cls }); x.onclick = run; mine.appendChild(x); };
+      if (libraryEffect(it.key)) { b('✎ Edit…', () => enterEdit(it)); b('Delete…', () => removeCustom(it), 'danger'); }
+      else b('Save to my library', async () => { try { await saveEffect(c.def); toast(`${it.label}: in your library`); showTab(tab, it.key); } catch (e) { ui.alert(e.message); } });
+      detail.append(Object.assign(document.createElement('p'), { className: 'hint', textContent: libraryEffect(it.key) ? 'One of your own effects, in your library.' : 'One of your own effects, not in your library: a show that uses it keeps a copy of it.' }), mine);
+    }
     if (!acts.children.length) acts.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: it.kind === 'stage' || it.kind === 'event' ? 'Select a scene to use it.' : 'Select a puppet or a piece of art, then open the explorer from its Effects, to add this to it.' }));
     detail.appendChild(acts);
     views.push({ v, it, vals, detail: true });
     requestAnimationFrame(repaint);
   }
-  for (const b of $$('.fxx-tabs button', dlg)) b.onclick = () => showTab(b.dataset.tab);
+  for (const b of $$('.fxx-tabs button', dlg)) b.onclick = () => { if (!editing) showTab(b.dataset.tab); };
+
+  // ---- editing one of the user's own effects: the form where the grid was, the draft live in the detail ----
+  const KIND_OF = { layer: 'layer', trans: 'transition', stage: 'look', event: 'event' };
+  function enterEdit(it) {
+    const def = libraryEffect(it.key);
+    if (!def || def.kind !== KIND_OF[it.kind]) return;
+    const pane = Object.assign(document.createElement('div'), { className: 'fxx-edit' });
+    const head = Object.assign(document.createElement('div'), { className: 'row fxe-head' });
+    head.append(Object.assign(document.createElement('h3'), { textContent: `Edit ${it.label}` }));
+    const saveBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Save', className: 'primary', disabled: true });
+    let shown = JSON.stringify(def);
+    views = [];
+    const form = effectForm(def, (d) => {
+      saveBtn.disabled = !d || JSON.stringify(d) === JSON.stringify(def);
+      if (!d || JSON.stringify(d) === shown) return;
+      shown = JSON.stringify(d);
+      previewEffect(d);
+      select({ ...it, label: `★ ${d.name}`, help: d.help || d.name }, null, true);
+    });
+    const cancel = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Cancel' });
+    const foot = Object.assign(document.createElement('div'), { className: 'row lb-buttons fxe-foot' });
+    foot.append(cancel, saveBtn);
+    pane.append(head, form.el, foot);
+    editing = { form, it, pane };
+    dlg.classList.add('editing');
+    grid.after(pane);
+    cancel.onclick = () => leaveEdit();
+    saveBtn.onclick = async () => {
+      const d = form.draft();
+      if (!d) return;
+      saveBtn.disabled = true;
+      try {
+        const out = await saveEffect(d);
+        editing = null; pane.remove(); dlg.classList.remove('editing');
+        if (comp && usedEffectIds(comp).includes(out.id)) save(); // (the open show carries a copy of what it uses: bring it up to date)
+        afterChange();
+        toast(`★ ${out.name}: saved`);
+        showTab(tab, out.id);
+      } catch (e) { saveBtn.disabled = false; ui.alert(e.message, 'Not saved'); }
+    };
+    select({ ...it }, null, true);
+    form.el.querySelector('input')?.focus();
+  }
+  /** Stop editing (asking first if there are changes). False: the user stayed. */
+  async function leaveEdit() {
+    if (!editing) return true;
+    if (editing.form.dirty() && !(await ui.confirm('Drop the changes to this effect?', { title: 'Not saved', ok: 'Drop them', danger: true }))) return false;
+    const { it, pane } = editing;
+    editing = null; pane.remove(); dlg.classList.remove('editing');
+    restoreEffects();
+    afterChange();
+    showTab(tab, it.key);
+    return true;
+  }
+  async function removeCustom(it) {
+    const uses = comp && usedEffectIds(comp).includes(it.key);
+    if (!(await ui.confirm(`Delete ${it.label} from your library? It can't be undone.${uses ? ' This show uses it: it keeps its own copy, so it still plays.' : ' Shows that use it keep their own copy, so they still play.'}`, { title: 'Delete effect', ok: 'Delete', danger: true }))) return;
+    try { await deleteEffect(it.key); } catch (e) { ui.alert(e.message, 'Not deleted'); return; }
+    afterChange();
+    toast(`${it.label}: deleted from your library`);
+    showTab(tab, CUSTOM.has(it.key) ? it.key : undefined);
+  }
+  /** Redraw what shows the effects behind the explorer (the panels, the stage, the timeline). */
+  function afterChange() { renderTimeline(); if (scene) applyStageFx(scene, true); if (L) relayerQuiet(); }
+  const relayerQuiet = () => { showLayerNow(L); drawArtSel(); applyPresence(); };
   dlg.showModal();
   showTab(tab);
   raf = requestAnimationFrame(loop);
