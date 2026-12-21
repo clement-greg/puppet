@@ -238,7 +238,8 @@ async function synthesize(text, voiceStr, modelStr) {
 // ---- static files ----
 const TYPES = { '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' };
 function serveStatic(req, res) {
-  const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  const { pathname, searchParams } = new URL(req.url, 'http://x');
+  const url = decodeURIComponent(pathname);
   const file = path.normalize(path.join(ROOT, url === '/' ? 'index.html' : url));
   const rel = path.relative(ROOT, file);
   if (rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep).some((p) => p.startsWith('.')) || rel.split(path.sep)[0] === 'data') { // data/ only via /api/store
@@ -248,19 +249,27 @@ function serveStatic(req, res) {
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) { res.writeHead(404).end('Not found'); return; }
     const type = TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
-    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    // Art and sounds are listed with their version in the address (?v=<when it changed>): such an answer never changes, so the browser keeps it. The rest
+    // (the app itself, puppets, fonts) is kept too, but checked each time: 304 with no body while it is the same. private: signing in guards it all.
+    const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`, modified = new Date(Math.floor(st.mtimeMs / 1000) * 1000);
+    const versioned = ['art', 'audio'].includes(rel.split(path.sep)[0]) && searchParams.get('v') === String(Math.round(st.mtimeMs));
+    const caching = { 'Cache-Control': versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache', ETag: etag, 'Last-Modified': modified.toUTCString() };
+    const known = req.headers['if-none-match'], since = Date.parse(req.headers['if-modified-since'] || '');
+    if (known ? known.split(',').some((x) => ['*', etag].includes(x.trim().replace(/^W\//, ''))) : since >= modified.getTime()) { res.writeHead(304, caching).end(); return; }
+    const ifRange = req.headers['if-range']; // (part of a file that has changed since: all of it instead)
+    const range = !ifRange || ifRange === etag || ifRange === caching['Last-Modified'] ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '') : null;
     if (range && (range[1] || range[2])) { // partial content, used by <video> to stream, loop and seek
       let start = range[1] ? +range[1] : Math.max(0, st.size - +range[2]);
       let end = range[1] && range[2] ? Math.min(+range[2], st.size - 1) : st.size - 1;
       if (start >= st.size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }).end(); return; }
-      res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': 'no-cache' });
+      res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, ...caching });
       fs.createReadStream(file, { start, end }).pipe(res);
       return;
     }
     // uploaded SVG art: never run anything in it, even when opened directly
     const inArt = ['art', 'puppets', 'fonts'].includes(rel.split(path.sep)[0]); // (puppets can be imported from anywhere too)
     const lock = inArt ? { 'X-Content-Type-Options': 'nosniff', ...(path.extname(file).toLowerCase() === '.svg' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:" } : {}) } : {};
-    res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', ...lock });
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', ...caching, ...lock });
     fs.createReadStream(file).pipe(res);
   });
 }

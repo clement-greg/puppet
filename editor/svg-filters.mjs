@@ -22,6 +22,7 @@ import { applyStageFx } from './stage-looks.mjs';
 import { drawPen } from './svg-import.mjs';
 import { propChanged, setProp } from './property-edit.mjs';
 import { is3dKind, is3dLayer, isRig3d } from './space3d.mjs';
+import { assetSrc } from './preload.mjs';
 import { box3d, render3d, render3dSoon } from './world3d.mjs';
 
 // ---- SVG filters: effects that work on the pixels (a graph of filter primitives), for what the CSS filter functions can't do ----
@@ -1243,7 +1244,7 @@ export function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // 
       artEls.set(p.id, el);
       if (fade) { el.style.opacity = '0'; requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = `opacity ${fade}ms ease`; el.style.opacity = ''; })); }
     }
-    if (f && !k3 && el.dataset.src !== f.url) { el.src = f.url; el.dataset.src = f.url; }
+    if (f && !k3 && el.dataset.src !== f.url) { el.src = assetSrc(f.url); el.dataset.src = f.url; }
     el.hidden = !f && !made && !(k3 && (p.type !== 'model' || artFile(p.file))); // its file was deleted
     el.style.zIndex = z;
     if (live && !fresh) { el.style.transition = ''; el._prev = el._v; } // (a piece that animated in the scene before had its glide switched off; it glides on from where it was)

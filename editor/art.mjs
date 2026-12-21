@@ -126,6 +126,8 @@ function fontStack(key) {
 export const fontOptions = () => [...FONTS.map(([k, l]) => [k, l]), ...fontList.map((f) => ['f:' + f.family, f.family])];
 /** Load a font now (it loads by itself when text uses it; this redraws the outline once it has). */
 export const useFont = (key) => { if (key?.startsWith('f:')) document.fonts.load(`16px "${key.slice(2)}"`).then(() => drawArtSel(), () => {}); };
+/** The font files a text layer needs, loaded (only the parts of the font its letters are in). */
+export const loadTextFont = (p) => document.fonts.load(`${p.italic ? 'italic ' : ''}${p.bold ? 700 : 400} 16px ${fontStack(p.font)}`, p.text || ' ');
 async function loadFonts() {
   try { const r = await fetch('/api/fonts'); fontList = r.ok ? await r.json() : []; } catch { fontList = []; }
   const fmt = { woff2: 'woff2', woff: 'woff', ttf: 'truetype', otf: 'opentype' };

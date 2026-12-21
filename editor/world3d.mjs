@@ -126,8 +126,23 @@ function font3d(key, bold) {
 }
 const models = new Map(); // url → Promise<gltf>
 export function loadModel(url) {
-  if (!models.has(url)) models.set(url, new Promise((res, rej) => new loaders.GLTFLoader().load(url, res, undefined, rej)));
+  if (!models.has(url)) {
+    const p = new Promise((res, rej) => new loaders.GLTFLoader().load(url, res, undefined, rej));
+    models.set(url, p);
+    p.catch(() => models.delete(url)); // (it can be tried again)
+  }
   return models.get(url);
+}
+/** What a scene's 3D layers need, to be loaded before it plays: [[key, job]]. */
+export function warm3d(sc) {
+  if (!has3d(sc)) return [];
+  const jobs = [['three.js', () => load3d()]];
+  for (const p of sc.art || []) {
+    if (p.type === 'text3d') jobs.push([`font3d ${p.font} ${!!p.bold}`, () => load3d().then(() => font3d(p.font, p.bold))]);
+    const f = p.type === 'model' && artFile(p.file);
+    if (f) jobs.push([f.url, () => load3d().then(() => loadModel(f.url))]);
+  }
+  return jobs;
 }
 /** The animations a model file has (names), once three.js and the file have loaded. */
 export async function modelClips(file) {

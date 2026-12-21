@@ -378,6 +378,37 @@
     return out.filter((s) => s.trim());
   }
 
+  const SPEECH_CHUNK = 900; // characters sent to ElevenLabs at a time
+
+  // ---- speech fetched ahead (EdgarPuppet.prepareSpeech): request body → Promise<its answer>, until forgetSpeech ----
+  const speechAhead = new Map();
+  async function fetchSpeech(endpoint, body) {
+    const r = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(data.error || `TTS failed (${r.status})`), { status: r.status });
+    return data;
+  }
+  /** One piece of speech from the server, or the one fetched ahead (if that failed, it is asked for again). */
+  async function requestSpeech(endpoint, req) {
+    const body = JSON.stringify(req), ahead = speechAhead.get(endpoint + body);
+    if (ahead) { try { return await ahead; } catch { /* ask again */ } }
+    return fetchSpeech(endpoint, body);
+  }
+  /** Fetch what speakElevenLabs(text, opts) will need, so it starts at once. */
+  async function prepareSpeech(text, { voice, model, endpoint = '/api/tts' } = {}) {
+    for (const chunk of chunkText(text, SPEECH_CHUNK)) {
+      const { clean } = parseTags(chunk, { breaks: true });
+      if (!clean.replace(/<[^>]*>/g, '').trim()) continue; // only a pause
+      const body = JSON.stringify({ text: clean, voice, model }), key = endpoint + body;
+      if (!speechAhead.has(key)) {
+        const p = fetchSpeech(endpoint, body);
+        speechAhead.set(key, p);
+        p.catch(() => { if (speechAhead.get(key) === p) speechAhead.delete(key); });
+      }
+      await speechAhead.get(key);
+    }
+  }
+
   // ---------------------------------------------------------------------------
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -571,17 +602,11 @@
           const brk = clean.indexOf('<');
           return { clean, tags, map, base, empty: true, wait, pausePos: brk < 0 ? null : base + map[brk] };
         }
-        const r = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: clean, voice: opts.voice, model: opts.model }),
-        });
-        const data = await r.json().catch(() => ({}));
-        if (!r.ok) throw Object.assign(new Error(data.error || `TTS failed (${r.status})`), { status: r.status });
+        const data = await requestSpeech(endpoint, { text: clean, voice: opts.voice, model: opts.model });
         return { ...data, clean, tags, map, base };
       };
 
-      const chunks = chunkText(text, 900);
+      const chunks = chunkText(text, SPEECH_CHUNK);
       const bases = locate(chunks, text);
       try {
         let pending = fetchChunk(chunks[0], bases[0]);
@@ -1756,6 +1781,8 @@ ${FRAMES.map((f) => `<g id="mouth-${f}"${f === 'rest' ? '' : ' display="none"'}/
   EdgarPuppet.wordToVisemes = wordToVisemes;
   EdgarPuppet.alignmentToCues = alignmentToCues;
   EdgarPuppet.textToTimeline = textToTimeline;
+  EdgarPuppet.prepareSpeech = prepareSpeech;
+  EdgarPuppet.forgetSpeech = () => speechAhead.clear();
   global.EdgarPuppet = EdgarPuppet;
   global.CutoutPuppet = CutoutPuppet;
   global.ModelPuppet = ModelPuppet;
