@@ -30,6 +30,7 @@ import { renderTrackEdit } from './library.mjs';
 import { applyPresence } from './layers.mjs';
 import { renderFxProps } from './effects-panel.mjs';
 import { PATHFINDER, PATHFINDER_ICONS, pathfind, pathfinderLayers } from './pathfinder.mjs';
+import { alignKey, alignSection, alignTo, setAlignKey } from './align.mjs';
 
 // ---- the selected layer ----
 /** Select a layer by its key ('p:<cast id>' or 'a:<art id>'): a puppet shows its script, art its properties. */
@@ -280,8 +281,11 @@ function renderMultiProps(many) {
   for (const L of tlRows().filter((x) => tl.multi.has(x.key))) {
     const li = document.createElement('li');
     li.textContent = layerName(L) + (L.item.locked ? ' 🔒' : '') + (L.item.off ? ' (hidden)' : '');
-    li.title = 'Select just this one';
-    li.onclick = () => selectLayer(L.key);
+    const keyMode = alignTo() === 'key';
+    li.title = keyMode ? 'Make this the key object (double-click: select just this one)' : 'Select just this one';
+    if (keyMode && L.key === alignKey()) li.classList.add('al-key');
+    li.onclick = () => { if (keyMode) { setAlignKey(L.key); renderDetail(); drawArtSel(); } else selectLayer(L.key); };
+    if (keyMode) li.ondblclick = () => selectLayer(L.key);
     ul.appendChild(li);
   }
   const b = (a) => $(`[data-a="${a}"]`, box);
@@ -298,23 +302,25 @@ function renderMultiProps(many) {
   for (const btn of $$('[data-pf]', sec)) { btn.disabled = off2; btn.onclick = () => pathfind(btn.dataset.pf); }
   $('.hint', sec).textContent = pf.why || 'Makes one vector shape from them, where the front one is; the originals are taken out.';
   $('.multi-acts', box).before(sec);
+  sec.before(alignSection(many, renderDetail)); // Align and distribute (as in Illustrator), above it
 }
 /** On the stage, an outline (no handles) round each of several selected layers. */
 export function drawMultiSel() {
   const els = (drawMultiSel.els ||= []); // (kept on the function: drawArtSel can run before this part of the file has)
   const many = running ? [] : multiLayers(), SW = stageEl.clientWidth, SH = stageEl.clientHeight;
+  const keyK = alignKey(); // (aligning to a key object: that one is drawn thicker)
   const boxes = [];
   for (const L of many) {
     if (L.item.off || (L.kind === 'art' && artShown !== scene)) continue;
     const b = layerBox(L);
-    if (b) boxes.push({ ...b, lock: isLocked(L) });
+    if (b) boxes.push({ ...b, lock: isLocked(L), key: L.key === keyK });
   }
   while (els.length < boxes.length) { const d = document.createElement('div'); d.className = 'art-sel multi-sel'; artSelEl.after(d); els.push(d); }
   els.forEach((d, i) => {
     const b = boxes[i];
     d.hidden = !b;
     if (!b) return;
-    d.classList.toggle('locked', b.lock);
+    d.classList.toggle('locked', b.lock); d.classList.toggle('key', b.key);
     Object.assign(d.style, { left: b.cx + 'px', top: b.cy + 'px', width: b.w + 'px', height: b.h + 'px', transform: `translate(-50%, -50%) rotate(${b.rot}deg)` });
   });
 }

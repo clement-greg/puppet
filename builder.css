@@ -1269,6 +1269,23 @@ button.eyedrop[hidden] { display: none; }
 .pf-btn svg { width: 18px; height: 18px; }
 .pf-btn:disabled { opacity: 0.4; }
 .pathfinder .hint { margin: 6px 0 0; }
+.align-panel { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid #ead9c6; }
+.align-panel h5 { margin: 8px 0 6px; font-size: 12px; font-weight: 600; color: #6b5a49; }
+.align-panel h5:first-child { margin-top: 0; }
+.al-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.al-btn { width: 32px; height: 28px; padding: 4px; display: grid; place-items: center; color: #4a3d30; }
+.al-btn svg { width: 18px; height: 18px; }
+.al-btn:disabled { opacity: 0.4; }
+.al-split { display: flex; flex-wrap: wrap; column-gap: 20px; }
+.al-split > div { flex: none; }
+.al-split .al-row { flex-wrap: nowrap; }
+.align-panel .hint { margin: 6px 0 0; }
+.al-gap { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; font-size: 12px; color: #6b5a49; }
+.align-panel .al-gap input { flex: none; width: 46px !important; min-width: 0; height: 28px; padding: 2px 4px; }
+.al-gap input:disabled { opacity: .5; }
+.art-sel.multi-sel.key { border: 3px solid var(--accent, #e07a2e); opacity: 1; }
+.multi-props li.al-key { font-weight: 600; background: #fde7d4; }
+.multi-props li.al-key::after { content: ' · key'; font-weight: 400; color: #8a6d52; }
 
 /* a fill's or a line's gradient: Solid / Linear / Radial beside its colour, and its second colour and angle indented under it */
 .pk-vals select.pk-grad { font-size: 11px; padding: 1px 2px; margin-right: 4px; height: 22px; max-width: 72px; }

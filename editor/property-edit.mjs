@@ -13,7 +13,8 @@ import { actors, actorsEl, homeOf, laneOver, stageEl } from './stage.mjs';
 import { running } from './playback.mjs';
 import { canEdit, laneOf, layerMenu, layerOf, menuAtPointer, renderTimeline, runLen, setPlayhead, tl } from './timeline.mjs';
 import { syncProps } from './timeline-grid.mjs';
-import { multiLayers, pickLayer, selectLayer, stageMarquee } from './timeline-select.mjs';
+import { multiLayers, pickLayer, renderDetail, selectLayer, stageMarquee } from './timeline-select.mjs';
+import { alignTo, setAlignKey } from './align.mjs';
 import { artAt, artCornerEl, artCornerEls, artEdgeEls, artEls, artFile, artRotEl, artSizeEl, artWrapEl, defaultArtW } from './art.mjs';
 import { CORNER_IN, cornerIndex, drawArtSel, placeArt, selectedArt, selectedPuppet } from './svg-filters.mjs';
 import {
@@ -322,7 +323,7 @@ function manyDrag(e, key) {
   };
   const up = () => {
     removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-    if (!moved) selectLayer(key);
+    if (!moved) { if (alignTo() === 'key') { setAlignKey(key); renderDetail(); drawArtSel(); } else selectLayer(key); } // (aligning to a key object: a click makes it the key)
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
 }
