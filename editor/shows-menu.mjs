@@ -49,7 +49,7 @@ export function openComposition(c, standIn = false) {
   resetHistory();
 }
 /** A show from the server, ready to open:the one already loaded if it is (it may be newer than its file), else cleaned and added. */
-function adoptShow(x) {
+export function adoptShow(x) {
   const have = compositions.find((c) => c.id === x.comp.id);
   if (have) { showPaths.set(have, x.path); return have; }
   const c = x.comp;
@@ -215,9 +215,9 @@ export function showStart() {
   const list = $('.start-list', startEl), find = $('.st-find', startEl);
   const when = (c) => c.updated || showStamp.get(c) || c.created || 0;
   const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
-  const all = [...compositions].sort((a, b) => when(b) - when(a));
-  find.hidden = all.length < 7;
   function render() {
+    const all = [...compositions].sort((a, b) => when(b) - when(a)); // (again each time: a show made elsewhere joins it, refreshStart)
+    if (all.length >= 7) find.hidden = false;
     const q = find.value.trim().toLowerCase();
     const shown = all.filter((c) => !q || `${c.name} ${showPaths.get(c) || ''}`.toLowerCase().includes(q));
     list.innerHTML = '';
@@ -233,6 +233,8 @@ export function showStart() {
     }
     if (!shown.length) list.insertAdjacentHTML('beforeend', `<p class="hint sb-empty">${q ? 'No show has that in its name.' : 'No shows yet. Start a new one.'}</p>`);
   }
+  find.hidden = compositions.length < 7;
+  startEl.render = render;
   find.oninput = render;
   find.onkeydown = (e) => { if (e.key === 'Enter') $('.st-row', list)?.click(); };
   $('.st-new', startEl).onclick = newShow;
@@ -241,6 +243,8 @@ export function showStart() {
   render();
   (find.hidden ? $('.st-row', list) || $('.st-new', startEl) : find).focus();
 }
+/** The start screen, if it is showing, lists the shows again (one was made, changed or deleted elsewhere). */
+export function refreshStart() { startEl?.render?.(); }
 function closeStart() {
   if (!startEl) return;
   startEl.remove(); startEl = null;

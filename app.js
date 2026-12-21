@@ -240,6 +240,7 @@ setupShowsMenu2(); // shows-menu.mjs
     if (boot && info.boot !== boot) update('server restarted');
     boot = info.boot;
   });
+  es.addEventListener('shows', (e) => window.dispatchEvent(new CustomEvent('pm-shows', { detail: JSON.parse(e.data) }))); // a show changed on the server (editor/history.mjs showsChanged)
   es.addEventListener('change', (e) => { const { file } = JSON.parse(e.data); if (/\.css$/i.test(file) && !prompt) swapCss(file); else update(file); });
   function swapCss(file) {
     for (const link of $$('link[rel="stylesheet"]')) {

@@ -5,11 +5,11 @@ import { $ } from './util.mjs';
 import { clipComposition, migrateScenes } from './composition.mjs';
 import { cleanComposition } from './animation.mjs';
 import { embedEffects } from '../shared/custom-effects.mjs';
-import { comp, compositions, pen, saveFailed, saveT, saving, scene, setSaveFailed, setSaveT, setSaving, setSelectedTrack } from './state.mjs';
+import { comp, compositions, pen, saveFailed, saveT, saving, scene, setCompositions, setSaveFailed, setSaveT, setSaving, setSelectedTrack } from './state.mjs';
 import { store } from './store.mjs';
 import { ui } from './lightbox.mjs';
-import { fetchShows, freeShowPath, markSeen, overwriteOk, save, saveStatus, showBase, showFolder, showKey, showPaths, showSaved, showStamp, showsUnloaded } from './shows.mjs';
-import { compName, openComposition } from './shows-menu.mjs';
+import { LOCAL_SHOWS, PAGE_ID, fetchShows, freeShowPath, markSeen, overwriteOk, save, saveStatus, showBase, showFolder, showKey, showPaths, showSaved, showStamp, showsUnloaded } from './shows.mjs';
+import { adoptShow, compName, openComposition, refreshStart } from './shows-menu.mjs';
 import { renderTrackEdit } from './library.mjs';
 import { renderPuppetRows } from './voices.mjs';
 import { toast } from './scenes-panel.mjs';
@@ -92,7 +92,7 @@ export async function writeShows(keepalive = false) {
     const p = showPaths.get(c);
     try {
       const base = showStamp.get(c) || 0;
-      const r = await fetch(`/api/shows?path=${encodeURIComponent(p)}${overwriteOk.has(c) ? '&overwrite=1' : ''}${base ? '&base=' + base : ''}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: keepalive && body.length < 60000 });
+      const r = await fetch(`/api/shows?path=${encodeURIComponent(p)}${overwriteOk.has(c) ? '&overwrite=1' : ''}${base ? '&base=' + base : ''}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Page': PAGE_ID }, body, keepalive: keepalive && body.length < 60000 });
       if (r.status === 409) {
         const why = await r.json().catch(() => ({}));
         if (why.stale) { ok = false; if (!keepalive) staleShow(c); continue; } // saved in another window since this one loaded it: ask
@@ -130,9 +130,41 @@ export async function freshenShow() {
     if (!x || !base || !(x.modified > base + 1) || comp !== c || showSaved.get(c) !== showKey(c) || running) return;
     if (showKey(x.comp) === showKey(c)) { showStamp.set(c, x.modified); return; } // (the same show: just its time)
     replaceShow(c, x);
-    toast(`"${c.name}" was changed in another window or tab: this is now that version.`);
+    toast(`"${c.name}" was changed elsewhere (another window, or Claude): this is now that version.`);
   } catch { /* offline: saving will tell */ }
   finally { freshening = false; }
+}
+/** A show changed on the server, not from this page (the MCP tools, another window): the server says so on /api/livereload (event: shows).
+ *  The open show is freshened as above (when nothing here is waiting to be saved); a new show joins the list; another show with nothing
+ *  unsaved here takes the server's copy; one deleted there (and not open here) leaves. Several changes close together are fetched once. */
+let syncT = 0, syncing = false, syncAgain = false;
+export function showsChanged(info) {
+  if (info?.from && info.from === PAGE_ID) return; // (this page's own save)
+  clearTimeout(syncT);
+  syncT = setTimeout(syncShows, 250);
+}
+async function syncShows() {
+  if (syncing) { syncAgain = true; return; }
+  if (!compositions || !store.online || showsUnloaded) return;
+  syncing = true;
+  try {
+    const got = await fetchShows(), there = new Set(got.shows.map((x) => x.comp.id));
+    let changed = false;
+    for (const x of got.shows) {
+      const c = compositions.find((y) => y.id === x.comp.id);
+      if (!c) { adoptShow(x); markSeen([x.comp.id]); changed = true; continue; }
+      if (c === comp) continue; // (freshenShow, below)
+      const base = showStamp.get(c) || 0;
+      if (!(x.modified > base + 1) || showSaved.get(c) !== showKey(c)) continue;
+      replaceShow(c, x); changed = true;
+    }
+    const gone = compositions.filter((c) => c !== comp && showPaths.get(c) && !there.has(c.id) && showSaved.get(c) === showKey(c));
+    if (gone.length) { setCompositions(compositions.filter((c) => !gone.includes(c))); changed = true; }
+    if (changed) { try { localStorage.setItem(LOCAL_SHOWS, JSON.stringify(compositions)); } catch { /* full */ } refreshStart(); }
+  } catch { /* offline: the next change, or a reload, brings them */ }
+  finally { syncing = false; }
+  await freshenShow();
+  if (syncAgain) { syncAgain = false; syncShows(); }
 }
 // (its listeners are added at the very end of this file, once everything it reads exists)
 /** A show was saved in another window or tab after this one loaded it: load that version, or keep this one (which then replaces it). Asked once at a time. */
