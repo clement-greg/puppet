@@ -2,6 +2,7 @@
 // Moved out of app.js: plain functions and data, no DOM and no editor state, so they can be read and tested on their own.
 
 import { BLENDS, DIR_TRANSITIONS, EASES, LIMITS, SCENE_DIRS, SCENE_TRANS_DUR, STAGE_EVENTS, TRANS_DUR, XPROPS, onType, propOn } from '../shared/catalog.mjs';
+import { CUSTOM, addEffects, carriedEffects, customEventLook, customTransLook, isCustomId } from '../shared/custom-effects.mjs';
 import { is3dLayer, isObject3d } from './space3d.mjs';
 import { colour, seeded, uid } from './util.mjs';
 
@@ -163,7 +164,8 @@ export function newStageEvent(type, t = 0, mult = 1) {
 }
 /** A scene's stage events, checked and in time order. */
 export function cleanEvents(sc) {
-  const list = (Array.isArray(sc.events) ? sc.events : []).filter((x) => x && STAGE_EVENTS[x.type] && Number.isFinite(+x.t) && +x.t >= 0).map((x) => {
+  const list = (Array.isArray(sc.events) ? sc.events : []).filter((x) => x && (STAGE_EVENTS[x.type] || isCustomId(x.type)) && Number.isFinite(+x.t) && +x.t >= 0).map((x) => {
+    if (!STAGE_EVENTS[x.type]) return x; // (a custom event that isn't known here: kept as it is, so the show doesn't lose it)
     const d = STAGE_EVENTS[x.type], ev = { id: typeof x.id === 'string' && x.id ? x.id : uid(), t: Math.round(+x.t * 10) / 10, type: x.type,
       dur: Math.round(Math.min(10, Math.max(0.1, +x.dur > 0 ? +x.dur : d.dur)) * 100) / 100 };
     for (const [k, p] of Object.entries(d.props)) ev[k] = p.type === 'text' ? (typeof x[k] === 'string' ? x[k].slice(0, 200) : p.dflt) : p.type === 'color' ? (/^#[0-9a-f]{6}$/i.test(x[k] || '') ? x[k] : p.dflt) : Number.isFinite(+x[k]) ? Math.min(p.lim[1], Math.max(p.lim[0], +x[k])) : p.dflt;
@@ -185,6 +187,7 @@ export const sceneEvents = (sc) => (Array.isArray(sc?.events) ? sc.events : []);
 export const IRIS_OPEN = 125;
 export function eventLook(list) {
   let out = null;
+  list = [...list]; // (a custom event adds its built-in events to it as it goes)
   for (const { ev, at } of list) {
     if (!(at >= 0 && at < ev.dur)) continue;
     out ||= { dx: 0, dy: 0, rot: 0, scale: 1, ox: 50, oy: 50, flash: [], dark: [], vig: [], bolts: [], iris: null, glitch: 0, frame: 0, blur: 0, impact: 0, sepia: 0, spot: null, hue: 0, trippy: 0,
@@ -287,6 +290,8 @@ export function eventLook(list) {
     } else if (ev.type === 'white') { // fades out to a colour, holds, fades back
       const a = EASES.inout(ramp(u, 0, 0.3)) * (1 - EASES.inout(ramp(u, 0.7, 1)));
       out.dark.push({ color: ev.color, a: a * (ev.strength / 100) });
+    } else if (CUSTOM.get(ev.type)?.def.kind === 'event') { // a custom event: its channels, and its built-in events (shared/custom-effects.mjs)
+      list.push(...customEventLook(CUSTOM.get(ev.type), ev, at, out));
     } else if (ev.type === 'paparazzi') { // each camera's pop lifts the whole stage a little too
       out.parts.push({ ev, at, u });
       const pops = papPops(ev);
@@ -383,7 +388,7 @@ export const hasLookTimes = (sc) => !!sc?.lookTimes && Object.keys(sc.lookTimes)
 export function cleanLookTimes(sc) {
   const out = {}, num = (v, hi) => (v != null && Number.isFinite(+v) && +v >= 0 ? Math.round(Math.min(hi, +v) * 10) / 10 : null);
   for (const [g, o] of Object.entries(sc.lookTimes && typeof sc.lookTimes === 'object' ? sc.lookTimes : {})) {
-    if (!o || typeof o !== 'object' || !/^\w+$/.test(g)) continue;
+    if (!o || typeof o !== 'object' || !/^[\w:-]+$/.test(g)) continue; // (a custom look's: my-name)
     const x = {}, i = num(o.in, 3600), u = num(o.out, 3600), fi = num(o.fadeIn, 30), fo = num(o.fadeOut, 30);
     if (i > 0) x.in = i;
     if (u > (x.in || 0)) x.out = u;
@@ -401,7 +406,7 @@ export const hasLookAnim = (sc) => !!sc?.lookAnim && Object.keys(sc.lookAnim).le
 export function cleanLookAnim(sc) {
   const out = {};
   for (const [k, ks] of Object.entries(sc.lookAnim && typeof sc.lookAnim === 'object' ? sc.lookAnim : {})) {
-    if (!/^\w+$/.test(k) || !Array.isArray(ks)) continue;
+    if (!/^[\w:-]+$/.test(k) || !Array.isArray(ks)) continue; // (a custom look's setting: my-name:param)
     const byT = new Map();
     for (const x of ks) {
       if (!x || !Number.isFinite(+x.t) || +x.t < 0 || +x.t > 36000) continue;
@@ -476,6 +481,8 @@ export function transLook(n) {
   if (!n) return null;
   const u = n.u, have = n.dir === 'in' ? u : 1 - u, comes = n.dir === 'in'; // how much of it is there
   const fly = (e) => (comes ? 1 - EASES.out(u) : EASES.in(u)) * e; // off-stage by e at the far end
+  const cu = CUSTOM.get(n.type);
+  if (cu) return cu.def.kind === 'transition' ? customTransLook(cu, n) : null; // (a custom transition: shared/custom-effects.mjs)
   switch (n.type) {
     case 'rise': { const e = EASES.out(have); return { op: e, dy: (comes ? 1 : -1) * 0.08 * (1 - e) }; }
     case 'zoom': { const e = EASES.out(have); return { op: e, scale: 1 + 1.6 * (1 - e) }; }
@@ -713,14 +720,15 @@ export function cleanTrans(item) {
   if (!tr || typeof tr !== 'object') { delete item.trans; return; }
   for (const d of Object.keys(tr)) {
     const x = tr[d];
-    if (!['in', 'out'].includes(d) || !x || !TRANS_DUR[x.type]) { delete tr[d]; continue; }
+    if (!['in', 'out'].includes(d) || !x || !(TRANS_DUR[x.type] || isCustomId(x.type))) { delete tr[d]; continue; }
+    if (!TRANS_DUR[x.type]) continue; // (a custom transition that isn't known here: kept as it is)
     tr[d] = { type: x.type, dur: roundTo(clampR(Number.isFinite(+x.dur) && +x.dur > 0 ? +x.dur : TRANS_DUR[x.type], [0.1, 10]), 2) };
   }
   if (!Object.keys(tr).length) delete item.trans;
 }
 /** A layer's saved effects checked (any layer). */
 export function cleanFx(p) {
-  if (p.fx && typeof p.fx === 'object') { for (const k of Object.keys(p.fx)) if (!XPROPS[k]?.fx) delete p.fx[k]; else p.fx[k] = cleanVal({ kind: 'art', item: p }, k, p.fx[k]); if (!Object.keys(p.fx).length) delete p.fx; } else delete p.fx;
+  if (p.fx && typeof p.fx === 'object') { for (const k of Object.keys(p.fx)) if (!XPROPS[k]?.fx) { if (!isCustomId(k.split(':')[0])) delete p.fx[k]; } else p.fx[k] = cleanVal({ kind: 'art', item: p }, k, p.fx[k]); if (!Object.keys(p.fx).length) delete p.fx; } else delete p.fx;
   if (p.blend && !BLENDS.some(([b]) => b === p.blend)) delete p.blend;
   cleanTrans(p);
 }
@@ -787,6 +795,7 @@ export function cleanAnim(item, kind) {
   if (!anim || typeof anim !== 'object') { delete item.anim; return item; }
   const lim = (p) => (p === 'scale' ? (kind === 'art' ? [0.02, 3] : [0.2, 3]) : LIMITS[p]);
   for (const prop of Object.keys(anim)) {
+    if (!XPROPS[prop] && isCustomId(prop.split(':')[0]) && Array.isArray(anim[prop])) continue; // (a custom effect's keys, not known here: kept)
     if (!(PROPS.includes(prop) || (XPROPS[prop] && (kind === 'art' || XPROPS[prop].fx || XPROPS[prop].dim || XPROPS[prop].l3))) || !Array.isArray(anim[prop])) { delete anim[prop]; continue; }
     const d = XPROPS[prop];
     const byT = new Map();
@@ -818,6 +827,7 @@ export function cleanStops(sc) {
 export const sceneStops = (sc) => (Array.isArray(sc.stops) ? sc.stops : []);
 /** All the saved layers of a composition, checked. */
 export function cleanComposition(c) {
+  addEffects(carriedEffects(c)); // (the custom effects it carries that the library doesn't have: known before its effects are checked)
   for (const s of c.scenes) {
     cleanSceneTrans(s);
     cleanStops(s);

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, catalog } from './catalog.mjs';
+import { FORMAT_GUIDE } from '../shared/custom-effects.mjs';
 
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 
@@ -44,6 +45,60 @@ Call get_catalog for every name. The common ones:
 Keep lines short and natural, give every puppet something to do while others talk (a [headNod], [lookLeft]), and use expressions to show how they feel.
 `;
 
+/** Examples of each kind of custom effect (each passes checkEffect). */
+export const EFFECT_EXAMPLES = {
+  layer: { kind: 'layer', name: 'Pulse glow', help: 'A coloured glow that swells and fades like a heartbeat', params: { size: { default: 18, min: 0, max: 80, unit: 'px' }, tint: { default: '#ffcc33' }, speed: { default: 1.2, min: 0.1, max: 6, unit: '/s' } },
+    filter: { primitives: [
+      { type: 'feMorphology', in: 'SourceAlpha', operator: 'dilate', radius: 'size * k * 0.15', result: 'fat' },
+      { type: 'feGaussianBlur', in: 'fat', stdDeviation: 'size * k * (0.55 + 0.45 * sin(t * speed * tau))', result: 'soft' },
+      { type: 'feFlood', floodColor: 'tint' }, { type: 'feComposite', in2: 'soft', operator: 'in', result: 'halo' },
+      { type: 'feMerge', children: [{ type: 'feMergeNode', in: 'halo' }, { type: 'feMergeNode', in: 'SourceGraphic' }] }] } },
+  layerFromBuiltIns: { kind: 'layer', name: 'Ghostly', help: 'Pale, see-through blue and softly glowing', params: { amount: { default: 70, min: 0, max: 100, unit: '%' } },
+    fx: { saturate: '100 - amount * 0.8', brightness: '100 + amount * 0.3', hue: 'amount * 1.4', glow: 'amount / 4', glowColor: '#bfe8ff', blur: 'amount / 60' } },
+  transition: { kind: 'transition', name: 'Swoop', help: 'Swings in from the left on a curve, turning upright as it lands', dur: 0.9,
+    in: { op: 'ramp(p, 0, 0.4)', dx: '-0.45 * (1 - easeOut(p))', dy: '-0.12 * sin(pi * (1 - easeOut(p)))', rot: '-35 * (1 - easeOut(p))', scale: 'lerp(0.6, 1, easeOut(p))' } },
+  look: { kind: 'look', name: 'Toxic mist', help: 'Sickly green light and glowing spores drifting up from the ground', params: { thick: { default: 60, min: 0, max: 100, unit: '%' }, tint: { default: '#66ff88' } },
+    grade: { saturate: '100 - thick / 3', hue: 'thick / 4', brightness: '100 - thick / 6' },
+    layers: [{ gradient: { type: 'linear', angle: 0, stops: [{ color: 'tint', at: 0, alpha: 'thick / 130' }, { color: 'tint', at: 45, alpha: 0 }] }, blend: 'screen', opacity: '0.85 + 0.15 * sin(t * 0.7)' }],
+    particles: [{ shape: 'dot', from: 'bottom', angle: 270, spread: 25, speed: 35, count: 'thick', size: 4, sizeVary: 70, wobble: 20, twinkle: 40, color: 'tint', glow: 8, blend: 'screen' }] },
+  event: { kind: 'event', name: 'Big boom', icon: '💥', help: 'A white flash, a hard shake and a rumble that dies away', dur: 2, params: { strength: { default: 80, min: 0, max: 100, unit: '%' } },
+    look: { dx: 'strength / 100 * 40 * (1 - u) ^ 2 * sin(at * 70)', dy: 'strength / 100 * 25 * (1 - u) ^ 2 * sin(at * 53 + 1)', scale: '1 + 0.06 * strength / 100 * (1 - ramp(u, 0, 0.3))',
+      flash: { color: '#ffffff', a: 'strength / 100 * (1 - ramp(at, 0, 0.25))' }, vig: { color: '#ff5a1a', a: '0.6 * strength / 100 * bump(u, 0, 0.6)' } },
+    events: [{ at: 0.05, type: 'explosion', strength: 'strength', size: 35 }] },
+};
+
+export const EFFECTS_GUIDE = `# Making custom effects
+
+You can make new **layer effects**, **layer transitions**, **stage looks** and **stage events**. create_effect checks one and saves it in the theatre's
+library, where it sits beside the built-in ones: in the editor's Effects panel (under ★ Mine) and in every tool that takes an effect. A show that uses one
+carries a copy of it, so it still plays if the effect is later changed or deleted.
+
+An effect is JSON: numbers, "#rrggbb" colours and small **expressions** over its params and a few variables. No code runs: an expression is arithmetic and the
+functions listed below, nothing else.
+
+## Using one
+- layer effect: update_layer / add_art effects: { "my-pulse-glow": true } or { "my-pulse-glow": { size: 30, tint: "#ff4400" } }. Keyframe a setting with set_keyframes prop "my-pulse-glow:size".
+- transition: update_layer enter / exit: "my-swoop" or { type: "my-swoop", dur: 1.2 }.
+- stage look: update_scene looks: { "my-toxic-mist": { thick: 80 } } (or true), with from / until / fade_in / fade_out as for any look.
+- stage event: update_scene events: [{ t: 3, type: "my-big-boom", strength: 90 }], or from a clip as [mybigboom] (its id without "my-" and hyphens; [mybigboom 2] is twice as strong only if it has a strength or amount param).
+
+## Tips
+- Start from an example below and change it. Keep params few and meaningful (what someone would want to tweak), with sensible ranges.
+- Layer effect sizes: a filter works in the px of the layer as drawn, so multiply sizes by k (px per px of a 1000 px wide stage).
+- Anything in a layer effect's filter that uses t animates by itself (t: seconds, always running). fx (built-in effects) can only use the params.
+- Transitions: write the In with p going 0 → 1 (p is how much of the layer is there). Give out only if going should differ from the In played backwards.
+- Events: u goes 0 → 1 over dur; fade things in and out (ramp, bump) so they start and end at nothing. Add built-in events (events) for sound and spectacle: explosion and lightning bring their sound.
+- create_effect tries every expression with the default params and tells you exactly what is wrong. Then use the effect in a scene and look at it in the editor.
+
+## The format
+\`\`\`json
+${JSON.stringify(FORMAT_GUIDE, null, 1)}
+\`\`\`
+
+## Examples
+${Object.entries(EFFECT_EXAMPLES).map(([k, v]) => `### ${k}\n\`\`\`json\n${JSON.stringify(v, null, 1)}\n\`\`\``).join('\n\n')}
+`;
+
 export const guides = {
   'puppet-rig': {
     title: 'How a puppet is drawn and rigged (puppet.json + puppet.svg)',
@@ -54,6 +109,7 @@ export const guides = {
     read: () => `# Pip, the starter puppet\n\n## puppet.json\n\`\`\`json\n${read('docs', 'puppet-starter', 'puppet.json').trim()}\n\`\`\`\n\n## puppet.svg\n\`\`\`xml\n${read('docs', 'puppet-starter', 'puppet.svg').trim()}\n\`\`\`\n`,
   },
   shows: { title: 'How shows, scenes, clips and [actions] work, and how to write one with these tools', read: () => SHOWS_GUIDE },
+  effects: { title: 'How to make custom layer effects, transitions, stage looks and stage events (create_effect), with examples', read: () => EFFECTS_GUIDE },
 };
 
 export const MAKE_PUPPET = (description) => `Make a new puppet for PuppetMaster: ${description || '(ask me what character I want)'}

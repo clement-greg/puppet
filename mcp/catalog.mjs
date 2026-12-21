@@ -7,6 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { STAGE_SPOTS, TRANSITIONS, SCENE_TRANS, SCENE_DIRS, DIR_TRANSITIONS as DIRS, STAGE_EVENTS, EVENT_TAGS } from '../shared/catalog.mjs';
+import { onCustomEffects, eventTag } from '../shared/custom-effects.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -66,6 +67,18 @@ const KNOWN = {
   bare: lower([...GESTURES, ...POSES, 'release', ...EXPRESSIONS, ...EYES, ...GAZE, ...MOUTHS, ...STAGE_OTHER]),
   move: lower(MOVES), appear: lower(APPEAR), size: lower(SIZE), art: lower([...ART, 'bg', 'background']), events: lower(EVENTS),
 };
+// (custom effects: their transitions and the [actions] that fire their stage events come and go with the library)
+onCustomEffects({
+  add(def) {
+    if (def.kind === 'transition' && !LAYER_TRANSITIONS.includes(def.id)) LAYER_TRANSITIONS.push(def.id);
+    if (def.kind === 'event') KNOWN.events.set(eventTag(def.id), eventTag(def.id));
+  },
+  remove(id, def) {
+    const i = LAYER_TRANSITIONS.indexOf(id);
+    if (i >= 0) LAYER_TRANSITIONS.splice(i, 1);
+    if (def.kind === 'event') KNOWN.events.delete(eventTag(id));
+  },
+});
 const SPOT_SET = new Set([...SPOTS, ...SPOT_ALIASES].map((s) => s.replace(/[-_\s]/g, '').toLowerCase()));
 const TAG_RE = /^\[([A-Za-z]+)(?:[ :]+([\w.-]+))?((?:\s*\+\s*[A-Za-z]+(?:[ :]+[\w.-]+)?)*)\s*\]$/; // the puppet's own (parseTags in puppet.js)
 

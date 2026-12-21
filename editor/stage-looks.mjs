@@ -2,6 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { SPROPS } from '../shared/catalog.mjs';
+import { CUSTOM, customGrade, overlayCss, paramsFrom, particleSettings, strengthOf } from '../shared/custom-effects.mjs';
 import { $, colour, seeded } from './util.mjs';
 import { hasLookAnim, hasLookTimes, hex2, lookFxAt, lookLevel, lookSpan } from './animation.mjs';
 import { artShown, scene } from './state.mjs';
@@ -447,6 +448,7 @@ export function stageFxInto(host, fx, w, h) {
       transform-origin: ${ox}% ${oy}%; --sway: ${(v('raysSway') * 4).toFixed(2)}deg; animation: stagefx-sway 9s ease-in-out infinite alternate`);
   }
   stageFxMore(host, fx, w, h, layer, filters, on);
+  for (const c of CUSTOM.values()) if (c.def.kind === 'look' && on(c.def.id)) customLookInto(host, c, fx, w, h, layer, filters);
   tag();
   const byLook = new Map();
   for (const [g, f] of filters.list) byLook.set(g, [...(byLook.get(g) || []), f]);
@@ -469,6 +471,61 @@ export function applyLookTimes(sc, t = 0) {
     if (!c._dyn) c.style.opacity = +((c._op ?? 1) * k).toFixed(3);
     c.style.visibility = k > 0 ? '' : 'hidden';
   }
+}
+/** A custom stage look (shared/custom-effects.mjs): its colour grade (a backdrop filter), its overlays and its particle streams. */
+function customLookInto(host, c, fx, w, h, layer, filters) {
+  const env = paramsFrom(c, fx), s = strengthOf(c, fx), k = w / 1000, id = c.def.id;
+  if (s <= 0) return;
+  const gr = customGrade(c, env, k, s);
+  if (gr.length) filters.push(gr.join(' '));
+  for (const l of c.layers || []) {
+    const op = (t) => { const v = l.opacity ? l.opacity({ ...env, t }) : 1; return Math.max(0, Math.min(1, typeof v === 'number' && Number.isFinite(v) ? v : 1)) * s; };
+    const d = layer(`background: ${overlayCss(l, env)};${l.blend ? ` mix-blend-mode: ${l.blend};` : ''} opacity: ${op(performance.now() / 1000).toFixed(3)}`);
+    if (l.liveOpacity) { d._dyn = true; animate(d, (now) => { d.style.opacity = (op(now / 1000) * (host._k?.[id] ?? 1)).toFixed(3); }); }
+  }
+  for (const p of c.particles || []) particleStream(host, w, h, particleSettings(p, env), s);
+}
+/** A stream of particles over a w × h stage: q from particleSettings (sizes and speeds in px on a 1000 px stage), s × how many. */
+function particleStream(host, w, h, q, s) {
+  const k = w / 1000, n = Math.round(q.count * s), m = (q.size * 4 + q.wobble) * k + 10, rnd = seeded(`${q.shape}|${q.from}|${q.count}|${q.angle}`);
+  const dir = (a) => [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)];
+  const ps = Array.from({ length: n }, () => {
+    const a = q.angle + (rnd() - 0.5) * q.spread, [dx, dy] = dir(a), v = Math.max(0, q.speed * (0.7 + 0.6 * rnd())) * k;
+    const size = Math.max(0.3, q.size * (1 - (q.sizeVary / 100) * rnd()) * k), col = q.colors[Math.floor(rnd() * q.colors.length)];
+    return { a, dx, dy, v, size, col, rx: rnd(), ry: rnd(), age: rnd(), ph: rnd() * Math.PI * 2, rot: rnd() * 360 };
+  });
+  const span = { top: h + 2 * m, bottom: h + 2 * m, left: w + 2 * m, right: w + 2 * m, everywhere: Math.max(w, h) * 0.5 };
+  const shapes = {
+    dot: (c, r) => { c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill(); },
+    square: (c, r) => c.fillRect(-r, -r, 2 * r, 2 * r),
+    ring: (c, r) => { c.lineWidth = Math.max(0.6, r * 0.3); c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke(); },
+    streak: (c, r) => { c.lineWidth = Math.max(0.6, r * 0.35); c.lineCap = 'round'; c.beginPath(); c.moveTo(-r * 3, 0); c.lineTo(r * 3, 0); c.stroke(); },
+    flake: (c, r) => { c.lineWidth = Math.max(0.6, r * 0.22); c.lineCap = 'round'; c.beginPath(); for (let i = 0; i < 3; i++) { const a = (i * Math.PI) / 3; c.moveTo(-Math.cos(a) * r, -Math.sin(a) * r); c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.stroke(); },
+    star: (c, r) => { c.beginPath(); for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, rr = i % 2 ? r * 0.28 : r; c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } c.closePath(); c.fill(); },
+    spark: (c, r) => { c.lineWidth = Math.max(0.6, r * 0.25); c.lineCap = 'round'; c.beginPath(); c.moveTo(-r, 0); c.lineTo(r, 0); c.moveTo(0, -r); c.lineTo(0, r); c.stroke(); c.beginPath(); c.arc(0, 0, r * 0.3, 0, Math.PI * 2); c.fill(); },
+    heart: (c, r) => { c.beginPath(); c.moveTo(0, r * 0.9); c.bezierCurveTo(-r * 1.4, -r * 0.1, -r * 0.7, -r * 1.2, 0, -r * 0.45); c.bezierCurveTo(r * 0.7, -r * 1.2, r * 1.4, -r * 0.1, 0, r * 0.9); c.fill(); },
+    leaf: (c, r) => { c.beginPath(); c.ellipse(0, 0, r, r * 0.45, 0, 0, Math.PI * 2); c.fill(); },
+  };
+  const draw = shapes[q.shape] || shapes.dot;
+  particleLayer(host, w, h, (ctx, t) => {
+    for (const p of ps) {
+      let x, y, fade = 1;
+      if (q.from === 'everywhere') { // (anywhere on the stage, drifting a little way and fading in and out)
+        const life = span.everywhere / Math.max(1, p.v || 1), age = (t / Math.max(0.5, life) + p.age) % 1, dist = p.v ? age * span.everywhere : 0;
+        x = p.rx * w + p.dx * dist; y = p.ry * h + p.dy * dist; fade = p.v ? Math.sin(Math.PI * age) : 1;
+      } else { // (from one edge, across the stage, round again)
+        const D = span[q.from], age = p.v ? (t * p.v / D + p.age) % 1 : p.age, dist = age * D;
+        const ox = q.from === 'left' ? -m : q.from === 'right' ? w + m : p.rx * w, oy = q.from === 'top' ? -m : q.from === 'bottom' ? h + m : p.ry * h;
+        x = wrapTo(ox + p.dx * dist + m, w + 2 * m) - m; y = wrapTo(oy + p.dy * dist + m, h + 2 * m) - m;
+      }
+      if (q.wobble) { const wv = Math.sin(t * 1.3 + p.ph) * q.wobble * k; x += -p.dy * wv; y += p.dx * wv; }
+      const tw = q.twinkle ? 1 - (q.twinkle / 100) * (0.5 + 0.5 * Math.sin(t * 3 + p.ph * 3)) : 1;
+      ctx.globalAlpha = Math.max(0, Math.min(1, (q.opacity / 100) * fade * tw));
+      ctx.fillStyle = ctx.strokeStyle = p.col;
+      ctx.shadowBlur = q.glow * k; ctx.shadowColor = q.glow ? p.col : 'transparent';
+      ctx.save(); ctx.translate(x, y); ctx.rotate(((q.shape === 'streak' ? p.a : p.rot + q.spin * t) * Math.PI) / 180); draw(ctx, p.size); ctx.restore();
+    }
+  }, q.blend && q.blend !== 'normal' ? `mix-blend-mode: ${q.blend}` : '');
 }
 var stageFxKey = '';
 /** Give the stage the looks of scene sc (only when they or the stage's size changed, unless force). */

@@ -76,7 +76,7 @@ What you'll see in PuppetMaster: a new puppet appears in **+ Add puppet**. A sho
 
 | Tool | |
 |---|---|
-| `get_guide` | The rig guide (`puppet-rig`, this folder's PUPPET_PACKAGE.md), the starter puppet Pip (`starter-puppet`) and how shows work (`shows`). |
+| `get_guide` | The rig guide (`puppet-rig`, this folder's PUPPET_PACKAGE.md), the starter puppet Pip (`starter-puppet`) how shows work (`shows`) and how to write effects of your own (`effects`). |
 | `get_catalog` | Every `[action]`, spot, transition and trigger, and the looks: effects and their settings, blend modes, stage looks, keyframable properties, shapes and fonts. Names are read from `puppet.js` and `app.js`, so they're always the real ones. |
 | `list_library` | Installed puppets, art, sounds and added fonts. |
 | `list_voices` | The ElevenLabs voices on the server's account. |
@@ -101,6 +101,8 @@ What you'll see in PuppetMaster: a new puppet appears in **+ Add puppet**. A sho
 | `add_track`, `update_track`, `remove_track` | Music or a sound from the library under a run of scenes: volume, loop, fades, quieter under dialogue. |
 | `delete_asset`, `search_google_fonts` | Delete art (taken out of every show first, as the editor does), a sound or an added font; find a Google Fonts family to add. |
 | `validate_show` | The whole show checked. |
+| `list_effects`, `get_effect` | The custom effects in the library (layer effects, transitions, stage looks, stage events), and one effect's whole definition. |
+| `create_effect`, `delete_effect` | Save a custom effect to the library (`overwrite` to replace one): a recipe of the built-in pieces, and for layer effects and looks an SVG filter of its own, checked first. It is marked ★ in the editor and can be used in any show. Shows keep a copy of the effects they use, so deleting one from the library does not break them. |
 
 Everything goes through the server's HTTP API, never its files, so its checks, storage sync and the open editor pages all stay in step. A show is saved with the time it was read: if it changed in the editor meanwhile, the tool reads it again and redoes its change, rather than overwriting yours.
 

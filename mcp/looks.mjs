@@ -3,6 +3,7 @@
 // the layer transitions' usual lengths (TRANS_DUR), the position limits (LIMITS), the eases and the stage events. Here they lose their labels and help.
 
 import * as shared from '../shared/catalog.mjs';
+import { onCustomEffects } from '../shared/custom-effects.mjs';
 
 const strip = (o) => Object.fromEntries(Object.entries(o).map(([k, { help, label, sub, step, ...d }]) => [k, d]));
 
@@ -29,6 +30,20 @@ export const STAGE_EVENTS = Object.fromEntries(Object.entries(shared.STAGE_EVENT
 export const FX_GROUPS = Object.entries(XPROPS).reduce((o, [k, d]) => { if (d.fx) (o[d.fx] ||= []).push(k); return o; }, {});
 /** Stage look groups: { film: [...], tv: [...], rays: [...] } */
 export const LOOK_GROUPS = Object.entries(SPROPS).reduce((o, [k, d]) => { (o[d.g] ||= []).push(k); return o; }, {});
+/** Custom effects (shared/custom-effects.mjs) come and go: keep the copies above in step with the shared tables they are made from. */
+function syncCustom() {
+  for (const [mine, theirs] of [[XPROPS, shared.XPROPS], [SPROPS, shared.SPROPS]]) {
+    for (const k of Object.keys(mine)) if (mine[k].custom) delete mine[k];
+    Object.assign(mine, strip(Object.fromEntries(Object.entries(theirs).filter(([, d]) => d.custom))));
+  }
+  for (const k of Object.keys(STAGE_EVENTS)) if (STAGE_EVENTS[k].custom) delete STAGE_EVENTS[k];
+  for (const [k, { label, dur, props, custom }] of Object.entries(shared.STAGE_EVENTS)) if (custom) STAGE_EVENTS[k] = { label, dur, props: strip(props), custom };
+  for (const [groups, key] of [[FX_GROUPS, 'fx'], [LOOK_GROUPS, 'g']]) {
+    for (const g of Object.keys(groups)) if (g.startsWith('my-')) delete groups[g];
+    for (const [k, d] of Object.entries(key === 'fx' ? XPROPS : SPROPS)) if (d.custom) (groups[d[key]] ||= []).push(k);
+  }
+}
+onCustomEffects({ add: syncCustom, remove: syncCustom });
 /** Does a look property belong to this kind of art? */
 export const { onType } = shared;
 

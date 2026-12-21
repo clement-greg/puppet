@@ -18,6 +18,9 @@
 //      409 { stale, modified } if its file was saved since base, by another page)
 // DELETE /api/shows?path= moves one to data/shows/.trash    POST /api/shows/folder { path } makes a folder
 // GET  /api/store      → { settings, scripts, customVoices }   PUT / PATCH (merge keys) / DELETE /api/store/<key>  (files in data/)
+// GET  /api/effects    → { effects: [definition…] }: custom layer effects, transitions, stage looks and stage events (shared/custom-effects.mjs)
+//      PUT /api/effects[?overwrite=1] (a definition) checks and saves one → { effect } (422 { error } if it is wrong; 409 { exists } if its id is taken)
+//      DELETE /api/effects/<id> takes one out of the library (shows that use it carry their own copy)
 // GET  /api/audio       → [{ name, file, url }]         POST (raw sound file body, ?name=) adds    DELETE /api/audio/<file>
 // GET  /api/art         → [{ name, file, kind, url, w, h }]   POST (raw SVG, image or video body, ?name=) adds   DELETE /api/art/<file>
 //   Art is SVG, PNG, JPEG, WebP, GIF or a video (MP4, WebM, MOV): a stage background is just art at the back.
@@ -50,6 +53,7 @@ import { createAuth } from './auth.mjs';
 import { createOAuth } from './oauth.mjs';
 import { createMcpHttp } from './mcp/http.mjs';
 import { createUploadLinks } from './upload-links.mjs';
+import { checkEffect, MAX_EFFECTS } from './shared/custom-effects.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -496,6 +500,9 @@ function storeWrite(key, value) {
   blob.sync(storeFile(key));
 }
 
+/** The custom effects in the library (data/effects.json). */
+function readEffects() { const v = storeRead('effects'); return Array.isArray(v?.effects) ? v.effects : []; }
+
 // ---- shows: each composition is a file of its own, data/shows/<folders…>/<name>.json, in folders the user makes ----
 // A page names one by its path without .json, with / between folders: 'Christmas/2026/The big night'.
 const SHOWS_DIR = path.join(DATA_DIR, 'shows');
@@ -718,6 +725,23 @@ const appServer = http.createServer(async (req, res) => {
     }
     if (pathname === '/api/store' && req.method === 'GET') {
       return json(res, 200, Object.fromEntries([...STORE_KEYS].map((k) => [k, storeRead(k)])));
+    }
+    if (pathname === '/api/effects' && req.method === 'GET') return json(res, 200, { effects: readEffects() });
+    if (pathname === '/api/effects' && req.method === 'PUT') { // ?overwrite=1, a custom effect's definition as the body
+      let def;
+      try { def = checkEffect(JSON.parse((await readBinary(req, 512 * 1024)).toString('utf8') || 'null')); } catch (e) { return json(res, 422, { error: e.message }); }
+      const list = readEffects(), i = list.findIndex((x) => x.id === def.id);
+      if (i >= 0 && searchParams.get('overwrite') !== '1') return json(res, 409, { exists: def.id, error: `There is already an effect "${def.id}" (${list[i].kind}, "${list[i].name}"). Save it with overwrite to replace it, or give another id.` });
+      if (i < 0 && list.length >= MAX_EFFECTS) return json(res, 422, { error: `The library holds at most ${MAX_EFFECTS} custom effects: delete some first.` });
+      if (i >= 0) list[i] = def; else list.push(def);
+      storeWrite('effects', { effects: list });
+      return json(res, 200, { effect: def, replaced: i >= 0 });
+    }
+    if (pathname.startsWith('/api/effects/') && req.method === 'DELETE') {
+      const id = decodeURIComponent(pathname.slice('/api/effects/'.length)), list = readEffects(), next = list.filter((x) => x.id !== id);
+      if (next.length === list.length) return json(res, 404, { error: `There is no custom effect "${id}".` });
+      storeWrite('effects', { effects: next });
+      return json(res, 200, { deleted: id });
     }
     if (pathname === '/api/shows' && req.method === 'GET') return json(res, 200, scanShows());
     if (pathname === '/api/shows' && req.method === 'PUT') { // ?path=Folder/Name[&overwrite=1], the composition as the body

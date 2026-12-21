@@ -4,6 +4,7 @@
 // An open editor page takes the new version when it is next focused (freshenShow in app.js).
 
 import { SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, DIR_TRANSITIONS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
+import { registerCustomEffects, carriedEffects, embedEffects, usedEffectIds } from '../shared/custom-effects.mjs';
 import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GROUPS, LOOK_GROUPS, STAGE_EVENTS, onType, KINDS_3D, PRIMS, LIGHT_TYPES, FONTS_3D, propOn, label3d } from './looks.mjs';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -66,11 +67,21 @@ export function createShows(api) {
     return data;
   }
 
+  /** Make the custom effects known (shared/custom-effects.mjs): the library's, and any comp carries that the library no longer has. */
+  async function syncEffects(comp = null) {
+    const { data } = await api('/api/effects');
+    return registerCustomEffects(data?.effects || [], carriedEffects(comp));
+  }
+  /** A setting of group g by its own name, or (a custom effect's) by its param's name: 'amount' → 'my-x:amount'. */
+  const settingOf = (keys, g, k) => (keys.includes(k) ? k : keys.includes(`${g}:${k}`) ? `${g}:${k}` : null);
+
   /** Load a show, let change(comp) edit it (its return value is passed back), save it. Retries once if the file changed meanwhile. */
   async function changeShow(ref, change) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const { path, comp, modified } = await findShow(ref);
+      await syncEffects(comp);
       const out = await change(comp);
+      embedEffects(comp); // (the show carries a copy of each custom effect it uses)
       const saved = await save(path, comp, modified);
       if (!saved.stale) return { path, ...out };
     }
@@ -610,8 +621,9 @@ export function createShows(api) {
       if (!v) { for (const k of keys) { delete item.fx?.[k]; delete item.anim?.[k]; } continue; }
       item.fx ||= {};
       for (const k of keys) if (item.fx[k] === undefined && !item.anim?.[k]?.length) item.fx[k] = XPROPS[k].dflt;
-      if (typeof v === 'object') for (const [k, x] of Object.entries(v)) {
-        if (!keys.includes(k)) fail(`The ${g} effect has no "${k}". Its settings: ${keys.join(', ')}.`);
+      if (typeof v === 'object') for (const [k0, x] of Object.entries(v)) {
+        const k = settingOf(keys, g, k0);
+        if (!k) fail(`The ${g} effect has no "${k0}". Its settings: ${keys.join(', ')}.`);
         item.fx[k] = propValue(k, x);
       }
     }
@@ -805,8 +817,9 @@ export function createShows(api) {
       s.stageFx ||= {};
       for (const k of keys) if (s.stageFx[k] === undefined) s.stageFx[k] = SPROPS[k].dflt;
       if (typeof v === 'object') setLookTime(s, g, v);
-      if (typeof v === 'object') for (const [k, x] of Object.entries(v)) {
-        if (LOOK_TIME_KEYS.includes(k)) continue;
+      if (typeof v === 'object') for (const [k0, x] of Object.entries(v)) {
+        if (LOOK_TIME_KEYS.includes(k0)) continue;
+        const k = settingOf(keys, g, k0) || k0;
         if (!keys.includes(k)) fail(`The ${g} look has no "${k}". Its settings: ${keys.join(', ')}, and when it is on: ${LOOK_TIME_KEYS.join(', ')}.`);
         if (Array.isArray(x)) { setLookKeys(s, k, x); continue; }
         if (s.lookAnim?.[k]) { delete s.lookAnim[k]; if (!Object.keys(s.lookAnim).length) delete s.lookAnim; } // (a value: the same all through)
@@ -1174,11 +1187,14 @@ export function createShows(api) {
 
   async function validateShow(ref) {
     const { path, comp } = await findShow(ref);
+    const fx = await syncEffects(comp);
     const puppets = await installedPuppets();
     const [{ data: art }, { data: sounds }] = await Promise.all([api('/api/art'), api('/api/audio')]);
     const problems = [], warnings = [];
     for (const c of comp.cast) if (!puppets.some((p) => p.id === (c.kind || 'edgar'))) problems.push(`Cast member ${c.name} is a "${c.kind}" puppet, which is not installed (it will be drawn as Edgar).`);
     if (!comp.scenes.length) problems.push('The show has no scenes.');
+    for (const id of usedEffectIds(comp)) if (!fx.known.includes(id)) problems.push(`It uses the custom effect "${id}", which is neither in the library nor carried by the show: that part won't play. create_effect it again, or take it off.`);
+    for (const b of fx.bad) warnings.push(`Custom effect ${b.id} doesn't check out and is left out: ${b.error}`);
     for (const t of comp.tracks || []) if (!sounds.some((f) => f.file === t.file)) problems.push(`Track "${t.name}": sound ${t.file} is not in the sound library.`);
     comp.scenes.forEach((s, i) => {
       const at = `Scene ${i + 1} "${s.name}"`;
@@ -1198,6 +1214,6 @@ export function createShows(api) {
     listShows, findShow, sceneOf, castOf, changeShow, createShow, installedPuppets, addCast, updateCast, removeCast,
     addScene, updateScene, deleteScene, duplicateScene, placePuppet, removePuppet, addClips, editClips,
     addArt, removeArt, copyArt, updateLayer, setKeyframes, addTrack, updateTrack, removeTrack,
-    moveShow, duplicateShow, deleteShow, createFolder, usesOf, deleteArtFile, getShow, validateShow,
+    moveShow, duplicateShow, deleteShow, createFolder, usesOf, deleteArtFile, getShow, validateShow, syncEffects,
   };
 }
