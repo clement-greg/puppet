@@ -252,11 +252,14 @@ export const TRANSITIONS = [['fade', 'Fade'], ['smoke', 'Puff of smoke'], ['beam
   ['slam', 'Slam'], ['zip-left', 'Zip (left)'], ['zip-right', 'Zip (right)'], ['neon', 'Neon flicker'], ['swirl', 'Swirl'], ['burn', 'Burn'], ['ink', 'Ink blot'], ['shatter', 'Shatter'],
   ['blinds', 'Blinds'], ['roll-left', 'Roll (left)'], ['roll-right', 'Roll (right)'], ['stretch', 'Elastic stretch'], ['brush', 'Brush stroke'],
   ['curtain', 'Curtain'], ['diamond', 'Diamond'], ['checker', 'Checkerboard'], ['gust', 'Gust of wind'],
-  ['tv', 'TV switch'], ['float', 'Float like a balloon'], ['hop', 'Hop']];
+  ['tv', 'TV switch'], ['float', 'Float like a balloon'], ['hop', 'Hop'],
+  ['disintegrate', 'Disintegrate'], ['lightning', 'Lightning strike'], ['freeze', 'Freeze and shatter'], ['splash', 'Water splash'],
+  ['squash', 'Squash and stretch'], ['scribble', 'Scribble'], ['fold', 'Paper fold'], ['stamp', 'Rubber stamp'], ['spring', 'Spring up']];
 export const TRANS_DUR = { fade: 0.6, smoke: 0.9, beam: 1.6, pop: 0.5, blur: 0.8, wipe: 0.8, rise: 0.7, zoom: 0.6, 'fly-left': 0.8, 'fly-right': 0.8, 'fly-top': 0.8, 'fly-bottom': 0.8,
   drop: 1.1, spin: 0.9, flip: 0.7, boing: 0.9, 'wipe-up': 0.8, 'wipe-down': 0.8, iris: 0.8, sparkle: 1.2, glitch: 0.7, dissolve: 1.4, melt: 1.6, pixels: 1,
   slam: 0.7, 'zip-left': 0.6, 'zip-right': 0.6, neon: 1.2, swirl: 1, burn: 1.6, ink: 1.2, shatter: 1.1,
-  blinds: 0.9, 'roll-left': 1, 'roll-right': 1, stretch: 1, brush: 1, curtain: 0.9, diamond: 0.9, checker: 1, gust: 1, tv: 0.7, float: 1.6, hop: 1.2 };
+  blinds: 0.9, 'roll-left': 1, 'roll-right': 1, stretch: 1, brush: 1, curtain: 0.9, diamond: 0.9, checker: 1, gust: 1, tv: 0.7, float: 1.6, hop: 1.2,
+  disintegrate: 1.6, lightning: 1, freeze: 1.6, splash: 1.2, squash: 1, scribble: 1.4, fold: 1.3, stamp: 0.8, spring: 1.1 };
 
 // ---- Scene transitions (sc.transition = { type, dur, dir }) ----
 export const SCENE_TRANS = [['none', 'None'], ['fade', 'Fade'], ['black', 'Fade through black'], ['push', 'Push'], ['wipe', 'Wipe'], ['split', 'Split'], ['reveal', 'Reveal'], ['cover', 'Cover'], ['shape', 'Shape'], ['bars', 'Random bars'], ['zoom', 'Zoom'],
@@ -264,9 +267,12 @@ export const SCENE_TRANS = [['none', 'None'], ['fade', 'Fade'], ['black', 'Fade 
   ['pixelate', 'Pixelate'], ['flip', 'Card flip'], ['crosszoom', 'Cross zoom'], ['blinds', 'Blinds'],
   ['curtain', 'Theatre curtain'], ['checker', 'Checkerboard'], ['spin', 'Spin'],
   ['dissolve', 'Dissolve'], ['burn', 'Film burn'], ['shatter', 'Shatter'], ['swap', 'Card swap'], ['iris', 'Iris out'], ['doors', 'Barn doors'],
-  ['melt', 'Melt'], ['dream', 'Dream ripple'], ['flash', 'Flash']];
+  ['melt', 'Melt'], ['dream', 'Dream ripple'], ['flash', 'Flash'],
+  ['star', 'Star wipe'], ['heart', 'Heart wipe'], ['brush', 'Paintbrush wipe'], ['comic', 'Comic panel'], ['venetian', 'Venetian zoom'],
+  ['smoke', 'Puff of smoke'], ['ripple', 'Water ripple'], ['kaleido', 'Kaleidoscope'], ['door', 'Through a doorway'], ['origami', 'Origami fold']];
 export const SCENE_TRANS_DUR = { fade: 0.7, black: 1, push: 0.8, wipe: 1, split: 1, reveal: 1, cover: 0.8, shape: 1.2, bars: 1, zoom: 0.8, clock: 1.2, page: 1.1, whip: 0.5, glitch: 0.8, ink: 1.4, pixelate: 1.2, flip: 1, crosszoom: 0.9, blinds: 1, curtain: 2.2, checker: 1.1, spin: 1.1,
-  dissolve: 1.2, burn: 1.6, shatter: 1.6, swap: 1.1, iris: 1.8, doors: 1.2, melt: 1.6, dream: 1.8, flash: 0.9 };
+  dissolve: 1.2, burn: 1.6, shatter: 1.6, swap: 1.1, iris: 1.8, doors: 1.2, melt: 1.6, dream: 1.8, flash: 0.9,
+  star: 1.1, heart: 1.3, brush: 1.5, comic: 1.5, venetian: 1.3, smoke: 1.6, ripple: 1.6, kaleido: 2, door: 2, origami: 2 };
 export const SCENE_DIRS = [['right', 'From the right'], ['left', 'From the left'], ['bottom', 'From the bottom'], ['top', 'From the top']];
 
 // ---- Stage events (sc.events), and the [action] names that fire them ----
@@ -579,4 +585,4 @@ export const SPROPS = {
 };
 
 /** The scene transitions that come in from a side (sc.transition.dir). */
-export const DIR_TRANSITIONS = ['push', 'wipe', 'reveal', 'cover', 'whip'];
+export const DIR_TRANSITIONS = ['push', 'wipe', 'reveal', 'cover', 'whip', 'brush', 'comic'];

@@ -110,14 +110,16 @@ export const cleanScale = (v, [lo, hi]) => { v = Number.isFinite(+v) ? +v : 1; r
 // scene plays them the same every time. Puff of smoke and Transporter beam also draw on the stage around the layer (see drawTransFx).
 /** The transitions in groups, for the pickers. */
 export const TRANS_GROUPS = [['Simple', ['fade', 'pop', 'blur', 'rise', 'zoom']], ['Moves', ['fly-left', 'fly-right', 'fly-top', 'fly-bottom', 'drop', 'spin', 'flip', 'boing', 'slam', 'zip-left', 'zip-right', 'roll-left', 'roll-right', 'stretch', 'gust', 'float', 'hop']],
-  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris', 'ink', 'blinds', 'brush', 'curtain', 'diamond', 'checker']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels', 'neon', 'swirl', 'burn', 'shatter', 'tv']]];
+  ['Wipes', ['wipe', 'wipe-up', 'wipe-down', 'iris', 'ink', 'blinds', 'brush', 'curtain', 'diamond', 'checker']], ['Magic', ['smoke', 'beam', 'sparkle', 'glitch', 'dissolve', 'melt', 'pixels', 'neon', 'swirl', 'burn', 'shatter', 'tv']],
+  ['Elements', ['disintegrate', 'lightning', 'freeze', 'splash']], ['Cartoon', ['squash', 'scribble', 'fold', 'stamp', 'spring']]];
 
 // ---- scene transitions (like a slide show's): how a scene comes in from the one before it ----
 // sc.transition = { type, dur (seconds), dir (where the new scene comes from: right, left, bottom, top) }. When the show moves on to a scene, a still
 // copy of the stage as it was (stageSnapshot) is laid over or under it, and the two are animated: the old one fades, slides or is wiped away, or the
 // new one slides, wipes or opens in. The new scene's clock starts once its transition has finished. Presenting, the first scene comes in from black.
 export const SCENE_TRANS_ICON = { none: '⊘', fade: '◐', black: '●', push: '⇤', wipe: '▧', split: '⇹', reveal: '↤', cover: '↦', shape: '◯', bars: '☰', zoom: '⤢', clock: '◔', page: '❐', whip: '⇶', glitch: '▚', ink: '✺', pixelate: '▦', flip: '⇋', crosszoom: '◎', blinds: '≡', curtain: '⛫', checker: '▞', spin: '↻',
-  dissolve: '░', burn: '🔥', shatter: '✶', swap: '⧉', iris: '◉', doors: '⊟', melt: '⩊', dream: '≋', flash: '✷' };
+  dissolve: '░', burn: '🔥', shatter: '✶', swap: '⧉', iris: '◉', doors: '⊟', melt: '⩊', dream: '≋', flash: '✷',
+  star: '★', heart: '♥', brush: '🖌', comic: '▥', venetian: '☷', smoke: '☁', ripple: '◌', kaleido: '❋', door: '🚪', origami: '⬙' };
 export const SCENE_TRANS_HELP = {
   none: 'No transition: art that is in both scenes glides to its new place, the rest fades', fade: 'The new scene fades in over the old one',
   black: 'The old scene fades to black, then the new one fades up', push: 'The new scene pushes the old one off the stage',
@@ -136,6 +138,15 @@ export const SCENE_TRANS_HELP = {
   iris: 'A cartoon ending: a black circle closes in, waits a moment, then opens on the new scene', doors: 'The old scene swings open in two halves like a pair of barn doors',
   melt: 'The old scene runs down off the stage in drips', dream: 'Both scenes ripple in waves as the old one dissolves into the new: a dream, a memory, a flashback',
   flash: 'A burst of white light: the old scene blows out and the new one comes back out of the glare',
+  star: 'The new scene opens out of the middle in a growing, turning star', heart: 'The new scene opens out of the middle in a beating heart',
+  brush: 'The new scene is painted over the old one in broad brush strokes, back and forth',
+  comic: 'The old scene breaks into comic-book panels that slide off the page one after another',
+  venetian: 'The old scene splits into slats that turn edge-on as you zoom through them into the new one',
+  smoke: 'A puff of smoke billows up over the old scene and clears on the new one, like a magic trick',
+  ripple: 'A ripple spreads out from the middle like a stone dropped in a pond, carrying the new scene with it',
+  kaleido: 'The old scene turns into a spinning kaleidoscope pattern that settles into the new one',
+  door: 'A door in the old scene swings open on the new one, and you walk through it',
+  origami: 'The old scene folds in half and in half again like a sheet of paper, and flies away',
 };
 export const transHasDir = (type) => DIR_TRANSITIONS.includes(type);
 
@@ -389,6 +400,11 @@ export const TRANS_HELP = {
   checker: 'Comes in square by square, like a chessboard, or goes the same way', gust: 'Blown in from the left by a gust of wind, or blown away to the right',
   tv: 'Switches on like an old television, from a bright line, or switches off down to a dot', float: 'Floats up into place, swaying like a balloon, or floats away up and off the stage',
   hop: 'Hops in from the left in three bounces, or hops away to the right',
+  disintegrate: 'Blows away as dust on the wind, or gathers out of a cloud of dust', lightning: 'Zapped in (or out) by a bolt of lightning, with a flash',
+  freeze: 'Ices over and shatters, or flies together out of shards of ice and thaws', splash: 'Drops in from above and lands with a splash, or dives down into a splash',
+  squash: 'Falls in stretched and lands with a squash, or squashes down and shoots up out of sight', scribble: 'Scribbled in by hand, stroke by stroke, or scribbled away',
+  fold: 'Unfolds like a sheet of paper, or folds up in half and in half again and is gone', stamp: 'Thumps down like a rubber stamp, inky, or lifts off',
+  spring: 'Springs up out of the ground and wobbles, or boings down into it',
 };
 /** Where a layer's Out transition ends: its Out, or the end of a scene with a set length (null: it has no known end). */
 export const transEnd = (item, sc) => (item.out > 0 ? +item.out : sc?.duration > 0 ? +sc.duration : null);
@@ -491,6 +507,67 @@ export function transLook(n) {
       const q = Math.max(0, 1 - Math.min(f, 1 - f) / 0.12) * Math.min(ramp(u, 0, 0.03), 1 - ramp(u, 0.97, 1));
       return { dx: comes ? -1.15 * (1 - x) : 1.15 * x, dy: -h * Math.sin(Math.PI * f), sx: 1 + 0.18 * q, sy: 1 - 0.18 * q };
     }
+    case 'disintegrate': { // (editor/trans-art.mjs draws the dust)
+      if (comes) { const d = ramp(u, 0.1, 0.95); return { dissolve: EASES.inout(d), dx: 0.04 * (1 - EASES.out(u)), dy: -0.01 * (1 - u) }; }
+      const d = ramp(u, 0.05, 0.9);
+      return { dissolve: 1 - EASES.inout(d), dx: 0.04 * EASES.in(u), dy: -0.01 * u };
+    }
+    case 'lightning': { // (the bolt and the flash are drawn by editor/trans-art.mjs; it strikes from 0.08 to 0.4)
+      const shake = u > 0.08 && u < 0.4 ? jumpy(u, 5) * 0.006 : 0;
+      if (comes) return { op: lerpPts([[0, 0], [0.16, 0], [0.17, 1], [0.2, 0.15], [0.22, 1], [0.27, 0.35], [0.3, 1], [1, 1]], u), glow: 1 - ramp(u, 0.3, 1), dx: shake };
+      return { op: lerpPts([[0, 1], [0.3, 1], [0.32, 0.15], [0.35, 1], [0.38, 0], [0.4, 0.6], [0.42, 0], [1, 0]], u), glow: ramp(u, 0, 0.12), dx: shake };
+    }
+    case 'freeze': { // ices over, then shatters (or the shards fly together and it thaws)
+      const sh = comes ? 1 - EASES.out(ramp(u, 0, 0.5)) : EASES.in(ramp(u, 0.5, 1)), ice = comes ? 1 - ramp(u, 0.55, 1) : EASES.out(ramp(u, 0, 0.4));
+      return { ice, shatter: sh, op: 1 - ramp(sh, 0.65, 1) };
+    }
+    case 'splash': { // (the splash is drawn by editor/trans-art.mjs: it lands at 0.5, or goes under at 0.4)
+      if (comes) {
+        if (u < 0.5) { const f = EASES.in(u / 0.5); return { dy: -1.2 * (1 - f), sx: 1 - 0.1 * f, sy: 1 + 0.15 * f, op: ramp(u, 0, 0.05) }; }
+        const d = (u - 0.5) / 0.5, w = Math.cos(d * Math.PI * 2.5) * (1 - d) ** 1.5 * 0.22;
+        return { sx: 1 + w, sy: 1 - w };
+      }
+      if (u < 0.2) { const q = Math.sin((u / 0.2) * Math.PI / 2); return { sx: 1 + 0.1 * q, sy: 1 - 0.1 * q }; }
+      if (u < 0.4) { const q = (u - 0.2) / 0.2; return { dy: -0.05 * Math.sin(q * Math.PI), sx: 1.1 - 0.15 * q, sy: 0.9 + 0.2 * q }; }
+      const s = EASES.in(ramp(u, 0.4, 0.85));
+      return { sink: s, wipe: [0, 0, 0, s], sx: 0.95, sy: 1.1, op: 1 - ramp(u, 0.9, 1) };
+    }
+    case 'squash': {
+      if (comes) {
+        if (u < 0.45) { const f = EASES.in(u / 0.45); return { dy: -1.1 * (1 - f), sx: 0.78, sy: 1.32, op: ramp(u, 0, 0.05) }; }
+        const d = (u - 0.45) / 0.55, w = Math.cos(d * Math.PI * 3) * (1 - d) ** 2 * 0.38;
+        return { sx: 1 + w, sy: 1 - w };
+      }
+      if (u < 0.35) { const q = EASES.out(u / 0.35); return { sx: 1 + 0.35 * q, sy: 1 - 0.35 * q }; }
+      const g = (u - 0.35) / 0.65, st = EASES.out(ramp(g, 0, 0.2));
+      return { sx: 1.35 - 0.65 * st, sy: 0.65 + 0.8 * st, dy: -1.25 * EASES.in(g), op: 1 - ramp(g, 0.85, 1) };
+    }
+    case 'scribble': return { scribble: comes ? ramp(u, 0, 0.97) : 1 - ramp(u, 0.03, 1) }; // (the pencil: editor/trans-art.mjs)
+    case 'fold': {
+      const fold = comes ? 1 - EASES.inout(ramp(u, 0.2, 1)) : EASES.inout(ramp(u, 0, 0.8)), sc = comes ? 0.4 + 0.6 * EASES.out(ramp(u, 0, 0.2)) : 1 - 0.6 * EASES.in(ramp(u, 0.8, 1));
+      return { fold, scale: sc, shade: 0.22 * Math.abs(Math.sin(fold * 2 * Math.PI)), op: comes ? ramp(u, 0, 0.15) : 1 - ramp(u, 0.85, 1) };
+    }
+    case 'stamp': {
+      if (comes) {
+        if (u < 0.35) { const e = EASES.in(u / 0.35); return { scale: 1.9 - 0.9 * e, rot: -10 * (1 - e), op: ramp(u, 0, 0.12), blur: 6 * (1 - e), dissolve: 0.72 }; }
+        const d = (u - 0.35) / 0.65, th = 1 - ramp(d, 0, 0.3);
+        return { sx: 1 + 0.06 * th, sy: 1 - 0.06 * th, dissolve: 0.72 + 0.28 * ramp(d, 0.15, 0.9), dx: jumpy(u, 7) * 0.004 * (1 - ramp(d, 0, 0.4)) };
+      }
+      if (u < 0.2) { const q = Math.sin((u / 0.2) * Math.PI / 2); return { sx: 1 + 0.04 * q, sy: 1 - 0.04 * q }; }
+      const g = (u - 0.2) / 0.8;
+      return { scale: 1 + 0.7 * EASES.in(g), rot: 8 * g, op: 1 - ramp(g, 0.2, 0.9), blur: 6 * g };
+    }
+    case 'spring': { // up out of the ground (it is cut off at its feet while it is under)
+      if (comes) {
+        if (u < 0.6) { const x = u / 0.6 - 1, s = -(3.2 * x ** 3 + 2.2 * x * x); return { sink: s, wipe: [0, 0, 0, Math.max(0, s)] }; } // (up with an overshoot of about a sixth)
+        const d = (u - 0.6) / 0.4, w = Math.sin(d * Math.PI * 3) * (1 - d) * 0.12;
+        return { sx: 1 - w, sy: 1 + w };
+      }
+      if (u < 0.3) { const q = EASES.out(u / 0.3); return { sx: 1 + 0.15 * q, sy: 1 - 0.15 * q }; }
+      if (u < 0.45) { const q = (u - 0.3) / 0.15; return { sink: -0.12 * Math.sin(q * Math.PI), sx: 1.15 - 0.2 * q, sy: 0.85 + 0.3 * q }; }
+      const s = EASES.in(ramp(u, 0.45, 0.9));
+      return { sink: s, wipe: [0, 0, 0, s], sx: 0.95, sy: 1.15, op: 1 - ramp(u, 0.95, 1) };
+    }
     case 'roll-left': case 'roll-right': { // it rolls along the floor: as far as it turns, as if its width were a wheel's
       const dx = (n.type === 'roll-left' ? -1 : 1) * 1.2 * (comes ? 1 - EASES.out(u) : EASES.in(u));
       return { dx, rot: dx * 460 }; // (turning clockwise as it goes right, about as a thing a quarter of the stage wide would)
@@ -516,11 +593,37 @@ export function transLook(n) {
   }
   return null;
 }
+const SCRIBBLE_N = 7;
+/** The middle of scribble stroke i at fx across (fractions of the figure: they slope a little, one way then the other). */
+const scribbleY = (i, fx) => (i + 0.5) / SCRIBBLE_N + (i % 2 ? -1 : 1) * (fx - 0.5) * (0.5 / SCRIBBLE_N);
+/** Where the pencil is at p of a scribble, in fractions of the figure: { x, y }, or null before it starts or once it's done. */
+export function scribbleAt(p) {
+  if (!(p > 0 && p < 0.999)) return null;
+  const i = Math.min(SCRIBBLE_N - 1, Math.floor(p * SCRIBBLE_N)), e = p * SCRIBBLE_N - i, x = i % 2 ? 1.06 - e * 1.12 : -0.06 + e * 1.12;
+  return { x, y: scribbleY(i, x) };
+}
 /** The clip-path of a transition's wipe or iris, for a box whose drawn part is the fractions f = { x0, x1, y0, y1 } of it (art: all of it), w × h px. */
 export function transClip(tr, f = { x0: 0, x1: 1, y0: 0, y1: 1 }, w = 1, h = 1) {
   if (tr.iris !== undefined) {
     const cx = (f.x0 + f.x1) / 2 * w, cy = (f.y0 + f.y1) / 2 * h, r = tr.iris * 0.52 * Math.hypot((f.x1 - f.x0) * w, (f.y1 - f.y0) * h);
     return `circle(${r.toFixed(2)}px at ${cx.toFixed(2)}px ${cy.toFixed(2)}px)`;
+  }
+  if (tr.scribble !== undefined) { // strokes back and forth across it, top to bottom, each drawn along in turn
+    const p = Math.max(0, Math.min(1, tr.scribble));
+    if (p >= 0.999) return '';
+    const x0 = f.x0 * w, y0 = f.y0 * h, W = (f.x1 - f.x0) * w, H = (f.y1 - f.y0) * h, bh = (H / SCRIBBLE_N) * 1.7, q = (v) => v.toFixed(1);
+    let d = '';
+    for (let i = 0; i < SCRIBBLE_N; i++) {
+      const e = Math.max(0, Math.min(1, p * SCRIBBLE_N - i));
+      if (e <= 0) break;
+      const a = -0.06, b = 1.06, l = i % 2 ? b - e * (b - a) : a, r = i % 2 ? b : a + e * (b - a), top = [], bot = [];
+      for (let j = 0; j <= 10; j++) {
+        const fx = l + ((r - l) * j) / 10, c = scribbleY(i, fx) * H + y0, wob = Math.sin(fx * 23 + i * 1.7) * bh * 0.12;
+        top.push(`${q(x0 + fx * W)} ${q(c - bh / 2 + wob)}`); bot.unshift(`${q(x0 + fx * W)} ${q(c + bh / 2 + wob)}`);
+      }
+      d += `M${top.join('L')}L${bot.join('L')}Z`;
+    }
+    return `path('${d || 'M0 0Z'}')`;
   }
   if (tr.blinds !== undefined) { // slats across it, each open b of its height from its middle
     const n = 9, x0 = f.x0 * w, x1 = f.x1 * w, y0 = f.y0 * h, sh = ((f.y1 - f.y0) * h) / n, b = Math.max(0, Math.min(1, tr.blinds));
