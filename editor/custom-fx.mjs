@@ -70,6 +70,12 @@ export function watchCustomEffects(onChange) {
   });
 }
 
+/** Fetch them again now (the server said the library changed) and redraw what shows them if the set changed. */
+export async function refreshCustomEffects() {
+  if (preview) return; // (not while one is being edited: its draft is what is registered)
+  if (await loadCustomEffects()) tellChanged();
+}
+
 // ---- editing and deleting them (the effect explorer's ★ effects) ----
 /** The library's copy of an effect (null: it is only in a show that uses it). */
 export const libraryEffect = (id) => library.find((d) => d.id === id) || null;

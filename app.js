@@ -11,7 +11,7 @@
 import { setupCaptions } from './editor/captions.mjs';
 import { createScriptEditor, createActionPalette } from './script-editor.js';
 import { renderEffectsPanel, setupEffectsPanel } from './editor/effects-panel.mjs';
-import { loadCustomEffects, setupCustomFx, watchCustomEffects } from './editor/custom-fx.mjs';
+import { loadCustomEffects, refreshCustomEffects, setupCustomFx, watchCustomEffects } from './editor/custom-fx.mjs';
 import { setupEyedropper } from './editor/eyedropper.mjs';
 import { setupSettings } from './editor/settings.mjs';
 import { setShapeTool, setupShapeTools } from './editor/shape-tools.mjs';
@@ -81,7 +81,7 @@ import {
   addPuppet, addTrack, convertAllBackgrounds, convertBackgrounds, fileDrag, importFiles, loadSounds, movedBackgrounds, puppetIn, renderTrackEdit, setupLibrary1, setupLibrary2, setupLibrary3, setupLibrary4, uploadFiles,
 } from './editor/library.mjs';
 import {
-  add3d, addMade, artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artSizes, artWrapEl, defaultArtW, drawMade, fontOptions, openFonts, penEl, sceneLayers, setupArt, useFont,
+  add3d, addMade, artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artSizes, artWrapEl, defaultArtW, drawMade, fontOptions, openFonts, penEl, reloadFonts, sceneLayers, setupArt, useFont,
 } from './editor/art.mjs';
 import {
   SVGNS, addArt, animate, artLook, dissolveFilter, drawArtSel, foldFilter, iceFilter, fxFilter, fxReflect, mblurFilter, meltFilter, moveLayer, pixelsFilter, placeArt, removeArt, selectArt, selectedArt, selectedPuppet, setupSvgFilters, shatterFilter, showArt, swirlFilter, threshFilter,
@@ -241,6 +241,10 @@ setupShowsMenu2(); // shows-menu.mjs
     boot = info.boot;
   });
   es.addEventListener('shows', (e) => window.dispatchEvent(new CustomEvent('pm-shows', { detail: JSON.parse(e.data) }))); // a show changed on the server (editor/history.mjs showsChanged)
+  es.addEventListener('library', (e) => { // art, sounds, fonts or custom effects added or deleted on the server (by Claude through the MCP tools, say)
+    const reload = { art: loadArt, audio: loadSounds, fonts: reloadFonts, effects: refreshCustomEffects }[JSON.parse(e.data).kind];
+    if (reload) reload();
+  });
   es.addEventListener('change', (e) => { const { file } = JSON.parse(e.data); if (/\.css$/i.test(file) && !prompt) swapCss(file); else update(file); });
   function swapCss(file) {
     for (const link of $$('link[rel="stylesheet"]')) {

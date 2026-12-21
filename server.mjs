@@ -19,6 +19,8 @@
 // DELETE /api/shows?path= moves one to data/shows/.trash    POST /api/shows/folder { path } makes a folder
 //   Each of these also sends open pages `event: shows` { id, path, deleted?, from } on /api/livereload, so an editor shows a change made
 //   elsewhere (by Claude through the MCP tools, say) without a reload. from: the X-Page header of the page that made it (it ignores its own).
+//   Likewise a change to the art, audio, fonts or custom effects library (any POST / PUT / DELETE under /api/art, /api/audio, /api/fonts,
+//   /api/effects that succeeds) sends `event: library` { kind: art | audio | fonts | effects, from }: pages fetch that list again.
 // GET  /api/store      → { settings, scripts, customVoices }   PUT / PATCH (merge keys) / DELETE /api/store/<key>  (files in data/)
 // GET  /api/effects    → { effects: [definition…] }: custom layer effects, layer transitions, stage looks, stage events and scene transitions (shared/custom-effects.mjs)
 //      PUT /api/effects[?overwrite=1] (a definition) checks and saves one → { effect } (422 { error } if it is wrong; 409 { exists } if its id is taken)
@@ -634,6 +636,12 @@ function notifyShows(req, info) {
   for (const c of liveClients) c.write(`event: shows\ndata: ${data}\n\n`);
 }
 
+/** Tell open pages the art, audio, fonts or custom effects library changed (an upload through Claude's link, say): they fetch it again (app.js). */
+function notifyLibrary(req, kind) {
+  const data = JSON.stringify({ kind, from: String(req.headers['x-page'] || '').slice(0, 40) || null });
+  for (const c of liveClients) c.write(`event: library\ndata: ${data}\n\n`);
+}
+
 const json = (res, status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 
 // ---- puppet packages ----
@@ -673,6 +681,8 @@ const appServer = http.createServer(async (req, res) => {
       req.url = to;
       ({ pathname, searchParams } = new URL(req.url, 'http://x'));
     } else if (auth.gate(req, res, pathname)) return;
+    const libKind = req.method !== 'GET' && /^\/api\/(art|audio|fonts|effects)(?:\/|$)/.exec(pathname)?.[1];
+    if (libKind) res.on('finish', () => { if (res.statusCode < 300) notifyLibrary(req, libKind); }); // added, changed or deleted: open pages fetch that list again
     if (pathname.startsWith('/api/auth/') && await auth.handle(req, res, pathname, readBody, json)) return;
     if (pathname === '/login' && req.method === 'GET') { req.url = '/login.html'; return serveStatic(req, res); }
     if (pathname === '/api/tts/status') {
