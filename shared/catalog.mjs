@@ -13,7 +13,11 @@ export const LIMITS = { x: [-0.25, 1.25], y: [-0.25, 1.25], rot: [-3600, 3600], 
 export const PXH = ' (px on a 1000 px wide stage)';
 export const XPROPS = {
   fill: { label: 'Fill', type: 'color', field: 'fill', dflt: '#e8742f', on: ['shape', 'path'], optional: true, help: 'The colour inside the shape (a drawn line is filled as if its ends were joined)' },
+  fill2: { label: 'Fill to', type: 'color', field: 'fill2', dflt: '#ffd76a', on: ['shape', 'path'], grad: 'fill', help: 'A gradient fill runs from the Fill colour to this one' },
+  fillAngle: { label: 'Fill angle', type: 'num', field: 'fillAngle', dflt: 90, lim: [-3600, 3600], step: 1, unit: '°', on: ['shape', 'path'], grad: 'fill', linear: true, help: 'Which way a linear gradient fill runs: 0 is left to right, 90 top to bottom. Animate it to turn the gradient' },
   stroke: { label: 'Line', type: 'color', field: 'stroke', dflt: '#1d1a17', on: ['shape', 'path'], optional: true, help: 'The colour of the line' },
+  stroke2: { label: 'Line to', type: 'color', field: 'stroke2', dflt: '#ffd76a', on: ['shape', 'path'], grad: 'stroke', help: 'A gradient line runs from the Line colour to this one' },
+  strokeAngle: { label: 'Line angle', type: 'num', field: 'strokeAngle', dflt: 0, lim: [-3600, 3600], step: 1, unit: '°', on: ['shape', 'path'], grad: 'stroke', linear: true, help: 'Which way a linear gradient line runs: 0 is left to right, 90 top to bottom. Animate it to turn the gradient' },
   strokeW: { label: 'Line width', type: 'num', field: 'strokeW', dflt: 2, lim: [0, 20], step: 0.5, unit: '', on: 'shape', help: 'How thick the line is, in hundredths of the shape\'s width' },
   corner: { label: 'Corner radius', type: 'num', field: 'corner', dflt: 0, lim: [0, 50], step: 0.5, unit: '', on: 'shape', rect: true, help: 'How rounded a rectangle\'s corners are, in hundredths of its width (as the line width). On the stage, drag the dot inside its top-left corner. Resizing it with the handles keeps the corners as they are' },
   pts: { label: 'Path', type: 'pts', field: 'pts', dflt: [], on: ['path', 'vector'], help: 'The line\'s points. Start the stopwatch, move the playhead, then edit the points (double-click the line) and a keyframe of the whole shape is set there: the points move from one shape to the next' },
@@ -237,7 +241,12 @@ export function label3d(p) {
   if (p.type === 'light') return `${{ spot: 'Spot', point: 'Point', parallel: 'Parallel', ambient: 'Ambient' }[p.light || 'spot']} light`;
   return null;
 }
-export const propOn = (d, p) => onType(d, p?.type) && (!d.lights || d.lights.includes(p.light || 'spot'));
+export const propOn = (d, p) => onType(d, p?.type) && (!d.lights || d.lights.includes(p.light || 'spot')) && gradOn(d, p);
+/** A fill's or a line's gradient kind: p.fillGrad / p.strokeGrad, 'linear' or 'radial' (absent: a solid colour). */
+export const GRADS = [['', 'Solid'], ['linear', 'Linear'], ['radial', 'Radial']];
+export const gradOf = (p, k) => (['linear', 'radial'].includes(p?.[k + 'Grad']) ? p[k + 'Grad'] : '');
+/** Is a gradient's own property (its second colour, its angle) in use: only while its fill or line is a gradient (the angle: a linear one). */
+export const gradOn = (d, p) => !d.grad || (d.linear ? gradOf(p, d.grad) === 'linear' : !!gradOf(p, d.grad));
 /** Does a look property belong to this kind of art? (on: a kind, or a list of kinds) */
 export const onType = (d, type) => (Array.isArray(d.on) ? d.on.includes(type) : d.on === type);
 

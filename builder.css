@@ -1069,7 +1069,7 @@ dialog.ev-edit .fxx-ctls { margin: 10px 0 14px; }
 .tl-stopline { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed rgba(47, 111, 179, .8); margin-left: -1px; }
 dialog.key-ask { max-width: 340px; }
 /* shapes made from a vector layer: each shape's fill, line and width */
-.vx-list { display: flex; flex-direction: column; gap: 3px; max-height: 220px; overflow: auto; margin-top: 4px; }
+.vx-list { display: flex; flex-direction: column; gap: 3px; max-height: 420px; overflow: auto; margin-top: 4px; }
 .vx-row { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .vx-n { width: 20px; color: var(--muted); text-align: right; }
 .vx-c { display: inline-flex; align-items: center; gap: 2px; }
@@ -1266,3 +1266,30 @@ button.eyedrop[hidden] { display: none; }
 .pf-btn svg { width: 18px; height: 18px; }
 .pf-btn:disabled { opacity: 0.4; }
 .pathfinder .hint { margin: 6px 0 0; }
+
+/* a fill's or a line's gradient: Solid / Linear / Radial beside its colour, and its second colour and angle indented under it */
+.pk-vals select.pk-grad { font-size: 11px; padding: 1px 2px; margin-right: 4px; height: 22px; max-width: 72px; }
+.prop-row.grad-sub .pk-label { padding-left: 14px; position: relative; color: var(--muted, #7a7066); }
+.prop-row.grad-sub .pk-label::before { content: ''; position: absolute; left: 4px; top: 50%; width: 6px; border-top: 1px solid currentColor; opacity: .5; }
+/* a gradient's colours between its first and last: the bar (click to add, drag a marker), then a row for each */
+.grad-stops { margin: 2px 0 6px 22px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.grad-bar { position: relative; height: 14px; border: 1px solid var(--line); border-radius: 4px; cursor: copy; margin: 0 7px 4px; }
+.grad-mark { position: absolute; top: -3px; width: 10px; height: 18px; margin-left: -6px; border: 2px solid #fff; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55); cursor: ew-resize; touch-action: none; }
+.grad-stop { display: flex; align-items: center; gap: 6px; }
+.grad-stop input[type=number] { width: 46px; }
+.grad-stop input.pk-colour { width: 38px; height: 22px; flex: none; padding: 0 1px; border: 1px solid var(--line); border-radius: 5px; background: none; }
+.grad-stop label { white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; }
+.grad-stop button { margin-left: auto; }
+.grad-stops .grad-add { align-self: flex-start; }
+/* a vector layer's shape's gradients: ◐ in its row opens them under it */
+.vx-row .vx-g { padding: 0 4px; line-height: 18px; font-size: 12px; opacity: .55; }
+.vx-row .vx-g.on { opacity: 1; color: var(--accent, #e87722); }
+.vx-row .vx-g.open { opacity: 1; box-shadow: inset 0 0 0 1px currentColor; }
+.vx-grads { margin: 2px 0 6px 26px; padding: 4px 6px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.vx-grow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.vx-grow b { min-width: 30px; font-weight: 600; }
+.vx-grow select { font-size: 11px; padding: 1px 2px; }
+.vx-grow input[type=number] { width: 48px; }
+.vx-grow input.pk-colour { width: 30px; height: 20px; padding: 0 1px; border: 1px solid var(--line); border-radius: 4px; background: none; }
+.vx-grads .grad-stops { margin-left: 0; }
+.vx-grow label { white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; }

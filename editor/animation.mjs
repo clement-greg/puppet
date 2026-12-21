@@ -815,6 +815,13 @@ export function cleanVector(p) {
     if (['butt', 'round', 'square'].includes(it.cap)) o.cap = it.cap;
     if (['miter', 'round', 'bevel'].includes(it.join)) o.join = it.join;
     if (Array.isArray(it.dash) && it.dash.length && it.dash.every((v) => Number.isFinite(+v) && +v >= 0)) o.dash = it.dash.slice(0, 8).map((v) => Math.min(200, +v));
+    for (const k of ['fill', 'stroke']) { // its gradients (see editor/draw.mjs)
+      if (!o[k] || !['linear', 'radial'].includes(it[k + 'Grad'])) continue;
+      o[k + 'Grad'] = it[k + 'Grad']; o[k + '2'] = colour(it[k + '2'], XPROPS[k + '2'].dflt);
+      if (Number.isFinite(+it[k + 'Angle'])) o[k + 'Angle'] = num(it[k + 'Angle'], -3600, 3600, 0);
+      const st = (Array.isArray(it[k + 'Stops']) ? it[k + 'Stops'] : []).filter((q) => q && colour(q.color) && Number.isFinite(+q.at)).slice(0, 16).map((q) => ({ at: num(q.at, 0, 100, 0), color: q.color }));
+      if (st.length) o[k + 'Stops'] = st;
+    }
     return o;
   }).filter((it) => it.subs.length);
   if (!(p.aspect > 0)) p.aspect = 0.5;
