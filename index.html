@@ -94,7 +94,7 @@
       <div class="editor-head tl-head">
         <span class="scene-num" id="scene-num"></span>
         <input id="scene-name" class="scene-title" type="text" placeholder="Name this scene…" spellcheck="false" autocomplete="off" />
-        <span id="scene-trigger-badge" class="trigger-badge"></span>
+        <button type="button" id="scene-trigger-badge" class="small trigger-badge" aria-label="Replay and advance"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5a5.5 5.5 0 0 1 10-2"/><path d="M12.8 1.8v2.9H9.9"/><path d="M13.5 9.5a5.5 5.5 0 0 1-10 2"/><path d="M3.2 14.2v-2.9h2.9"/></svg></button>
         <span class="tl-run" title="How long the scene runs. Auto: until its scripts finish (and never before the last in / out time). Or drag the end marker on the ruler.">
           <label for="tl-duration">Run time</label>
           <input id="tl-duration" type="number" min="0.5" max="3600" step="0.5"><span>s</span>

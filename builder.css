@@ -381,8 +381,11 @@ dialog.lightbox.audio-cache:not([open]) { display: none; }
 .scene-title { flex: 1; min-width: 0; font: inherit; font-size: 18px; font-weight: 700; color: var(--ink); padding: 3px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; }
 .scene-title:hover { border-color: var(--line); }
 .scene-title:focus { border-color: var(--accent); outline: none; background: #fff; }
-.trigger-badge { flex: none; color: var(--muted); font-size: 12px; cursor: pointer; border-bottom: 1px dotted; }
+.trigger-badge { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--muted); padding: 3px 6px; }
+.trigger-badge svg { display: block; }
 .trigger-badge:hover { color: var(--accent); }
+.trigger-badge.on { color: var(--accent); }
+.trigger-badge[data-mode="forever"]::after { content: '∞'; font-size: 13px; line-height: 1; }
 /* lanes: one per puppet, all starting when the scene starts */
 .lanes { display: flex; flex-direction: column; gap: 8px; }
 .lane { border: 1px solid var(--line); border-radius: 10px; background: #fff; }
