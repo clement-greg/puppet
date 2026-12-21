@@ -4,6 +4,7 @@
 import { STAGE_EVENTS } from '../shared/catalog.mjs';
 import { $, seeded, uid, wait } from './util.mjs';
 import { boomSound, clickSound, drawCard, drawEventArt, scratchSound } from './stage-event-art.mjs';
+import { MORE_SOUNDS } from './stage-event-art-more.mjs';
 import { eventLook, eventsAt, liveEvents, newStageEvent, papPops, sceneEvents } from './animation.mjs';
 import { scene } from './state.mjs';
 import { menuAt } from './lightbox.mjs';
@@ -38,9 +39,10 @@ function boltPath(seed, x, w, h) {
 /** Draw a look from eventLook: the camera on cam (an element whose transform it owns), flashes and bolts in over (a layer over the stage, w × h px). */
 export function applyEventLook(look, cam, over, w, h) {
   const k = w / 1000;
-  cam.style.transform = look && (look.dx || look.dy || look.rot || look.scale !== 1)
-    ? `translate(${(look.dx * k).toFixed(2)}px, ${(look.dy * k).toFixed(2)}px) rotate(${look.rot.toFixed(3)}deg) scale(${look.scale.toFixed(4)})` : '';
-  cam.style.transformOrigin = look && look.scale !== 1 ? `${look.ox}% ${look.oy}%` : '';
+  const sx = look ? look.scale * look.sx : 1, sy = look ? look.scale * look.sy : 1; // (a TV switching off squashes it flat: sx and sy apart)
+  cam.style.transform = look && (look.dx || look.dy || look.rot || sx !== 1 || sy !== 1)
+    ? `translate(${(look.dx * k).toFixed(2)}px, ${(look.dy * k).toFixed(2)}px) rotate(${look.rot.toFixed(3)}deg) scale(${sx === sy ? sx.toFixed(4) : `${sx.toFixed(4)}, ${sy.toFixed(4)}`})` : '';
+  cam.style.transformOrigin = look && (sx !== 1 || sy !== 1) ? `${look.ox}% ${look.oy}%` : '';
   const cf = []; // (a glitch splits the colours and shifts them; dizzy blurs)
   if (look?.glitch > 0.01) { const g = look.glitch, j = (s) => hashN(look.frame, s); cf.push(fxUrl(rgbFilter(Math.round(18 * g * k * (0.5 + 0.5 * Math.abs(j(1)))), j(2) > 0 ? 0 : 180)), `hue-rotate(${(j(3) * 70 * g).toFixed(0)}deg) contrast(${(1 + 0.4 * g).toFixed(2)}) saturate(${(1 + 0.8 * g).toFixed(2)})`); }
   if (look?.blur > 0.2) cf.push(`blur(${(look.blur * k).toFixed(1)}px)`);
@@ -68,9 +70,11 @@ export function applyEventLook(look, cam, over, w, h) {
   if (look?.still > 0.005) { const s = look.still; bfs.push(`saturate(${(1 - 0.7 * s).toFixed(3)}) sepia(${(0.2 * s).toFixed(3)}) brightness(${(1 + 0.12 * s).toFixed(3)}) contrast(${(1 - 0.18 * s).toFixed(3)})`); }
   if (look?.cool > 0.005) { const c = look.cool; bfs.push(`saturate(${(1 - 0.35 * c).toFixed(3)}) hue-rotate(${(-12 * c).toFixed(1)}deg) brightness(${(1 + 0.05 * c).toFixed(3)}) contrast(${(1 - 0.1 * c).toFixed(3)}) blur(${(1.2 * c * k).toFixed(2)}px)`); }
   if (look?.vhs > 0.005) { const v = look.vhs; bfs.push(`saturate(${(1 - 0.55 * v).toFixed(3)}) contrast(${(1 + 0.25 * v).toFixed(3)}) brightness(${(1 + 0.06 * v).toFixed(3)}) hue-rotate(${(8 * v).toFixed(1)}deg)`); }
+  if (look?.gray > 0.005) bfs.push(`grayscale(${look.gray.toFixed(3)}) contrast(${(1 + 0.08 * look.gray).toFixed(3)})`);
   if (look?.trippy > 0.005) bfs.push(`hue-rotate(${(look.hue % 360).toFixed(1)}deg) saturate(${(1 + 1.6 * look.trippy).toFixed(3)}) contrast(${(1 + 0.15 * look.trippy).toFixed(3)})`);
   const bfv = bfs.join(' ');
   if (bf.style.backdropFilter !== bfv) { bf.style.backdropFilter = bfv; bf.style.webkitBackdropFilter = bfv; }
+  drawCensor(over, look?.censor || [], w, h);
   const vs = look?.vig.filter((x) => x.a > 0.003) || []; // (a colour round the edges: a heartbeat's red, a flashback's haze)
   if (vs.length) { const top = vs.reduce((a, x) => (x.a > a.a ? x : a)); vg.style.opacity = top.a.toFixed(3); vg.style.background = `radial-gradient(ellipse at center, transparent 42%, ${top.color} 100%)`; }
   else vg.style.opacity = '0';
@@ -115,6 +119,26 @@ export function applyEventLook(look, cam, over, w, h) {
     bo.innerHTML = b.map((x) => { const d = boltPath(x.ev.id, x.ev.x / 100, w, h); return `<path d="${d}" fill="none" stroke="${x.ev.color}" stroke-width="${(14 * k).toFixed(1)}" stroke-linejoin="round" opacity=".7" style="filter: blur(${(7 * k).toFixed(1)}px)"/><path d="${d}" fill="none" stroke="#fff" stroke-width="${(4 * k).toFixed(1)}" stroke-linejoin="round" stroke-linecap="round"/>`; }).join('');
   }
   bo.style.opacity = String(Math.min(1, Math.max(...b.map((x) => x.a))).toFixed(3));
+}
+/** Censor boxes ([{ x, y (% of the stage: the middle), w, h (%), bar, a }]): beside the overlay, as the backdrop filter is, so a blurred box blurs what is under it. */
+function drawCensor(over, list, w, h) {
+  let box = over._cen;
+  if (!list.length && !box?.childElementCount) return;
+  if (!box || box.parentNode !== over.parentNode) {
+    box ||= over._cen = Object.assign(document.createElement('div'), { className: 'ev-censor' });
+    over.parentNode?.insertBefore(box, over);
+  }
+  while (box.childElementCount > list.length) box.lastChild.remove();
+  while (box.childElementCount < list.length) box.appendChild(document.createElement('div'));
+  list.forEach((c, i) => {
+    const el = box.children[i], cell = Math.max(4, (w / 1000) * 14), bw = (c.w / 100) * w, bh = (c.h / 100) * h;
+    el.className = c.bar ? 'ev-cen bar' : 'ev-cen';
+    Object.assign(el.style, { left: `${((c.x / 100) * w - bw / 2).toFixed(1)}px`, top: `${((c.y / 100) * h - bh / 2).toFixed(1)}px`, width: `${bw.toFixed(1)}px`, height: `${bh.toFixed(1)}px`,
+      opacity: c.a.toFixed(3), fontSize: `${Math.max(8, Math.min(bh * 0.42, bw / 7)).toFixed(1)}px`, backgroundSize: c.bar ? '' : `${cell.toFixed(1)}px ${cell.toFixed(1)}px` });
+    const f = c.bar ? '' : `blur(${Math.max(6, (w / 1000) * 16).toFixed(1)}px) saturate(1.3)`;
+    if (el.style.backdropFilter !== f) { el.style.backdropFilter = f; el.style.webkitBackdropFilter = f; }
+    if (el.textContent !== (c.bar ? 'CENSORED' : '')) el.textContent = c.bar ? 'CENSORED' : '';
+  });
 }
 /** How fast the puppets' own clocks run (a stage event's slow motion or freeze frame): 1 is normal. */
 let curScale = 1;
@@ -163,6 +187,8 @@ const EVENT_SOUNDS = {
   explosion: (ctx, ev, late) => { if (late < 0.2) boomSound(ctx, ctx.currentTime + 0.01, ev.strength / 100); },
   freeze: (ctx, ev, late) => { if (late < 0.2) scratchSound(ctx, ctx.currentTime + 0.01); },
   paparazzi: (ctx, ev, late) => { for (const q of papPops(ev)) if (q.t >= late) clickSound(ctx, ctx.currentTime + 0.01 + q.t - late, 0.18 + 0.2 * q.s); },
+  shockwave: (ctx, ev, late) => { if (late < 0.2) boomSound(ctx, ctx.currentTime + 0.01, 0.55 * ev.strength / 100); },
+  ...MORE_SOUNDS,
 };
 function eventSound(ev, late = 0) {
   const f = EVENT_SOUNDS[ev.type];
@@ -267,7 +293,7 @@ export function renderStageEvents() {
   if (!box) return;
   box.replaceChildren();
   const list = scene ? sceneEvents(scene) : [];
-  if (!list.length) box.innerHTML = '<p class="hint">None. Shakes, lightning, flashes and zoom punches happen to the whole stage at a time you pick.</p>';
+  if (!list.length) box.innerHTML = '<p class="hint">None. Shakes, lightning, explosions, comic bursts and more happen to the whole stage at a time you pick.</p>';
   for (const ev of list) {
     const d = STAGE_EVENTS[ev.type], row = Object.assign(document.createElement('div'), { className: 'fx-head ev-row' });
     row.innerHTML = '<button type="button" class="link ev-open"></button><button type="button" class="pk-reset" title="Take this event away">✕</button>';

@@ -108,7 +108,8 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     if (it.kind === 'event') { // (round and round while looked at; else a still of its strongest moment)
       const still = { shake: 0.12, lightning: 0.04, flash: 0.06, zoomPunch: 0.18, iris: 0.5, blackout: 0.5, glitch: 0.1, dizzy: 0.45, heartbeat: 0.3375, impact: 0.08, flashback: 0.5, roll: 0.4, spotlight: 0.5, tilt: 0.5, trippy: 0.45,
         explosion: 0.12, cannon: 0.3, fireworks: 0.3, hearts: 0.45, sparkles: 0.3, freeze: 0.3, slowmo: 0.5, rewind: 0.3, timecard: 0.5, whip: 0.3, rack: 0.3, speedlines: 0.4,
-        push: 0.6, crack: 0.3, splat: 0.25, white: 0.5, paparazzi: 0.3 }[it.key] * vals.dur, at = v.live ? (now / 1000) % (vals.dur + 0.9) : still;
+        push: 0.6, crack: 0.3, splat: 0.25, white: 0.5, paparazzi: 0.3, earthquake: 0.45, stomp: 0.06, shockwave: 0.3, pow: 0.4, money: 0.5, balloons: 0.55, meteor: 0.25,
+        rainbow: 0.55, wind: 0.45, alarm: 0.111, countdown: 0.15, tvoff: 0.12, drain: 0.5, glory: 0.5, caption: 0.6, censor: 0.5 }[it.key] * vals.dur, at = v.live ? (now / 1000) % (vals.dur + 0.9) : still;
       applyEventLook(eventLook([{ ev: vals, at }]), v.item, v.over, v.view.clientWidth, v.view.clientHeight);
       return;
     }

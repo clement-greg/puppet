@@ -188,7 +188,7 @@ export function eventLook(list) {
   for (const { ev, at } of list) {
     if (!(at >= 0 && at < ev.dur)) continue;
     out ||= { dx: 0, dy: 0, rot: 0, scale: 1, ox: 50, oy: 50, flash: [], dark: [], vig: [], bolts: [], iris: null, glitch: 0, frame: 0, blur: 0, impact: 0, sepia: 0, spot: null, hue: 0, trippy: 0,
-      parts: [], timeScale: 1, still: 0, cool: 0, vhs: 0, card: null, mblur: 0 };
+      parts: [], timeScale: 1, still: 0, cool: 0, vhs: 0, card: null, mblur: 0, sx: 1, sy: 1, gray: 0, censor: [] };
     const u = at / ev.dur, r = seeded(ev.id), p = Array.from({ length: 5 }, () => r() * Math.PI * 2);
     if (ev.type === 'shake') {
       const dec = (1 - u) ** 2, w = 2 * Math.PI * ev.speed * at;
@@ -293,9 +293,61 @@ export function eventLook(list) {
       let a = 0;
       for (const q of pops) { const d = at - q.t; if (d >= 0 && d < 0.14) a += 0.3 * (1 - d / 0.14) ** 2; }
       if (a > 0) out.flash.push({ color: '#ffffff', a: Math.min(0.6, a) });
+    } else if (ev.type === 'earthquake') { // a low, rolling shake that builds and dies away (zoomed in a little so the edges stay covered); dust falls (drawn)
+      const env = EASES.inout(ramp(u, 0, 0.18)) * (1 - EASES.inout(ramp(u, 0.7, 1))), s = ev.strength, w = 2 * Math.PI * at;
+      out.dx += s * env * (0.5 * Math.sin(w * 5.3 + p[0]) + 0.3 * Math.sin(w * 3.1 + p[1]) + 0.2 * jumpy(at * 3, 41));
+      out.dy += s * env * (0.45 * Math.sin(w * 6.7 + p[2]) + 0.35 * Math.sin(w * 2.3 + p[3]) + 0.2 * jumpy(at * 3, 42));
+      out.rot += 0.045 * s * env * Math.sin(w * 1.9 + p[4]); out.scale *= 1 + 0.0024 * s * env;
+      out.parts.push({ ev, at, u });
+    } else if (ev.type === 'stomp') { // drops, bounces back up and settles; dust puffs along the ground (drawn)
+      const s = ev.strength / 100, d = Math.exp(-5 * at);
+      out.dy += 46 * s * d * Math.sin(2 * Math.PI * 3.2 * at); out.dx += 6 * s * d * jumpy(at * 4, 43); out.scale *= 1 + 0.06 * s * d;
+      out.parts.push({ ev, at, u });
+    } else if (ev.type === 'shockwave') { // a flash where it starts, and the camera pushed back as the ring goes out
+      const s = ev.strength / 100;
+      out.flash.push({ color: ev.color, a: 0.45 * s * (at < 0.03 ? at / 0.03 : 1 - ramp(at, 0.03, 0.2)) });
+      out.scale *= 1 - 0.03 * s * Math.sin(Math.PI * ramp(u, 0, 0.35)); out.ox = ev.x; out.oy = ev.y;
+      out.parts.push({ ev, at, u });
+    } else if (ev.type === 'pow') { // the stage jolts as it pops up
+      out.scale *= 1 + 0.04 * (1 - ramp(at, 0, 0.25)) ** 2; out.dx += 8 * (1 - ramp(at, 0, 0.3)) * jumpy(at * 6, 44);
+      out.parts.push({ ev, at, u });
+    } else if (ev.type === 'wind') { // the camera leans with the gust; streaks and leaves (drawn)
+      const s = ev.strength / 100, side = ev.side < 0 ? -1 : 1, env = Math.sin(Math.PI * u) ** 0.8;
+      out.dx += side * 12 * s * env * (0.6 + 0.4 * Math.sin(2 * Math.PI * 0.9 * at + p[0])); out.rot += side * 0.7 * s * env * Math.sin(2 * Math.PI * 0.6 * at + p[1]);
+      out.parts.push({ ev, at, u });
+    } else if (ev.type === 'alarm') { // red light pulsing over the stage and round its edges
+      const s = ev.strength / 100, env = ramp(u, 0, 0.05) * (1 - ramp(u, 0.88, 1)), pulse = (0.5 - 0.5 * Math.cos(2 * Math.PI * ev.speed * at)) ** 1.5;
+      out.vig.push({ color: ev.color, a: Math.min(1, s * env * (0.35 + 0.65 * pulse)) }); out.dark.push({ color: ev.color, a: 0.3 * s * env * pulse });
+    } else if (ev.type === 'tvoff') { // squashed to a line, then a dot (the camera, and black drawn round it); dark; and back on
+      const v = tvOff(ev, u);
+      out.sx *= v.sx; out.sy *= v.sy; out.ox = 50; out.oy = 50;
+      if (v.flick > 0) out.flash.push({ color: '#ffffff', a: v.flick });
+      out.parts.push({ ev, at, u });
+    } else if (ev.type === 'drain') { // the colour drains away, holds, and comes back
+      out.gray = Math.max(out.gray, (ev.strength / 100) * EASES.inout(ramp(u, 0, 0.3)) * (1 - EASES.inout(ramp(u, 0.75, 1))));
+    } else if (ev.type === 'censor') { // a box over a spot, snapped on and off
+      out.censor.push({ x: ev.x, y: ev.y, w: ev.width, h: ev.height, bar: ev.bar >= 0.5, a: ramp(at, 0, 0.04) * (1 - ramp(u, 0.94, 1)) });
+    } else if (ev.type === 'glory') { // the light lifts the whole stage a little too
+      const env = EASES.inout(ramp(u, 0, 0.25)) * (1 - EASES.inout(ramp(u, 0.75, 1)));
+      out.flash.push({ color: ev.color, a: 0.18 * (ev.strength / 100) * env });
+      out.parts.push({ ev, at, u });
+    } else if (['money', 'balloons', 'meteor', 'rainbow', 'countdown', 'caption'].includes(ev.type)) {
+      out.parts.push({ ev, at, u });
     }
   }
   return out;
+}
+/** TV switch-off at u (0 to 1 of it): { sx, sy } the picture is squashed to, glow (0 to 1: the bright line and dot), black (0 to 1: covered round it), flick (a flash as it comes back). */
+export function tvOff(ev, u) {
+  const hold = Math.max(0, Math.min(0.8, (ev.hold ?? 30) / 100)), on0 = 0.32 + hold * 0.5, L = 0.006, D = 0.004; // (off by 0.32 of it; back on from on0)
+  if (u < 0.1) { const e = EASES.in(u / 0.1); return { sx: 1, sy: 1 - e * (1 - L), glow: e, black: 1, flick: 0 }; }
+  if (u < 0.2) { const e = EASES.in((u - 0.1) / 0.1); return { sx: 1 - e * (1 - D), sy: L, glow: 1, black: 1, flick: 0 }; }
+  if (u < 0.32) return { sx: D, sy: L, glow: 1 - ramp(u, 0.2, 0.32), black: 1, flick: 0 };
+  if (u < on0) return { sx: 0.0005, sy: 0.0005, glow: 0, black: 1, flick: 0 };
+  const a = on0 + (1 - on0) * 0.18, b = on0 + (1 - on0) * 0.42;
+  if (u < a) { const e = EASES.out((u - on0) / (a - on0)); return { sx: Math.max(D, e), sy: L, glow: 1, black: 1, flick: 0 }; }
+  if (u < b) { const e = EASES.out((u - a) / (b - a)); return { sx: 1, sy: L + e * (1 - L), glow: 1 - e, black: 1 - ramp(e, 0.9, 1), flick: 0.25 * e }; }
+  return { sx: 1, sy: 1, glow: 0, black: 0, flick: 0.25 * (1 - ramp(u, b, 1)) };
 }
 /** Fireworks: seconds the rocket takes to climb before it bursts. */
 export const FW_RISE = 0.45;

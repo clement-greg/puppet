@@ -5,22 +5,23 @@
 import { seeded } from './util.mjs';
 import { EASES } from '../shared/catalog.mjs';
 import { FW_RISE, hex2, papPops, ramp } from './animation.mjs';
+import { DRAW_MORE } from './stage-event-art-more.mjs';
 
-const TAU = Math.PI * 2;
-const rgba = (c, a) => { const [r, g, b] = hex2(c); return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, a)).toFixed(3)})`; };
-const mix = (c, d, e) => { const A = hex2(c), B = hex2(d); return '#' + A.map((x, i) => Math.round(x + (B[i] - x) * e).toString(16).padStart(2, '0')).join(''); };
+export const TAU = Math.PI * 2;
+export const rgba = (c, a) => { const [r, g, b] = hex2(c); return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, a)).toFixed(3)})`; };
+export const mix = (c, d, e) => { const A = hex2(c), B = hex2(d); return '#' + A.map((x, i) => Math.round(x + (B[i] - x) * e).toString(16).padStart(2, '0')).join(''); };
 const CONFETTI = ['#ff4f6d', '#ffc93c', '#3cc8ff', '#7d5cff', '#3ddc84', '#ff8a3d', '#ffffff'];
 /** n things made by make(r) from the event's own random numbers (the same every frame). */
-const many = (ev, salt, n, make) => { const r = seeded(salt + ev.id); return Array.from({ length: n }, (_, i) => make(r, i)); };
+export const many = (ev, salt, n, make) => { const r = seeded(salt + ev.id); return Array.from({ length: n }, (_, i) => make(r, i)); };
 /** Where something thrown at v0 (px/s) ends up after t s with drag k (per second) and a steady pull g (px/s, the speed it settles to). */
-const fly = (v0, t, k, g = 0) => (v0 * (1 - Math.exp(-k * t))) / k + g * (t - (1 - Math.exp(-k * t)) / k);
+export const fly = (v0, t, k, g = 0) => (v0 * (1 - Math.exp(-k * t))) / k + g * (t - (1 - Math.exp(-k * t)) / k);
 
 function heart(ctx, s) {
   ctx.beginPath(); ctx.moveTo(0, s * 0.35);
   ctx.bezierCurveTo(-s * 1.1, -s * 0.35, -s * 0.5, -s * 1.05, 0, -s * 0.45);
   ctx.bezierCurveTo(s * 0.5, -s * 1.05, s * 1.1, -s * 0.35, 0, s * 0.35); ctx.fill();
 }
-function star4(ctx, s) {
+export function star4(ctx, s) {
   const q = s * 0.18;
   ctx.beginPath(); ctx.moveTo(0, -s); ctx.quadraticCurveTo(q, -q, s, 0); ctx.quadraticCurveTo(q, q, 0, s); ctx.quadraticCurveTo(-q, q, -s, 0); ctx.quadraticCurveTo(-q, -q, 0, -s); ctx.fill();
 }
@@ -237,7 +238,7 @@ const DRAW = {
 /** Draw the parts of the events that are drawn ([{ ev, at, u }]) on ctx, a w × h stage (cleared first). */
 export function drawEventArt(ctx, parts, w, h) {
   const k = w / 1000;
-  for (const p of parts) { const d = DRAW[p.ev.type]; if (d) { ctx.save(); d(ctx, p, w, h, k); ctx.restore(); } }
+  for (const p of parts) { const d = DRAW[p.ev.type] || DRAW_MORE[p.ev.type]; if (d) { ctx.save(); d(ctx, p, w, h, k); ctx.restore(); } }
 }
 /** A time card over the stage: card = { text, color, ink, a } or null. el: its element (made by the caller). */
 export function drawCard(el, card, w) {
@@ -247,7 +248,7 @@ export function drawCard(el, card, w) {
 }
 
 // ---- sounds, made on the fly (no files): a boom, a record scratch, camera shutters ----
-function noiseBuf(ctx, dur, color = 0.985) {
+export function noiseBuf(ctx, dur, color = 0.985) {
   const len = Math.ceil(ctx.sampleRate * dur), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
   let b = 0;
   for (let i = 0; i < len; i++) { b = color * b + (1 - color) * 10 * (Math.random() * 2 - 1); d[i] = color ? b : Math.random() * 2 - 1; }
