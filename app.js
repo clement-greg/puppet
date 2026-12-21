@@ -433,3 +433,11 @@ watchCustomEffects(() => { renderEffectsPanel(); applyStageFx(scene, true); }); 
 setupEyedropper(); // eyedropper.mjs: a pipette button after every colour swatch
 setupShapeTools(); // shape-tools.mjs: the Star and Polygon tools
 setupPreviewZoom(); // preview-zoom.mjs
+// Everything is set up: fade out the loading screen (index.html) and take it away.
+{
+  const loader = document.getElementById('boot-loader');
+  if (loader) {
+    loader.classList.add('done');
+    setTimeout(() => loader.remove(), 400);
+  }
+}

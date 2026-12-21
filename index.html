@@ -7,10 +7,67 @@
 <title>PuppetMaster</title>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script src="theme-boot.js"></script>
+<style>
+/* The loading screen: drawn before anything else loads, taken away by app.js once the editor is set up (see the end of app.js). */
+#boot-loader { position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  background: var(--bg, #f7f7f5); color: var(--muted, #8a8580); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; transition: opacity .35s ease; }
+#boot-loader.done { opacity: 0; pointer-events: none; }
+#boot-loader svg { width: 120px; height: 120px; overflow: visible; }
+#boot-loader .bl-bar { transform-origin: 60px 14px; animation: bl-tilt 2.4s ease-in-out infinite; }
+#boot-loader .bl-puppet { transform-origin: 60px 14px; animation: bl-swing 2.4s ease-in-out infinite; }
+#boot-loader .bl-arm-l { transform-origin: 48px 66px; animation: bl-wave 1.2s ease-in-out infinite; }
+#boot-loader .bl-arm-r { transform-origin: 72px 66px; animation: bl-wave 1.2s ease-in-out infinite reverse; }
+#boot-loader .bl-shadow { transform-origin: 60px 116px; animation: bl-shadow 2.4s ease-in-out infinite; }
+#boot-loader .bl-name { font-weight: 600; font-size: 15px; color: var(--ink, #2a2622); letter-spacing: .02em; }
+#boot-loader .bl-dots span { animation: bl-dot 1.4s infinite; opacity: .2; }
+#boot-loader .bl-dots span:nth-child(2) { animation-delay: .2s; }
+#boot-loader .bl-dots span:nth-child(3) { animation-delay: .4s; }
+#boot-loader.failed .bl-dots { display: none; }
+@keyframes bl-tilt { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(8deg); } }
+@keyframes bl-swing { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@keyframes bl-wave { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(14deg); } }
+@keyframes bl-shadow { 0%, 100% { transform: translateX(-7px) scaleX(.9); } 50% { transform: translateX(7px) scaleX(.9); } }
+@keyframes bl-dot { 0%, 100% { opacity: .2; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #boot-loader * { animation: none !important; } }
+</style>
 <link rel="stylesheet" href="puppet.css">
 <link rel="stylesheet" href="builder.css">
 </head>
 <body class="building">
+
+<!-- ======================= loading screen (removed by app.js when the editor is ready) ======================= -->
+<div id="boot-loader" role="status" aria-live="polite">
+  <svg viewBox="0 0 120 120" aria-hidden="true">
+    <ellipse class="bl-shadow" cx="60" cy="116" rx="18" ry="3" fill="currentColor" opacity=".18"/>
+    <g class="bl-bar"><rect x="30" y="11" width="60" height="6" rx="3" fill="var(--accent, #ec7c23)"/></g>
+    <g class="bl-puppet" stroke-linecap="round">
+      <g stroke="currentColor" stroke-width="1.2" opacity=".55">
+        <line x1="34" y1="14" x2="40" y2="80"/><line x1="60" y1="14" x2="60" y2="38"/><line x1="86" y1="14" x2="80" y2="80"/>
+      </g>
+      <circle cx="60" cy="50" r="12" fill="var(--accent, #ec7c23)"/>
+      <circle cx="55.5" cy="48" r="1.8" fill="var(--bg, #fff)"/><circle cx="64.5" cy="48" r="1.8" fill="var(--bg, #fff)"/>
+      <path d="M55 54q5 4 10 0" fill="none" stroke="var(--bg, #fff)" stroke-width="1.8"/>
+      <g stroke="var(--accent, #ec7c23)" stroke-width="5">
+        <line class="bl-arm-l" x1="48" y1="66" x2="40" y2="80"/>
+        <line class="bl-arm-r" x1="72" y1="66" x2="80" y2="80"/>
+        <line x1="54" y1="90" x2="52" y2="106"/><line x1="66" y1="90" x2="68" y2="106"/>
+      </g>
+      <path d="M47 70c0-5 4-7 8-7h10c4 0 8 2 8 7v22H47z" fill="var(--accent, #ec7c23)"/>
+    </g>
+  </svg>
+  <div class="bl-name">PuppetMaster</div>
+  <div class="bl-msg">Setting the stage<span class="bl-dots"><span>.</span><span>.</span><span>.</span></span></div>
+</div>
+<script>
+  // If the editor fails to start, say so instead of animating forever.
+  addEventListener('error', function onBootError(e) {
+    const el = document.getElementById('boot-loader');
+    if (!el || el.classList.contains('done')) return removeEventListener('error', onBootError);
+    if (e.target !== window && !(e.target && e.target.tagName === 'SCRIPT')) return; // a failed image or font isn't fatal
+    el.classList.add('failed');
+    el.querySelector('.bl-msg').textContent = 'PuppetMaster didn\u2019t start. Reload the page to try again.';
+  }, true);
+</script>
 
 <!-- ======================= top bar ======================= -->
 <header class="topbar">
