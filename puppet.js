@@ -1206,7 +1206,17 @@
         if (!this._thaw) this._thaw = setTimeout(() => { this._thaw = null; requestAnimationFrame(this._tick); }, this.freezeUntil - now + 5);
         return;
       }
-      const dt = Math.min(0.05, (now - this._last) / 1000);
+      // time scale (a stage event's slow motion, or 0 to freeze): its own clock runs slower, and the clocks of a gesture, a blink and the eyes'
+      // next glance are pushed back by the time it lost, so they slow too. The mouth keeps to the real clock (speech plays at its own speed).
+      const raw = Math.max(0, now - this._last), ts = Math.max(0, this._timeScale ?? 1);
+      if (ts !== 1) {
+        const lag = raw * (1 - ts);
+        if (this._gesture) this._gesture.t0 += lag;
+        if (this._blink) this._blink.t0 += lag;
+        this._nextBlink += lag; this._look.nextSaccade += lag;
+      }
+      this._vt = (this._vt ?? now) + raw * ts;
+      const dt = Math.min(0.05, raw / 1000) * ts;
       this._last = now;
       const ex = this.expression;
 
@@ -1280,12 +1290,12 @@
 
       // ---------- head / body motion ----------
       const h = this._head;
-      const idleTilt = this.opts.idle ? Math.sin(sec * 0.7) * 0.8 + Math.sin(sec * 1.9) * 0.3 : 0;
+      const idleTilt = this.opts.idle ? Math.sin((this._vt / 1000) * 0.7) * 0.8 + Math.sin((this._vt / 1000) * 1.9) * 0.3 : 0;
       const talkTilt = talking ? Math.sin(sec * 1.8) * 0.6 + Math.sin(sec * 5.3) * 0.8 * energy : 0;
       const gh = gp.head || {};                     // gesture head motion: rot (deg), x/y (face slide, as if turning)
       const kHead = 1 - Math.exp(-dt * (gp.head ? 22 : 6));
       h.tilt = lerp(h.tilt, idleTilt + talkTilt + L.x * 1.5 + (gh.rot || 0), kHead);
-      h.bob = lerp(h.bob, (this.opts.idle ? Math.sin(sec * 1.6) * 1.2 : 0) - energy * 2.5, 1 - Math.exp(-dt * 10));
+      h.bob = lerp(h.bob, (this.opts.idle ? Math.sin((this._vt / 1000) * 1.6) * 1.2 : 0) - energy * 2.5, 1 - Math.exp(-dt * 10));
       h.fx = lerp(h.fx, gh.x || 0, 1 - Math.exp(-dt * 24));
       h.fy = lerp(h.fy, gh.y || 0, 1 - Math.exp(-dt * 24));
       this._renderHead(h);

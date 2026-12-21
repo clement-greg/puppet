@@ -27,7 +27,7 @@ import { drawArtSel, layerBox } from './svg-filters.mjs';
 import { saveSoon, showLayerNow, stageHit } from './property-edit.mjs';
 import { previewTrans } from './svg-import.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP, fxControl, stageFxOn, stageFxProps } from './stage-looks.mjs';
-import { addStageEvent, previewStageEvent, stageEventsChanged } from './stage-events.mjs';
+import { addStageEvent, evControl, previewStageEvent, stageEventsChanged } from './stage-events.mjs';
 import { openEffectExplorer } from './effect-explorer.mjs';
 
 export const FX_MIME = 'application/x-edgar-fx';
@@ -371,7 +371,7 @@ function eventProps(box, ev) {
   box.appendChild(ctls);
   ctls.appendChild(fxControl({ label: 'At', lim: [0, Math.max(60, Math.ceil(ev.t + 10))], step: 0.1, unit: 's', help: 'When it happens, in seconds from the start of the scene' }, ev.t, (x) => { ev.t = r1(x); stageEventsChanged(); }));
   ctls.appendChild(fxControl({ label: 'Length', lim: [0.1, 10], step: 0.05, unit: 's', help: 'How long it lasts' }, ev.dur, (x) => { ev.dur = x; stageEventsChanged(); }));
-  for (const [k, p] of Object.entries(d.props)) ctls.appendChild(fxControl(p, ev[k], (x) => { ev[k] = x; stageEventsChanged(); }));
+  for (const [k, p] of Object.entries(d.props)) ctls.appendChild(evControl(p, ev[k], (x) => { ev[k] = x; stageEventsChanged(); }));
   buttons(box, [
     ['▶ See it', () => previewStageEvent(ev)],
     [null],
