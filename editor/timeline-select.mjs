@@ -29,6 +29,7 @@ import { renderComposer, renderConfigHead, renderTracks, toast } from './scenes-
 import { renderTrackEdit } from './library.mjs';
 import { applyPresence } from './layers.mjs';
 import { renderFxProps } from './effects-panel.mjs';
+import { PATHFINDER, PATHFINDER_ICONS, pathfind, pathfinderLayers } from './pathfinder.mjs';
 
 // ---- the selected layer ----
 /** Select a layer by its key ('p:<cast id>' or 'a:<art id>'): a puppet shows its script, art its properties. */
@@ -250,6 +251,15 @@ function renderMultiProps(many) {
   b('lock').textContent = locked ? 'Unlock all' : 'Lock all'; b('lock').onclick = () => lockMany(many, !locked);
   b('x').onclick = () => removeMany(many);
   b('x').disabled = locked || running; b('off').disabled = b('lock').disabled = running;
+  // Pathfinder (as in Illustrator): combine the selected shapes into one
+  const pf = pathfinderLayers(many);
+  const sec = document.createElement('div');
+  sec.className = 'pathfinder';
+  sec.innerHTML = `<h5>Pathfinder</h5><div class="pf-btns">${PATHFINDER.map(([k, , help]) => `<button type="button" class="pf-btn" data-pf="${k}" title="${help}" aria-label="${help}">${PATHFINDER_ICONS[k]}</button>`).join('')}</div><p class="hint"></p>`;
+  const off2 = !!pf.why || running;
+  for (const btn of $$('[data-pf]', sec)) { btn.disabled = off2; btn.onclick = () => pathfind(btn.dataset.pf); }
+  $('.hint', sec).textContent = pf.why || 'Makes one vector shape from them, where the front one is; the originals are taken out.';
+  $('.multi-acts', box).before(sec);
 }
 /** On the stage, an outline (no handles) round each of several selected layers. */
 export function drawMultiSel() {
