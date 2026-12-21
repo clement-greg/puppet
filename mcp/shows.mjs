@@ -337,17 +337,31 @@ export function createShows(api) {
 
   /** A 3D layer's look (a solid, 3D text, a model, the camera or a light): its keyframable looks (objColor / lightColor, metal, zoom,
    *  intensity, cone…, also by the field get_show shows: color, depth, bevel), and a light's shadows. Placement (z, rot_x…) is not a look. */
-  function look3d(p, look) {
+  async function look3d(p, look) {
     const props = Object.entries(XPROPS).filter(([, d]) => !d.l3 && d.on && propOn(d, p));
     const byName = new Map(props.map(([k, d]) => [k, [k, d]]));
     for (const [k, d] of props) if (d.field && !byName.has(d.field)) byName.set(d.field, [k, d]); // color, depth, bevel
     const shadows = p.type === 'light' && (p.light || 'spot') !== 'ambient';
-    const takes = [...byName.keys(), ...(shadows ? ['shadows'] : [])];
+    // what it is made of, not keyframable: a model's file and animation, a 3D text's words and font
+    const own = p.type === 'model' ? ['file', 'clip', 'clip_speed'] : p.type === 'text3d' ? ['text', 'font', 'bold'] : [];
+    const takes = [...own, ...byName.keys(), ...(shadows ? ['shadows'] : [])];
     const bad = Object.keys(look).filter((k) => look[k] !== undefined && !takes.includes(k));
     const what = label3d(p) || p.type;
     if (bad.length) fail(`${/^[aeiou]/i.test(what) ? 'An' : 'A'} ${what} has no ${bad.join(', ')} in its look. It takes: ${takes.join(', ') || 'nothing'}.`);
+    if (look.file !== undefined) {
+      const { data: lib } = await api('/api/art');
+      const f = lib.find((a) => a.file === look.file) || lib.find((a) => a.name.toLowerCase() === String(look.file).toLowerCase());
+      if (!f || f.kind !== 'model') fail(`A model's file is a .glb or .gltf in the art library. Models there: ${lib.filter((a) => a.kind === 'model').map((a) => a.file).join(', ') || 'none (upload_asset one)'}.`);
+      if (f.file !== p.file && look.clip === undefined) delete p.clip; // the old file's animation names mean nothing in the new one
+      p.file = f.file;
+    }
+    if (look.clip !== undefined) { if (look.clip === null) delete p.clip; else p.clip = String(look.clip); }
+    if (look.clip_speed !== undefined) { const x = num(look.clip_speed, 0, 10); if (x === undefined) fail('clip_speed is a number, 0 to 10.'); if (x === 1) delete p.clipSpeed; else p.clipSpeed = r2(x); }
+    if (look.text !== undefined) { if (!String(look.text).trim()) fail('3D text needs some words.'); p.text = String(look.text); }
+    if (look.font !== undefined) { if (!FONTS_3D.includes(look.font)) fail(`A 3D text's font is one of ${FONTS_3D.join(', ')}.`); p.font = look.font; }
+    if (look.bold !== undefined) p.bold = !!look.bold;
     for (const [name, v] of Object.entries(look)) {
-      if (v === undefined) continue;
+      if (v === undefined || own.includes(name)) continue;
       if (name === 'shadows') { if (v) p.shadows = true; else delete p.shadows; continue; }
       const [k, d] = byName.get(name);
       if (d.type === 'color') { if (!isColour(v)) fail(`${name} must be a #rrggbb colour.`); p[d.field || k] = v; }
@@ -663,7 +677,8 @@ export function createShows(api) {
       for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect']) { if (next[k] === undefined) delete it[k]; else it[k] = next[k]; }
     }
     applyCommon(comp, s, L, a);
-    return { scene: s.name, layer: L.label, ...(L.kind === 'art' ? { art: it.id } : {}), now: layerSummary(comp, s, L) };
+    const label = L.kind === 'art' ? artNamesOf({ art: [it] })[0] || it.id : L.label; // as it now is (a new file, text or name)
+    return { scene: s.name, layer: label, ...(L.kind === 'art' ? { art: it.id } : {}), now: layerSummary(comp, s, L) };
   }
 
   /** The static field a property has when it has no keys (app.js setStatic). */

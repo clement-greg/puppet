@@ -515,7 +515,7 @@ export function createTools({ api, render = true, site = api.base }) {
       description: 'Change a layer that is already in a scene: a puppet (by its name) or a piece of art (by its id, name or file; get_show lists them). '
         + 'Any layer: x, y, rot, opacity, scale_y, in / out, enter / exit transitions, blend, effects, visible, locked, order. '
         + 'A puppet also: spot, scale, reset_home, and its habits blink / idle / follow. Art also: w, flip, hidden, name, and look (its own type\'s settings) or chart (a chart\'s data and style, merged with what it has). '
-        + 'look for a text: text, font, size, color, bold, italic, align, outline, bg, box, spacing, reveal. A shape: shape, aspect, fill, stroke, stroke_width, corner_radius. A path: points (redraws it), closed, stroke, fill, line_width, dash, cap, join, arrow_start, arrow_end, trim_start, trim_end, trim_offset, dash_offset. A picture or video: file (swap it for another). '
+        + 'look for a text: text, font, size, color, bold, italic, align, outline, bg, box, spacing, reveal. A shape: shape, aspect, fill, stroke, stroke_width, corner_radius. A path: points (redraws it), closed, stroke, fill, line_width, dash, cap, join, arrow_start, arrow_end, trim_start, trim_end, trim_offset, dash_offset. A picture or video: file (swap it for another). A 3D model: file (swap it for another .glb / .gltf, keeping its place, size and keyframes), clip, clip_speed, metal, rough. 3D text: text, font, bold. '
         + 'A locked layer is refused unless you pass locked: false. Returns the layer as it now is.',
       inputSchema: obj({
         show: SHOW, scene: SCENE, layer: str('A puppet\'s name, or a piece of art\'s id, name or file.'),
@@ -525,7 +525,7 @@ export function createTools({ api, render = true, site = api.base }) {
         reset_home: { type: 'boolean', description: 'Puppet: back to its home spot and size (clears its place, size and their keyframes).' },
         blink: { type: 'boolean', description: 'Puppet: blinks by itself (default true).' }, idle: { type: 'boolean', description: 'Puppet: breathes and sways when idle (default true).' }, follow: { type: 'boolean', description: 'Puppet: its eyes follow the mouse pointer (default false).' },
         w: numb('Art: its width, a fraction of the stage.'), flip: { type: 'boolean', description: 'Art: mirrored left to right.' }, hidden: { type: 'boolean', description: 'Art: starts hidden until [show name].' }, name: { type: ['string', 'null'], description: 'Art: its name for [show] / [hide].' },
-        look: { type: 'object', description: 'Art: its own type\'s settings (see above). A 3D layer: its looks, e.g. a light { color, intensity, cone, feather, shadowDark, shadows, tx, ty, tz }, a camera { zoom, tx, ty, tz }, a solid { color, metal, rough }.' },
+        look: { type: 'object', description: 'Art: its own type\'s settings (see above). A 3D layer: its looks, e.g. a light { color, intensity, cone, feather, shadowDark, shadows, tx, ty, tz }, a camera { zoom, tx, ty, tz }, a solid { color, metal, rough }, a model { file, clip, clip_speed, metal, rough }, 3D text { text, font, bold, color, depth, bevel }.' },
         chart: { type: 'object', description: 'A chart: any of add_art\'s chart settings (type, d3, depth, title, labels, series, colors, values, legend, build, bg, bgAlpha, ink, border, borderW, round, aspect), merged with what it has.' },
       }, ['show', 'scene', 'layer']),
       annotations: WRITE,
