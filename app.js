@@ -10,7 +10,8 @@
 // The page is a builder (preview, timeline, script, actions, scenes) in dockable panels (dock.js). Present puts the same stage full screen.
 import { setupCaptions } from './editor/captions.mjs';
 import { createScriptEditor, createActionPalette } from './script-editor.js';
-import { setupEffectsPanel } from './editor/effects-panel.mjs';
+import { renderEffectsPanel, setupEffectsPanel } from './editor/effects-panel.mjs';
+import { loadCustomEffects, setupCustomFx, watchCustomEffects } from './editor/custom-fx.mjs';
 import { setupEyedropper } from './editor/eyedropper.mjs';
 import { setupSettings } from './editor/settings.mjs';
 import { setShapeTool, setupShapeTools } from './editor/shape-tools.mjs';
@@ -191,6 +192,8 @@ export const puppetProps = (L, t) => {
 /** In the editor a layer in the middle of a transition stays faintly there, so it can still be seen and picked. */
 export const editorLook = (tl) => (!tl || running ? tl : { ...tl, ...(tl.op !== undefined ? { op: Math.max(0.2, tl.op) } : {}), ...(tl.dissolve !== undefined ? { dissolve: Math.max(0.2, tl.dissolve) } : {}), ...(tl.pixels !== undefined ? { pixels: Math.max(0.2, tl.pixels) } : {}) });
 
+setupCustomFx(); // custom-fx.mjs: the custom effects (made through the MCP tools), known before the shows are checked
+await loadCustomEffects();
 await setupShows(); // shows.mjs
 setupHistory(); // history.mjs
 await setupStage(); // stage.mjs
@@ -426,6 +429,7 @@ window.theatre = { lanesFromText, clipsFromScripts, playScene, tl, valueAt, valu
 setupStageLooks(); // stage-looks.mjs
 setupEffectExplorer(); // effect-explorer.mjs
 setupEffectsPanel(); // effects-panel.mjs
+watchCustomEffects(() => { renderEffectsPanel(); applyStageFx(scene, true); }); // custom-fx.mjs: one made meanwhile shows up when the page is focused
 setupEyedropper(); // eyedropper.mjs: a pipette button after every colour swatch
 setupShapeTools(); // shape-tools.mjs: the Star and Polygon tools
 setupPreviewZoom(); // preview-zoom.mjs

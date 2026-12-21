@@ -7,6 +7,7 @@
 
 import { catalog } from './catalog.mjs';
 import { guides, MAKE_PUPPET, WRITE_SHOW } from './guides.mjs';
+import { CUSTOM, KINDS, eventTag } from '../shared/custom-effects.mjs';
 import { renderSheet } from './render.mjs';
 import { createShows } from './shows.mjs';
 import { looksCatalog, SHAPES, FONTS } from './looks.mjs';
@@ -26,13 +27,18 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 const manifestArg = { type: ['object', 'string'], description: 'puppet.json: the manifest, as an object or JSON text.' };
 const svgArg = str('puppet.svg: the whole rigged drawing, as SVG text.');
 const DESTROY = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
-const TRANS = { type: ['string', 'object', 'null'], description: 'A layer transition (get_catalog): a type like "fade", or { type, dur (seconds) }; null or "none" takes it off.' };
+const TRANS = { type: ['string', 'object', 'null'], description: 'A layer transition (get_catalog): a type like "fade" or a custom one like "my-swoop" (list_effects), or { type, dur (seconds) }; null or "none" takes it off.' };
+/** What a custom effect is, in short (list_effects, create_effect). */
+const effectSummary = (d) => ({ id: d.id, kind: d.kind, name: d.name, ...(d.help ? { help: d.help } : {}),
+  ...(d.params ? { settings: Object.fromEntries(Object.entries(d.params).map(([k, p]) => [k, p.type === 'color' ? p.default : { default: p.default, range: [p.min, p.max] }])) } : {}),
+  use: { layer: `update_layer effects: { "${d.id}": true${d.params ? ` | { ${Object.keys(d.params).join(', ')} }` : ''} }`, transition: `update_layer enter / exit: "${d.id}" (about ${d.dur}s)`,
+    look: `update_scene looks: { "${d.id}": true${d.params ? ` | { ${Object.keys(d.params).join(', ')} }` : ''} }`, event: `update_scene events: [{ t, type: "${d.id}" }], or [${eventTag(d.id)}] in a clip` }[d.kind] });
 /** Settings any layer has (update_layer; add_art takes them too). */
 const LAYER_PROPS = {
   rot: numb('Rotation, degrees.'), opacity: numb('0-100 (100: solid).'), scale_y: { type: ['number', 'null'], description: 'Height apart from width, % (-300 to 300; negative flips it upside down); null links it to the width again.' },
   anchor: { type: ['object', 'null'], properties: { x: { type: 'number' }, y: { type: 'number' } }, description: 'Anchor point { x, y } as fractions of the layer\'s box (0, 0 top left; 0.5, 0.5 the middle, the default; -1 to 2, so it can be outside the box). The layer turns, scales and flips about it, and x, y / its position keyframes say where this point is on the stage (setting it here does not move x, y: the layer shifts unless you move them too). null: the middle again.' },
   blend: str('Blend mode: normal, multiply, screen, overlay, darken, lighten, color-dodge, color-burn, soft-light, difference, luminosity.'),
-  effects: { type: 'object', description: 'Layer effects: { group: true (its defaults) | false (off) | { setting: value } }, e.g. { shadow: true, glow: { glowColor: "#ffcc00", glow: 30 } }. Groups and settings: get_catalog looks.effects.' },
+  effects: { type: 'object', description: 'Layer effects: { group: true (its defaults) | false (off) | { setting: value } }, e.g. { shadow: true, glow: { glowColor: "#ffcc00", glow: 30 } }; custom ones too (list_effects), e.g. { "my-pulse-glow": { size: 30 } }. Groups and settings: get_catalog looks.effects.' },
   visible: { type: 'boolean', description: 'false switches the layer off (the editor\'s eye): not drawn at all; a puppet that is off still speaks.' },
   locked: { type: 'boolean', description: 'Lock (true) or unlock (false) the layer. Locked layers can\'t be changed until unlocked.' },
   order: { type: ['string', 'integer'], description: 'Its place in the stack: front, back, forward, backward, or a position (1 = the very back).' },
@@ -57,7 +63,7 @@ export function createTools({ api, render = true, site = api.base }) {
     // ---- reading up -------------------------------------------------------------------------------------------------------
     {
       name: 'get_guide',
-      description: 'Read a guide. "puppet-rig": how a puppet\'s drawing must be built and rigged (read before making a puppet). "starter-puppet": Pip, a complete working puppet to copy. "shows": how shows, scenes, clips and [actions] work (read before writing a show).',
+      description: 'Read a guide. "effects": how to make custom layer effects, transitions, stage looks and stage events (read before create_effect). "puppet-rig": how a puppet\'s drawing must be built and rigged (read before making a puppet). "starter-puppet": Pip, a complete working puppet to copy. "shows": how shows, scenes, clips and [actions] work (read before writing a show).',
       inputSchema: obj({ topic: str('Which guide.', { enum: Object.keys(guides) }) }, ['topic']),
       annotations: READ,
       run: ({ topic }) => {
@@ -71,7 +77,10 @@ export function createTools({ api, render = true, site = api.base }) {
       description: 'Every [action] a clip can use (gestures, poses, expressions, eyes, mouths, stage moves and their spots, art, pauses), the layer and scene transitions, the scene triggers, and looks: layer effects and their settings, blend modes, stage looks, keyframable properties, shapes and fonts.',
       inputSchema: obj({}),
       annotations: READ,
-      run: () => ({ ...catalog, looks: looksCatalog }),
+      run: async () => {
+        await S.syncEffects();
+        return { ...catalog, looks: looksCatalog, customEffects: { note: 'Made with create_effect (list_effects for more): use them as the built-in ones.', effects: [...CUSTOM.values()].map((c) => effectSummary(c.def)) } };
+      },
     },
     {
       name: 'list_library',
@@ -79,14 +88,58 @@ export function createTools({ api, render = true, site = api.base }) {
       inputSchema: obj({}),
       annotations: READ,
       run: async () => {
-        const [puppets, art, audio, fonts] = await Promise.all([S.installedPuppets(), api('/api/art'), api('/api/audio'), api('/api/fonts')]);
+        const [puppets, art, audio, fonts, effects] = await Promise.all([S.installedPuppets(), api('/api/art'), api('/api/audio'), api('/api/fonts'), api('/api/effects')]);
         return {
           puppets: puppets.map((p) => ({ id: p.id, name: p.name, about: p.about || '', description: p.description || '' })),
           art: art.data.map((a) => ({ file: a.file, name: a.name, kind: a.kind, ...(a.w ? { size: `${a.w}×${a.h}` } : {}) })),
           audio: audio.data.map((a) => ({ file: a.file, name: a.name })),
           fonts: fonts.data.map((f) => ({ family: f.family, from: f.source })),
+          effects: (effects.data?.effects || []).map((d) => ({ id: d.id, kind: d.kind, name: d.name })),
         };
       },
+    },
+    // ---- custom effects -----------------------------------------------------------------------------------------------------
+    {
+      name: 'list_effects',
+      description: 'The custom effects in the library (made with create_effect): layer effects, transitions, stage looks and stage events, each with its settings and how to use it. kind narrows the list.',
+      inputSchema: obj({ kind: str('Only this kind.', { enum: KINDS }) }),
+      annotations: READ,
+      run: async ({ kind } = {}) => {
+        const list = (await api('/api/effects')).data?.effects || [];
+        return { effects: list.filter((d) => !kind || d.kind === kind).map(effectSummary), note: list.length ? 'get_effect gives one\'s whole definition.' : 'None yet: read get_guide "effects", then create_effect.' };
+      },
+    },
+    {
+      name: 'get_effect',
+      description: 'A custom effect\'s whole definition (to change it: edit it and create_effect it again with overwrite: true).',
+      inputSchema: obj({ id: str('Its id, like "my-pulse-glow".') }, ['id']),
+      annotations: READ,
+      run: async ({ id }) => {
+        const list = (await api('/api/effects')).data?.effects || [], d = list.find((x) => x.id === id);
+        if (!d) throw new Error(`There is no custom effect "${id}". In the library: ${list.map((x) => x.id).join(', ') || 'none'}.`);
+        return d;
+      },
+    },
+    {
+      name: 'create_effect',
+      description: 'Make a new effect and keep it in the library, for this show and every future one: a layer effect (an SVG filter and/or built-in effects driven by its own settings), a layer transition, a stage look (a colour grade, overlays, particles) or a stage event (camera moves, flashes, built-in events). Read get_guide "effects" first: it has the format and examples. Every expression is checked and tried; the error says what to fix. Then use it like a built-in one (the result says how), and look at it in the editor (Effects panel, ★ Mine).',
+      inputSchema: obj({
+        effect: { type: 'object', description: '{ id? ("my-…"; made from the name if left out), kind: layer | transition | look | event, name, help?, icon?, params?, and the parts of its kind } (get_guide "effects").' },
+        overwrite: { type: 'boolean', description: 'Replace the effect with the same id (to change one). Shows that use it pick up the change when next saved.' },
+      }, ['effect']),
+      annotations: WRITE,
+      run: async ({ effect, overwrite = false }) => {
+        const { status, data } = await api(`/api/effects${overwrite ? '?overwrite=1' : ''}`, { method: 'PUT', body: typeof effect === 'string' ? effect : JSON.stringify(effect) });
+        if (status === 409 || status === 422) throw new Error(data?.error || 'The effect was not saved.');
+        return { saved: effectSummary(data.effect), replaced: !!data.replaced, next: 'Use it in a scene, then open the show in the editor to see it (it is also in the Effects panel under ★ Mine, and the ✨ Explore effects… view).' };
+      },
+    },
+    {
+      name: 'delete_effect',
+      description: 'Take a custom effect out of the library. Shows that use it keep their own copy and still play it; it can\'t be put on anything new.',
+      inputSchema: obj({ id: str('Its id, like "my-pulse-glow".') }, ['id']),
+      annotations: DESTROY,
+      run: async ({ id }) => (await api(`/api/effects/${encodeURIComponent(id)}`, { method: 'DELETE' })).data,
     },
     {
       name: 'list_voices',
@@ -317,8 +370,8 @@ export function createTools({ api, render = true, site = api.base }) {
         trigger: { type: ['string', 'object'] }, repeat: { type: ['integer', 'string', 'null'], description: 'How many times it plays before the trigger: a number (2-999), "forever" (loops until a click, Space or →, which always move on), or "once" / null (the default).' },
         transition: { type: ['string', 'object', 'null'], description: 'A type, { type, dur, dir }, or "none".' },
         transition_to_all: { type: 'boolean', description: 'Give every scene this scene\'s transition (after changing it).' },
-        looks: { type: ['object', 'null'], description: 'Stage looks: { <look>: true (its defaults) | false (off) | { setting: value | [{ t, v, ease? }] (keyframes), from?, until?, fade_in?, fade_out? } }; null takes them all off. A setting given a list of keyframes changes over the scene (ease: linear, in, out, inout, hold; [] takes its keyframes away); given a value it is the same all through. A look is on for the whole scene unless from / until (seconds) say when it starts and stops; it fades in over fade_in s from its start (1 s by default when it starts after 0) and out over fade_out s before its stop (1 s by default); until: null is to the end. Looks (film, tv, rays, rain, snow, leaves, confetti, fog, water, tod, letterbox, bokeh, flare, dream) and their settings: get_catalog looks.stageLooks.' },
-        events: { type: ['array', 'null'], description: 'Stage events at times in the scene: [{ t (seconds), type (shake, lightning, flash, zoomPunch, iris, blackout, glitch, dizzy, heartbeat, impact, flashback, roll, spotlight, tilt, trippy), dur?, setting: value… }]. Replaces them all; [] or null for none. Settings: get_catalog looks.stageEvents.', items: { type: 'object' } },
+        looks: { type: ['object', 'null'], description: 'Stage looks (built-in, or custom ones from list_effects like "my-toxic-mist"): { <look>: true (its defaults) | false (off) | { setting: value | [{ t, v, ease? }] (keyframes), from?, until?, fade_in?, fade_out? } }; null takes them all off. A setting given a list of keyframes changes over the scene (ease: linear, in, out, inout, hold; [] takes its keyframes away); given a value it is the same all through. A look is on for the whole scene unless from / until (seconds) say when it starts and stops; it fades in over fade_in s from its start (1 s by default when it starts after 0) and out over fade_out s before its stop (1 s by default); until: null is to the end. Looks (film, tv, rays, rain, snow, leaves, confetti, fog, water, tod, letterbox, bokeh, flare, dream) and their settings: get_catalog looks.stageLooks.' },
+        events: { type: ['array', 'null'], description: 'Stage events at times in the scene: [{ t (seconds), type (a custom one from list_effects like "my-big-boom", or shake, lightning, flash, zoomPunch, iris, blackout, glitch, dizzy, heartbeat, impact, flashback, roll, spotlight, tilt, trippy), dur?, setting: value… }]. Replaces them all; [] or null for none. Settings: get_catalog looks.stageEvents.', items: { type: 'object' } },
         click_stops: { type: ['array', 'null'], description: 'Where the scene stops and waits for a click: [{ t (seconds), key? (one key that moves on, instead of a click / → / Space / Enter / PageDown) }] or numbers. Replaces them all; [] or null for none.', items: { type: ['object', 'number'] } },
         move_to: { type: 'integer', description: 'Its new position (1 = first).' },
       }, ['show', 'scene']),

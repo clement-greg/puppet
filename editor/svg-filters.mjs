@@ -2,6 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { EASES, LIMITS, XPROPS } from '../shared/catalog.mjs';
+import { CUSTOM, customFxValues, filterAttr, paramsFrom, strengthOf } from '../shared/custom-effects.mjs';
 import { colour, seeded, uid } from './util.mjs';
 import { anchorOf, clampR, cleanAnchor, fxProps, hex2, isAnimated, keysOf, mixColour, roundTo, transClip } from './animation.mjs';
 import { boxOf, cornerFs, cornerOf, coverWidth, madeKind, roundable } from './draw.mjs';
@@ -1076,6 +1077,39 @@ function xrayFilter(a, color, glow, k) {
     <feComposite in="xr" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${a}" k3="${+(1 - a).toFixed(3)}" k4="0"/>`);
 }
 /** The -webkit-box-reflect of a layer's Reflection (fx), or ''. k: px per px on a 1000 px stage; below: px of empty box under the drawn part. */
+/**
+ * A custom layer effect's SVG filter (its definition's primitives, checked against an allowlist in shared/custom-effects.mjs): built with
+ * createElementNS and setAttribute, never markup. Attributes that use t are set again about 60 times a second. s < 1 mixes it with the original.
+ */
+function customFilter(el, c, env, k, s) {
+  const reg = { x: -25, y: -25, width: 150, height: 150, ...(c.filter.region || {}) };
+  const region = Object.fromEntries(Object.entries(reg).map(([a, v]) => [a, v + '%']));
+  return useFilter(el, `c-${c.def.id}`, region, '', (f, vals) => buildCustomFilter(f, c, vals), { ...env, k: +k.toFixed(3), s: +s.toFixed(3) });
+}
+function buildCustomFilter(f, c, vals) {
+  f.replaceChildren();
+  const live = [], env = { ...vals, t: performance.now() / 1000 };
+  const make = (p, parent) => {
+    const n = document.createElementNS(SVGNS, p.type);
+    for (const a of p.attrs) {
+      if (a.fixed !== undefined) n.setAttribute(a.k, a.fixed);
+      else { n.setAttribute(a.k, filterAttr(a, env)); if (a.live) live.push([n, a]); }
+    }
+    for (const ch of p.children) make(ch, n);
+    parent.appendChild(n);
+    return n;
+  };
+  const nodes = c.filter.prims.map((p) => make(p, f));
+  if (vals.s < 1) { // (part of the way: the effect's result mixed with the original)
+    const last = nodes[nodes.length - 1];
+    if (!last.getAttribute('result')) last.setAttribute('result', 'cfx-out');
+    const mix = document.createElementNS(SVGNS, 'feComposite');
+    for (const [a, v] of Object.entries({ in: last.getAttribute('result'), in2: 'SourceGraphic', operator: 'arithmetic', k1: 0, k2: vals.s, k3: 1 - vals.s, k4: 0 })) mix.setAttribute(a, String(v));
+    f.appendChild(mix);
+  }
+  if (live.length) animate(f, (now) => { const e = { ...f._v, t: now / 1000 }; for (const [n, a] of live) n.setAttribute(a.k, filterAttr(a, e)); });
+  else svgFx.anims.delete(f);
+}
 export function fxReflect(fx = {}, kk = null, below = 0) {
   if (!fxProps('reflect').some((q) => fx[q] !== undefined)) return '';
   const k = kk ?? (stageEl.clientWidth || 1000) / 1000, s = (fx.reflect ?? 40) / 100, len = fx.reflectLen ?? 45;
@@ -1131,6 +1165,13 @@ export function fxFilter(fx = {}, opacity = 100, el = null, kk = null) { // (el:
   if (el && on('spot')) f.push(fxUrl(spotFilter(el, fx)));
   if (on('long') && v('long') > 0 && v('longAlpha') > 0) f.push(fxUrl(longFilter(el, v('long') * k, v('longAngle'), colour(fx.longColor, XPROPS.longColor.dflt), v('longAlpha') / 100)));
   if (on('echo') && v('echoGap') > 0) f.push(fxUrl(echoFilter(el, v('echo'), v('echoGap') * k, v('echoAngle'), v('echoFade') / 100)));
+  for (const c of CUSTOM.values()) { // custom layer effects (shared/custom-effects.mjs): their own filter, then the built-in effects they drive
+    if (c.def.kind !== 'layer' || !on(c.def.id)) continue;
+    const env = paramsFrom(c, fx), s = strengthOf(c, fx);
+    if (s <= 0) continue;
+    if (c.filter) f.push(fxUrl(customFilter(el, c, env, k, s)));
+    if (c.fx) { const inner = fxFilter(customFxValues(c, env), 100, null, k); if (inner) f.push(inner); }
+  }
   const rgba = (c, a) => { const [r, g, b] = hex2(colour(c, '#000000')); return `rgba(${r}, ${g}, ${b}, ${+(a / 100).toFixed(3)})`; };
   if (fx.blur > 0) f.push(`blur(${px(fx.blur)})`);
   for (const n of ['brightness', 'contrast']) if (fx[n] !== undefined) f.push(`${n}(${fx[n]}%)`);

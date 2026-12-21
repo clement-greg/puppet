@@ -2,6 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { STAGE_EVENTS } from '../shared/catalog.mjs';
+import { CUSTOM, subEventsOf } from '../shared/custom-effects.mjs';
 import { $, seeded, uid, wait } from './util.mjs';
 import { boomSound, clickSound, drawCard, drawEventArt, scratchSound } from './stage-event-art.mjs';
 import { eventLook, eventsAt, liveEvents, newStageEvent, papPops, sceneEvents } from './animation.mjs';
@@ -136,7 +137,7 @@ export function drawStageEvents(sc, t = 0) {
   if (!over) { over = Object.assign(document.createElement('div'), { id: 'stage-events', className: 'stage-events' }); stageEl.appendChild(over); }
   applyEventLook(look, actorsEl, over, stageEl.clientWidth, stageEl.clientHeight);
   if (running && sc && sceneTok.sc === sc) for (const ev of sceneEvents(sc)) { // (the sounds of the timeline's events: thunder, a boom…, once as each starts)
-    if (ev.off || !EVENT_SOUNDS[ev.type] || !(t >= ev.t && t < ev.t + 0.25)) continue;
+    if (ev.off || !hasSound(ev.type) || !(t >= ev.t && t < ev.t + 0.25)) continue;
     const heard = (sceneTok.thunder ||= new Set());
     if (!heard.has(ev.id)) { heard.add(ev.id); eventSound(ev, t - ev.t); }
   }
@@ -164,7 +165,14 @@ const EVENT_SOUNDS = {
   freeze: (ctx, ev, late) => { if (late < 0.2) scratchSound(ctx, ctx.currentTime + 0.01); },
   paparazzi: (ctx, ev, late) => { for (const q of papPops(ev)) if (q.t >= late) clickSound(ctx, ctx.currentTime + 0.01 + q.t - late, 0.18 + 0.2 * q.s); },
 };
+/** Does an event of this type make a sound (a custom one: if any of its built-in events does)? */
+const hasSound = (type) => !!EVENT_SOUNDS[type] || !!CUSTOM.get(type)?.def.events?.some((e) => EVENT_SOUNDS[e.type]);
 function eventSound(ev, late = 0) {
+  const cu = CUSTOM.get(ev.type);
+  if (cu?.def.kind === 'event') { // (a custom event: the sounds of its built-in events, each at its moment)
+    for (const x of subEventsOf(cu, ev)) if (EVENT_SOUNDS[x.ev.type] && late < x.at + 0.25) setTimeout(() => eventSound(x.ev, Math.max(0, late - x.at)), Math.max(0, x.at - late) * 1000);
+    return;
+  }
   const f = EVENT_SOUNDS[ev.type];
   if (!f) return;
   try { f(ac(), ev, late); } catch (e) { console.warn('[stage] no sound:', e.message); }

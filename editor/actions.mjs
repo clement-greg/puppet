@@ -25,7 +25,7 @@ export const ACTION = (() => {
     if (n === 'as' || n === 'after') return 'cast';
     if (n === 'pause') return 'pause';
     if (n === 'show' || n === 'hide' || n === 'bg' || n === 'background') return 'art';
-    if (STAGE_MOVES[n] || stageOther.has(n)) return 'stage';
+    if (STAGE_MOVES[n] || stageOther.has(n) || EVENT_TAGS[n]) return 'stage'; // (EVENT_TAGS: custom events come and go)
     if (G.has(n)) return 'gesture';
     if (F.has(n) || n.startsWith('mouth')) return 'face';
     return 'other';
@@ -57,7 +57,7 @@ export const ACTION = (() => {
     { label: 'Cast', verbs: ['after'] },
     { label: 'Gestures', verbs: gestures }, { label: 'Poses (held)', verbs: [...poses, 'release'] },
     { label: 'Expression', verbs: expressions }, { label: 'Eyes', verbs: [...eyes, ...gaze] }, { label: 'Mouth', verbs: mouths },
-    { label: 'Stage', verbs: stageVerbs }, { label: 'Art', verbs: ['show', 'hide'] }, { label: 'Timing', verbs: ['pause'] },
+    { label: 'Stage', verbs: [...stageVerbs, ...Object.entries(EVENT_TAGS).filter(([, v]) => v.startsWith('my-')).map(([k]) => k)] }, { label: 'Art', verbs: ['show', 'hide'] }, { label: 'Timing', verbs: ['pause'] },
   ];
   const T = (list) => list.map((x) => `[${x}]`);
   const paletteGroups = [

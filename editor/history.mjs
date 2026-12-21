@@ -4,6 +4,7 @@
 import { $ } from './util.mjs';
 import { clipComposition, migrateScenes } from './composition.mjs';
 import { cleanComposition } from './animation.mjs';
+import { embedEffects } from '../shared/custom-effects.mjs';
 import { comp, compositions, pen, saveFailed, saveT, saving, scene, setSaveFailed, setSaveT, setSaving, setSelectedTrack } from './state.mjs';
 import { store } from './store.mjs';
 import { ui } from './lightbox.mjs';
@@ -82,6 +83,7 @@ export async function writeShows(keepalive = false) {
   if (showsUnloaded) { saveStatus.textContent = 'Your shows didn\'t load from the server: reload the page (nothing here is saved)'; return; }
   let ok = true;
   for (const c of compositions) {
+    embedEffects(c); // (it carries a copy of each custom effect it uses: shared/custom-effects.mjs)
     const key = showKey(c);
     if (showSaved.get(c) === key) continue;
     c.updated = Date.now();
