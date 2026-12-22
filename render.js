@@ -5,6 +5,7 @@
 (function () {
   'use strict';
   const SETTLE = 900; // ms: faces, held poses and the eyes ease into place; then every copy is frozen
+  const STEP = 1000 / 60;
 
   // A cell: { label, gesture, at (0..1 of the gesture), pose, expression, mouth, eyes, look: [x, y], zoom: 'full' | 'head' }
   const VIEWS = {
@@ -105,6 +106,32 @@
     return b;
   }
 
+  /**
+   * Run every copy through SETTLE ms, each gesture started so that it is `at` of the way through at the end, then freeze them.
+   * The time is counted here, not waited for: a puppet eases a little way per frame, so a slow machine (a server just started,
+   * a sheet of many copies) would draw too few frames in 900 real ms and be pictured on its way to the pose.
+   */
+  function settle(puppets) {
+    const t0 = performance.now(), n = Math.round(SETTLE / STEP), raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = () => 0; // (each tick asks for the next frame: here they are stepped by hand)
+    try {
+      for (const { p, c } of puppets) {
+        const dur = c.gesture ? p._gestureDef(p._gestureKey(c.gesture)).dur || 1000 : 0;
+        const start = SETTLE - Math.min(0.98, Math.max(0, c.at ?? 0.35)) * dur; // (below 0: it is already under way when this begins)
+        let waiting = !!c.gesture;
+        for (let i = 1; i <= n; i++) {
+          if (waiting && i * STEP >= start) {
+            waiting = false;
+            p.gesture(c.gesture).catch(() => {});
+            if (p._gesture) p._gesture.t0 = t0 + start;
+          }
+          p._tick(t0 + i * STEP);
+        }
+        p.freezeUntil = t0 + 1e9; // (not Infinity: the puppet's thaw timer would treat that as no delay at all)
+      }
+    } finally { window.requestAnimationFrame = raf; }
+  }
+
   window.renderSheet = async function renderSheet(opts = {}) {
     const view = VIEWS[opts.view] || VIEWS.poses;
     const cells = Array.isArray(opts.cells) && opts.cells.length ? opts.cells : view.cells;
@@ -155,19 +182,10 @@
     });
 
     if (bodies.length && (await Promise.all(bodies.map((b) => b.ready))).includes(false)) problems.push('The 3D model could not be drawn (see the server\'s log).');
-    // each gesture starts so that it is `at` of the way through when everything freezes
-    const t0 = performance.now();
-    for (const { p, c } of puppets) {
-      if (!c.gesture) continue;
-      const dur = p._gestureDef(p._gestureKey(c.gesture)).dur || 1000, into = Math.min(0.98, Math.max(0, c.at ?? 0.35)) * dur;
-      const start = () => { p.gesture(c.gesture).catch(() => {}); if (p._gesture) p._gesture.t0 = t0 + SETTLE - into; };
-      if (SETTLE - into > 0) setTimeout(start, SETTLE - into); else start();
-    }
-    await new Promise((r) => setTimeout(r, SETTLE));
+    settle(puppets);
+    // the drawings' own pictures (data: URLs) and fonts load in their own time
+    await Promise.all([document.fonts?.ready, ...[...sheet.querySelectorAll('image')].map((im) => im.decode?.().catch(() => {}))]);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const until = performance.now() + 1e9; // (not Infinity: the puppet's thaw timer would treat that as no delay at all)
-    for (const { p } of puppets) p.freezeUntil = until;
-    await new Promise((r) => requestAnimationFrame(r));
     for (const b of bodies) if (b.loaded) b.settle(1.5);
     const box = sheet.getBoundingClientRect();
     return { width: Math.ceil(box.width), height: Math.ceil(box.height), problems };
