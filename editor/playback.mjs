@@ -269,6 +269,7 @@ export function stopAll() {
   $('#hud-wait').hidden = true;
   $('#show-end').hidden = true;
   markPlaying(-1);
+  window.dispatchEvent(new Event('pm-stopped')); // (history.mjs playbackStopped)
 }
 
 /** Play scenes from `start` to the end, moving on by each scene's trigger (or a click / arrow key). */
@@ -344,6 +345,7 @@ export async function run(start, { present = false, only = false, loop = false }
   document.body.classList.remove('running');
   artLive.clear();
   if (artShown) showArt(artShown);
+  window.dispatchEvent(new Event('pm-stopped'));
 }
 
 // presenting: the stage full screen (or filling the window if the browser won't go full screen)

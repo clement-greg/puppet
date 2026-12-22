@@ -6,7 +6,7 @@ import { $, $$ } from './util.mjs';
 import { FX_GROUPS, FX_GROUP_HELP, SCENE_TRANS_HELP, TRANS_HELP, cleanSceneTrans, cleanTrans, eventLook, fxOn, fxProps, newStageEvent, transClip, transHasDir, transLook } from './animation.mjs';
 import { scene } from './state.mjs';
 import { save } from './shows.mjs';
-import { freshenShow, showsChanged } from './history.mjs';
+import { freshenShow, playbackStopped, showsChanged } from './history.mjs';
 import { actors, buildSceneTrans } from './stage.mjs';
 import { canEdit, fmtT, layerName, renderTimeline, tl } from './timeline.mjs';
 import { renderDetail } from './timeline-select.mjs';
@@ -388,5 +388,6 @@ export function setupEffectExplorer() {
   // this file, and a focus during that wait used to reach freshenShow before `running` and `pen` existed (a ReferenceError).
   document.addEventListener('visibilitychange', () => { if (!document.hidden) freshenShow(); });
   window.addEventListener('focus', () => freshenShow());
+  window.addEventListener('pm-stopped', playbackStopped); // (a scene was playing when it changed)
   window.addEventListener('pm-shows', (e) => showsChanged(e.detail)); // a show changed on the server: by Claude through the MCP tools, say
 }

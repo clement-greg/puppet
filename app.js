@@ -240,6 +240,7 @@ setupShowsMenu2(); // shows-menu.mjs
     const info = JSON.parse(e.data);
     prompt = !!info.prompt;
     if (boot && info.boot !== boot) update('server restarted');
+    if (boot) window.dispatchEvent(new CustomEvent('pm-shows', { detail: {} })); // (connected again: a show may have changed while it wasn't)
     boot = info.boot;
   });
   es.addEventListener('shows', (e) => window.dispatchEvent(new CustomEvent('pm-shows', { detail: JSON.parse(e.data) }))); // a show changed on the server (editor/history.mjs showsChanged)
