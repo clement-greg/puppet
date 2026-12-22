@@ -1,5 +1,5 @@
-// Who is signed in (with Google), at the right of the top bar: their picture opens a menu with who they are, Theme… and
-// Sign out. Once it is there, the top bar's ⚙ Settings button is hidden (the menu's Theme… opens the same light box).
+// Who is signed in (with Google), at the right of the top bar: their picture opens a menu with who they are, Settings… and
+// Sign out. Once it is there, the top bar's ⚙ Settings button is hidden (the menu's Settings… opens the same light box).
 // Also: a call the server turns away because the session ran out goes back to the login page, and then returns here.
 // Does nothing when sign-in is off, and then the ⚙ stays where it is.
 (() => {
@@ -35,7 +35,7 @@
     const bar = document.querySelector('.topbar');
     if (!bar) return;
     const settingsBtn = document.getElementById('btn-settings');
-    if (settingsBtn) settingsBtn.hidden = true; // Theme… in the menu below opens it instead
+    if (settingsBtn) settingsBtn.hidden = true; // Settings… in the menu below opens it instead
 
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -79,7 +79,7 @@
       if (me.name) who.append(Object.assign(document.createElement('b'), { textContent: me.name }));
       who.append(Object.assign(document.createElement('span'), { textContent: me.email }));
       menu.append(who, Object.assign(document.createElement('li'), { className: 'sep' }));
-      if (settingsBtn) menu.append(item(`${THEME_ICON}Theme…`, () => settingsBtn.click()));
+      if (settingsBtn) menu.append(item(`${THEME_ICON}Settings…`, () => settingsBtn.click()));
       menu.append(item(`${OUT_ICON}Sign out`, signOut));
       document.body.append(menu);
       const b = btn.getBoundingClientRect(); // under the picture, its right edge lined up with it

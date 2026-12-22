@@ -1,4 +1,4 @@
-// Settings: the ⚙ button in the top bar opens a light box. For now it has Appearance: the colour theme of the app.
+// Settings: the ⚙ button in the top bar opens a light box: Appearance (the colour theme of the app) and Playing a show (the click hint).
 // The theme is a data-theme on <html> (its colours are in puppet.css); it is remembered with the editor's other settings.
 
 import { $ } from './util.mjs';
@@ -33,6 +33,9 @@ export function setTheme(id) {
   remember('theme', known(id));
 }
 
+/** The hint at the bottom of the stage while a show waits for a click ("click or → to go on"): on unless it was turned off. */
+const applyClickHint = () => document.body.classList.toggle('no-click-hint', settings.clickHint === false);
+
 let open = null;
 export function settingsDialog() {
   if (open) return;
@@ -42,6 +45,11 @@ export function settingsDialog() {
       <h3>Appearance</h3>
       <p class="hint">Choose a colour theme for the app. The stage looks the same in every theme.</p>
       <div class="theme-grid" role="radiogroup" aria-label="Colour theme"></div>
+    </section>
+    <section class="set-sec">
+      <h3>Playing a show</h3>
+      <label class="check"><input type="checkbox" class="set-click-hint"> Show the “click or → to go on” hint</label>
+      <p class="hint">It appears at the bottom of the stage when the show is waiting for you. Clicks and keys work the same with it off.</p>
     </section>
     <div class="row lb-buttons"><button type="button" class="primary" data-a="close">Done</button></div>`;
   const grid = $('.theme-grid', dlg);
@@ -58,6 +66,9 @@ export function settingsDialog() {
     }
   };
   draw();
+  const hint = $('.set-click-hint', dlg);
+  hint.checked = settings.clickHint !== false;
+  hint.onchange = () => { remember('clickHint', hint.checked); applyClickHint(); };
   const close = () => { dlg.close(); dlg.remove(); open = null; };
   $('[data-a="close"]', dlg).onclick = close;
   dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
@@ -71,5 +82,6 @@ export function settingsDialog() {
 /** The wiring: the server's copy of the settings wins over the one theme-boot.js read from this browser. */
 export function setupSettings() {
   applyTheme(settings.theme);
+  applyClickHint();
   $('#btn-settings').onclick = settingsDialog;
 }
