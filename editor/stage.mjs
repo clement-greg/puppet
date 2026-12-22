@@ -17,7 +17,7 @@ import { artEls, sceneLayers } from './art.mjs';
 import { ttsNote } from './library.mjs';
 import { applyPresence } from './layers.mjs';
 import { laneOf, rawIn, tl } from './timeline.mjs';
-import { running } from './playback.mjs';
+import { running, sceneTok } from './playback.mjs';
 import { render3dSoon } from './world3d.mjs';
 import { Body3d, modelThumb } from './body3d.mjs';
 import { modelClips } from './model-actions.mjs';
@@ -108,7 +108,7 @@ function makeActor(cast) {
   if (body) {
     holder.appendChild(body.canvas);
     puppet.onFrame = () => {
-      if (body.in3d) { if (level !== 'off' && !running) render3dSoon(true); return; } // (in the scene's 3D space: drawn there, every frame while a scene plays)
+      if (body.in3d) { if (level !== 'off' && (!running || sceneTok.done)) render3dSoon(!running); return; } // (in the scene's 3D space: drawn there, every frame while a scene plays; once it is over, the puppet still breathes and blinks)
       if (level === 'off' || !wrap.isConnected || wrap.style.opacity === '0' || document.hidden) return;
       body.draw(Math.min(devicePixelRatio || 1, 2) * cur.s);
     };
