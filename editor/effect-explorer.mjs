@@ -7,7 +7,7 @@ import { FX_GROUPS, FX_GROUP_HELP, SCENE_TRANS_HELP, TRANS_HELP, cleanSceneTrans
 import { scene } from './state.mjs';
 import { save } from './shows.mjs';
 import { freshenShow, showsChanged } from './history.mjs';
-import { actors } from './stage.mjs';
+import { actors, buildSceneTrans } from './stage.mjs';
 import { canEdit, fmtT, layerName, renderTimeline, tl } from './timeline.mjs';
 import { renderDetail } from './timeline-select.mjs';
 import { applyPresence } from './layers.mjs';
@@ -22,7 +22,7 @@ import { renderArtProps } from './svg-import.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP, applyStageFx, fxControl, renderStageFx, stageFxInto, stageFxOn, stageFxProps } from './stage-looks.mjs';
 import { addStageEvent, applyEventLook, evControl } from './stage-events.mjs';
 import { TRANS_ART, artLen, drawEffectArt, drawTransArt } from './trans-art.mjs';
-import { CUSTOM, customSceneLook, layerArt, paramsFrom, usedEffectIds } from '../shared/custom-effects.mjs';
+import { CUSTOM, layerArt, paramsFrom, usedEffectIds } from '../shared/custom-effects.mjs';
 import { deleteEffect, libraryEffect, previewEffect, restoreEffects, saveEffect } from './custom-fx.mjs';
 import { copyEffect, effectForm, newEffect } from './effect-editor.mjs';
 import { ui } from './lightbox.mjs';
@@ -74,6 +74,8 @@ function layerSample(L) {
   fit.appendChild(d);
   return fit;
 }
+/** How far through a scene transition its still is, where halfway shows little (all black, all white, edge-on…). */
+const SCENE_STILL = { black: 0.3, flash: 0.25, iris: 0.3, curtain: 0.3, spin: 0.3, flip: 0.3, crosszoom: 0.35, smoke: 0.22, door: 0.4, origami: 0.42, glitch: 0.3 };
 export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   $('dialog.fxx')?.remove();
   const dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox fxx' });
@@ -92,17 +94,19 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   };
   $('.fxx-close', dlg).onclick = close;
   dlg.addEventListener('cancel', (e) => { if (editing) { e.preventDefault(); close(); } }); // (Esc: ask first if an edit isn't saved)
-  dlg.addEventListener('close', () => { cancelAnimationFrame(raf); restoreEffects(); dlg.remove(); });
+  dlg.addEventListener('close', () => { cancelAnimationFrame(raf); dropViews(); restoreEffects(); dlg.remove(); });
   dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) close(); });
 
   /** A little stage with the sample on it. */
   function makeView(big, kind) {
     const view = Object.assign(document.createElement('div'), { className: 'fxx-view' + (big ? ' big' : '') });
-    if (kind === 'scene') { // (two little scenes, night going to day, and what goes behind and over them)
-      const part = (cls) => { const d = Object.assign(document.createElement('div'), { className: `fxx-sc ${cls}` }); view.appendChild(d); return d; };
-      const bd = part('bd'), pane = (cls) => { const d = part(cls), it = Object.assign(document.createElement('div'), { className: 'fxx-item' }); it.appendChild(sample.cloneNode(true)); d.appendChild(it); return d; };
-      const nw = pane('new'), old = pane('old'), cover = part('cover');
-      return { view, bd, old, nw, cover };
+    if (kind === 'scene') { // (two little scenes, night going to day; each in a holder, as a transition sets styles of its own on that)
+      const pane = (cls, holder) => {
+        const h = Object.assign(document.createElement('div'), { className: holder }), d = Object.assign(document.createElement('div'), { className: `fxx-sc ${cls}` }), it = Object.assign(document.createElement('div'), { className: 'fxx-item' });
+        it.appendChild(sample.cloneNode(true)); d.appendChild(it); h.appendChild(d); view.appendChild(h);
+        return h;
+      };
+      return { view, nw: pane('new', 'fxx-new-sc'), old: pane('old', 'scene-ghost') };
     }
     const item = Object.assign(document.createElement('div'), { className: 'fxx-item' });
     item.appendChild(sample.cloneNode(true));
@@ -111,6 +115,31 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     return { view, item, over };
   }
   const kOf = (v) => (v.view.clientWidth || 200) / 400; // (the sample fills the little stage, so it is shown as if close up)
+  /** A scene transition on its little stage, as the real stage plays it (buildSceneTrans): round and round while looked at (the old scene, the
+   *  transition, the new scene), else a still from partway through. */
+  function paintScene(v, it, vals, now) {
+    const W = v.view.clientWidth, H = v.view.clientHeight;
+    if (!W) return;
+    let u = SCENE_STILL[it.key] ?? 0.5;
+    if (v.live) { v.t0 ??= now; u = (((now - v.t0) / 1000) % (vals.dur + 1.4) - 0.5) / vals.dur; } else v.t0 = null;
+    const on = u >= 0 && u < 1, key = on ? [vals.dur, vals.dir, W, H].join() : '';
+    if (v.key !== key) {
+      v.trans?.stop();
+      v.key = key;
+      v.trans = on ? buildSceneTrans({ type: it.key, dur: vals.dur, dir: vals.dir }, v.old.cloneNode(true), v.view, v.nw) : null;
+      v.trans?.anims.forEach((an) => an.pause());
+    }
+    v.old.hidden = u >= 0; // (its copy takes its place while the transition is on)
+    if (!on) return;
+    const ms = u * v.trans.ms;
+    for (const an of v.trans.anims) an.currentTime = ms;
+    v.trans.draw?.(u, ms);
+  }
+  /** Show no more of the views that keep doesn't want: a scene transition's filters are taken away with it. */
+  function dropViews(keep = () => false) {
+    for (const x of views) if (!keep(x)) { x.v.trans?.stop(); x.v.trans = null; }
+    views = views.filter(keep);
+  }
   /** Show the effect on a view: kind layer / trans / stage, at time now (transitions loop through In, a hold, then Out). */
   function paint(v, it, vals, now) {
     if (it.kind === 'layer') { // (a shockwave is a moment: while it is looked at, it plays round and round)
@@ -133,16 +162,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
       if (it.key === 'reflect') Object.assign(v.item.style, { top: '3%', bottom: '40%' }); // (room under it for the reflection)
       return;
     }
-    if (it.kind === 'scene') { // (round and round: the old scene, the transition, the new scene)
-      const c = CUSTOM.get(it.key);
-      if (!c) return;
-      const dur = vals.dur, cyc = dur + 1.4, t = v.live ? (now / 1000) % cyc : dur * 0.5, u = Math.min(1, Math.max(0, (t - 0.5) / dur));
-      const x = customSceneLook(c, u, vals.dir, v.view.clientWidth, v.view.clientHeight, 0.5), top = c.def.order === 'new';
-      Object.assign(v.old.style, x.old, { zIndex: top ? 1 : 2 }); Object.assign(v.nw.style, x.new, { zIndex: top ? 2 : 1 });
-      v.bd.style.background = c.def.backdrop || 'transparent';
-      v.cover.style.background = x.cover?.color || 'transparent'; v.cover.style.opacity = String(x.cover?.a || 0);
-      return;
-    }
+    if (it.kind === 'scene') { paintScene(v, it, vals, now); return; }
     if (it.kind === 'stage') { const key = JSON.stringify(vals) + v.view.clientWidth; if (v.key !== key) { v.key = key; stageFxInto(v.over, vals, v.view.clientWidth, v.view.clientHeight); } return; }
     if (it.kind === 'event') { // (round and round while looked at; else a still of its strongest moment)
       const still = ({ shake: 0.12, lightning: 0.04, flash: 0.06, zoomPunch: 0.18, iris: 0.5, blackout: 0.5, glitch: 0.1, dizzy: 0.45, heartbeat: 0.3375, impact: 0.08, flashback: 0.5, roll: 0.4, spotlight: 0.5, tilt: 0.5, trippy: 0.45,
@@ -168,7 +188,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
       drawTransArt(v.art, { type: it.key, dir: out ? 'out' : 'in', at: at < artLen(it.key, out ? 'out' : 'in', dur) ? at : -1, dur, r: { cx: I.offsetLeft + I.offsetWidth / 2, cy: I.offsetTop + I.offsetHeight / 2, w: I.offsetWidth, h: I.offsetHeight }, W, H, seed: it.key });
     }
   }
-  const loop = (now) => { for (const x of views) if (x.v.live || x.it.kind === 'trans' || x.it.kind === 'scene') paint(x.v, x.it, x.vals, now); raf = requestAnimationFrame(loop); };
+  const loop = (now) => { for (const x of views) if (x.v.live || x.it.kind === 'trans') paint(x.v, x.it, x.vals, now); raf = requestAnimationFrame(loop); };
   const defaults = (it) => (it.kind === 'layer' ? Object.fromEntries(fxProps(it.key).map((k) => [k, XPROPS[k].dflt]))
     : it.kind === 'stage' ? Object.fromEntries(stageFxProps(it.key).map((k) => [k, SPROPS[k].dflt])) : it.kind === 'event' ? newStageEvent(it.key, 0)
     : it.kind === 'scene' ? { dur: SCENE_TRANS_DUR[it.key], dir: (scene?.transition?.type === it.key && scene.transition.dir) || 'right' } : { dur: TRANS_DUR[it.key] });
@@ -177,7 +197,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     trans: TRANSITIONS.map(([key, label]) => ({ kind: 'trans', key, label, help: TRANS_HELP[key] })),
     stage: STAGE_FX_GROUPS.map(([key, label]) => ({ kind: 'stage', key, label, help: STAGE_FX_HELP[key] })),
     events: Object.entries(STAGE_EVENTS).map(([key, d]) => ({ kind: 'event', key, label: `${d.icon} ${d.label}`, help: d.help })),
-    scene: SCENE_TRANS.filter(([key]) => CUSTOM.get(key)?.def.kind === 'scene').map(([key, label]) => ({ kind: 'scene', key, label, help: SCENE_TRANS_HELP[key] })), // (only your own: the built-in ones are in the Scene panel)
+    scene: SCENE_TRANS.filter(([key]) => key !== 'none').map(([key, label]) => ({ kind: 'scene', key, label, help: SCENE_TRANS_HELP[key] })),
   });
   let items = itemsOf();
   const KIND_NAME = { layer: 'layer effect', trans: 'transition', stage: 'stage look', events: 'stage event', scene: 'scene transition' }; // (by tab)
@@ -186,8 +206,8 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     $('.fxx-new', dlg).title = `Make a new ${KIND_NAME[t]} of your own, starting from a small working recipe`;
     items = itemsOf();
     for (const b of $$('.fxx-tabs button', dlg)) b.classList.toggle('on', b.dataset.tab === t);
+    dropViews();
     grid.replaceChildren();
-    views = [];
     for (const it of items[t]) {
       const card = Object.assign(document.createElement('button'), { type: 'button', className: 'fxx-card', title: it.help || '' });
       const v = makeView(false, it.kind), vals = defaults(it);
@@ -199,17 +219,13 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
       views.push({ v, it, vals });
     }
     requestAnimationFrame(() => { for (const x of views) paint(x.v, x.it, x.vals, 0); });
-    if (!items[t].length) { // (no scene transitions of your own yet)
-      detail.replaceChildren(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'Scene transitions of your own show here: make one with ＋ New scene transition, or have an AI make one with the PuppetMaster MCP tools. The built-in ones are in the Scene panel\'s Transition picker.' }));
-      return;
-    }
     const i = Math.max(0, items[t].findIndex((it) => it.key === pick));
     select(items[t][i], grid.children[i]);
     grid.children[i]?.scrollIntoView({ block: 'nearest' });
   }
   function select(it, card, edit = false) {
     for (const c of grid.children) c.classList.toggle('on', c === card);
-    views = views.filter((x) => !x.detail);
+    dropViews((x) => !x.detail);
     const vals = defaults(it), v = makeView(true, it.kind);
     v.live = true;
     cur = { it, vals, v };
@@ -301,7 +317,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
     head.append(Object.assign(document.createElement('h3'), { textContent: isNew ? `New ${KIND_NAME[tab]}` : `Edit ${it.label}` }));
     const saveBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Save', className: 'primary', disabled: true });
     let shown = JSON.stringify(def);
-    views = [];
+    dropViews();
     const form = effectForm(def, (d) => {
       saveBtn.disabled = !d || (!isNew && JSON.stringify(d) === JSON.stringify(def));
       if (!d || (JSON.stringify(d) === shown && !isNew)) return;

@@ -727,7 +727,31 @@ export function endSceneTrans() { sceneTransEnd?.(); }
 /** Play a scene transition: ghost (from stageSnapshot) is the old scene, already on the stage; the new scene is on the stage under it. Resolves when it is over. */
 export function playSceneTrans(tr, ghost) {
   endSceneTrans();
-  const ms = tr.dur * 1000, ease = 'cubic-bezier(.45,.05,.35,1)', N = actorsEl, type = tr.type, dir = tr.dir || 'right';
+  const x = buildSceneTrans(tr, ghost, stageEl, actorsEl), t0 = performance.now();
+  let raf = 0;
+  return new Promise((done) => {
+    const finish = () => {
+      if (sceneTransEnd !== finish) return;
+      sceneTransEnd = null; cancelAnimationFrame(raf);
+      x.stop();
+      done();
+    };
+    sceneTransEnd = finish;
+    if (!x.draw) { Promise.allSettled(x.anims.map((an) => an.finished)).then(finish); return; }
+    const step = () => {
+      const t = performance.now() - t0;
+      if (t >= x.ms) { finish(); return; }
+      x.draw(t / x.ms, t);
+      raf = requestAnimationFrame(step);
+    };
+    step();
+  });
+}
+/** Set up a scene transition on a stage (the stage, or a little one in the effect explorer): ghost is the old scene, N the new one, a child of stageEl.
+ *  Gives { ms (its length), anims (Web Animations, playing), draw (u (0 to 1), ms since it started: for the ones drawn frame by frame, else null),
+ *  stop (takes the ghost and everything else it added away, and leaves N as it was) }. */
+export function buildSceneTrans(tr, ghost, stageEl, N) {
+  const ms = tr.dur * 1000, ease = 'cubic-bezier(.45,.05,.35,1)', type = tr.type, dir = tr.dir || 'right';
   const off = { right: '100%, 0', left: '-100%, 0', bottom: '0, 100%', top: '0, -100%' }[dir], away = { right: '-100%, 0', left: '100%, 0', bottom: '0, -100%', top: '0, 100%' }[dir];
   const mine = CUSTOM.get(type)?.def.kind === 'scene' ? CUSTOM.get(type) : null; // (one of the user's own: drawn frame by frame from its channels)
   const below = mine ? mine.def.order === 'new' : ['wipe', 'split', 'cover', 'shape', 'clock', 'ink', 'blinds', 'checker', ...MORE_BELOW].includes(type); // the new scene comes in over the old
@@ -735,7 +759,7 @@ export function playSceneTrans(tr, ghost) {
   ghost.classList.toggle('below', below);
   if (below || ['push', 'zoom', 'whip', 'flip', 'crosszoom', 'pixelate', 'spin', 'swap', 'iris', 'doors', 'venetian', 'kaleido', 'door', 'ripple'].includes(type) || mine) N.style.background = getComputedStyle(stageEl).backgroundColor; // (so the old scene doesn't show through the new one's gaps)
   const anims = [], opt = { duration: ms, easing: ease, fill: 'both' }, extra = [];
-  let raf = 0;
+  let draw = null;
   const more = MORE_SCENE_TRANS.includes(type) ? sceneTransMore(type, { ghost, N, stageEl, dir, opt, snapCopy }) : null; // (stars, brush strokes, smoke, a doorway…: scene-trans-more.mjs)
   if (more) { anims.push(...more.anims); extra.push(...more.extra); }
   if (type === 'fade') anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { ...opt, easing: 'ease-in-out' }));
@@ -862,132 +886,93 @@ export function playSceneTrans(tr, ghost) {
       shade.animate([{ opacity: 0 }, { opacity: 1 }], opt),
       N.animate([{ filter: 'brightness(.55)' }, { filter: 'brightness(1)' }], opt));
   }
-  return new Promise((done) => {
-    const finish = () => {
-      if (sceneTransEnd !== finish) return;
-      sceneTransEnd = null; cancelAnimationFrame(raf);
-      anims.forEach((an) => an.cancel());
-      ghost.remove(); extra.forEach((x) => x.remove());
-      N.style.background = ''; N.style.maskImage = N.style.webkitMaskImage = ''; N.style.filter = ''; N.style.clipPath = ''; ghost.style.filter = '';
-      if (mine) Object.assign(N.style, { transform: '', transformOrigin: '', opacity: '' });
-      done();
+  if (mine) { // (its backdrop under both scenes, its cover over both, and each scene's channels set every frame)
+    const W = stageEl.clientWidth, H = stageEl.clientHeight, seed = Math.random();
+    if (mine.def.backdrop) { const b = Object.assign(document.createElement('div'), { className: 'scene-ghost below' }); b.style.background = mine.def.backdrop; stageEl.insertBefore(b, N); extra.push(b); }
+    const cover = Object.assign(document.createElement('div'), { className: 'scene-ghost' });
+    cover.style.cssText = 'z-index: 4; opacity: 0; pointer-events: none';
+    stageEl.appendChild(cover); extra.push(cover);
+    draw = (u) => {
+      const x = customSceneLook(mine, u, dir, W, H, seed);
+      Object.assign(ghost.style, x.old); Object.assign(N.style, x.new);
+      cover.style.background = x.cover?.color || 'transparent'; cover.style.opacity = String(x.cover?.a || 0);
     };
-    sceneTransEnd = finish;
-    if (mine) { // (its backdrop under both scenes, its cover over both, and each scene's channels set every frame)
-      const W = stageEl.clientWidth, H = stageEl.clientHeight, seed = Math.random(), t0 = performance.now();
-      if (mine.def.backdrop) { const b = Object.assign(document.createElement('div'), { className: 'scene-ghost below' }); b.style.background = mine.def.backdrop; stageEl.insertBefore(b, N); extra.push(b); }
-      const cover = Object.assign(document.createElement('div'), { className: 'scene-ghost' });
-      cover.style.cssText = 'z-index: 4; opacity: 0; pointer-events: none';
-      stageEl.appendChild(cover); extra.push(cover);
-      const step = () => {
-        const u = (performance.now() - t0) / ms;
-        if (u >= 1) { finish(); return; }
-        const x = customSceneLook(mine, u, dir, W, H, seed);
-        Object.assign(ghost.style, x.old); Object.assign(N.style, x.new);
-        cover.style.background = x.cover?.color || 'transparent'; cover.style.opacity = String(x.cover?.a || 0);
-        raf = requestAnimationFrame(step);
-      };
-      step();
-    } else if (type === 'bars') { // horizontal bars of the old scene drop out in a random order
-      const n = 28, order = [...Array(n).keys()], rand = seeded('bars' + performance.now());
-      for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-      const t0 = performance.now();
-      const step = () => {
-        const u = (performance.now() - t0) / ms;
-        if (u >= 1) { finish(); return; }
-        const W = stageEl.clientWidth, H = stageEl.clientHeight, gone = new Set(order.slice(0, Math.floor(u * n)));
+  } else if (type === 'bars') { // horizontal bars of the old scene drop out in a random order
+    const n = 28, order = [...Array(n).keys()], rand = seeded('bars' + performance.now());
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    draw = (u) => {
+      const W = stageEl.clientWidth, H = stageEl.clientHeight, gone = new Set(order.slice(0, Math.floor(u * n)));
+      let d = '';
+      for (let i = 0; i < n; i++) if (!gone.has(i)) d += `M0 ${(i * H) / n}H${W}V${((i + 1) * H) / n + 0.5}H0Z`;
+      ghost.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
+    };
+  } else if (type === 'checker') { // squares of the new scene growing from their middles, in a sweep from the top left corner
+    const W = stageEl.clientWidth, H = stageEl.clientHeight, nx = 8, ny = Math.max(3, Math.round((nx * H) / W)), cw = W / nx, ch = H / ny;
+    draw = (u) => {
+      let d = '';
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const at = ((i + j) / (nx + ny - 2)) * 0.45 + ((i + j) % 2) * 0.1, e = EASES.inout(ramp(u, at, at + 0.45));
+        if (e <= 0) continue;
+        const hw = (e * cw) / 2 + 0.4, hh = (e * ch) / 2 + 0.4, mx = (i + 0.5) * cw, my = (j + 0.5) * ch;
+        d += `M${(mx - hw).toFixed(1)} ${(my - hh).toFixed(1)}H${(mx + hw).toFixed(1)}V${(my + hh).toFixed(1)}H${(mx - hw).toFixed(1)}Z`;
+      }
+      N.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
+    };
+  } else if (SCENE_FILTER_TRANS.includes(type)) {
+    const fl = sceneFilterTrans(type, ghost, N, stageEl.clientWidth, stageEl.clientHeight);
+    extra.push(...fl.els);
+    draw = (u, ms0) => {
+      fl.draw(u, ms0);
+    };
+  } else if (type === 'blinds' || type === 'pixelate') { // drawn frame by frame: slats of the new scene opening, or big pixels
+    const W = stageEl.clientWidth, H = stageEl.clientHeight, n = 10, big = Math.max(8, Math.round(W * 0.06));
+    draw = (u) => {
+      if (type === 'blinds') {
         let d = '';
-        for (let i = 0; i < n; i++) if (!gone.has(i)) d += `M0 ${(i * H) / n}H${W}V${((i + 1) * H) / n + 0.5}H0Z`;
-        ghost.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
-        raf = requestAnimationFrame(step);
-      };
-      step();
-    } else if (type === 'checker') { // squares of the new scene growing from their middles, in a sweep from the top left corner
-      const t0 = performance.now(), W = stageEl.clientWidth, H = stageEl.clientHeight, nx = 8, ny = Math.max(3, Math.round((nx * H) / W)), cw = W / nx, ch = H / ny;
-      const step = () => {
-        const u = (performance.now() - t0) / ms;
-        if (u >= 1) { finish(); return; }
-        let d = '';
-        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-          const at = ((i + j) / (nx + ny - 2)) * 0.45 + ((i + j) % 2) * 0.1, e = EASES.inout(ramp(u, at, at + 0.45));
-          if (e <= 0) continue;
-          const hw = (e * cw) / 2 + 0.4, hh = (e * ch) / 2 + 0.4, mx = (i + 0.5) * cw, my = (j + 0.5) * ch;
-          d += `M${(mx - hw).toFixed(1)} ${(my - hh).toFixed(1)}H${(mx + hw).toFixed(1)}V${(my + hh).toFixed(1)}H${(mx - hw).toFixed(1)}Z`;
-        }
+        const sh = H / n;
+        for (let i = 0; i < n; i++) { const e = EASES.inout(ramp(u, i * 0.025, 0.75 + i * 0.025)); if (e > 0) d += `M0 ${(i * sh).toFixed(1)}H${W}V${(i * sh + e * sh + 0.6).toFixed(1)}H0Z`; }
         N.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
-        raf = requestAnimationFrame(step);
-      };
-      step();
-    } else if (SCENE_FILTER_TRANS.includes(type)) {
-      const t0 = performance.now(), fl = sceneFilterTrans(type, ghost, N, stageEl.clientWidth, stageEl.clientHeight);
-      extra.push(...fl.els);
-      const step = () => {
-        const ms0 = performance.now() - t0, u = ms0 / ms;
-        if (u >= 1) { finish(); return; }
-        fl.draw(u, ms0);
-        raf = requestAnimationFrame(step);
-      };
-      step();
-    } else if (type === 'blinds' || type === 'pixelate') { // drawn frame by frame: slats of the new scene opening, or big pixels
-      const t0 = performance.now(), W = stageEl.clientWidth, H = stageEl.clientHeight, n = 10, big = Math.max(8, Math.round(W * 0.06));
-      const step = () => {
-        const u = (performance.now() - t0) / ms;
-        if (u >= 1) { finish(); return; }
-        if (type === 'blinds') {
+      } else { // the old scene breaks up into bigger and bigger pixels, then the new one comes back from them
+        const b1 = Math.round(1 + (big - 1) * EASES.in(ramp(u, 0, 0.5))), b2 = Math.round(1 + (big - 1) * (1 - EASES.out(ramp(u, 0.5, 1))));
+        ghost.style.filter = b1 >= 2 ? fxUrl(pixelFilter(b1)) : '';
+        ghost.style.opacity = String(1 - ramp(u, 0.45, 0.55));
+        N.style.filter = b2 >= 2 ? fxUrl(pixelFilter(b2)) : '';
+      }
+    };
+  } else if (['clock', 'ink', 'glitch'].includes(type)) { // drawn frame by frame: a mask on the new scene, or the old one broken up
+    const rand = seeded(type + Math.round(performance.now())), W = stageEl.clientWidth, H = stageEl.clientHeight, diag = Math.hypot(W, H);
+    const blots = type === 'ink' ? Array.from({ length: 9 }, (_, i) => ({ x: i ? rand() * W : W / 2, y: i ? rand() * H : H / 2, at: i ? rand() * 0.5 : 0, span: i ? 0.45 : 0.98, r: (i ? 0.12 + rand() * 0.2 : 0.62) * diag,
+      drops: Array.from({ length: 5 }, () => ({ a: rand() * Math.PI * 2, d: 0.6 + rand() * 0.7, s: 0.05 + rand() * 0.08 })) })) : [];
+    const setMask = (m) => { N.style.maskImage = N.style.webkitMaskImage = m; };
+    draw = (u) => {
+      if (type === 'clock') { const d = (EASES.inout(u) * 360).toFixed(2); setMask(`conic-gradient(from 0deg at 50% 50%, #000 ${d}deg, transparent ${d}deg)`); }
+      else if (type === 'ink') {
+        const g = [];
+        for (const b of blots) {
+          const e = EASES.inout(ramp(u, b.at, b.at + b.span)), R = b.r * e;
+          if (R < 1) continue;
+          g.push(`radial-gradient(circle at ${b.x.toFixed(0)}px ${b.y.toFixed(0)}px, #000 ${R.toFixed(1)}px, transparent ${(R + 2).toFixed(1)}px)`);
+          for (const dp of b.drops) { const rr = dp.s * b.r * e; g.push(`radial-gradient(circle at ${(b.x + Math.cos(dp.a) * dp.d * R).toFixed(0)}px ${(b.y + Math.sin(dp.a) * dp.d * R).toFixed(0)}px, #000 ${rr.toFixed(1)}px, transparent ${(rr + 1.5).toFixed(1)}px)`); }
+        }
+        setMask(g.length ? g.join(', ') : 'linear-gradient(transparent, transparent)');
+      } else { // glitch: the old scene jumps, splits into bands and shifts colour, more and more of it gone
+        const fr = Math.floor(u * 30), gone = EASES.in(Math.min(1, u / 0.8)), j = (s) => jumpy(fr / 30, s);
+        if ((j(9) + 1) / 2 < gone || u > 0.8) { ghost.style.opacity = '0'; } else {
           let d = '';
-          const sh = H / n;
-          for (let i = 0; i < n; i++) { const e = EASES.inout(ramp(u, i * 0.025, 0.75 + i * 0.025)); if (e > 0) d += `M0 ${(i * sh).toFixed(1)}H${W}V${(i * sh + e * sh + 0.6).toFixed(1)}H0Z`; }
-          N.style.clipPath = d ? `path('${d}')` : 'inset(50%)';
-        } else { // the old scene breaks up into bigger and bigger pixels, then the new one comes back from them
-          const b1 = Math.round(1 + (big - 1) * EASES.in(ramp(u, 0, 0.5))), b2 = Math.round(1 + (big - 1) * (1 - EASES.out(ramp(u, 0.5, 1))));
-          ghost.style.filter = b1 >= 2 ? fxUrl(pixelFilter(b1)) : '';
-          ghost.style.opacity = String(1 - ramp(u, 0.45, 0.55));
-          N.style.filter = b2 >= 2 ? fxUrl(pixelFilter(b2)) : '';
+          for (let i = 0; i < 12; i++) if ((jumpy(fr / 30 + i, 5) + 1) / 2 > gone * 0.8) { const y0 = (i * H) / 12; d += `M${(j(i) * 0.06 * W).toFixed(0)} ${y0}h${W}v${H / 12 + 0.5}h${-W}Z`; }
+          Object.assign(ghost.style, { opacity: '1', clipPath: d ? `path('${d}')` : 'inset(50%)', transform: `translateX(${(j(2) * 0.04 * W).toFixed(1)}px)`, filter: `hue-rotate(${(j(3) * 160).toFixed(0)}deg) saturate(1.8)` });
         }
-        raf = requestAnimationFrame(step);
-      };
-      step();
-    } else if (['clock', 'ink', 'glitch'].includes(type)) { // drawn frame by frame: a mask on the new scene, or the old one broken up
-      const t0 = performance.now(), rand = seeded(type + Math.round(t0)), W = stageEl.clientWidth, H = stageEl.clientHeight, diag = Math.hypot(W, H);
-      const blots = type === 'ink' ? Array.from({ length: 9 }, (_, i) => ({ x: i ? rand() * W : W / 2, y: i ? rand() * H : H / 2, at: i ? rand() * 0.5 : 0, span: i ? 0.45 : 0.98, r: (i ? 0.12 + rand() * 0.2 : 0.62) * diag,
-        drops: Array.from({ length: 5 }, () => ({ a: rand() * Math.PI * 2, d: 0.6 + rand() * 0.7, s: 0.05 + rand() * 0.08 })) })) : [];
-      const setMask = (m) => { N.style.maskImage = N.style.webkitMaskImage = m; };
-      const step = () => {
-        const u = (performance.now() - t0) / ms;
-        if (u >= 1) { finish(); return; }
-        if (type === 'clock') { const d = (EASES.inout(u) * 360).toFixed(2); setMask(`conic-gradient(from 0deg at 50% 50%, #000 ${d}deg, transparent ${d}deg)`); }
-        else if (type === 'ink') {
-          const g = [];
-          for (const b of blots) {
-            const e = EASES.inout(ramp(u, b.at, b.at + b.span)), R = b.r * e;
-            if (R < 1) continue;
-            g.push(`radial-gradient(circle at ${b.x.toFixed(0)}px ${b.y.toFixed(0)}px, #000 ${R.toFixed(1)}px, transparent ${(R + 2).toFixed(1)}px)`);
-            for (const dp of b.drops) { const rr = dp.s * b.r * e; g.push(`radial-gradient(circle at ${(b.x + Math.cos(dp.a) * dp.d * R).toFixed(0)}px ${(b.y + Math.sin(dp.a) * dp.d * R).toFixed(0)}px, #000 ${rr.toFixed(1)}px, transparent ${(rr + 1.5).toFixed(1)}px)`); }
-          }
-          setMask(g.length ? g.join(', ') : 'linear-gradient(transparent, transparent)');
-        } else { // glitch: the old scene jumps, splits into bands and shifts colour, more and more of it gone
-          const fr = Math.floor(u * 30), gone = EASES.in(Math.min(1, u / 0.8)), j = (s) => jumpy(fr / 30, s);
-          if ((j(9) + 1) / 2 < gone || u > 0.8) { ghost.style.opacity = '0'; } else {
-            let d = '';
-            for (let i = 0; i < 12; i++) if ((jumpy(fr / 30 + i, 5) + 1) / 2 > gone * 0.8) { const y0 = (i * H) / 12; d += `M${(j(i) * 0.06 * W).toFixed(0)} ${y0}h${W}v${H / 12 + 0.5}h${-W}Z`; }
-            Object.assign(ghost.style, { opacity: '1', clipPath: d ? `path('${d}')` : 'inset(50%)', transform: `translateX(${(j(2) * 0.04 * W).toFixed(1)}px)`, filter: `hue-rotate(${(j(3) * 160).toFixed(0)}deg) saturate(1.8)` });
-          }
-          N.style.filter = u < 0.85 && (j(4) + 1) / 2 > 0.7 ? `hue-rotate(${(j(6) * 90).toFixed(0)}deg) contrast(1.4)` : '';
-        }
-        raf = requestAnimationFrame(step);
-      };
-      step();
-    } else if (more?.draw) { // (drawn frame by frame, alongside any animations of its own)
-      const t0 = performance.now();
-      const step = () => {
-        const ms0 = performance.now() - t0, u = ms0 / ms;
-        if (u >= 1) { finish(); return; }
-        more.draw(u, ms0);
-        raf = requestAnimationFrame(step);
-      };
-      step();
-    } else Promise.all(anims.map((an) => an.finished)).then(finish, finish);
-  });
+        N.style.filter = u < 0.85 && (j(4) + 1) / 2 > 0.7 ? `hue-rotate(${(j(6) * 90).toFixed(0)}deg) contrast(1.4)` : '';
+      }
+    };
+  } else if (more?.draw) draw = more.draw; // (drawn frame by frame, alongside any animations of its own)
+  const stop = () => {
+    anims.forEach((an) => an.cancel());
+    ghost.remove(); extra.forEach((x) => x.remove());
+    N.style.background = ''; N.style.maskImage = N.style.webkitMaskImage = ''; N.style.filter = ''; N.style.clipPath = ''; ghost.style.filter = '';
+    if (mine) Object.assign(N.style, { transform: '', transformOrigin: '', opacity: '' });
+  };
+  return { ms, anims, draw, stop };
 }
 
 /** Transporter sound, made on the fly: a pulsing, rising shimmer, an upward noise swish and sparkle pings. */
