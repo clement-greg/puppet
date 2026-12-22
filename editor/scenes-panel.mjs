@@ -11,7 +11,8 @@ import { menuAt, ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
 import { actorsEl, endSceneTrans, playSceneTrans, stageEl, stageSnapshot, syncOver } from './stage.mjs';
 import { audio, present, run, running } from './playback.mjs';
-import { castOf, layerOf, renderTimeline, sceneIndex, tl } from './timeline.mjs';
+import { castOf, fmtT, layerOf, renderTimeline, runLen, sceneIndex, tl, trackMoved } from './timeline.mjs';
+import { startAt, stopAt } from './track-time.mjs';
 import { selectLayer } from './timeline-select.mjs';
 import { applyPresence, renderSceneHead, selectScene, triggerText } from './layers.mjs';
 import { renderStageFx } from './stage-looks.mjs';
@@ -206,26 +207,48 @@ export function renderTracks() {
     lane.style[along] = Math.max(1, n) * step - gap + 'px';
     const bar = document.createElement('div');
     bar.className = 'track-bar' + (t === selectedTrack ? ' active' : '') + (soundFiles.some((f) => f.file === t.file) ? '' : ' missing');
-    const place = ([a, b]) => { bar.style[at] = a * step + 'px'; bar.style[along] = (b - a + 1) * step - gap + 'px'; };
-    place(n ? audio.span(t) : [0, 0]);
-    bar.innerHTML = `<span class="grip l" title="Drag: the scene it starts at"></span><span class="tb-name"></span><span class="grip r" title="Drag: the scene it ends after"></span>`;
+    // a card stands for its scene's whole run, so a track that starts or stops partway through a scene has its end partway along the card
+    const ends = () => {
+      const [a, b] = audio.span(t), la = runLen(comp.scenes[a]), lb = runLen(comp.scenes[b]);
+      return { a, b, ta: Math.max(0, Math.min(la, +t.start || 0)), tb: +t.end > 0 ? Math.min(lb, +t.end) : lb, la, lb };
+    };
+    const place = () => {
+      const { a, b, ta, tb, la, lb } = n ? ends() : { a: 0, b: 0, ta: 0, tb: 1, la: 1, lb: 1 };
+      const p = a * step + (ta / la) * len, q = b * step + (tb / lb) * len;
+      bar.style[at] = p + 'px'; bar.style[along] = Math.max(22, q - p) + 'px';
+    };
+    const says = (side) => {
+      const { a, b, ta, tb } = ends();
+      return side === 'l' ? `scene ${a + 1}${ta > 0 ? ` at ${fmtT(ta)}` : ''}` : `${+t.end > 0 ? '' : 'the end of '}scene ${b + 1}${+t.end > 0 ? ` at ${fmtT(tb)}` : ''}`;
+    };
+    place();
+    bar.innerHTML = `<span class="grip l" title="Drag: when it starts (any time in a scene; it sticks to the scenes' edges)"></span><span class="tb-name"></span><span class="grip r" title="Drag: when it stops (any time in a scene; it sticks to the scenes' edges)"></span>`;
     $('.tb-name', bar).textContent = `♪ ${t.name}${t.loop ? ' ⟳' : ''}`;
-    bar.title = `${t.name}: plays from scene ${audio.span(t)[0] + 1} to scene ${audio.span(t)[1] + 1}`;
+    if (n) bar.title = `${t.name}: plays from ${says('l')} to ${says('r')}`;
     bar.onclick = (e) => { if (!e.target.classList.contains('grip')) { setSelectedTrack(t); renderTracks(); renderTrackEdit(); dock?.reveal('properties'); renderTimeline(); } };
     for (const side of ['l', 'r']) {
       const grip = $('.grip.' + side, bar);
       grip.addEventListener('pointerdown', (e) => {
         e.preventDefault(); e.stopPropagation();
         grip.setPointerCapture(e.pointerId);
-        const laneX = lane.getBoundingClientRect()[at];
+        const laneX = lane.getBoundingClientRect()[at], SNAP = len / 16;
+        const r = bar.getBoundingClientRect(), off = e[coord] - (side === 'l' ? r[at] : r[vert ? 'bottom' : 'right']); // (the grip is held a little inside the bar's end)
+        let moved = false;
         const move = (ev) => {
-          const k = Math.max(0, Math.min(n - 1, Math.floor((ev[coord] - laneX + gap / 2) / step)));
-          let [a, b] = audio.span(t);
-          if (side === 'l') a = Math.min(k, b); else b = Math.max(k, a);
-          t.from = comp.scenes[a]?.id; t.to = comp.scenes[b]?.id;
-          place([a, b]);
+          if (!moved && Math.abs(ev[coord] - e[coord]) < 3) return;
+          moved = true;
+          const x = ev[coord] - laneX - off, k = Math.max(0, Math.min(n - 1, Math.floor((x + gap / 2) / step))), px = Math.max(0, Math.min(len, x - k * step));
+          const run = runLen(comp.scenes[k]), sec = px < SNAP ? 0 : px > len - SNAP ? run : (px / len) * run;
+          const { a, b, ta, tb } = ends();
+          if (side === 'l') { // (never past its other end)
+            if (sec === run && k < b) startAt(comp.scenes, t, k + 1);
+            else if (k < b || (k === b && sec <= tb - 0.1)) startAt(comp.scenes, t, k, Math.min(sec, run - 0.1));
+          } else if (sec === 0 && k > a) stopAt(comp.scenes, t, k - 1);
+          else if (k > a || (k === a && sec >= ta + 0.1)) stopAt(comp.scenes, t, k, sec === run ? null : sec);
+          place();
+          $('.tb-name', bar).textContent = `${side === 'l' ? 'from' : 'to'} ${says(side)}`;
         };
-        const up = () => { grip.removeEventListener('pointermove', move); save(); renderTracks(); renderTrackEdit(); renderTimeline(); };
+        const up = () => { grip.removeEventListener('pointermove', move); if (moved) trackMoved(); };
         grip.addEventListener('pointermove', move);
         grip.addEventListener('pointerup', up, { once: true });
       });

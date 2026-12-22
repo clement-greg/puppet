@@ -10,7 +10,8 @@ import { menuAt, setOptions, ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
 import { PUPPET_KINDS, actors, kindFrom, kindId, layoutActors, loadPuppetKind, syncActors } from './stage.mjs';
 import { audio, running } from './playback.mjs';
-import { editorFlush, palette, r1, renderTimeline } from './timeline.mjs';
+import { editorFlush, palette, r1, renderTimeline, sceneIndex, tl, trackMoved } from './timeline.mjs';
+import { startAt, stopAt } from './track-time.mjs';
 import { AUDIO_MIME, addPuppetToScene, selectScene } from './layers.mjs';
 import { assetEmpty, assetRow, filterAssets, focusConfig, renderConfigHead, renderTracks, toast } from './scenes-panel.mjs';
 import { loadElevenVoices, playSample, renderPuppetRows, voiceName } from './voices.mjs';
@@ -140,7 +141,7 @@ export function renderSoundLib() {
     ul.appendChild(assetRow({
       thumb: '♪', name: f.name,
       meta: `${Math.max(1, Math.round(f.bytes / 1024))} KB${uses ? ` · used by ${uses} track${uses === 1 ? '' : 's'}` : ''}`,
-      title: `${f.name}: drag onto the timeline to add it as a track (it plays under whole scenes)`,
+      title: `${f.name}: drag onto the timeline to add it as a track that starts where you drop it`,
       drag: [AUDIO_MIME, f.file],
       acts: [
         { text: '▶', title: 'Listen', run: (e) => playSample(f.url, e.currentTarget) },
@@ -158,9 +159,11 @@ export function renderSoundLib() {
   }
   filterAssets();
 }
-export function addTrack(f, { quiet = false } = {}) { // quiet: leave the panels as they are (a drop on the timeline)
+/** Put sound f under the scenes from the selected one to the last, starting `at` s into the selected one. quiet: leave the panels as they are (a drop on the timeline). */
+export function addTrack(f, { quiet = false, at = 0 } = {}) {
   const s = scene || comp.scenes[0];
   const t = { id: uid(), name: f.name, file: f.file, from: s?.id, to: comp.scenes[comp.scenes.length - 1]?.id, volume: 0.6, loop: true, fadeIn: 1, fadeOut: 2, duck: true };
+  if (at > 0.04) t.start = r1(at);
   comp.tracks.push(t);
   setSelectedTrack(t);
   save(); renderTracks(); renderTrackEdit(); renderSoundLib(); renderTimeline(); if (!quiet) focusConfig();
@@ -185,7 +188,8 @@ export function renderTrackEdit() {
         <label>Fade in (s) <input type="number" class="t-in" min="0" max="20" step="0.5"></label>
         <label>Fade out (s) <input type="number" class="t-out" min="0" max="20" step="0.5"></label>
       </div>
-      <label class="check"><input type="checkbox" class="t-loop"> Loop until its last scene ends</label>
+      <div class="row"><button type="button" class="small t-start-ph" title="Start it where the Timeline's playhead is, in the selected scene">Start at playhead</button><button type="button" class="small t-end-ph" title="Stop it where the Timeline's playhead is, in the selected scene">Stop at playhead</button></div>
+      <label class="check"><input type="checkbox" class="t-loop"> Loop until it stops</label>
       <label class="check"><input type="checkbox" class="t-duck"> Dip under dialogue</label>
       <div class="row"><button class="t-del danger-text">Remove track</button></div>
     </div>`;
@@ -196,7 +200,11 @@ export function renderTrackEdit() {
   q('.t-vol').value = t.volume ?? 0.6; q('.t-in').value = t.fadeIn ?? 1; q('.t-out').value = t.fadeOut ?? 2;
   q('.t-loop').checked = !!t.loop; q('.t-duck').checked = t.duck !== false;
   q('.t-start').value = +t.start || 0; q('.t-end').value = +t.end > 0 ? +t.end : '';
+  q('.t-start-ph').onclick = () => { if (!scene) return; startAt(comp.scenes, t, sceneIndex(), Math.min(tl.t, tl.cur.end - 0.1)); trackMoved(); };
+  q('.t-end-ph').onclick = () => { if (!scene) return; stopAt(comp.scenes, t, sceneIndex(), tl.t); trackMoved(); };
   const upd = () => {
+    if (q('.t-from').value !== t.from) q('.t-start').value = 0; // (seconds into the scene it used to start in)
+    if (q('.t-to').value !== t.to) q('.t-end').value = '';
     t.name = q('.t-name').value.trim() || t.name; t.file = q('.t-file').value;
     t.from = q('.t-from').value; t.to = q('.t-to').value;
     t.volume = +q('.t-vol').value; t.fadeIn = Math.max(0, +q('.t-in').value || 0); t.fadeOut = Math.max(0, +q('.t-out').value || 0);
@@ -257,7 +265,7 @@ export async function importFiles(files, at = null) {
   problems.push(...sounds.problems, ...art.problems);
   if (at && scene && !running) {
     for (const out of art.added) await addArt(out.file, at);
-    for (const out of sounds.added) { const f = soundFiles.find((x) => x.file === out.file); if (f) addTrack(f, { quiet: true }); }
+    for (const out of sounds.added) { const f = soundFiles.find((x) => x.file === out.file); if (f) addTrack(f, { quiet: true, at: at.t || 0 }); }
   }
   const n = sounds.added.length + art.added.length;
   if (n) toast(`Added ${n} file${n > 1 ? 's' : ''} to this show.`);
