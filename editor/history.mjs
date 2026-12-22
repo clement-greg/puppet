@@ -10,7 +10,7 @@ import { store } from './store.mjs';
 import { ui } from './lightbox.mjs';
 import { LOCAL_SHOWS, PAGE_ID, fetchShows, freeShowPath, markSeen, overwriteOk, save, saveStatus, showBase, showFolder, showKey, showPaths, showSaved, showStamp, showsUnloaded } from './shows.mjs';
 import { adoptShow, compName, openComposition, refreshStart } from './shows-menu.mjs';
-import { renderTrackEdit } from './library.mjs';
+import { renderSoundLib, renderTrackEdit } from './library.mjs';
 import { renderPuppetRows } from './voices.mjs';
 import { toast } from './scenes-panel.mjs';
 import { selectScene } from './layers.mjs';
@@ -55,7 +55,7 @@ function restoreSnap(s) {
     setSelectedTrack(null);
     syncActors(); resetStage(); palette.render();
     selectScene(comp.scenes.find((x) => x.id === keepScene) || comp.scenes[0] || null);
-    renderPuppetRows(); renderTrackEdit();
+    renderPuppetRows(); renderTrackEdit(); renderSoundLib();
     if (scene) setPlayhead(keepT);
     if (keepSel && scene && layerOf(scene, keepSel)) selectLayer(keepSel);
     else if (keepMulti.length && scene) selectLayers(keepMulti);

@@ -86,15 +86,18 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'list_library',
-      description: 'What the theatre has to use: the installed puppets (id, name, about; a 3D one also has is3d and actions: the [actions] of its own that its clips can use besides the usual ones), the art library (pictures and videos, for add_art), the sound files and the added fonts (for a text\'s style.font). upload_asset adds more.',
-      inputSchema: obj({}),
+      description: 'What the theatre has to use: the installed puppets (id, name, about; a 3D one also has is3d and actions: the [actions] of its own that its clips can use besides the usual ones), the art library (pictures and videos, for add_art), the sound files and the added fonts (for a text\'s style.font). Art and sounds belong to shows: give show for that show\'s own; without it, every show\'s are listed, each with the shows it is in. upload_asset adds more; import_assets brings in another show\'s.',
+      inputSchema: obj({ show: str('Only this show\'s art and sounds: its path or name.') }),
       annotations: READ,
-      run: async () => {
-        const [puppets, art, audio, fonts, effects] = await Promise.all([S.installedPuppets(), api('/api/art'), api('/api/audio'), api('/api/fonts'), api('/api/effects')]);
+      run: async ({ show } = {}) => {
+        const only = show ? (await S.findShow(show)).comp.id : null, q = only ? `?show=${encodeURIComponent(only)}` : '';
+        const paths = only ? null : new Map((await S.listShows()).shows.map((x) => [x.comp.id, x.path]));
+        const inShows = (f) => (only ? {} : { shows: (f.shows || []).map((id) => paths.get(id)).filter(Boolean) });
+        const [puppets, art, audio, fonts, effects] = await Promise.all([S.installedPuppets(), api('/api/art' + q), api('/api/audio' + q), api('/api/fonts'), api('/api/effects')]);
         return {
           puppets: puppets.map((p) => ({ id: p.id, name: p.name, about: p.about || '', description: p.description || '', ...(p.rig === 'model' ? { is3d: true, actions: (p.model?.clips || []).map((c) => c.action) } : {}) })),
-          art: art.data.map((a) => ({ file: a.file, name: a.name, kind: a.kind, ...(a.w ? { size: `${a.w}×${a.h}` } : {}) })),
-          audio: audio.data.map((a) => ({ file: a.file, name: a.name })),
+          art: art.data.map((a) => ({ file: a.file, name: a.name, kind: a.kind, ...(a.w ? { size: `${a.w}×${a.h}` } : {}), ...inShows(a) })),
+          audio: audio.data.map((a) => ({ file: a.file, name: a.name, ...inShows(a) })),
           fonts: fonts.data.map((f) => ({ family: f.family, from: f.source })),
           effects: (effects.data?.effects || []).map((d) => ({ id: d.id, kind: d.kind, name: d.name })),
         };
@@ -468,16 +471,17 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'upload_asset',
-      description: 'Add a file of your own to the theatre\'s library, through the same checks as the editor\'s upload. kind "art": a picture (PNG, JPEG, WebP, GIF, SVG) or video (MP4, WebM, MOV), for add_art (backdrop: true fills the stage). kind "sound": an MP3, WAV, OGG, M4A or AAC file. kind "font": a TTF, OTF, WOFF or WOFF2 file (Bold / Italic in its name makes it that face of the family), or google: a Google Fonts family to fetch, for a text\'s style.font. A file on disk (the usual way, and the only sensible one for a picture, video or sound): give kind and name only, and you get an upload link; send the file to it with the curl command in the answer (a link is single-use and lasts 15 minutes); curl prints the added file. A small file or an SVG you wrote: give it here instead, as base64 (data) or SVG text (svg), up to about 8 MB. name names it (a free name is picked if it is taken). Puppets go in with install_puppet.',
+      description: 'Add a file of your own: art or a sound to a show (give show: it is then in that show\'s assets), or a font to the theatre, through the same checks as the editor\'s upload. kind "art": a picture (PNG, JPEG, WebP, GIF, SVG) or video (MP4, WebM, MOV), for add_art (backdrop: true fills the stage). kind "sound": an MP3, WAV, OGG, M4A or AAC file. kind "font": a TTF, OTF, WOFF or WOFF2 file (Bold / Italic in its name makes it that face of the family), or google: a Google Fonts family to fetch, for a text\'s style.font. A file on disk (the usual way, and the only sensible one for a picture, video or sound): give kind and name only, and you get an upload link; send the file to it with the curl command in the answer (a link is single-use and lasts 15 minutes); curl prints the added file. A small file or an SVG you wrote: give it here instead, as base64 (data) or SVG text (svg), up to about 8 MB. name names it (a free name is picked if it is taken). Puppets go in with install_puppet.',
       inputSchema: obj({
         kind: str('What it is.', { enum: ['art', 'sound', 'font'] }),
         name: str('What to call it, e.g. "beach", "crowd-cheer" or "Fancy Bold". For a google font: not needed.'),
         data: str('A small file\'s bytes, base64-encoded. Leave out (with svg and google) to get an upload link instead.'),
         svg: str('kind "art": an SVG drawing, as text (instead of data).'),
         google: str('kind "font": a Google Fonts family to fetch instead of a file, e.g. "Lobster".'),
+        show: str('kind "art" or "sound": the show it is for, by its path or name. Without it the file is in no show until one uses it.'),
       }, ['kind']),
       annotations: WRITE,
-      run: async ({ kind, name, data, svg, google }) => {
+      run: async ({ kind, name, data, svg, google, show }) => {
         if (!['art', 'sound', 'font'].includes(kind)) throw new Error('kind must be art, sound or font.');
         if (google) {
           if (kind !== 'font') throw new Error('google is for kind "font".');
@@ -488,8 +492,9 @@ export function createTools({ api, render = true, site = api.base }) {
         if (svg && kind !== 'art') throw new Error('svg is for kind "art"; give a sound or font file as data.');
         if (data && svg) throw new Error('Give the file as data (base64) or an SVG drawing as svg, not both.');
         if (!name) throw new Error('Give it a name.');
+        const showId = show && kind !== 'font' ? (await S.findShow(show)).comp.id : '';
         if (!data && !svg) { // a file on disk: an upload link to send it to
-          const { data: link } = await api('/api/upload-links', { method: 'POST', body: { kind, name: String(name) } });
+          const { data: link } = await api('/api/upload-links', { method: 'POST', body: { kind, name: String(name), ...(showId ? { show: showId } : {}) } });
           const url = String(site).replace(/\/+$/, '') + link.path;
           return {
             kind, upload_url: url, method: 'PUT', expires_in: `${Math.round(link.expires / 60)} minutes`, single_use: true,
@@ -501,29 +506,34 @@ export function createTools({ api, render = true, site = api.base }) {
         const bytes = svg ? Buffer.from(String(svg), 'utf8') : Buffer.from(String(data).replace(/^data:[^,]*,/, ''), 'base64');
         if (!bytes.length) throw new Error('That file is empty (is data base64?).');
         const route = { art: '/api/art', sound: '/api/audio', font: '/api/fonts' }[kind];
-        const { data: r } = await api(`${route}?name=${encodeURIComponent(name)}`, { method: 'POST', body: bytes });
+        const { data: r } = await api(`${route}?name=${encodeURIComponent(name)}${showId ? `&show=${encodeURIComponent(showId)}` : ''}`, { method: 'POST', body: bytes });
         if (kind === 'font') return { kind, family: r.family, faces: r.faces.map((f) => `${f.weight}${f.style === 'italic' ? ' italic' : ''}`), next: `style: { font: "${r.family}" } on a text in add_art` };
         if (kind === 'sound') return { kind, file: r.file, name: r.name, ...(r.bytes ? { bytes: r.bytes } : {}) };
         return { kind, file: r.file, name: r.name, type: r.kind, ...(r.w ? { size: `${r.w}×${r.h}` } : {}), bytes: r.bytes, next: `add_art with file: "${r.file}" (backdrop: true to fill the stage)` };
       },
     },
     {
+      name: 'import_assets',
+      description: 'Bring art and sounds of another show into a show, so they are in its assets too (the files are shared, not copied). files: only these; without it, everything the other show has. Not needed before add_art or add_track: a file used in a show joins its assets by itself.',
+      inputSchema: obj({ show: str('The show to bring them into: its path or name.'), from: str('The show to import from. Can be left out when files are given.'), files: { type: 'array', items: { type: 'string' }, description: 'Art and sound files (list_library).' } }, ['show']),
+      annotations: WRITE,
+      run: ({ show, ...a }) => S.importAssets(show, a),
+    },
+    {
       name: 'delete_asset',
-      description: 'Delete a file from the library. kind "art": a picture or video, which is taken out of every scene of every show first (as the editor does; refused if it is locked anywhere). kind "sound": tracks that use it stay, silent. kind "font": texts in it fall back to a built-in font.',
-      inputSchema: obj({ kind: str('What it is.', { enum: ['art', 'sound', 'font'] }), file: str('The art or sound file (list_library), or the font\'s family.') }, ['kind', 'file']),
+      description: 'Delete a file. With show, art or a sound is taken out of that show only (out of its scenes, or with its tracks), and the file itself is deleted only if no other show has it. Without show it is deleted everywhere: kind "art" is taken out of every scene of every show first; kind "sound": tracks that use it stay, silent. Art is refused if it is locked. kind "font": texts in it fall back to a built-in font.',
+      inputSchema: obj({ kind: str('What it is.', { enum: ['art', 'sound', 'font'] }), file: str('The art or sound file (list_library), or the font\'s family.'), show: str('Art or a sound: only from this show (its path or name).') }, ['kind', 'file']),
       annotations: DESTROY,
-      run: async ({ kind, file }) => {
+      run: async ({ kind, file, show }) => {
         if (kind === 'art') {
           const { data: lib } = await api('/api/art');
           if (!lib.some((a) => a.file === file)) throw new Error(`There is no art "${file}" (list_library gives the files).`);
-          return S.deleteArtFile(file);
+          return S.deleteArtFile(file, show);
         }
         if (kind === 'sound') {
           const { data: lib } = await api('/api/audio');
           if (!lib.some((a) => a.file === file)) throw new Error(`There is no sound "${file}".`);
-          const uses = await S.usesOf({ sound: file });
-          await api(`/api/audio/${encodeURIComponent(file)}`, { method: 'DELETE' });
-          return { deleted: file, ...(uses.length ? { warning: `Tracks in ${uses.map((u) => u.path).join(', ')} used it and are now silent: remove_track or update_track them.` } : {}) };
+          return S.deleteSound(file, show);
         }
         if (kind === 'font') {
           const { data: lib } = await api('/api/fonts');

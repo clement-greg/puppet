@@ -16,7 +16,8 @@ import { stopAll } from './playback.mjs';
 import { editorFlush, palette } from './timeline.mjs';
 import { selectScene } from './layers.mjs';
 import { renderPuppetRows } from './voices.mjs';
-import { convertBackgrounds, movedBackgrounds, renderTrackEdit } from './library.mjs';
+import { convertBackgrounds, movedBackgrounds, renderSoundLib, renderTrackEdit } from './library.mjs';
+import { copyShowAssets } from './project-assets.mjs';
 import {
   newPuppet,
 } from '../app.js';
@@ -42,7 +43,7 @@ export function openComposition(c, standIn = false) {
  
   const want = c.scenes.find((s) => s.id === settings.scene);
   selectScene(want || c.scenes[0] || null);
-  renderPuppetRows(); renderTrackEdit();
+  renderPuppetRows(); renderTrackEdit(); renderSoundLib(); // (the art list: selectScene)
   document.title = standIn ? 'PuppetMaster' : `${c.name} – PuppetMaster`;
   if (!standIn) remember('recent', [c.id, ...(settings.recent || []).filter((id) => id !== c.id)].slice(0, 6));
   renderShowPath();
@@ -170,11 +171,12 @@ async function saveShowAs() {
     const old = compositions.find((c) => c.id === got.replace.comp.id);
     if (old) setCompositions(compositions.filter((c) => c !== old));
   }
-  const c = { ...structuredClone(comp), id: uid(), name: showBase(got.path), created: Date.now() };
+  const from = comp, c = { ...structuredClone(comp), id: uid(), name: showBase(got.path), created: Date.now() };
   showPaths.set(c, got.path);
   if (got.replace) overwriteOk.add(c);
   compositions.push(c);
   openComposition(c); save();
+  copyShowAssets(from, c);
 }
 function download(data, file) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -271,9 +273,10 @@ export function setupShowsMenu1() {
       .map((c) => ({ label: (c === comp ? '✓ ' : '\u2003') + c.name + (showFolder(showPaths.get(c) || '') ? `  — ${showFolder(showPaths.get(c))}` : ''), current: c === comp, run: () => openComposition(c) })) },
     null,
     { label: 'Duplicate this composition', icon: 'duplicate', run: () => {
-      const c = { ...structuredClone(comp), id: uid(), name: comp.name + ' (copy)', created: Date.now() };
+      const from = comp, c = { ...structuredClone(comp), id: uid(), name: comp.name + ' (copy)', created: Date.now() };
       showPaths.set(c, freeShowPath(showHere(), c.name));
       compositions.push(c); save(); openComposition(c);
+      copyShowAssets(from, c);
     } },
     { label: 'Export show…', icon: 'export', run: () => download({ edgarComposition: 1, composition: comp }, `${(comp.name || 'show').replace(/[^\w.-]+/g, '-')}.json`) },
     { label: 'Export frame (at the playhead)', icon: 'art', sub: exportFrameMenu((e) => ui.alert(`Couldn't export the frame: ${e.message}`, 'Export frame')) },

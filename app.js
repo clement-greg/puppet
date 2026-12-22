@@ -80,6 +80,7 @@ import {
 import {
   addPuppet, addTrack, convertAllBackgrounds, convertBackgrounds, fileDrag, importFiles, loadSounds, movedBackgrounds, puppetIn, renderTrackEdit, setupLibrary1, setupLibrary2, setupLibrary3, setupLibrary4, uploadFiles,
 } from './editor/library.mjs';
+import { setupProjectAssets, showArtFiles, showSoundFiles } from './editor/project-assets.mjs';
 import {
   add3d, addMade, artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artSizes, artWrapEl, defaultArtW, drawMade, fontOptions, openFonts, penEl, reloadFonts, sceneLayers, setupArt, useFont,
 } from './editor/art.mjs';
@@ -227,6 +228,7 @@ $('#mime-mode').onchange = (e) => remember('mime', e.target.checked);
 setupCaptions(); // captions.mjs
 
 setupShowsMenu1(); // shows-menu.mjs
+setupProjectAssets(); // project-assets.mjs
 setupShowsMenu2(); // shows-menu.mjs
 // ---- hot reload: restyle in place for .css; reload for anything else, or a restarted server ----
 // In production (the server's hello says prompt) nothing changes by itself: a toast offers Reload or Ignore.
@@ -350,7 +352,7 @@ function insertPuppet() {
 function insertArt() {
   pickAsset({
     title: 'Insert art',
-    sections: [{ title: 'Art', empty: 'No art yet: upload a drawing, a photo or a video.', items: artFiles.map((f) => ({
+    sections: [{ title: 'Art', empty: 'No art yet: upload a drawing, a photo or a video.', items: showArtFiles().map((f) => ({
       thumb: f.kind === 'model' ? '🧊' : f.kind === 'video' ? Object.assign(document.createElement('video'), { src: f.url + '#t=0.1', muted: true, playsInline: true, preload: 'metadata' }) : Object.assign(document.createElement('img'), { src: f.url, alt: '' }),
       name: f.name, meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()}${f.w && f.h ? ` · ${Math.round(f.w)}×${Math.round(f.h)}` : ''}`,
       pick: () => addArt(f.file),
@@ -362,7 +364,7 @@ function insertArt() {
 function insertAudio() {
   pickAsset({
     title: 'Insert audio',
-    sections: [{ title: 'Audio', empty: 'No sounds yet. Upload music or sound effects (MP3, WAV, OGG, M4A).', items: soundFiles.map((f) => ({
+    sections: [{ title: 'Audio', empty: 'No sounds yet. Upload music or sound effects (MP3, WAV, OGG, M4A).', items: showSoundFiles().map((f) => ({
       thumb: '♪', name: f.name, meta: `${Math.max(1, Math.round(f.bytes / 1024))} KB · a track from this scene on`, pick: () => addTrack(f),
     })) }],
     extra: [{ label: 'Upload sound…', run: () => $('#audio-file-in').click() }],
@@ -383,7 +385,7 @@ const items3d = () => [
 function insertModel() {
   pickAsset({
     title: 'Insert a 3D model',
-    sections: [{ title: 'Models', empty: 'No 3D models yet: upload a .glb file (or a .gltf with everything in it) to the art library.', items: artFiles.filter((f) => f.kind === 'model').map((f) => ({
+    sections: [{ title: 'Models', empty: 'No 3D models yet: upload a .glb file (or a .gltf with everything in it) to the art library.', items: showArtFiles().filter((f) => f.kind === 'model').map((f) => ({
       thumb: '🧊', name: f.name, meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()} · ${Math.max(1, Math.round(f.bytes / 1024))} KB`, pick: () => add3d('model', { file: f.file }),
     })) }],
     extra: [{ label: 'Upload a model…', run: () => $('#model-file').click() }],
