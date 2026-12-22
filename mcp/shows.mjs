@@ -616,6 +616,29 @@ export function createShows(api) {
     }
   }
 
+  /** mask: { layer, type, invert, feather } (merged with the mask it has), or null for none. As the editor's (editor/masks.mjs). */
+  function setMask(comp, s, L, mask) {
+    if (mask === undefined) return;
+    if (!mask) { delete L.item.mask; return; }
+    if (typeof mask !== 'object' || Array.isArray(mask)) fail('mask is { layer, type: alpha | luma, invert, feather }, or null.');
+    if (L.kind === 'art' && ['camera', 'light'].includes(L.item.type)) fail('A camera or a light can\'t be masked.');
+    const m = { ...L.item.mask };
+    if (mask.layer !== undefined) {
+      const src = layerOf(comp, s, mask.layer), it = src.item;
+      if (src.key === L.key) fail('A layer can\'t mask itself.');
+      if (KINDS_3D.includes(it.type) || it.is3d) fail('A 3D layer can\'t be a mask: use 2D art, a text, a shape or a puppet (is3d: false).');
+      if (/\.(mp4|webm|mov|m4v|ogv)$/i.test(it.file || '')) fail('A video can\'t be a mask (but it can be masked).');
+      const items = new Map([...s.lanes.map((l) => ['p:' + l.who, l]), ...(s.art || []).map((p) => ['a:' + p.id, p])]);
+      for (let k = src.key, i = 0; k && i <= items.size; k = items.get(k)?.mask?.by, i++) if (k === L.key) fail('That layer is masked by this one: a layer can\'t mask what masks it.');
+      m.by = src.key;
+    }
+    if (!m.by) fail('mask needs layer: the layer whose shape this one shows through.');
+    if (mask.type !== undefined) { if (!['alpha', 'luma'].includes(mask.type || 'alpha')) fail('mask.type is alpha (how solid the mask is) or luma (how bright).'); if (mask.type === 'luma') m.type = 'luma'; else delete m.type; }
+    if (mask.invert !== undefined) { if (mask.invert) m.invert = true; else delete m.invert; }
+    if (mask.feather !== undefined) { const f = num(mask.feather ?? 0, 0, 200); if (f === undefined) fail('mask.feather is 0 to 200.'); if (f) m.feather = r2(f); else delete m.feather; }
+    L.item.mask = m;
+  }
+
   /** effects: { group: true (its defaults) | false / null (off) | { setting: value } (on, with those settings) }. */
   function setEffects(item, effects) {
     if (effects == null) return;
@@ -693,6 +716,7 @@ export function createShows(api) {
     if (a.blend !== undefined) { if (!a.blend || a.blend === 'normal') delete it.blend; else { if (!BLENDS.includes(a.blend)) fail(`blend is normal or one of ${BLENDS.join(', ')}.`); it.blend = a.blend; } }
     setEffects(it, a.effects);
     apply3d(L, a);
+    setMask(comp, s, L, a.mask);
     if (a.hidden !== undefined) { if (a.hidden) it.hidden = true; else delete it.hidden; }
     if (a.visible !== undefined) { if (a.visible) delete it.off; else it.off = true; }
     if (a.name !== undefined) { if (a.name) it.name = String(a.name).slice(0, 40); else delete it.name; }
@@ -787,6 +811,7 @@ export function createShows(api) {
       if (t === s) continue;
       if ((t.art || []).some((a) => a.id === L.item.id)) { skipped.push(t.name); continue; }
       const { in: _i, out: _o, locked: _l, ...copy } = structuredClone(L.item);
+      if (copy.mask && !layerKeys(comp, t).includes(copy.mask.by)) delete copy.mask; // (what masks it here isn't in that scene)
       t.art = [...(t.art || []), copy];
       // the same place in its layers: just in front of whatever is behind it here, if that is there too
       const keys = layerKeys(comp, t).filter((k) => k !== L.key);
@@ -1142,6 +1167,7 @@ export function createShows(api) {
     const common = {
       ...(it.in ? { in: it.in } : {}), ...opt('out'), ...opt('rot', it.rot || undefined), ...opt('opacity'), ...opt('scaleY'), ...opt('anchor'),
       ...(it.trans?.in ? { enter: it.trans.in } : {}), ...(it.trans?.out ? { exit: it.trans.out } : {}),
+      ...(it.mask ? { mask: { layer: it.mask.by, ...(({ by, ...m }) => m)(it.mask) } } : {}),
       ...opt('blend'), ...(it.fx ? { effects: it.fx } : {}), ...(it.off ? { visible: false } : {}), ...(it.locked ? { locked: true } : {}),
       ...(it.anim ? { keyframes: it.anim } : {}),
     };

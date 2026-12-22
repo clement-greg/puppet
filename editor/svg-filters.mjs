@@ -22,6 +22,7 @@ import { applyStageFx } from './stage-looks.mjs';
 import { drawPen } from './svg-import.mjs';
 import { propChanged, setProp } from './property-edit.mjs';
 import { is3dKind, is3dLayer, isRig3d } from './space3d.mjs';
+import { masksSoon } from './masks.mjs';
 import { assetSrc } from './preload.mjs';
 import { box3d, render3d, render3dSoon } from './world3d.mjs';
 
@@ -1209,6 +1210,7 @@ export function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
     webkitBoxReflect: fxReflect(v.fx),
   });
   if (madeKind(p)) drawMade(el, { ...p, ...(v.look || {}), _w: v.w });
+  masksSoon();
 }
 /** Put a scene's art on the stage (and stack the puppets as it says). fade: ms for art coming and going. */
 export function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // jump: straight to the new scene, no glides or fades (a scene transition covers the change)
@@ -1267,6 +1269,7 @@ export function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // 
   }
   if (jump) for (const n of actorsEl.querySelectorAll('.stage-art')) if (!keep.has(n.dataset.id)) n.remove(); // (still fading out from before)
   if (artSel && !keep.has(artSel)) setArtSel(null);
+  masksSoon();
   render3d(sc, live ? 0 : stageT()); // (3D: the camera, lights and objects, cards, and the stacking of runs of 3D layers)
   drawArtSel();
   applyPresence(sc); // who is in the scene (editor only)
@@ -1313,6 +1316,7 @@ export function selectedPuppet() {
 export function drawArtSel() {
   if (pen) drawPen();
   drawMultiSel();
+  masksSoon(); // (a mask can be picked on the stage only while it is selected)
   const SW = stageEl.clientWidth, SH = stageEl.clientHeight, p = selectedArt(), s = p ? null : selectedPuppet();
   const b = p ? layerBox({ kind: 'art', art: p, item: p }) : s ? layerBox({ kind: 'puppet', cast: s.cast, item: s.lane }) : null;
   const lock = isLocked(tl.sel && scene ? layerOf(scene, tl.sel) : null);

@@ -11,6 +11,7 @@ import { FONTS_3D, PRIMS, XPROPS, propOn } from '../shared/catalog.mjs';
 import {
   DEFAULT_ZOOM, FAR, NEAR, apply, cameraView, cardLight, cardMatrix, clipMatrix, defaultCamera, has3d, is3dKind, isCard3d, isObject3d, isRig3d, objectMatrix, project, toWorld,
 } from './space3d.mjs';
+import { masksSoon } from './masks.mjs';
 import { actors, actorsEl, stageEl } from './stage.mjs';
 import { artAt, artEls, artFile, sceneLayers } from './art.mjs';
 import { valueAt, scaleAt, transFilter } from '../app.js';
@@ -327,8 +328,8 @@ function layerCanvas(i, W, H, pr) {
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   return c;
 }
-/** An object that needs its own canvas, for what CSS does to it: effects, a blend mode, a transition. */
-const solo = (L, v) => !!(L.art?.blend || v.blend || v.hue || v.op < 0.999 || Object.keys(v.fx || {}).length || (v.tr && Object.keys(v.tr).length));
+/** An object that needs its own canvas, for what CSS does to it: effects, a blend mode, a transition, a mask. */
+const solo = (L, v) => !!(L.item.mask || L.art?.blend || v.blend || v.hue || v.op < 0.999 || Object.keys(v.fx || {}).length || (v.tr && Object.keys(v.tr).length));
 
 /** Take everything 3D off the stage (a scene with none, or three.js gone). */
 function clear3d() {
@@ -417,6 +418,7 @@ export function render3d(sc = artShown, t = stageT()) {
   }
   G.groups = groups;
   placeBadges(lays, cam, W, H);
+  masksSoon(); // (their cards and canvases, and the stacking)
   if (!THREE) return;
   poseLights(lights);
   drawGroups(groups, cam, W, H);
@@ -549,7 +551,7 @@ export function box3d(L) {
   return out((b.left - r.left) / k, (b.top - r.top) / k, (b.right - r.left) / k, (b.bottom - r.top) / k);
 }
 /** The stacking of an element on the stage (its card's, inside one). */
-export const zOf = (el) => +((el?.closest?.('.space3d') || el)?.style.zIndex || 0);
+export const zOf = (el) => +((el?.closest?.('.mask-group') || el?.closest?.('.space3d') || el)?.style.zIndex || 0);
 
 // ---- labels ----
 export { label3d } from '../shared/catalog.mjs';

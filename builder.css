@@ -1245,6 +1245,19 @@ dialog.ev-edit h4 small { text-transform: none; letter-spacing: 0; font-weight: 
 /* ---- 3D layers (editor/world3d.mjs): cards in the camera's space, the canvases 3D objects are drawn on, and the camera and light badges ---- */
 .space3d { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; }
 .space3d > * { pointer-events: auto; }
+.tl-mask { flex: none; color: #e8742f; font-size: 13px; line-height: 1; }
+/* masks (editor/masks.mjs): a box as big as the stage round each masked layer, and round each mask, which isn't drawn itself */
+.mask-group { position: absolute; inset: 0; pointer-events: none; }
+body:not(.running) .mask-group > .stage-art:not([data-kind="path"]), body:not(.running) .mask-group > .actor { pointer-events: auto; }
+.mask-group.source { opacity: 0; }
+.mask-group.source:not(.sel), .mask-group.source:not(.sel) * { pointer-events: none !important; }
+.mask-group.source > .layer-off { display: block !important; } /* (its eye makes no difference to what it masks) */
+.mask-defs { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.mask-box .fx-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0 2px; }
+.mask-box .fx-foot[hidden] { display: none; }
+.mask-box .fx-foot label { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.mask-box .fx-foot select { width: auto; max-width: 170px; margin: 0; }
+.mask-box .mk-feather { width: 56px; margin: 0; }
 .puppet-svg.in-space { visibility: hidden; } /* (a 3D puppet in 3D space: drawn there, this is its empty stand-in) */
 .stage-3d { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .stage-art.obj3d { left: 0; top: 0; width: 1px; height: 1px; visibility: hidden; pointer-events: none; }

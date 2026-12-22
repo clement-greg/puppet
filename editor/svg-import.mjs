@@ -31,6 +31,7 @@ import {
   valueAt,
 } from '../app.js';
 import { openEffectExplorer } from './effect-explorer.mjs';
+import { maskBox } from './masks.mjs';
 import { fxDropTarget, selectFx, transDropTarget } from './effects-panel.mjs';
 
 // ---- reading an SVG drawing into shapes (Create shapes from vector layer) ----
@@ -765,6 +766,7 @@ export function renderArtProps() {
   $('.lock-note', box).hidden = !lock;
   $('.art-props-slot', box).appendChild(propsBox(L));
   $('.art-props-slot', box).appendChild(effectsBox(L));
+  if (!isRig3d(p)) $('.art-props-slot', box).appendChild(maskBox(L));
   if (madeKind(p)) madeProps($('.made-slot', box), p, L); else if (is3dKind(p)) props3dPanel($('.made-slot', box), p, L); else $('.made-slot', box).remove();
   if (is3dKind(p)) { $('#art-flip').closest('label').hidden = isRig3d(p); $('#art-fill').hidden = true; $('#art-copy').hidden = false; }
   if (/\.svg$/i.test(p.file || '')) { $('#art-shapes').hidden = false; $('#art-shapes').onclick = () => shapesFromVector(p.id); }
