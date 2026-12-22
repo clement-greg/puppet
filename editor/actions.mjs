@@ -3,7 +3,8 @@
 
 import { EVENT_TAGS, STAGE_EVENTS, STAGE_SPOTS } from '../shared/catalog.mjs';
 import { STAGE_MOVES } from './composition.mjs';
-import { artFiles, comp } from './state.mjs';
+import { comp } from './state.mjs';
+import { showArtFiles } from './project-assets.mjs';
 import { modelActions, modelClips } from './model-actions.mjs';
 
 // ---- stage geometry and the action catalog ------------------------------------------------------------------
@@ -81,4 +82,4 @@ export const ACTION = (() => {
 })();
 
 /** The names in the art library, each once (what [show …] and [hide …] can name). */
-export const artNames = () => [...new Set(artFiles.map((f) => f.name))];
+export const artNames = () => [...new Set(showArtFiles().map((f) => f.name))];

@@ -1041,6 +1041,7 @@ export function createShows(api) {
     else rel = freePath(shows, `${path} (copy)`);
     const copy = { ...structuredClone(comp), id: uid(), name: rel.split('/').pop(), created: Date.now() };
     const saved = await save(rel, copy, 0);
+    await api('/api/assets/import', { method: 'POST', body: { to: copy.id, from: comp.id } }); // (the assets it has but doesn't use, too)
     return { from: path, path: saved.path, id: copy.id };
   }
 
@@ -1071,9 +1072,42 @@ export function createShows(api) {
     })).filter((u) => u.art.length || u.tracks.length || u.cast.length);
   }
 
-  /** Delete art from the library, taking it out of every scene of every show first (as the editor does). Refused if any of it is locked. */
-  async function deleteArtFile(file) {
-    const uses = await usesOf({ art: file });
+  /** Files other shows have into this one too. from: a show; files: only these (files or names), else all it has. */
+  async function importAssets(ref, { from, files }) {
+    const to = await findShow(ref), src = from ? await findShow(from) : null, q = src ? `?show=${encodeURIComponent(src.comp.id)}` : '';
+    if (!src && !files?.length) fail('Say which show to import from, or which files.');
+    const [{ data: art }, { data: audio }] = await Promise.all([api('/api/art' + q), api('/api/audio' + q)]);
+    const pick = { art: [], audio: [] };
+    if (!files?.length) { pick.art = art.map((f) => f.file); pick.audio = audio.map((f) => f.file); }
+    for (const x of files || []) {
+      const is = (f) => f.file === x || f.name.toLowerCase() === String(x).toLowerCase(), a = art.find(is), s = audio.find(is);
+      if (!a && !s) fail(`${src ? `"${src.path}" has` : 'There is'} no art or sound "${x}" (list_library gives the files).`);
+      if (a) pick.art.push(a.file);
+      if (s) pick.audio.push(s.file);
+    }
+    const { data } = await api('/api/assets/import', { method: 'POST', body: { to: to.comp.id, ...pick } });
+    return { show: to.path, ...(src ? { from: src.path } : {}), art: data.art, audio: data.audio };
+  }
+
+  /** Delete a sound: from one show (its tracks that use it go too), or from every show (tracks stay, silent). */
+  async function deleteSound(file, show = null) {
+    if (!show) {
+      const uses = await usesOf({ sound: file });
+      await api(`/api/audio/${encodeURIComponent(file)}`, { method: 'DELETE' });
+      return { deleted: file, ...(uses.length ? { warning: `Tracks in ${uses.map((u) => u.path).join(', ')} used it and are now silent: remove_track or update_track them.` } : {}) };
+    }
+    const { path, comp } = await findShow(show), tracks = (comp.tracks || []).filter((t) => t.file === file);
+    if (tracks.length) await changeShow(comp.id, (c) => { c.tracks = c.tracks.filter((t) => t.file !== file); return {}; });
+    const { data } = await api(`/api/audio/${encodeURIComponent(file)}?show=${encodeURIComponent(comp.id)}`, { method: 'DELETE' });
+    return { ...leftOver(data), from: path, removedTracks: tracks.map((t) => t.name) };
+  }
+  /** What the server said of a file taken out of one show. */
+  const leftOver = (data) => (data.keptFor ? { removed: data.removed, note: `The file stays: ${data.keptFor.length} other show${data.keptFor.length === 1 ? ' has' : 's have'} it.` } : { deleted: data.deleted });
+
+  /** Delete art, taking it out of the scenes that use it first (as the editor does): of one show, or (no show) of every one. Refused if any of it is locked. */
+  async function deleteArtFile(file, show = null) {
+    const only = show ? await findShow(show) : null;
+    const uses = (await usesOf({ art: file })).filter((u) => !only || u.path === only.path);
     const locked = uses.flatMap((u) => u.art.filter((s) => s.art.some((a) => a.file === file && a.locked)).map((s) => `${u.path}: ${s.name}`));
     if (locked.length) fail(`${file} is locked in ${locked.join('; ')}. Unlock it there first.`);
     const changed = [];
@@ -1089,8 +1123,8 @@ export function createShows(api) {
       });
       changed.push(u.path);
     }
-    await api(`/api/art/${encodeURIComponent(file)}`, { method: 'DELETE' });
-    return { deleted: file, takenOutOf: changed };
+    const { data } = await api(`/api/art/${encodeURIComponent(file)}${only ? `?show=${encodeURIComponent(only.comp.id)}` : ''}`, { method: 'DELETE' });
+    return { ...leftOver(data), takenOutOf: changed };
   }
 
   function removeTrack(comp, ref) {
@@ -1220,6 +1254,6 @@ export function createShows(api) {
     listShows, findShow, sceneOf, castOf, changeShow, createShow, installedPuppets, addCast, updateCast, removeCast,
     addScene, updateScene, deleteScene, duplicateScene, placePuppet, removePuppet, addClips, editClips,
     addArt, removeArt, copyArt, updateLayer, setKeyframes, addTrack, updateTrack, removeTrack,
-    moveShow, duplicateShow, deleteShow, createFolder, usesOf, deleteArtFile, getShow, validateShow, syncEffects,
+    moveShow, duplicateShow, deleteShow, createFolder, usesOf, importAssets, deleteArtFile, deleteSound, getShow, validateShow, syncEffects,
   };
 }

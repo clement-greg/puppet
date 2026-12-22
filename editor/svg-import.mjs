@@ -22,6 +22,7 @@ import { PUPPET_MIME, addPuppetToScene, applyPresence, placeLayer, removeLayer }
 import { assetEmpty, assetRow, filterAssets, toast } from './scenes-panel.mjs';
 import { renderPuppetRows } from './voices.mjs';
 import { fileDrag, importFiles, setupLibrary3, setupLibrary4, uploadFiles } from './library.mjs';
+import { otherShowsWith, showArtFiles } from './project-assets.mjs';
 import { artEls, artFile, artName, artSize, artSizes, fontOptions, openFonts, penEl, sceneLayers, useFont } from './art.mjs';
 import { addArt, artLook, drawArtSel, moveLayer, removeArt, selectArt, selectedArt, selectedPuppet, showArt } from './svg-filters.mjs';
 import { deleteKeys, fitTextBox, propChanged, saveSoon, selectedKeys, setProp, showLayerNow, stageHit } from './property-edit.mjs';
@@ -820,7 +821,7 @@ const ICONS_3D = {
 };
 const icon3d = (k) => Object.assign(document.createElement('span'), { className: 'thumb-3d', innerHTML: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round">${ICONS_3D[k]}</svg>` });
 const LIGHT_HELP = { spot: 'a cone of light from a point, that casts shadows', point: 'shines every way from a point, like a bulb', parallel: 'from far away in one direction, like the sun', ambient: 'lights everything evenly, with no direction or shadows' };
-/** The Assets panel's 3D list: the built-in solids, 3D text, the camera and lights, then the models in the art library. */
+/** The Assets panel's 3D list: the built-in solids, 3D text, the camera and lights, then this show's models. */
 function render3dList() {
   const ul = $('#obj3d-list');
   if (!ul) return;
@@ -831,25 +832,26 @@ function render3dList() {
   row('3d:text3d', '3D text', 'Extruded letters', 'text3d', '3D text: letters with depth');
   row('3d:camera', 'Camera', 'Sees the scene from where it is', 'camera', 'A camera: the scene is seen through it; move it, aim it, zoom it');
   for (const [k, label] of LIGHT_TYPES) row('3d:light:' + k, `${label} light`, 'Light', k === 'ambient' ? 'ambient' : 'light', `${label} light: ${LIGHT_HELP[k]}`);
-  const models = artFiles.filter((f) => f.kind === 'model');
+  const models = showArtFiles().filter((f) => f.kind === 'model');
   ul.appendChild(Object.assign(document.createElement('li'), { className: 'asset-sub', textContent: 'Models' }));
   if (!models.length) ul.appendChild(assetEmpty('No models yet: upload a .glb file (or a .gltf with everything in it).'));
   for (const f of models) ul.appendChild(assetRow({
     thumb: icon3d('model'), name: f.name, meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()} · ${Math.max(1, Math.round((f.bytes || 0) / 1024))} KB`,
     title: tip(`${f.name}, a 3D model`) + '. Its animation plays from when it comes in.',
     drag: [ART_MIME, f.file], run: () => addArt(f.file),
-    acts: [{ text: '✕', title: 'Delete from the library', cls: 'del', run: () => deleteArtFile(f, 'Delete model') }],
+    acts: [{ text: '✕', title: 'Delete from this show', cls: 'del', run: () => deleteArtFile(f, 'Delete model') }],
   }));
 }
-/** Delete a file from the art library (a picture, video or model), and take it out of every scene that uses it, after asking. */
+/** Delete a picture, video or model from this show, and take it out of every scene that uses it, after asking. (The file stays if another show has it.) */
 async function deleteArtFile(f, title = 'Delete art') {
-  const uses = compositions.flatMap((c) => c.scenes).filter((s) => (s.art || []).some((p) => p.file === f.file)).length;
-  if (compositions.some((c) => c.scenes.some((s) => (s.art || []).some((p) => p.file === f.file && p.locked)))) return ui.alert(`"${f.name}" is in a locked layer. Unlock it first (select it in the timeline and press L).`, title);
-  const msg = `Delete "${f.name}" from the ${f.kind === 'model' ? 'library' : 'art library'}?` + (uses ? ` It's used in ${uses} scene${uses > 1 ? 's' : ''}; it will be taken out of ${uses > 1 ? 'them' : 'it'}.` : '');
+  const show = comp, uses = show.scenes.filter((s) => (s.art || []).some((p) => p.file === f.file)).length;
+  if (show.scenes.some((s) => (s.art || []).some((p) => p.file === f.file && p.locked))) return ui.alert(`"${f.name}" is in a locked layer. Unlock it first (select it in the timeline and press L).`, title);
+  const others = otherShowsWith('art', f.file);
+  const msg = `Delete "${f.name}" from this show?` + (uses ? ` It's used in ${uses} scene${uses > 1 ? 's' : ''}; it will be taken out of ${uses > 1 ? 'them' : 'it'}.` : '') + (others.length ? ` It stays in ${others.join(', ')}.` : '');
   if (!(await ui.confirm(msg, { title, ok: 'Delete', danger: true }))) return;
-  const r = await fetch('/api/art/' + encodeURIComponent(f.file), { method: 'DELETE' });
+  const r = await fetch('/api/art/' + encodeURIComponent(f.file) + '?show=' + encodeURIComponent(show.id), { method: 'DELETE' });
   if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.', title);
-  for (const s of compositions.flatMap((c) => c.scenes)) {
+  for (const s of show.scenes) {
     const gone = (s.art || []).filter((p) => p.file === f.file).map((p) => 'a:' + p.id);
     if (!gone.length) continue;
     s.art = s.art.filter((p) => p.file !== f.file);
@@ -862,7 +864,7 @@ function renderArtGrid() {
   render3dList();
   const ul = $('#art-list');
   ul.innerHTML = '';
-  const flat = artFiles.filter((f) => f.kind !== 'model'); // (models are in the 3D list)
+  const flat = showArtFiles().filter((f) => f.kind !== 'model'); // (models are in the 3D list)
   if (!flat.length) ul.appendChild(assetEmpty('No art yet: upload a drawing, a photo or a video.'));
   for (const f of flat) {
     const video = f.kind === 'video';
@@ -872,7 +874,7 @@ function renderArtGrid() {
       meta: `${(f.file.match(/\.(\w+)$/)?.[1] || '').toUpperCase()}${f.w && f.h ? ` · ${Math.round(f.w)}×${Math.round(f.h)}` : ''}`,
       title: `${f.name}: click to add it to this scene, or drag it onto the stage or the timeline (where it lands on the time line is when it comes in)${video ? '. Hover to see it play.' : ''}`,
       drag: [ART_MIME, f.file], run: () => addArt(f.file),
-      acts: [{ text: '▣', title: 'Add to this scene as a backdrop: it fills the stage, at the back', run: () => addArt(f.file, { backdrop: true }) }, { text: '✕', title: 'Delete from the library', cls: 'del', run: () => deleteArtFile(f) }],
+      acts: [{ text: '▣', title: 'Add to this scene as a backdrop: it fills the stage, at the back', run: () => addArt(f.file, { backdrop: true }) }, { text: '✕', title: 'Delete from this show', cls: 'del', run: () => deleteArtFile(f) }],
     });
     if (video) { // hover to play, like the old background videos
       li.addEventListener('mouseenter', () => thumb.play().catch(() => {}));

@@ -20,6 +20,7 @@ import {
 import { loadArt } from './svg-import.mjs';
 import { addArt } from './svg-filters.mjs';
 import { artFile, artSize, sceneLayers } from './art.mjs';
+import { otherShowsWith, showSoundFiles } from './project-assets.mjs';
 
 // ---- puppet packages: import, export, uninstall (the server checks and keeps them, see puppet-package.mjs) ----
 export const puppetIn = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: '.puppet,.zip,.json,.svg,.md,.glb', hidden: true });
@@ -130,12 +131,12 @@ export async function loadSounds() {
   try { const r = await fetch('/api/audio'); setSoundFiles(r.ok ? await r.json() : []); } catch { setSoundFiles([]); }
   renderSoundLib(); renderTracks(); renderTrackEdit(); renderTimeline(); // (the timeline's track rows say when a sound is missing)
 }
-function renderSoundLib() {
-  const ul = $('#audio-lib');
+export function renderSoundLib() {
+  const ul = $('#audio-lib'), files = showSoundFiles();
   ul.innerHTML = '';
-  if (!soundFiles.length) ul.appendChild(assetEmpty('No sounds yet. Upload music or sound effects (MP3, WAV, OGG, M4A).'));
-  for (const f of soundFiles) {
-    const uses = compositions.flatMap((c) => c.tracks).filter((t) => t.file === f.file).length;
+  if (!files.length) ul.appendChild(assetEmpty('No sounds yet. Upload music or sound effects (MP3, WAV, OGG, M4A).'));
+  for (const f of files) {
+    const uses = comp.tracks.filter((t) => t.file === f.file).length;
     ul.appendChild(assetRow({
       thumb: '♪', name: f.name,
       meta: `${Math.max(1, Math.round(f.bytes / 1024))} KB${uses ? ` · used by ${uses} track${uses === 1 ? '' : 's'}` : ''}`,
@@ -144,10 +145,12 @@ function renderSoundLib() {
       acts: [
         { text: '▶', title: 'Listen', run: (e) => playSample(f.url, e.currentTarget) },
         { text: '+ Track', title: 'Add as a track under the selected scene', run: () => addTrack(f) },
-        { text: '✕', title: 'Delete the file', cls: 'del', run: async () => {
-          if (!(await ui.confirm(`Delete the sound "${f.name}"?${uses ? ' Tracks that use it will be silent.' : ''}`, { title: 'Delete sound', ok: 'Delete', danger: true }))) return;
-          const r = await fetch('/api/audio/' + encodeURIComponent(f.file), { method: 'DELETE' });
+        { text: '✕', title: 'Delete from this show', cls: 'del', run: async () => {
+          const on = comp.tracks.filter((t) => t.file === f.file).length, others = otherShowsWith('audio', f.file); // (now, not when the list was drawn)
+          if (!(await ui.confirm(`Delete the sound "${f.name}" from this show?${on ? ` ${on === 1 ? 'The track that uses it goes' : `The ${on} tracks that use it go`} too.` : ''}${others.length ? ` It stays in ${others.join(', ')}.` : ''}`, { title: 'Delete sound', ok: 'Delete', danger: true }))) return;
+          const r = await fetch('/api/audio/' + encodeURIComponent(f.file) + '?show=' + encodeURIComponent(comp.id), { method: 'DELETE' });
           if (!r.ok) return ui.alert((await r.json().catch(() => ({}))).error || 'Could not delete it.');
+          if (comp.tracks.some((t) => t.file === f.file)) { comp.tracks = comp.tracks.filter((t) => t.file !== f.file); if (!comp.tracks.includes(selectedTrack)) setSelectedTrack(null); save(); }
           loadSounds();
         } },
       ],
@@ -188,7 +191,7 @@ export function renderTrackEdit() {
     </div>`;
   const q = (s) => $(s, box);
   q('.t-name').value = t.name;
-  setOptions(q('.t-file'), soundFiles.map((f) => ({ value: f.file, label: f.name })).concat(soundFiles.some((f) => f.file === t.file) ? [] : [{ value: t.file, label: `${t.file} (missing)` }]), t.file);
+  setOptions(q('.t-file'), showSoundFiles().map((f) => ({ value: f.file, label: f.name })).concat(soundFiles.some((f) => f.file === t.file) ? [] : [{ value: t.file, label: `${t.file} (missing)` }]), t.file);
   q('.t-from').value = comp.scenes[a]?.id; q('.t-to').value = comp.scenes[b]?.id;
   q('.t-vol').value = t.volume ?? 0.6; q('.t-in').value = t.fadeIn ?? 1; q('.t-out').value = t.fadeOut ?? 2;
   q('.t-loop').checked = !!t.loop; q('.t-duck').checked = t.duck !== false;
@@ -214,16 +217,16 @@ const AUDIO_FILE = /\.(mp3|wav|ogg|m4a|aac)$/i, ART_FILE = /\.(svg|png|jpe?g|web
 const libraryOf = (f) => (AUDIO_FILE.test(f.name) || /^audio\//.test(f.type) ? 'audio' : ART_FILE.test(f.name) || /^(image|video)\/|^model\/gltf/.test(f.type) ? 'art' : null);
 const uploadNote = $('#asset-upload');
 /**
- * Send files to the sound library ('audio') or the art library ('art'), one at a time, with the server's checks (type, size, SVG safety).
+ * Send files to this show's sounds ('audio') or art ('art'), one at a time, with the server's checks (type, size, SVG safety).
  * Reloads the library. Returns { added: [what the server made], problems: ['name: why'] }.
  */
 export async function uploadFiles(files, library) {
-  const added = [], problems = [];
+  const added = [], problems = [], show = comp.id; // (the show open now, even if another is opened before they are all sent)
   for (const [i, f] of files.entries()) {
     uploadNote.hidden = false;
     uploadNote.textContent = `Uploading${files.length > 1 ? ` ${i + 1} of ${files.length}` : ''}: ${f.name}…`;
     try {
-      const r = await fetch(`/api/${library}?name=` + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f });
+      const r = await fetch(`/api/${library}?` + new URLSearchParams({ name: f.name, show }), { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) problems.push(`${f.name}: ${out.error || r.status}`); else added.push(out);
     } catch (e) { problems.push(`${f.name}: ${e.message}`); }
@@ -257,7 +260,7 @@ export async function importFiles(files, at = null) {
     for (const out of sounds.added) { const f = soundFiles.find((x) => x.file === out.file); if (f) addTrack(f, { quiet: true }); }
   }
   const n = sounds.added.length + art.added.length;
-  if (n) toast(`Added ${n} file${n > 1 ? 's' : ''} to the libraries.`);
+  if (n) toast(`Added ${n} file${n > 1 ? 's' : ''} to this show.`);
   if (problems.length) ui.alert(problems.join('\n'), 'Some files were not added');
 }
 export const fileDrag = (e) => e.dataTransfer?.types.includes('Files');

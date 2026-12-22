@@ -28,6 +28,9 @@
 // GET  /api/audio       → [{ name, file, url }]         POST (raw sound file body, ?name=) adds    DELETE /api/audio/<file>
 // GET  /api/art         → [{ name, file, kind, url, w, h }]   POST (raw SVG, image or video body, ?name=) adds   DELETE /api/art/<file>
 //   Art is SVG, PNG, JPEG, WebP, GIF or a video (MP4, WebM, MOV): a stage background is just art at the back.
+//      Art and sounds belong to shows (shared/asset-projects.mjs): each in these lists has shows: [show ids]. ?show=<id> on GET lists only that show's, on POST
+//      adds the file to it, and on DELETE takes the file out of it, deleting the file only when no other show has it → { deleted } or { removed, keptFor }
+// POST /api/assets/import { to, from?, art?: [file], audio?: [file] } → { art, audio }: puts files in the show `to` as well (from without lists: all that show has)
 // POST /api/art/migrate-backgrounds → { "<old background name>": { name, file } }   moves backgrounds/ into art/ (also done at startup)
 // GET  /api/tts/cache  → { entries, bytes, hits, misses, charsSaved }   DELETE clears it
 //      ?list adds lines: [{ key, text, voiceId, modelId, created, bytes }]; DELETE /api/tts/cache/<key> removes one
@@ -57,6 +60,7 @@ import { createAuth } from './auth.mjs';
 import { createOAuth } from './oauth.mjs';
 import { createMcpHttp } from './mcp/http.mjs';
 import { createUploadLinks } from './upload-links.mjs';
+import { ASSET_KINDS, createAssetProjects } from './shared/asset-projects.mjs';
 import { checkEffect, MAX_EFFECTS } from './shared/custom-effects.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -513,6 +517,17 @@ function storeWrite(key, value) {
   blob.sync(storeFile(key));
 }
 
+// which show each art and sound file belongs to: data/assets.json (shared/asset-projects.mjs)
+const assetShows = createAssetProjects({ read: () => storeRead('assets'), write: (v) => storeWrite('assets', v) });
+/** The art or sound list with the shows each file is in; show: only that show's. */
+const withShows = (kind, list, show = null) => list.map((f) => ({ ...f, shows: assetShows.showsOf(kind, f.file) })).filter((f) => !show || f.shows.includes(show));
+/** DELETE of an art or sound file from one show: takes it out of it. Returns the other shows that have it (then the file stays). */
+function leaveShow(kind, file, show) {
+  assetShows.remove(kind, file, show);
+  scanShows(); // (which shows there are now, and what any put there by hand use)
+  return assetShows.showsOf(kind, file).filter((id) => showsIndex.has(id));
+}
+
 /** The custom effects in the library (data/effects.json). */
 function readEffects() { const v = storeRead('effects'); return Array.isArray(v?.effects) ? v.effects : []; }
 
@@ -550,7 +565,7 @@ function scanShows() {
         if (!comp || typeof comp !== 'object' || !Array.isArray(comp.scenes)) continue;
         const p = r.slice(0, -5);
         shows.push({ path: p, comp, modified: fs.statSync(path.join(dir, e.name)).mtimeMs });
-        if (comp.id) showsIndex.set(comp.id, p);
+        if (comp.id) { showsIndex.set(comp.id, p); if (!assetShows.has(comp.id)) assetShows.note(comp); } // (a show from before assets belonged to shows, or put there by hand: what it uses is its own)
       } catch (err) { console.warn(`[shows] ${r} is not a show:`, err.message); }
     }
   };
@@ -597,6 +612,7 @@ function writeShow(rel, comp, { overwrite = false, base = 0 } = {}) {
   fs.renameSync(tmp, file); // never leave a half-written file
   blob.sync(file, was && showFile(was));
   showsIndex.set(comp.id, rel);
+  assetShows.note(comp);
   return { path: rel, modified: fs.statSync(file).mtimeMs };
 }
 // once: the shows that were all in data/compositions.json become files (that file is kept, renamed, as a backup)
@@ -612,6 +628,8 @@ function writeShow(rel, comp, { overwrite = false, base = 0 } = {}) {
   blob.sync(old, old + '.moved-to-shows');
   console.log(`[shows] ${n} composition(s) moved from data/compositions.json to data/shows/ (the old file is data/compositions.json.moved-to-shows)`);
 })();
+
+scanShows(); // (so every show's files are known to be its own before any is deleted)
 
 // ---- hot reload: watch the page's files and tell open pages ----
 let puppetsQuiet = 0; // until then, changes in puppets/ are the server's own (an import), not edits to reload for
@@ -833,7 +851,7 @@ const appServer = http.createServer(async (req, res) => {
         return json(res, 200, { deleted: key });
       }
     }
-    if (pathname === '/api/audio' && req.method === 'GET') return json(res, 200, listAudio());
+    if (pathname === '/api/audio' && req.method === 'GET') return json(res, 200, withShows('audio', listAudio(), searchParams.get('show')));
     if (pathname === '/api/audio' && req.method === 'POST') {
       fs.mkdirSync(AUDIO_DIR, { recursive: true });
       const tmp = path.join(AUDIO_DIR, `.upload-${process.pid}-${Date.now()}`);
@@ -862,7 +880,8 @@ const appServer = http.createServer(async (req, res) => {
         fs.renameSync(tmp, path.join(AUDIO_DIR, file));
         blob.sync(path.join(AUDIO_DIR, file));
         console.log(`[audio] added ${file} (${Math.round(bytes / 1024)} KB)`);
-        return json(res, 200, listAudio().find((a) => a.file === file));
+        assetShows.add(searchParams.get('show'), { audio: [file] });
+        return json(res, 200, withShows('audio', listAudio().filter((a) => a.file === file))[0]);
       } catch (e) {
         try { fs.unlinkSync(tmp); } catch { /* not written */ }
         throw e;
@@ -871,7 +890,11 @@ const appServer = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/audio/') && req.method === 'DELETE') {
       const file = path.basename(decodeURIComponent(pathname.slice('/api/audio/'.length)));
       if (!AUDIO_EXT.has(path.extname(file).toLowerCase()) || file.startsWith('.')) return json(res, 400, { error: 'Not an audio file' });
+      if (!fs.existsSync(path.join(AUDIO_DIR, file))) return json(res, 404, { error: 'No such audio file' });
+      const others = searchParams.get('show') ? leaveShow('audio', file, searchParams.get('show')) : [];
+      if (others.length) return json(res, 200, { removed: file, keptFor: others });
       try { fs.unlinkSync(path.join(AUDIO_DIR, file)); } catch { return json(res, 404, { error: 'No such audio file' }); }
+      assetShows.remove('audio', file);
       blob.sync(path.join(AUDIO_DIR, file));
       console.log(`[audio] deleted ${file}`);
       return json(res, 200, { deleted: file });
@@ -957,11 +980,21 @@ const appServer = http.createServer(async (req, res) => {
       console.log(`[fonts] removed ${family}`);
       return json(res, 200, { ok: true });
     }
-    if (pathname === '/api/upload-links' && req.method === 'POST') { // { kind: art | sound | font, name } → { path, expires }
-      const { kind, name } = JSON.parse((await readBody(req)) || '{}');
-      return json(res, 200, uploads.make({ kind, name, who: auth.user(req, res)?.email || '' }));
+    if (pathname === '/api/assets/import' && req.method === 'POST') { // files other shows have (or none): in this show too
+      const { to, from, ...want } = JSON.parse((await readBinary(req, 1024 * 1024)).toString('utf8') || '{}');
+      if (!assetShows.okId(to)) return json(res, 400, { error: 'Which show?' });
+      const src = !want.art && !want.audio && from ? assetShows.filesOf(from) : want;
+      const there = { art: new Set(listArt().map((f) => f.file)), audio: new Set(listAudio().map((f) => f.file)) };
+      const files = Object.fromEntries(ASSET_KINDS.map((k) => [k, (Array.isArray(src[k]) ? src[k] : []).filter((f) => there[k].has(f))]));
+      assetShows.add(to, files);
+      for (const k of ASSET_KINDS) if (files[k].length) notifyLibrary(req, k);
+      return json(res, 200, files);
     }
-    if (pathname === '/api/art' && req.method === 'GET') return json(res, 200, listArt());
+    if (pathname === '/api/upload-links' && req.method === 'POST') { // { kind: art | sound | font, name, show? } → { path, expires }
+      const { kind, name, show } = JSON.parse((await readBody(req)) || '{}');
+      return json(res, 200, uploads.make({ kind, name, show, who: auth.user(req, res)?.email || '' }));
+    }
+    if (pathname === '/api/art' && req.method === 'GET') return json(res, 200, withShows('art', listArt(), searchParams.get('show')));
     if (pathname === '/api/art' && req.method === 'POST') {
       // stream to a hidden temp file (videos can be large), then check what it really is
       fs.mkdirSync(ART_DIR, { recursive: true });
@@ -1006,7 +1039,8 @@ const appServer = http.createServer(async (req, res) => {
         fs.renameSync(tmp, path.join(ART_DIR, name + ext));
         blob.sync(path.join(ART_DIR, name + ext));
         console.log(`[art] added ${name + ext} (${Math.round(bytes / 1024)} KB)`);
-        return json(res, 200, listArt().find((a) => a.file === name + ext));
+        assetShows.add(searchParams.get('show'), { art: [name + ext] });
+        return json(res, 200, withShows('art', listArt().filter((a) => a.file === name + ext))[0]);
       } catch (e) {
         try { fs.unlinkSync(tmp); } catch { /* not written */ }
         if (!e.status) e.status = 415;
@@ -1017,7 +1051,11 @@ const appServer = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/art/') && req.method === 'DELETE') {
       const file = path.basename(decodeURIComponent(pathname.slice('/api/art/'.length)));
       if (!ART_EXT.has(path.extname(file).toLowerCase()) || file.startsWith('.')) return json(res, 400, { error: 'Not an art file' });
+      if (!fs.existsSync(path.join(ART_DIR, file))) return json(res, 404, { error: 'No such art' });
+      const others = searchParams.get('show') ? leaveShow('art', file, searchParams.get('show')) : [];
+      if (others.length) return json(res, 200, { removed: file, keptFor: others });
       try { fs.unlinkSync(path.join(ART_DIR, file)); } catch { return json(res, 404, { error: 'No such art' }); }
+      assetShows.remove('art', file);
       blob.sync(path.join(ART_DIR, file));
       console.log(`[art] deleted ${file}`);
       return json(res, 200, { deleted: file });
