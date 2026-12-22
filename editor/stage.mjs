@@ -19,6 +19,7 @@ import { applyPresence } from './layers.mjs';
 import { laneOf, rawIn, tl } from './timeline.mjs';
 import { running, sceneTok } from './playback.mjs';
 import { render3dSoon } from './world3d.mjs';
+import { masksSoon, ownMasks } from './masks.mjs';
 import { Body3d, modelThumb } from './body3d.mjs';
 import { modelClips } from './model-actions.mjs';
 import { CUSTOM, customSceneLook, layerArt, paramsFrom, timedAt } from '../shared/custom-effects.mjs';
@@ -337,6 +338,7 @@ function makeActor(cast) {
     holder.style.mixBlendMode = p.blend || '';
     holder.style.clipPath = transClip(tr, f, holder.offsetWidth, holder.offsetHeight);
     holder.style.webkitBoxReflect = fxReflect(p.fx, null, (1 - f.y1) * holder.offsetHeight); // (mirrored at the figure's feet, not the bottom of its box)
+    masksSoon();
   }
   /** Where the figure's anchor point is (fractions of the stage; its middle by default) at one of the spots (or a free place) and a size. */
   function centreOf(spotArg, s, A = drive.anchor) {
@@ -399,6 +401,7 @@ export function layoutActors() {
     a.relayout();
   }
   render3dSoon(); // (the stage may have a new size)
+  masksSoon();
 }
 
 export function resetLook(a) {
@@ -646,6 +649,7 @@ export function stageSnapshot(black = false) {
   if (black) return g;
   const c = actorsEl.cloneNode(true);
   c.removeAttribute('id');
+  ownMasks(c);
   const src = actorsEl.querySelectorAll('canvas, video'), dst = c.querySelectorAll('canvas, video');
   src.forEach((v, i) => {
     const d = dst[i];

@@ -21,6 +21,7 @@ import {
 } from '../app.js';
 import { attachAutocomplete } from './autocomplete.mjs';
 import { effectsBox, habitsBox, renderArtProps } from './svg-import.mjs';
+import { makeMask, maskBox, masksIn, releaseMask } from './masks.mjs';
 import { propChanged, saveSoon, setProp } from './property-edit.mjs';
 import { boxPoint, drawArtSel, layerBox, showArt } from './svg-filters.mjs';
 import { artDefaultName, artName, artSelEl, sceneLayers } from './art.mjs';
@@ -270,13 +271,16 @@ export function multiMenu(at) {
     { label: off ? 'Show layers' : 'Hide layers', run: () => hideMany(many, !off) },
     { label: locked ? 'Unlock' : 'Lock', run: () => lockMany(many, !locked) },
     null,
+    { label: 'Make clipping mask (the front layer masks the others)', run: () => makeMask(many) },
+    ...(many.some((L) => L.item.mask) ? [{ label: 'Release clipping mask', run: () => releaseMask(many) }] : []),
+    null,
     { label: 'Take out of this scene', danger: true, run: () => removeMany(many) },
   ]);
 }
 /** The Properties panel while several layers are selected: how many, which, and what can be done to all of them. */
 function renderMultiProps(many) {
   const box = $('#layer-props'), off = many.every((L) => L.item.off), locked = many.every(isLocked);
-  box.innerHTML = `<div class="multi-props"><h4>${many.length} layers selected</h4><ul></ul><div class="multi-acts"><button class="small" data-a="off"></button><button class="small" data-a="lock"></button><button class="small danger-text" data-a="x">Take out of scene</button></div><p class="hint">Drag one of their bars to move them all in time; the arrow keys nudge them on the stage (Shift: further); L locks them; Delete takes them out. ⌘/Ctrl-click a layer to add or drop it, Shift-click to select a range.</p></div>`;
+  box.innerHTML = `<div class="multi-props"><h4>${many.length} layers selected</h4><ul></ul><div class="multi-acts"><button class="small" data-a="off"></button><button class="small" data-a="lock"></button><button class="small" data-a="mask" title="Make clipping mask: the front layer isn't drawn any more, the others show only where it is"></button><button class="small danger-text" data-a="x">Take out of scene</button></div><p class="hint">Drag one of their bars to move them all in time; the arrow keys nudge them on the stage (Shift: further); L locks them; Delete takes them out. ⌘/Ctrl-click a layer to add or drop it, Shift-click to select a range.</p></div>`;
   const ul = $('ul', box);
   for (const L of tlRows().filter((x) => tl.multi.has(x.key))) {
     const li = document.createElement('li');
@@ -291,8 +295,10 @@ function renderMultiProps(many) {
   const b = (a) => $(`[data-a="${a}"]`, box);
   b('off').textContent = off ? 'Show all' : 'Hide all'; b('off').onclick = () => hideMany(many, !off);
   b('lock').textContent = locked ? 'Unlock all' : 'Lock all'; b('lock').onclick = () => lockMany(many, !locked);
+  const clipped = many.some((L) => masksIn(scene).has(L.key));
+  b('mask').textContent = clipped ? 'Release clipping mask' : 'Make clipping mask'; b('mask').onclick = () => (clipped ? releaseMask(many) : makeMask(many));
   b('x').onclick = () => removeMany(many);
-  b('x').disabled = locked || running; b('off').disabled = b('lock').disabled = running;
+  b('x').disabled = locked || running; b('off').disabled = b('lock').disabled = b('mask').disabled = !!running;
   // Pathfinder (as in Illustrator): combine the selected shapes into one
   const pf = pathfinderLayers(many);
   const sec = document.createElement('div');
@@ -446,6 +452,7 @@ function mountLane(box, pbox, lane, c) {
   props.appendChild(propsBox(L, puppetExtras(L)));
   props.appendChild(habitsBox(L));
   props.appendChild(effectsBox(L));
+  props.appendChild(maskBox(L));
   pel.appendChild(props);
   pbox.appendChild(pel);
   if (!clip) { // no clip selected: its clips, in time order, to pick one; and ways to make one

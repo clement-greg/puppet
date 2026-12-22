@@ -29,6 +29,7 @@ import { applyPresence, removeLayer, renderSceneHead } from './layers.mjs';
 import { hideMany, isPicked, layerMarquee, lockMany, manyBarDrag, multiLayers, multiMenu, pickLayer, pruneMulti, renameLayer, renderDetail, selectLayer } from './timeline-select.mjs';
 import { CLIP_ROWS, addClip, clipDropZone, drawClips, drawKeys, marquee, propControl, propViews, refreshKeySel, selectClip, syncProps, timeAtX } from './timeline-grid.mjs';
 import { is3dKind } from './space3d.mjs';
+import { maskedBy, masksIn, releaseMask } from './masks.mjs';
 import { startAt, stopAt } from './track-time.mjs';
 
 // ---- scene editor: a timeline (the scene explorer, one bar per layer) and the details of the selected layer ----
@@ -131,6 +132,7 @@ export function layerMenu(L, at) {
     { label: L.item.off ? 'Show layer' : 'Hide layer', run: () => toggleOff(L) },
     { label: L.item.locked ? 'Unlock' : 'Lock', run: () => toggleLock(L) },
     ...(art && ['path', 'vector'].includes(art.type) ? [{ label: 'Edit points', run: () => editPoints(art.id) }] : []),
+    ...(L.item.mask || maskedBy(L).length ? [{ label: 'Release clipping mask', run: () => releaseMask([L]) }] : []),
     ...(svg ? [null, { label: 'Create shapes from vector layer', run: () => shapesFromVector(art.id) }] : []),
     ...(L.kind === 'puppet' && prevSceneLayer(L) ? [null, { label: 'Match end of previous scene', run: () => matchPrevScene(L) }] : []),
     null,
@@ -241,6 +243,7 @@ export function renderTimeline() {
     nm.textContent = 'Nothing here yet'; nm.style.gridArea = '2 / 1';
     tr.textContent = 'Drag puppets and art here from Assets'; tr.style.gridArea = '2 / 2';
   }
+  const masks = masksIn(scene);
   lines.forEach(({ L, prop, clip }, i) => {
     const sel = isPicked(L.key) ? ' sel' : '', art = L.kind === 'art', item = L.item;
     if (clip) { // a puppet's dialog or actions: its clips on the time grid
@@ -299,6 +302,12 @@ export function renderTimeline() {
     if (art && !madeKind(L.art) && !(is3dKind(L.art) && L.art.type !== 'model') && !artFile(L.art.file)) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>(file deleted)</small>');
     else if (art && L.art.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts hidden</small>');
     else if (!art && L.cast?.home?.hidden) $('.tl-label', nm).insertAdjacentHTML('beforeend', ' <small>starts off stage</small>');
+    const by = masks.get(L.key), of = [...masks].filter(([, m]) => m.key === L.key).length;
+    if (by || of) {
+      const tag = Object.assign(document.createElement('span'), { className: 'tl-mask', textContent: of ? '◐' : '◩' }); // (a mask; masked)
+      $('.tl-label', nm).before(tag);
+      tag.title = [of ? `The mask for ${of === 1 ? 'another layer' : `${of} layers`}: it isn't drawn itself` : '', by ? `Shows only where ${layerName(by)} is` : ''].filter(Boolean).join('. ');
+    }
     nm.onclick = (e) => {
       if (e.target.closest('.tl-x, .tl-twirl, .tl-lock, .tl-eye, .tl-3d, .tl-rename')) return;
       if (e.shiftKey || e.metaKey || e.ctrlKey) { pickLayer(e, L.key); return; } // Shift: a range, ⌘/Ctrl: one more or one less

@@ -13,7 +13,7 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 /** The stage's size in the show (the preview draws it at whatever size fits). */
 export const FRAME_W = 1920;
 /** Editor furniture on the stage, never part of the picture. */
-const SKIP = '.art-sel, .art-h, .pen-layer, .shape-tool-layer, .show-hud, .show-end, .stage-art.ghost, .stage-art.rig3d, .layer-off, [hidden], script, style, template';
+const SKIP = '.art-sel, .art-h, .pen-layer, .shape-tool-layer, .show-hud, .show-end, .stage-art.ghost, .stage-art.rig3d, .layer-off:not(.mask-group.source > *), [hidden], script, style, template';
 const n = (v) => (Math.abs(v) < 1e-9 ? 0 : +v.toFixed(3));
 const mat = (m) => `matrix(${n(m.a)} ${n(m.b)} ${n(m.c)} ${n(m.d)} ${n(m.e)} ${n(m.f)})`;
 const isId = (m) => m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1 && Math.abs(m.e) < 1e-9 && Math.abs(m.f) < 1e-9;
@@ -276,6 +276,7 @@ async function walk(el, parentScreen, ctx, isRoot = false) {
   if (cs.clipPath !== 'none') { style.push(`clip-path:${cs.clipPath.replace(/"/g, "'")}`); for (const m of cs.clipPath.matchAll(/url\(["']?#([^)"']+)/g)) ctx.wantIds.add(m[1]); }
   if (cs.visibility === 'hidden') style.push('visibility:hidden');
   if (style.length) attrs.push(`style="${style.join(';')}"`);
+  if (el._mask) attrs.push(`mask="url(#${await maskDef(el._mask, screen, ctx)})"`); // (a masked layer: editor/masks.mjs)
   let body = '';
   if (isSvg) body = await copySvg(el, w, h, ctx);
   else if (el instanceof HTMLImageElement || el instanceof HTMLVideoElement || el instanceof HTMLCanvasElement) {
@@ -294,6 +295,24 @@ async function walk(el, parentScreen, ctx, isRoot = false) {
   if (!body) return '';
   for (const id of filters) body = `<g filter="url(#${id})">${body}</g>`;
   return attrs.length ? `<g ${attrs.join(' ')}>${body}</g>` : body;
+}
+
+/** The mask of a masked layer: what masks it, drawn as the rest of the picture is. */
+async function maskDef(m, screen, ctx) {
+  let body = '';
+  for (const c of m.src?.children || []) body += await walk(c, screen, ctx);
+  if (m.src?._mask) body = `<g mask="url(#${await maskDef(m.src._mask, screen, ctx)})">${body}</g>`;
+  const W = stageEl.clientWidth, H = stageEl.clientHeight, id = `xc${ctx.seq++}`;
+  if (m.filter) ctx.wantIds.add(m.filter);
+  ctx.defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}" style="mask-type:${m.type === 'luma' ? 'luminance' : 'alpha'}"><g${m.filter ? ` filter="url(#${m.filter})"` : ''}><rect width="${W}" height="${H}" fill="#000" fill-opacity="0"/>${body}</g></mask>`);
+  return id;
+}
+let svgOfs = 0;
+/** An HTML element on the stage as SVG, with the defs it needs; at: the matrix from its parent's local space to the screen. (For masks.mjs.) */
+export async function svgOf(el, at) {
+  const ctx = { defs: [], wantIds: new Set(), own: new Set(), families: new Set(), seq: ++svgOfs * 1000 }; // (ids of its own: it goes in the page)
+  const body = await walk(el, at, ctx);
+  return (ctx.defs.length ? `<defs>${ctx.defs.join('')}</defs>` : '') + body;
 }
 
 /** The defs the picture uses (gradients, filters, clip paths… that its parts point at by id), copied from the page, and what those point at. */

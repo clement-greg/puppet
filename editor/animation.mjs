@@ -825,6 +825,14 @@ export function cleanStops(sc) {
   return list;
 }
 export const sceneStops = (sc) => (Array.isArray(sc.stops) ? sc.stops : []);
+/** A layer's mask checked (see editor/masks.mjs): one by a layer that is in the scene, with settings that make sense. */
+function cleanMask(it, sc, own) {
+  const m = it.mask;
+  if (m === undefined) return;
+  const by = m?.by, there = typeof by === 'string' && by !== own && ((sc.art || []).some((p) => 'a:' + p.id === by) || (sc.lanes || []).some((l) => 'p:' + l.who === by));
+  if (!there) { delete it.mask; return; }
+  it.mask = { by, ...(m.type === 'luma' ? { type: 'luma' } : {}), ...(m.invert ? { invert: true } : {}), ...(+m.feather > 0 ? { feather: roundTo(clampR(+m.feather, [0, 200]), 1) } : {}) };
+}
 /** All the saved layers of a composition, checked. */
 export function cleanComposition(c) {
   addEffects(carriedEffects(c)); // (the custom effects it carries that the library doesn't have: known before its effects are checked)
@@ -835,6 +843,8 @@ export function cleanComposition(c) {
     cleanLookTimes(s);
     cleanLookAnim(s);
     for (const l of s.lanes || []) { if (l.off !== true) delete l.off; cleanAnim(l, 'puppet'); cleanFx(l); if (l.scaleY !== undefined && !Number.isFinite(+l.scaleY)) delete l.scaleY; if (!Number.isFinite(l.rot)) delete l.rot; if (!(l.opacity >= 0 && l.opacity < 100)) delete l.opacity; cleanAnchor(l); }
+    for (const l of s.lanes || []) cleanMask(l, s, 'p:' + l.who);
+    for (const p of s.art || []) cleanMask(p, s, 'a:' + p.id);
     for (const p of s.art || []) {
       if (p.off !== true) delete p.off;
       cleanAnim(p, 'art'); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity; cleanAnchor(p);
