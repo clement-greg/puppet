@@ -5,10 +5,10 @@
   "name": "Karen",
   "rig": "cutout",
   "about": "office worker with a cyborg eye",
-  "description": "A blonde office worker in a coral top with a name tag, cropped jeans and brown flats. One of her eyes is a red-glowing cyborg implant in a metal housing. Brisk, sure of herself, and quick to ask for the manager.",
+  "description": "A blonde office worker with a sharp bob, a coral V-neck top with a name tag and an Elevate badge, cropped jeans and brown flats. One of her eyes is a red-glowing cyborg implant in a metal housing. Permanently unimpressed: brisk, sure of herself, and quick to ask for the manager.",
   "author": "",
   "license": "",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "defaults": {
     "scale": 1,
     "hue": 0,

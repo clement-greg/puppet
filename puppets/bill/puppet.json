@@ -4,12 +4,18 @@
   "id": "bill",
   "name": "Bill",
   "rig": "cutout",
-  "about": "cut-out man",
-  "description": "A cut-out man in an orange jumpsuit: rigid parts on pivots, with elbows, hands that point and make fists, feet that tap and a full set of mouths.",
-  "version": "1.0.0",
+  "about": "man in an orange jumpsuit",
+  "description": "A stout, grey-haired man in wire-rimmed glasses and an orange jumpsuit with black side stripes, an Elevate badge and matching orange slip-ons. Calm, kindly and quietly amused, with the small smile of someone who has heard it all before.",
+  "author": "",
+  "license": "",
+  "version": "2.0.1",
   "defaults": {
     "scale": 1,
     "hue": 0,
-    "voice": { "elevenVoice": "", "model": "", "description": "" }
+    "voice": {
+      "elevenVoice": "pqHfZKP75CvOlQylNhV4",
+      "model": "",
+      "description": "Warm, unhurried and good-humoured; an older man with a dry smile in his voice."
+    }
   }
 }
