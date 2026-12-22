@@ -17,12 +17,13 @@ import {
 import { drawStageEvents } from './stage-events.mjs';
 import { placeArt, setArtLive, showArt } from './svg-filters.mjs';
 import { artAt, artEls, sceneLayers } from './art.mjs';
-import { markPlaying } from './scenes-panel.mjs';
+import { markPlaying, toast } from './scenes-panel.mjs';
 import { has3d } from './space3d.mjs';
 import { captionLine, clearCaptions, clipCaptionCfg } from './captions.mjs';
 import { assetSrc, preloadShow, releaseShow } from './preload.mjs';
 import { render3d, render3dSoon } from './world3d.mjs';
 import { applyPresence, selectScene } from './layers.mjs';
+import { nextShown, prevShown, startShown } from './scene-order.mjs';
 import { editorFlush, laneOf, leavesAt, markStop, rawIn, renderTimeline, sceneIndex, settleEnd, spanIn, tl, tlTick, unfollowAll } from './timeline.mjs';
 
 // ============================================ playing scenes and the show ============================================
@@ -271,7 +272,7 @@ export function stopAll() {
   markPlaying(-1);
 }
 
-/** Play scenes from `start` to the end, moving on by each scene's trigger (or a click / arrow key). */
+/** Play scenes from `start` to the end (`start` itself even if it is hidden, then only those that aren't), moving on by each scene's trigger (or a click / arrow key). */
 /** loop (with only): the scene plays again from its start each time it ends, until it is stopped. */
 export async function run(start, { present = false, only = false, loop = false } = {}) {
   stopAll();
@@ -292,7 +293,8 @@ export async function run(start, { present = false, only = false, loop = false }
     if (!present && scene !== sc) selectScene(sc); // the editor follows the run
     showArt(sc, ghost ? { live: true, jump: true } : { fade: 400, live: true });
     markPlaying(i);
-    $('#hud-pos').textContent = `${i + 1} / ${comp.scenes.length}`;
+    const playing = comp.scenes.filter((s) => !s.hidden || s === sc); // (hidden scenes don't count)
+    $('#hud-pos').textContent = `${playing.indexOf(sc) + 1} / ${playing.length}`;
     audio.enter(i);
     const input = nextInput(), began = performance.now();
     let begin = null;
@@ -322,7 +324,8 @@ export async function run(start, { present = false, only = false, loop = false }
     } else stopScene();
     if (go === 'stop') return;
     if (only) break;
-    i = go === 'prev' ? Math.max(0, i - 1) : i + 1;
+    if (go === 'prev') { const p = prevShown(comp.scenes, i - 1); if (p >= 0) i = p; } // (none before: this one again)
+    else i = nextShown(comp.scenes, i + 1); // (-1: that was the last)
     playsOf = -1; // (coming back to a scene starts its repeats over)
   }
   if (token !== runToken) return;
@@ -334,7 +337,7 @@ export async function run(start, { present = false, only = false, loop = false }
     const r = await nextInput();
     if (token !== runToken || r === 'stop') return;
     $('#show-end').hidden = true;
-    if (r === 'prev' && comp.scenes.length) { i = comp.scenes.length - 1; continue; } // back from the end screen to the last scene
+    if (r === 'prev' && comp.scenes.length) { i = prevShown(comp.scenes, comp.scenes.length - 1); continue; } // back from the end screen to the last scene
     exitPresent();
     return;
   }
@@ -351,6 +354,8 @@ let preparing = false; // is a show being made ready (behind the loading message
 let loadCtl = null; // stops the loading, which can go on behind the show after "Start now"
 export async function present(from = 0) {
   if (!comp.scenes.length || preparing) return;
+  from = startShown(comp.scenes, from);
+  if (from < 0) { toast('Every scene is hidden: unhide one to present the show.'); return; }
   editorFlush();
   stopAll();
   document.body.classList.add('presenting');
@@ -463,11 +468,13 @@ export const audio = (() => {
     if (i === a && time < (+t.start || 0)) return false;
     return !(i === b && +t.end > 0 && time >= +t.end);
   }
+  /** The scene track t comes in with, playing scene i: its first that isn't skipped. */
+  const firstOf = (t, i) => { const a = span(t)[0]; return comp.scenes.findIndex((s, k) => k >= a && (!s.hidden || k === i)); };
   /** Start the tracks that should be playing now, fade out the ones that should not. */
   function sync(i, time) {
     for (const t of comp.tracks) {
       const on = want(t, i, time) && !spent.has(t.id);
-      if (on && !live.has(t.id)) start(t, i === span(t)[0] && +t.start < 0 ? time - +t.start : 0);
+      if (on && !live.has(t.id)) start(t, i === firstOf(t, i) && +t.start < 0 ? time - +t.start : 0);
       else if (!on && live.has(t.id)) stop(t.id, +t.fadeOut || 1.5);
     }
     for (const id of [...live.keys()]) if (!comp.tracks.some((t) => t.id === id)) stop(id, 0.3);

@@ -11,7 +11,8 @@ import { menuAt, ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
 import { actorsEl, endSceneTrans, playSceneTrans, stageEl, stageSnapshot, syncOver } from './stage.mjs';
 import { audio, present, run, running } from './playback.mjs';
-import { castOf, fmtT, layerOf, renderTimeline, runLen, sceneIndex, tl, trackMoved } from './timeline.mjs';
+import { nextShown, sceneBefore } from './scene-order.mjs';
+import { EYE_OFF, EYE_ON, castOf, fmtT, layerOf, renderTimeline, runLen, sceneIndex, tl, trackMoved } from './timeline.mjs';
 import { startAt, stopAt } from './track-time.mjs';
 import { selectLayer } from './timeline-select.mjs';
 import { applyPresence, renderSceneHead, selectScene, triggerText } from './layers.mjs';
@@ -68,7 +69,7 @@ function closeTransPick() {
 function previewSceneTrans(sc) {
   const x = sceneTrans(sc);
   if (!x || running || sc !== scene) return;
-  const prev = comp.scenes[comp.scenes.indexOf(sc) - 1];
+  const prev = sceneBefore(comp.scenes, sc);
   endSceneTrans();
   let ghost;
   if (prev) {
@@ -98,6 +99,13 @@ function duplicateScene(s = scene) {
   const copy = { ...structuredClone(s), id: uid(), name: s.name + ' (copy)' };
   comp.scenes.splice(comp.scenes.indexOf(s) + 1, 0, copy);
   save(); selectScene(copy);
+}
+/** Hide scene s (the show skips it; it stays here to edit and play) or bring it back. */
+function toggleSceneHidden(s = scene) {
+  if (!s) return;
+  if (s.hidden) delete s.hidden; else s.hidden = true;
+  save(); renderSceneHead(); renderComposer(); renderConfigHead(); renderTimeline();
+  if (s.hidden && nextShown(comp.scenes, 0) < 0) toast('Every scene is hidden now: there is nothing to present.');
 }
 async function deleteScene(s = scene) {
   if (!s) return;
@@ -139,12 +147,12 @@ export function renderComposer() {
   const before = (e, r) => (vert ? e.clientY < r.top + r.height / 2 : e.clientX < r.left + r.width / 2);
   comp.scenes.forEach((s, i) => {
     const card = document.createElement('div');
-    card.className = 'scene-card' + (s === scene ? ' active' : '') + (i === playingIndex ? ' playing' : '');
+    card.className = 'scene-card' + (s === scene ? ' active' : '') + (i === playingIndex ? ' playing' : '') + (s.hidden ? ' off' : '');
     card.draggable = true;
     card.dataset.i = i;
     const t = s.trigger || { type: 'click' };
     const trig = t.type === 'auto' ? '⏵ auto' : t.type === 'delay' ? `⏱ ${+t.delay || 0}s` : '🖱 click';
-    card.innerHTML = `<div class="sc-top"><span class="sc-num">${i + 1}</span><span class="sc-name"></span></div><div class="sc-text"></div><div class="sc-trig"></div>`;
+    card.innerHTML = `<div class="sc-top"><span class="sc-num">${i + 1}</span><span class="sc-name"></span><button type="button" class="sc-eye" title="${s.hidden ? 'Hidden: skipped when presenting. Click to unhide it' : 'Hide this scene: it is skipped when presenting'}" aria-label="Hidden from the show" aria-pressed="${!!s.hidden}">${s.hidden ? EYE_OFF : EYE_ON}</button></div><div class="sc-text"></div><div class="sc-trig"></div>`;
     $('.sc-name', card).textContent = s.name || 'Untitled';
     $('.sc-text', card).textContent = preview(s) || '(actions only)';
     const st = sceneTrans(s);
@@ -152,13 +160,16 @@ export function renderComposer() {
     $('.sc-trig', card).textContent = (st ? '✦ ' : '') + trig + (s.duration > 0 ? ` · ${+(+s.duration).toFixed(1)}s` : '') + (nStops ? ` · ⏸ ${nStops}` : '') + (s.repeat === 'forever' ? ' · 🔁 ∞' : s.repeat > 1 ? ` · 🔁 ×${s.repeat}` : '');
     if (st) card.dataset.trans = SCENE_TRANS.find(([k]) => k === st.type)[1];
     $('.sc-trig', card).title = 'How the show moves on after this scene: click to change it';
-    card.title = `${s.name}\n${st ? `comes in with ${card.dataset.trans} (${st.dur} s), ` : ''}${s.duration > 0 ? `runs ${+(+s.duration).toFixed(1)} s, ` : ''}${nStops ? `holds at ${nStops} click stop${nStops === 1 ? '' : 's'}, ` : ''}${triggerText(t, s.repeat)}`;
+    card.title = `${s.name}\n${s.hidden ? 'hidden: skipped when presenting, ' : ''}${st ? `comes in with ${card.dataset.trans} (${st.dur} s), ` : ''}${s.duration > 0 ? `runs ${+(+s.duration).toFixed(1)} s, ` : ''}${nStops ? `holds at ${nStops} click stop${nStops === 1 ? '' : 's'}, ` : ''}${triggerText(t, s.repeat)}`;
     card.onclick = () => { showSceneConfig(s); dock?.reveal('properties'); }; // (a card brings its settings up in the Properties panel)
     $('.sc-trig', card).onclick = (e) => { e.stopPropagation(); showSceneConfig(s); focusConfig(); };
+    $('.sc-eye', card).onclick = (e) => { e.stopPropagation(); toggleSceneHidden(s); };
+    $('.sc-eye', card).ondblclick = (e) => e.stopPropagation();
     card.ondblclick = () => { $('#scene-name').focus(); $('#scene-name').select(); };
     card.oncontextmenu = (e) => { e.preventDefault(); selectScene(s); menuAt(card, [
       { label: 'Play this scene', run: () => run(i, { only: true }) },
-      { label: 'Present from here', run: () => present(i) },
+      ...(s.hidden ? [] : [{ label: 'Present from here', run: () => present(i) }]),
+      { label: s.hidden ? 'Unhide scene' : 'Hide scene', run: () => toggleSceneHidden(s) },
       null,
       { label: 'New scene after this', run: () => addScene(s) },
       { label: 'Duplicate', run: () => duplicateScene(s) },
@@ -272,6 +283,7 @@ function showSceneConfig(s) {
 export function renderConfigHead() {
   const t = comp.tracks.includes(selectedTrack) ? selectedTrack : null;
   $('#sc-cfg-title').textContent = t ? `Track: ${t.name}` : scene ? `Scene ${sceneIndex() + 1}: ${scene.name || 'Untitled'}` : 'No scene yet';
+  $('#btn-scene-hide').textContent = scene?.hidden ? 'Unhide scene' : 'Hide scene';
   $('#scene-cfg').hidden = !!t; $('#track-edit').hidden = !t; $('#sc-cfg-back').hidden = !t;
   $$('#scene-cfg button, #scene-cfg input').forEach((n) => { n.disabled = !scene; });
   const layer = scene && ((tl.sel && layerOf(scene, tl.sel)) || tl.multi.size > 1);
@@ -417,6 +429,7 @@ export function setupScenesPanel2() {
 /** The wiring this part of the page needs (app.js calls it where this code used to be, so it runs in the same order). */
 export function setupScenesPanel3() {
   $('#btn-scene-add').onclick = () => addScene();
+  $('#btn-scene-hide').onclick = () => toggleSceneHidden();
   $('#btn-scene-dup').onclick = () => duplicateScene();
   $('#btn-scene-del').onclick = () => deleteScene();
 }

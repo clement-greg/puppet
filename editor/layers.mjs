@@ -114,7 +114,7 @@ export function triggerText(t = { type: 'click' }, repeat) { // repeat: the scen
   return (repeat > 1 ? `plays ${repeat}×, ` : '') + (t?.type === 'auto' ? 'then automatically' : t?.type === 'delay' ? `then after ${+t.delay || 0}s` : 'then on click');
 }
 export function renderSceneHead() {
-  $('#scene-num').textContent = scene ? `Scene ${sceneIndex() + 1}` : 'No scenes yet';
+  $('#scene-num').textContent = scene ? `Scene ${sceneIndex() + 1}${scene.hidden ? ' · hidden' : ''}` : 'No scenes yet';
   const b = $('#scene-trigger-badge');
   b.hidden = !scene;
   b.title = scene ? `Replay: ${triggerText(scene.trigger, scene.repeat)}. Click to change` : '';
