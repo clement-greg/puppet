@@ -73,10 +73,13 @@ function sleepUntil(tok, t) {
   });
 }
 /** Hold the scene's clock at `t` (a click stop): keyframes, art coming and going and clips timed after it wait; what is playing finishes. */
-function holdScene(tok, t) { tok.frozen = t; tok.holds++; }
+function holdScene(tok, t) { tok.frozen = t; tok.frozeAt = performance.now(); tok.holds++; }
+/** How long the scene has stood at click stops, this one too (seconds): a 3D model's own animation runs on through them, as a puppet's breathing does. */
+export const heldTime = (tok = sceneTok) => (tok.heldFor || 0) + (tok.frozen != null && !tok.done ? (performance.now() - tok.frozeAt) / 1000 : 0);
 /** The clock goes on from where it was held. */
 function releaseScene(tok) {
   if (tok.frozen == null) return;
+  tok.heldFor += (performance.now() - tok.frozeAt) / 1000;
   tok.t0 = performance.now() - tok.frozen * 1000;
   tok.frozen = null;
   for (const f of [...tok.held]) { tok.held.delete(f); f(); }
@@ -108,7 +111,7 @@ function enterPuppet(a, show, lane, cut = false) { // cut: no fade (a scene tran
  * Resolves true when the scene finished by itself, false when stopped or skipped.
  */
 export async function playScene(sc, { intro = null } = {}) { // intro: a scene transition playing; the scene waits at its start until it is over
-  const tok = (sceneTok = { alive: true, done: false, t0: performance.now() + (intro ? 1e9 : 0), sleepers: new Set(), held: new Set(), frozen: null, holds: 0, sc, ahead: 0, early: 0, // ahead: click stops not reached yet; early: clicks that came before them
+  const tok = (sceneTok = { alive: true, done: false, t0: performance.now() + (intro ? 1e9 : 0), sleepers: new Set(), held: new Set(), frozen: null, frozeAt: 0, heldFor: 0, holds: 0, sc, ahead: 0, early: 0, // ahead: click stops not reached yet; early: clicks that came before them
     now: () => (tok.frozen != null ? tok.frozen : Math.max(0, (performance.now() - tok.t0) / 1000)) });
   unfollowAll();
   const fixed = sc.duration > 0 ? +sc.duration : 0;
