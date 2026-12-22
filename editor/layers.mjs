@@ -9,7 +9,7 @@ import { menuAt, ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
 import { actors, drawTransFx, syncOver } from './stage.mjs';
 import { artLive, running } from './playback.mjs';
-import { TL_NAME_W, addStop, canEdit, castOf, editorFlush, laneOf, layerOf, lockAll, r1, renderTimeline, runLen, sceneIndex, spanIn, tl, tlRows } from './timeline.mjs';
+import { TL_NAME_W, addStop, canEdit, castOf, editorFlush, laneOf, layerOf, leavesAt, lockAll, r1, renderTimeline, runLen, sceneIndex, spanIn, tl, tlRows } from './timeline.mjs';
 import { dropClip } from './timeline-grid.mjs';
 import { renderDetail, selectLayer } from './timeline-select.mjs';
 import {
@@ -78,7 +78,7 @@ export function applyPresence(sc = scene, t = tl.t) {
   sc = comp.scenes.includes(sc) ? sc : null;
   for (const a of actors.values()) {
     const lane = laneOf(sc, a.cast.id);
-    a.setPresence(!sc ? 'on' : !lane ? 'off' : t >= spanIn(lane) - 1e-6 && (!(lane.out > 0) || t < lane.out) ? 'on' : 'ghost');
+    a.setPresence(!sc ? 'on' : !lane ? 'off' : t >= spanIn(lane) - 1e-6 && t < leavesAt(sc, lane) ? 'on' : 'ghost');
   }
   for (const [id, el] of artEls) { const p = artShown?.art?.find((q) => q.id === id); if (p) { artLook(el, p); placeArt(el, p, t); } }
   drawStageEvents(sc, t);

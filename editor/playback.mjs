@@ -23,7 +23,7 @@ import { captionLine, clearCaptions, clipCaptionCfg } from './captions.mjs';
 import { assetSrc, preloadShow, releaseShow } from './preload.mjs';
 import { render3d, render3dSoon } from './world3d.mjs';
 import { applyPresence, selectScene } from './layers.mjs';
-import { editorFlush, laneOf, markStop, rawIn, renderTimeline, sceneIndex, settleEnd, spanIn, tl, tlTick, unfollowAll } from './timeline.mjs';
+import { editorFlush, laneOf, leavesAt, markStop, rawIn, renderTimeline, sceneIndex, settleEnd, spanIn, tl, tlTick, unfollowAll } from './timeline.mjs';
 
 // ============================================ playing scenes and the show ============================================
 let runToken = 0;          // bumps when everything stops
@@ -211,12 +211,13 @@ export async function playScene(sc, { intro = null } = {}) { // intro: a scene t
     }));
     if (!dead()) await a.puppet.actionsDone();
   }
+  const goes = new Set(laneList.filter((l) => leavesAt(sc, l) < Infinity)); // (the others with an Out have it at the scene's end: they stop there, but stay on the stage. Asked now: clips are measured as they play)
   async function driveLane(lane) {
     const a = actors.get(lane.who), ctl = ctls.get(lane);
     try {
       if (spanIn(lane) > 0) { if (!(await upto(spanIn(lane)))) return; enterPuppet(a, true, lane); }
       const out = cutAt(lane);
-      if (out < Infinity) comeOrGo(out, () => { ctl.cut = true; a.puppet.stop(); a.setPresence('off', lane.trans?.out ? 0 : 350); });
+      if (out < Infinity) comeOrGo(out, () => { ctl.cut = true; a.puppet.stop(); if (goes.has(lane)) a.setPresence('off', lane.trans?.out ? 0 : 350); });
       await runClips(lane, ctl);
     } finally { ctl.done = true; }
   }

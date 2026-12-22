@@ -107,6 +107,16 @@ export function settleEnd(sc) {
   return Math.max(t, eventsEnd(sc), lookTimesEnd(sc), lookAnimEnd(sc));
 }
 export const runLen = (sc) => (sc.duration > 0 ? +sc.duration : Math.max(5, autoLen(sc)));
+/** When a puppet goes from the stage: its lane's Out, or Infinity when that is the end of the scene (its bar reaches the END line: it stays, as one with
+ *  no Out does). On Auto its own Out may be what makes the scene that long. It does go there with an Out transition, or when something comes in as it goes. */
+export function leavesAt(sc, lane) {
+  if (!(lane.out > 0)) return Infinity;
+  const out = +lane.out, near = 0.06; // (the length on Auto is rounded to 0.1)
+  if (sc.duration > 0) return out < +sc.duration ? out : Infinity;
+  if (lane.trans?.out || out < Math.max(runLen(sc), settleEnd(sc)) - near) return out;
+  const swap = [...(sc.lanes || []).filter((l) => castOf(l.who)), ...(sc.art || [])].some((x) => x !== lane && !x.off && spanIn(x) > out - near);
+  return swap ? out : Infinity;
+}
 
 export const layerOf = (sc, key) => sceneLayers(sc).find((x) => x.key === key) || null;
 /** Locked layers (item.locked, saved on the lane or the piece of art) can be selected, scrubbed and played, but nothing in the editor changes them. Every path that
