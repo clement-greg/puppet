@@ -54,7 +54,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { unzip, checkPackage, createLibrary, packFiles, LIMIT as PUPPET_LIMIT } from './puppet-package.mjs';
+import { unzip, checkPackage, createLibrary, newerPuppets, packFiles, LIMIT as PUPPET_LIMIT } from './puppet-package.mjs';
 import { createBlobStore } from './blob-store.mjs';
 import { createAuth } from './auth.mjs';
 import { createOAuth } from './oauth.mjs';
@@ -80,8 +80,8 @@ const blob = createBlobStore({ root: ROOT, dirs: ['data', 'art', 'audio', 'fonts
 if (blob.enabled) {
   const t = Date.now();
   try {
-    const r = await blob.restore();
-    console.log(`[blob] ${blob.where}: ${r.blobs} files, ${r.downloaded} downloaded, ${r.uploading} to upload${r.failed ? `, ${r.failed} failed` : ''} (${Date.now() - t} ms)`);
+    const r = await blob.restore({ newer: (names, read) => newerPuppets(ROOT, names, read) }); // (a puppet updated by a deploy beats an older stored copy)
+    console.log(`[blob] ${blob.where}: ${r.blobs} files, ${r.downloaded} downloaded, ${r.uploading} to upload${r.failed ? `, ${r.failed} failed` : ''}${r.kept.length ? `; newer here, kept: ${r.kept.join(' ')}` : ''} (${Date.now() - t} ms)`);
   } catch (e) { console.error(`[blob] could not restore from ${blob.where}: ${e.message}`); }
   for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => blob.flush().finally(() => process.exit(0)));
 }

@@ -127,11 +127,17 @@ export function createBlobStore({ root, dirs, seed = dirs }) {
     enabled,
     where: enabled ? `${account}/${container}` : null,
 
-    /** Fill the folders from the container. The container wins: a file that is missing here, a different size, or more than a minute older (an upload finishes a little after the write) is downloaded. */
-    async restore() {
-      if (!enabled) return { downloaded: 0, blobs: 0 };
+    /**
+     * Fill the folders from the container. The container wins, except in folders newer(blobs, read) names (['puppets/bob/', …]): what is
+     * here stays, and its blobs are left as they are. read(name) resolves to a blob's text. Otherwise a file that is missing here, a different size, or more than a minute older (an upload finishes a little after the write) is downloaded.
+     */
+    async restore({ newer } = {}) {
+      if (!enabled) return { downloaded: 0, blobs: 0, kept: [] };
       const blobs = (await Promise.all(dirs.map((d) => list(d + '/')))).flat().filter((b) => !scratch(b.name));
+      const read = async (name) => { const r = await request('GET', blobPath(name)); if (r.status !== 200) throw await fail(`read ${name}`, r); return text(r.res); };
+      const kept = newer ? await newer(blobs.map((b) => b.name), read) : [];
       const want = blobs.filter((b) => {
+        if (kept.some((d) => b.name.startsWith(d))) return false;
         try { const st = fs.statSync(fileOf(b.name)); return st.size !== b.size || st.mtimeMs < b.modified - 60_000; } catch { return true; }
       });
       let failed = 0;
@@ -143,7 +149,7 @@ export function createBlobStore({ root, dirs, seed = dirs }) {
       for (const d of seed) walk(fileOf(d));
       const missing = up.filter((f) => { const n = nameOf(f); return n && !there.has(n); });
       this.sync(...missing);
-      return { downloaded: want.length - failed, failed, blobs: blobs.length, uploading: missing.length };
+      return { downloaded: want.length - failed, failed, blobs: blobs.length, uploading: missing.length, kept };
     },
 
     /** Copy what is at these paths now (a file: upload it; gone: delete it there). Returns at once; the copy happens in the background. */
