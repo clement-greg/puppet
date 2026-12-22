@@ -344,11 +344,12 @@ kbd { font: 11px ui-monospace, Menlo, monospace; padding: 0 4px; border: 1px sol
 .dock-ghost { position: fixed; z-index: 90; padding: 4px 10px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; pointer-events: none; box-shadow: 0 6px 18px rgba(60, 30, 10, .25); }
 body.dock-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
 body.dock-dragging .panel { pointer-events: none; }
-/* the preview takes whatever height is left; the stage inside it stays 16:9 */
+/* the preview takes whatever height is left; the stage inside it keeps its shape */
 .panel[data-panel=preview] .stage-frame { flex: 1 1 0; min-height: 0; border-radius: 10px; }
 .transport { flex: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* zoom and pan: the stage is laid out bigger (not scaled), so everything on it stays sharp and measures in its own pixels */
-.panel[data-panel=preview] .stage { position: absolute; left: 50%; top: 50%; width: calc(min(100cqw, 100cqh * 16 / 9) * var(--zoom, 1)); translate: calc(-50% + var(--pan-x, 0px)) calc(-50% + var(--pan-y, 0px)); }
+.panel[data-panel=preview] .stage { position: absolute; left: 50%; top: 50%; width: calc(min(100cqw, 100cqh * var(--stage-ar, 1.777778)) * var(--zoom, 1)); translate: calc(-50% + var(--pan-x, 0px)) calc(-50% + var(--pan-y, 0px)); }
+body.presenting .panel[data-panel=preview] .stage { width: min(100cqw, 100cqh * var(--stage-ar, 1.777778), var(--stage-px, 100cqw)); } /* (a size in px: no bigger than that) */
 body.presenting .stage-frame { --zoom: 1 !important; --pan-x: 0px !important; --pan-y: 0px !important; }
 /* the hand: while the Hand tool is on, or Space is held (pan-ready) */
 body.hand-on:not(.presenting) .stage-frame, body.hand-on:not(.presenting) .stage-frame *, .stage-frame.pan-ready, .stage-frame.pan-ready * { cursor: grab !important; }
@@ -1355,6 +1356,9 @@ button.eyedrop[hidden] { display: none; }
 .vx-grow label { white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; }
 
 /* Settings (editor/settings.mjs): the colour themes, as swatches, and the click hint */
+dialog.lightbox.stage-dlg input[type=color] { display: inline-block; vertical-align: middle; width: 64px; height: 34px; padding: 2px; }
+.stage-dlg .hint { margin: 0 0 12px; }
+.stage-dlg .st-reset { margin-right: auto; }
 dialog.settings-dlg { width: min(640px, 94vw); }
 .settings-dlg h3 { margin: 4px 0 2px; font-size: 15px; }
 .settings-dlg .set-sec > .hint { margin: 0 0 12px; font-size: 13px; }

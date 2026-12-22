@@ -18,6 +18,7 @@ import { ttsNote } from './library.mjs';
 import { applyPresence } from './layers.mjs';
 import { laneOf, rawIn, tl } from './timeline.mjs';
 import { running, sceneTok } from './playback.mjs';
+import { applyStageSize } from './stage-size.mjs';
 import { render3dSoon } from './world3d.mjs';
 import { masksSoon, ownMasks } from './masks.mjs';
 import { Body3d, modelThumb } from './body3d.mjs';
@@ -382,6 +383,7 @@ function makeActor(cast) {
 
 /** Make the stage match the cast: add new puppets, drop removed ones, refresh colours. */
 export function syncActors() {
+  applyStageSize(); // (first: the puppets are laid out on it)
   for (const [id, a] of actors) if (!comp.cast.includes(a.cast)) { a.drop(); actors.delete(id); }
   for (const c of comp.cast) {
     let a = actors.get(c.id);
