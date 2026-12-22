@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "karen-2",
+  "name": "Karen 2.0",
+  "rig": "cutout",
+  "about": "office worker with a cyborg eye, redrawn",
+  "description": "A blonde office worker with a sharp bob, a coral V-neck top with a name tag and an Elevate badge, cropped jeans and brown flats. One of her eyes is a red-glowing cyborg implant in a metal housing. Permanently unimpressed: brisk, sure of herself, and quick to ask for the manager.",
+  "author": "",
+  "license": "",
+  "version": "2.0.0",
+  "defaults": {
+    "scale": 1,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Crisp, assertive and a little clipped, with a faint electronic edge."
+    }
+  }
+}
