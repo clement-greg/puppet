@@ -590,6 +590,9 @@ export function createTools({ api, render = true, site = api.base }) {
           bg: { type: ['string', 'null'], description: 'The card behind it, #rrggbb (default white); null for none.' }, bgAlpha: numb('The card\'s opacity, 0-100.'),
           ink: str('Text colour, #rrggbb.'), border: str('A border colour, #rrggbb.'), borderW: numb('Border width, hundredths of the chart\'s width.'),
           round: numb('How rounded the bar ends are, 0-100.'), aspect: numb('Height / width (default 0.62; pie 0.7).'),
+          callout: { ...obj({ point: { type: ['string', 'integer'], description: 'The label to call out ("Apples"), or its number (1 = the first).' }, series: { type: ['string', 'integer'], description: 'Bar and line with several series: only this series\' (its name or number; default all).' },
+            amount: numb('How far called out it is, 0-100 (default 100). To call it out at a time, set_keyframes callAmount 0 → 100; for a click, put a click stop (update_scene click_stops) at the first key.'), pull: numb('Pie and doughnut: how far the slice pulls out, 0-100 (default 50).'),
+            size: numb('How much it grows, 0-100 (default 50).'), dim: numb('How far the others fade back, 0-100 (default 50).') }), type: ['object', 'null'], description: 'Emphasize one data point: its slice pulls out, or its bar or point grows, and the others fade back. null for none. Keyframes: callAmount, callPoint (hold keys to jump from one to another).' },
         }, ['labels', 'series'], { description: 'A chart instead of a file or text.' }),
         object3d: obj({
           kind: str('prim (a solid), text3d (extruded 3D text), model (a .glb/.gltf from the art library: give file too), camera, or light.', { enum: ['prim', 'text3d', 'model', 'camera', 'light'] }),
@@ -628,7 +631,7 @@ export function createTools({ api, render = true, site = api.base }) {
         blink: { type: 'boolean', description: 'Puppet: blinks by itself (default true).' }, idle: { type: 'boolean', description: 'Puppet: breathes and sways when idle (default true).' }, follow: { type: 'boolean', description: 'Puppet: its eyes follow the mouse pointer (default false).' },
         w: numb('Art: its width, a fraction of the stage.'), flip: { type: 'boolean', description: 'Art: mirrored left to right.' }, hidden: { type: 'boolean', description: 'Art: starts hidden until [show name].' }, name: { type: ['string', 'null'], description: 'Art: its name for [show] / [hide].' },
         look: { type: 'object', description: 'Art: its own type\'s settings (see above). A 3D layer: its looks, e.g. a light { color, intensity, cone, feather, shadowDark, shadows, tx, ty, tz }, a camera { zoom, tx, ty, tz }, a solid { color, metal, rough }, a model { file, clip, clip_speed, metal, rough }, 3D text { text, font, bold, color, depth, bevel }.' },
-        chart: { type: 'object', description: 'A chart: any of add_art\'s chart settings (type, d3, depth, title, labels, series, colors, values, legend, build, bg, bgAlpha, ink, border, borderW, round, aspect), merged with what it has.' },
+        chart: { type: 'object', description: 'A chart: any of add_art\'s chart settings (type, d3, depth, title, labels, series, colors, values, legend, build, bg, bgAlpha, ink, border, borderW, round, aspect, callout), merged with what it has.' },
       }, ['show', 'scene', 'layer']),
       annotations: WRITE,
       run: ({ show, scene, ...a }) => S.changeShow(show, (comp) => S.updateLayer(comp, scene, a)),
@@ -636,7 +639,7 @@ export function createTools({ api, render = true, site = api.base }) {
     {
       name: 'set_keyframes',
       description: 'Animate a layer\'s property over the scene with keyframes: it eases from each key to the next, holds the first value before the first key and the last after. '
-        + 'prop: pos (keys { t, x, y }), scale, scale_y as scaleY (%), rot (degrees), opacity (0-100) on any layer; any effect setting (e.g. glow, blur, shadowX; get_catalog looks.effects) on any layer; and on art its type\'s look props (get_catalog looks.keyframes: text color/size/spacing/reveal, shape fill/stroke, path trimStart/trimEnd/lineW, chart grow…). '
+        + 'prop: pos (keys { t, x, y }), scale, scale_y as scaleY (%), rot (degrees), opacity (0-100) on any layer; any effect setting (e.g. glow, blur, shadowX; get_catalog looks.effects) on any layer; and on art its type\'s look props (get_catalog looks.keyframes: text color/size/spacing/reveal, shape fill/stroke, path trimStart/trimEnd/lineW, chart grow, callAmount…). '
         + 'mode replace (default) sets these keys only; merge adds them to the keys there (a key within 0.04 s of another replaces it); clear removes them all (the property keeps its first key\'s value).',
       inputSchema: obj({
         show: SHOW, scene: SCENE, layer: str('A puppet\'s name, or a piece of art\'s id, name or file.'), prop: str('The property.'),

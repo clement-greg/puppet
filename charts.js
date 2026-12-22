@@ -6,7 +6,10 @@
 //   { chart: 'pie' | 'doughnut' | 'line' | 'bar' | 'stacked', d3?: true, depth?: percent (3D only, 100 = the usual), title?, labels: ['Q1', …],
 //     series: [{ name, values: [12, …], color? }], colors?: [per label, for pie and doughnut], values?: true (show the numbers),
 //     legend?: false, ink?: text colour, bg?: background colour (absent: none, transparent), bgAlpha?: its opacity (0–100, default 100),
-//     round?: how rounded the ends of the bars are (0–100), border?: border colour (absent: none), borderW?: its width in hundredths of the chart's width (default 1), aspect: height / width }
+//     round?: how rounded the ends of the bars are (0–100), border?: border colour (absent: none), borderW?: its width in hundredths of the chart's width (default 1), aspect: height / width,
+//     callPoint?: the data point called out (1 = the first label; absent or 0: none; between two, it passes from one to the next), callSeries?: only this
+//     series' bar or point (1 = the first; absent: all of them), callAmount?: how far called out it is (0–100, default 100: keyframe it),
+//     callPull?: how far its slice pulls out, callSize?: how much it grows, callDim?: how far the others fade back (each 0–100, default 50) }
 // Pie and doughnut use the first series. Missing or unreadable values count as 0.
 
 export const CHART_TYPES = [['bar', 'Bar'], ['stacked', 'Stacked bar'], ['line', 'Line'], ['pie', 'Pie'], ['doughnut', 'Doughnut']];
@@ -33,6 +36,22 @@ function shade(c, f) {
   const rgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
   return '#' + rgb.map((v) => Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f).toString(16).padStart(2, '0')).join('');
 }
+/** A colour faded back: f of the way (0..1) to a grey as light as it is. */
+function dull(c, f) {
+  if (!(f > 0)) return c;
+  let h = (okColour(c) || '#888888').slice(1);
+  if (h.length <= 4) h = [...h].map((x) => x + x).join('');
+  const rgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)), grey = (0.3 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2]) * 0.6 + 60;
+  return '#' + rgb.map((v) => Math.round(v + (grey - v) * f).toString(16).padStart(2, '0')).join('');
+}
+/** What a chart calls out: { any (0..1: how much of a call-out there is), on(j, i) (0..1: label j's, in series i), pull, size, back(j, i) (0..1: how far it fades back) }. */
+function callOut(c, n, m) {
+  const pct = (v, d) => clamp01((v == null || v === '' ? d : num(v)) / 100);
+  const at = Math.max(0, Math.min(n, num(c.callPoint))), amount = pct(c.callAmount, 100), only = Math.round(num(c.callSeries)), one = only >= 1 && only <= m ? only - 1 : null;
+  const label = (j) => Math.max(0, 1 - Math.abs(at - 1 - j)) * amount;
+  const any = Math.min(1, at) * amount, on = (j, i = null) => (one !== null && i !== null && i !== one ? 0 : label(j)), dim = pct(c.callDim, 50);
+  return { at, any, on, one, pull: pct(c.callPull, 50), size: pct(c.callSize, 50), back: (j, i = null) => Math.max(0, any - on(j, i)) * dim, dim };
+}
 const fmt = (v) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : String(+v.toFixed(2)));
 /** Round numbers for an axis: { lo, hi, step } covering lo..hi in about 5 steps. */
 function niceAxis(lo, hi) {
@@ -56,6 +75,7 @@ export function chartSvg(c, g = 1) {
   const kind = CHART_TYPES.some(([k]) => k === c.chart) ? c.chart : 'bar', d3 = !!c.d3, deep = d3 ? Math.max(0, Math.min(4, (c.depth ?? 100) / 100)) : 0, round = kind === 'pie' || kind === 'doughnut';
   const labels = (c.labels || []).map((l) => String(l ?? ''));
   const series = (c.series || []).filter(Boolean).map((s, i) => ({ name: String(s.name ?? ''), color: okColour(s.color) || PALETTE[i % PALETTE.length], values: labels.map((_, j) => num(s.values?.[j])) }));
+  const call = callOut(c, labels.length, round ? 0 : series.length);
   const ink = okColour(c.ink) || '#1d1a17', bg = okColour(c.bg);
   const out = [];
   const text = (x, y, s, { size = 5, anchor = 'middle', weight = 400, fill = ink, op = 1, base = 'middle' } = {}) =>
@@ -76,54 +96,68 @@ export function chartSvg(c, g = 1) {
     rows.forEach(([idx, rw], r) => {
       let x = W / 2 - rw / 2;
       for (const i of idx) {
-        out.push(`<rect x="${+x.toFixed(2)}" y="${+(y0 + r * lh - 2).toFixed(2)}" width="4" height="4" rx="1" fill="${keys[i][1]}" opacity="${+easeOut(g * 3).toFixed(3)}"/>`);
-        out.push(text(x + 6, y0 + r * lh, keys[i][0], { size, anchor: 'start', op: easeOut(g * 3) }));
+        const back = round ? call.back(i) : call.one !== null && i !== call.one ? call.any * call.dim : 0, on = easeOut(g * 3) * (1 - 0.6 * back);
+        out.push(`<rect x="${+x.toFixed(2)}" y="${+(y0 + r * lh - 2).toFixed(2)}" width="4" height="4" rx="1" fill="${dull(keys[i][1], back)}" opacity="${+on.toFixed(3)}"/>`);
+        out.push(text(x + 6, y0 + r * lh, keys[i][0], { size, anchor: 'start', op: on, weight: round && call.on(i) > 0.5 ? 700 : 400 }));
         x += widths[i];
       }
     });
     bottom -= rows.length * lh + 2;
   }
-  if (round) out.push(...roundChart(c, kind, d3, deep, labels, series[0]?.values || [], keys, g, { left, right, top, bottom }, text));
-  else out.push(...axisChart(kind, d3, deep, labels, series, g, { left, right, top, bottom }, text, ink, !!c.values, clamp01(num(c.round) / 100)));
+  if (round) out.push(...roundChart(c, kind, d3, deep, labels, series[0]?.values || [], keys, g, { left, right, top, bottom }, text, call));
+  else out.push(...axisChart(kind, d3, deep, labels, series, g, { left, right, top, bottom }, text, ink, !!c.values, clamp01(num(c.round) / 100), call));
   return `<svg viewBox="0 0 ${W} ${+H.toFixed(2)}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">${out.join('')}</svg>`;
 }
 
 /** Pie and doughnut: the slices sweep round clockwise from 12 o'clock as it grows. */
-function roundChart(c, kind, d3, deep, labels, values, keys, g, box, text) {
+function roundChart(c, kind, d3, deep, labels, values, keys, g, box, text, call) {
   const out = [], vals = values.map((v) => Math.max(0, v)), total = vals.reduce((a, b) => a + b, 0) || 1;
   const bw = box.right - box.left, bh = box.bottom - box.top, tilt = d3 ? 0.55 : 1, depthF = 0.16 * deep; // (deep: Depth, 1 = the usual)
-  const r = Math.max(4, Math.min(bw / 2, bh / (2 * tilt + depthF * 2) )), ry = r * tilt, depth = r * depthF;
-  const cx = (box.left + box.right) / 2, cy = box.top + (bh - depth) / 2;
+  let r = Math.max(4, Math.min(bw / 2, bh / (2 * tilt + depthF * 2)));
+  const cx = (box.left + box.right) / 2, cy = box.top + (bh - r * depthF) / 2;
   const hole = kind === 'doughnut' ? 0.55 : 0, sweep = Math.PI * 2 * easeOut(g), a0 = -Math.PI / 2;
   const slices = [];
   let a = a0;
   vals.forEach((v, i) => {
     const span = (v / total) * Math.PI * 2, s = Math.max(a0, a), e = Math.min(a + span, a0 + sweep);
-    if (e > s + 1e-4) slices.push({ i, s, e, color: keys[i][1], v });
+    // (called out: it pulls out along its middle, reaches further out, and in 3D stands taller; all in radiuses. A slice that is the whole pie has nowhere to go)
+    const on = call.on(i), mid = a + span / 2, out = v < total ? on * call.pull * 0.4 : 0;
+    if (e > s + 1e-4) slices.push({ i, s, e, v, on, color: dull(keys[i][1], call.back(i)), mx: Math.cos(mid) * out, my: Math.sin(mid) * out, k: 1 + on * call.size * 0.24, up: on * call.size * 0.9 * depthF });
     a += span;
   });
-  const ring = (s, e, z = 0) => { // the top of a slice (a wedge, or a piece of ring)
-    const o = arcPts(cx, cy + z, r, ry, s, e);
-    if (!hole) return `M${cx},${cy + z} L${pts(o).split(' ').join(' L')} Z`;
-    const n = arcPts(cx, cy + z, r * hole, ry * hole, e, s);
-    return `M${pts(o).split(' ').join(' L')} L${pts(n).split(' ').join(' L')} Z`;
-  };
-  if (d3) {
-    // the walls first (the tops are drawn over them): the outer wall where it faces us (the front half), the inner wall where it shows through the hole (the back half)
-    const wall = (rx2, ry2, s, e, from, to) => {
-      const lo = Math.max(s, from), hi = Math.min(e, to);
-      if (hi <= lo) return '';
-      const topArc = arcPts(cx, cy, rx2, ry2, lo, hi), botArc = arcPts(cx, cy + depth, rx2, ry2, hi, lo);
-      return `M${[...topArc, ...botArc].map(([x, y]) => `${+x.toFixed(2)},${+y.toFixed(2)}`).join(' L')} Z`;
-    };
-    // (every slice's angles are between -90° and 270°: the front half, facing us, is 0° to 180°; the back half is the rest)
-    for (const sl of slices) if (hole) { const d = wall(r * hole, ry * hole, sl.s, sl.e, -Math.PI / 2, 0) + wall(r * hole, ry * hole, sl.s, sl.e, Math.PI, Math.PI * 1.5); if (d) out.push(`<path d="${d}" fill="${shade(sl.color, -0.45)}"/>`); }
-    for (const sl of slices) { const d = wall(r, ry, sl.s, sl.e, 0, Math.PI); if (d) out.push(`<path d="${d}" fill="${shade(sl.color, -0.3)}"/>`); }
+  // keep what is called out inside the chart: the whole pie gives way to it, just enough
+  let fit = 1;
+  for (const sl of slices) if (sl.on > 0) for (const [ux, uy] of arcPts(0, 0, sl.k, sl.k, sl.s, sl.e)) {
+    const x = Math.abs(ux + sl.mx) * r, y = (uy + sl.my) * tilt * r;
+    fit = Math.min(fit, bw / 2 / Math.max(x, 1e-6), (cy - box.top + 1) / Math.max(sl.up * r - y, 1e-6), (box.bottom - cy) / Math.max(y + depthF * r, 1e-6));
   }
-  for (const sl of slices) out.push(`<path d="${ring(sl.s, sl.e)}" fill="${sl.color}" stroke="${d3 ? shade(sl.color, 0.15) : '#ffffff'}" stroke-width="${d3 ? 0.3 : 0.6}" stroke-linejoin="round"/>`);
-  if (c.values) for (const sl of slices) { // the numbers, in the middle of each slice, once it is all there
-    const mid = (sl.s + sl.e) / 2, rr = hole ? (1 + hole) / 2 : 0.62, op = clamp01((g - 0.75) * 4);
-    if ((sl.e - sl.s) > 0.18) out.push(text(cx + r * rr * Math.cos(mid), cy + ry * rr * Math.sin(mid), `${Math.round((sl.v / total) * 100)}%`, { size: 5, weight: 700, fill: '#ffffff', op }));
+  r *= fit;
+  const ry = r * tilt, depth = r * depthF;
+  // from the back to the front, so a slice standing out covers what is behind it (in front is the bottom, 90°)
+  const front = Math.PI / 2, away = (sl) => (sl.s <= front && sl.e >= front ? 0 : Math.min(Math.abs(sl.s - front), Math.abs(sl.e - front)));
+  const path = (list) => `M${list.map(([x, y]) => `${+x.toFixed(2)},${+y.toFixed(2)}`).join(' L')} Z`;
+  const lone = slices.some((sl) => sl.on > 0);
+  for (const sl of [...slices].sort((p, q) => away(q) - away(p))) {
+    const x0 = cx + sl.mx * r, y1 = cy + sl.my * ry, y0 = y1 - sl.up * r, h = depth + sl.up * r, R = r * sl.k, Ry = ry * sl.k, q = r * hole, qy = ry * hole; // (y0: its top; y1: where its top would be, level with the others)
+    if (d3) {
+      // the walls first (the top is drawn over them): the inner wall where it shows through the hole (the back half), where it was cut from its neighbours, the outer wall where it faces us (the front half)
+      const wall = (rx2, ry2, from, to) => {
+        const lo = Math.max(sl.s, from), hi = Math.min(sl.e, to);
+        return hi > lo ? path([...arcPts(x0, y0, rx2, ry2, lo, hi), ...arcPts(x0, y0 + h, rx2, ry2, hi, lo)]) : '';
+      };
+      const face = (t) => { const p = [[x0 + q * Math.cos(t), y0 + qy * Math.sin(t)], [x0 + R * Math.cos(t), y0 + Ry * Math.sin(t)]]; return path([...p, ...p.map(([x, y]) => [x, y + h]).reverse()]); };
+      // (every slice's angles are between -90° and 270°: the front half, facing us, is 0° to 180°; the back half is the rest)
+      const inner = hole ? wall(q, qy, -Math.PI / 2, 0) + wall(q, qy, Math.PI, Math.PI * 1.5) : '', cut = lone ? (Math.cos(sl.e) > 1e-6 ? face(sl.e) : '') + (Math.cos(sl.s) < -1e-6 ? face(sl.s) : '') : '', outer = wall(R, Ry, 0, Math.PI);
+      if (inner) out.push(`<path d="${inner}" fill="${shade(sl.color, -0.45)}"/>`);
+      if (cut) out.push(`<path d="${cut}" fill="${shade(sl.color, -0.38)}"/>`);
+      if (outer) out.push(`<path d="${outer}" fill="${shade(sl.color, -0.3)}"/>`);
+    }
+    const rim = arcPts(x0, y0, R, Ry, sl.s, sl.e); // the top (a wedge, or a piece of ring)
+    out.push(`<path d="${path(hole ? [...rim, ...arcPts(x0, y0, q, qy, sl.e, sl.s)] : [[x0, y0], ...rim])}" fill="${sl.color}" stroke="${d3 ? shade(sl.color, 0.15) : '#ffffff'}" stroke-width="${d3 ? 0.3 : 0.6}" stroke-linejoin="round"/>`);
+  }
+  for (const sl of slices) { // the numbers, in the middle of each slice, once it is all there (the one called out shows its number even with Show values off)
+    const mid = (sl.s + sl.e) / 2, rr = hole ? (sl.k + hole) / 2 : 0.62 * sl.k, op = clamp01((g - 0.75) * 4) * (c.values ? 1 - 0.4 * call.back(sl.i) : sl.on);
+    if ((sl.e - sl.s) > 0.18 || sl.on > 0.5) out.push(text(cx + r * (sl.mx + rr * Math.cos(mid)), cy + ry * (sl.my + rr * Math.sin(mid)) - sl.up * r, `${Math.round((sl.v / total) * 100)}%`, { size: +(5 * (1 + 0.9 * sl.on * call.size)).toFixed(2), weight: 700, fill: '#ffffff', op }));
   }
   return out;
 }
@@ -145,7 +179,7 @@ function hull(p) {
   for (const q of [...p].reverse()) { while (up.length > 1 && cross(up.at(-2), up.at(-1), q) <= 0) up.pop(); up.push(q); }
   return [...lo.slice(0, -1), ...up.slice(0, -1)];
 }
-function axisChart(kind, d3, deep, labels, series, g, box, text, ink, showValues, round = 0) {
+function axisChart(kind, d3, deep, labels, series, g, box, text, ink, showValues, round, call) {
   const out = [], n = Math.max(1, labels.length), stacked = kind === 'stacked';
   const dx = 5 * deep, dy = 4 * deep; // (deep: Depth, 1 = the usual, 0 flat)
   // the range of the values
@@ -157,7 +191,7 @@ function axisChart(kind, d3, deep, labels, series, g, box, text, ink, showValues
   const ticks = [];
   for (let v = ax.lo; v <= ax.hi + ax.step / 2; v += ax.step) ticks.push(+v.toFixed(10));
   const labW = Math.max(...ticks.map((v) => fmt(v).length)) * 2.3 + 3;
-  const x0 = box.left + labW, x1 = box.right - dx, y1 = box.bottom - 7, y0 = box.top + dy + (showValues ? 5 : 1);
+  const x0 = box.left + labW, x1 = box.right - dx, y1 = box.bottom - 7, y0 = box.top + dy + (showValues ? 5 : 1 + 4 * Math.min(1, call.at)) + 3 * call.any * call.size; // (room for the numbers over the bars, bigger over the one called out)
   const Y = (v) => y1 - ((v - ax.lo) / (ax.hi - ax.lo)) * (y1 - y0);
   const fade = easeOut(g * 3);
   // the grid (on the back wall, in 3D) and the axis numbers
@@ -172,7 +206,7 @@ function axisChart(kind, d3, deep, labels, series, g, box, text, ink, showValues
     out.push(`<polygon points="${pts([[x0, yb], [x1, yb], [x1 + dx, yb - dy], [x0 + dx, yb - dy]])}" fill="${ink}" fill-opacity="${0.06 * fade}"/>`);
   }
   const cw = (x1 - x0) / n;
-  labels.forEach((l, j) => out.push(text(x0 + cw * (j + 0.5), y1 + 4, l.length > 14 ? l.slice(0, 13) + '…' : l, { size: Math.min(4.6, (cw / Math.max(1, l.length)) * 1.9), op: fade })));
+  labels.forEach((l, j) => out.push(text(x0 + cw * (j + 0.5), y1 + 4, l.length > 14 ? l.slice(0, 13) + '…' : l, { size: Math.min(4.6, (cw / Math.max(1, l.length)) * 1.9) * (1 + 0.3 * call.on(j) * call.size), weight: call.on(j) > 0.5 ? 700 : 400, op: fade * (1 - 0.6 * call.back(j)) })));
   const zero = Y(Math.min(Math.max(0, ax.lo), ax.hi));
   // a box with depth: front, then the right side and the top
   // (round: the end away from the axis, 'top' or 'bottom', is rounded by the chart's roundness)
@@ -197,34 +231,38 @@ function axisChart(kind, d3, deep, labels, series, g, box, text, ink, showValues
     }
     return s;
   };
+  // a number over a bar or a point: the one called out bigger, and there even with Show values off
+  const number = (x, y, s, j, i, op = 1) => { const on = call.on(j, i); return text(x, y, s, { size: +(4 * (1 + on * call.size)).toFixed(2), weight: on > 0.5 ? 700 : 400, op: op * (showValues ? 1 - 0.6 * call.back(j, i) : on) }); };
   const stagger = (j) => easeOut((g * (n + 2) - j) / 3); // each column grows in turn
+  // called out, a bar gets wider (never taller: its height is its value), by no more than the room beside it
   if (kind === 'bar') {
-    const m = Math.max(1, series.length), gw = cw * 0.72, bw = gw / m;
+    const m = Math.max(1, series.length), gw = cw * 0.72, bw = gw / m, wider = (j, i) => call.on(j, i) * call.size * (call.one === null && m > 1 ? 0.2 : 0.5);
     labels.forEach((_, j) => {
       const u = stagger(j);
       series.forEach((s, i) => {
-        const v = s.values[j] * u, x = x0 + cw * j + (cw - gw) / 2 + bw * i + (d3 ? 0 : bw * 0.06);
-        out.push(box3(x, bw * (d3 ? 0.78 : 0.88), zero, Y(v), s.color, true, v >= 0 ? 'top' : 'bottom'));
-        if (showValues && u > 0.98) out.push(text(x + bw * 0.42 + dx / 2, Math.min(zero, Y(v)) - dy - 2.5, fmt(s.values[j]), { size: 4, op: clamp01((u - 0.98) * 50) }));
+        const v = s.values[j] * u, x = x0 + cw * j + (cw - gw) / 2 + bw * i + (d3 ? 0 : bw * 0.06), w = bw * (d3 ? 0.78 : 0.88), wide = w * wider(j, i);
+        out.push(box3(x - wide / 2, w + wide, zero, Y(v), dull(s.color, call.back(j, i)), true, v >= 0 ? 'top' : 'bottom'));
+        if (u > 0.98) out.push(number(x + bw * 0.42 + dx / 2, Math.min(zero, Y(v)) - dy - 2.5, fmt(s.values[j]), j, i, clamp01((u - 0.98) * 50)));
       });
     });
   } else if (kind === 'stacked') {
     const bw = cw * (d3 ? 0.5 : 0.6);
     labels.forEach((_, j) => {
-      const u = stagger(j), x = x0 + cw * j + (cw - bw - dx) / 2;
+      const u = stagger(j), wide = bw * 0.5 * call.on(j) * call.size, x = x0 + cw * j + (cw - bw - dx) / 2;
       let pos = 0, neg = 0;
       const parts = series.map((s) => { const v = s.values[j] * u, a = v >= 0 ? pos : neg; if (v >= 0) pos += v; else neg += v; return { s, a, b: a + v }; });
       const last = parts.map((p, i) => (p.b > p.a ? i : -1)).filter((i) => i >= 0).pop();
       const lastNeg = parts.map((p, i) => (p.b < p.a ? i : -1)).filter((i) => i >= 0).pop();
-      parts.forEach((p, i) => out.push(box3(x, bw, Y(p.a), Y(p.b), p.s.color, i === last || p.b < p.a, i === last ? 'top' : i === lastNeg ? 'bottom' : null)));
-      if (showValues && u > 0.98) {
+      parts.forEach((p, i) => out.push(box3(x - wide / 2, bw + wide, Y(p.a), Y(p.b), dull(p.s.color, call.back(j, i)), i === last || p.b < p.a, i === last ? 'top' : i === lastNeg ? 'bottom' : null)));
+      if (u > 0.98 && (showValues || call.on(j) > 0)) {
         const total = series.reduce((a, s) => a + s.values[j], 0);
-        out.push(text(x + bw / 2 + dx / 2, Y(Math.max(pos, 0)) - dy - 2.5, fmt(total), { size: 4, weight: 700, op: clamp01((u - 0.98) * 50) }));
+        out.push(text(x + bw / 2 + dx / 2, Y(Math.max(pos, 0)) - dy - 2.5, fmt(total), { size: +(4 * (1 + call.on(j) * call.size)).toFixed(2), weight: 700, op: clamp01((u - 0.98) * 50) * (showValues ? 1 - 0.6 * call.back(j) : call.on(j)) }));
       }
     });
   } else { // line: drawn from left to right as it grows
     const X = (j) => x0 + cw * (j + 0.5), reach = g * (n - 1 + 0.001);
-    [...series].reverse().forEach((s) => {
+    [...series].map((s, i) => [s, i]).reverse().forEach(([s, i]) => {
+      const line0 = dull(s.color, call.any * call.dim * (call.one === null || i === call.one ? 0.4 : 1)); // (the lines fade back a little, those of the other series more)
       const full = s.values.map((v, j) => [X(j), Y(v)]);
       const k = Math.floor(reach), f = reach - k, line = full.slice(0, k + 1);
       if (k + 1 < full.length && f > 0) line.push([full[k][0] + (full[k + 1][0] - full[k][0]) * f, full[k][1] + (full[k + 1][1] - full[k][1]) * f]);
@@ -232,14 +270,16 @@ function axisChart(kind, d3, deep, labels, series, g, box, text, ink, showValues
       if (d3) { // a ribbon with depth under the line
         for (let i = 0; i + 1 < line.length; i++) {
           const [a, b] = [line[i], line[i + 1]];
-          out.push(`<polygon points="${pts([a, b, [b[0] + dx, b[1] - dy], [a[0] + dx, a[1] - dy]])}" fill="${shade(s.color, 0.35)}" stroke="${shade(s.color, 0.35)}" stroke-width="0.3" stroke-linejoin="round"/>`);
+          out.push(`<polygon points="${pts([a, b, [b[0] + dx, b[1] - dy], [a[0] + dx, a[1] - dy]])}" fill="${shade(line0, 0.35)}" stroke="${shade(line0, 0.35)}" stroke-width="0.3" stroke-linejoin="round"/>`);
         }
       }
-      if (line.length > 1) out.push(`<polyline points="${pts(line)}" fill="none" stroke="${s.color}" stroke-width="${d3 ? 0.8 : 1.4}" stroke-linejoin="round" stroke-linecap="round"/>`);
+      if (line.length > 1) out.push(`<polyline points="${pts(line)}" fill="none" stroke="${line0}" stroke-width="${d3 ? 0.8 : 1.4}" stroke-linejoin="round" stroke-linecap="round"/>`);
       line.forEach(([x, y], j) => {
         if (j >= full.length || (j === line.length - 1 && f > 0 && k + 1 < full.length)) return; // (a point appears as the line reaches it)
-        out.push(`<circle cx="${+x.toFixed(2)}" cy="${+y.toFixed(2)}" r="1.5" fill="${s.color}" stroke="#ffffff" stroke-width="0.5"/>`);
-        if (showValues) out.push(text(x, y - 4, fmt(s.values[j]), { size: 4 }));
+        const on = call.on(j, i), r = 1.5 * (1 + 1.8 * on * call.size);
+        if (on > 0) out.push(`<circle cx="${+x.toFixed(2)}" cy="${+y.toFixed(2)}" r="${+(r + 4 * on * call.size).toFixed(2)}" fill="${s.color}" opacity="${+(0.28 * on).toFixed(3)}"/>`);
+        out.push(`<circle cx="${+x.toFixed(2)}" cy="${+y.toFixed(2)}" r="${+r.toFixed(2)}" fill="${dull(s.color, call.back(j, i))}" stroke="#ffffff" stroke-width="0.5"/>`);
+        out.push(number(x, y - 2.5 - r - 3 * on * call.size, fmt(s.values[j]), j, i));
       });
     });
   }

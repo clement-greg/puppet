@@ -2,7 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { CHART_TYPES, PALETTE } from '../charts.js';
-import { BLENDS, FONTS_3D, GRADS, LIGHT_TYPES, PRIMS, SHAPES, TRANSITIONS, TRANS_DUR, VX_MAX, VX_PROPS, XPROPS, gradOf, gradOn, onType, vxKey } from '../shared/catalog.mjs';
+import { BLENDS, FONTS_3D, GRADS, LIGHT_TYPES, PRIMS, SHAPES, TRANSITIONS, TRANS_DUR, VX_MAX, VX_PROPS, XPROPS, callOn, gradOf, gradOn, onType, vxKey } from '../shared/catalog.mjs';
 import { is3dKind, isObject3d, isRig3d } from './space3d.mjs';
 import { modelClips, props3dOf } from './world3d.mjs';
 import { $, $$, colour, esc, uid } from './util.mjs';
@@ -230,6 +230,27 @@ async function fillStage(L) {
   setProp(L, 'pos', { x: 0.5, y: 0.5 }); setProp(L, 'rot', 0); setProp(L, 'scale', coverWidth(size));
 }
 /** A text's or a shape's own settings, at the top of its Properties. They aren't keyframed: the four properties below are. */
+/** Which data point a chart calls out: its label, and (bars and lines with several series) all its series or only one. In step with the playhead, as it can be keyframed. */
+function callOutSettings(point, series, p, L, round, redraw) {
+  const name = (s, n, what) => String(s || '').trim() || `${what} ${n}`, now = () => Math.round(isAnimated(p, 'callPoint') ? valueAt(L, 'callPoint', tl.t) : p.callPoint || 0);
+  const add = (sel, list) => sel.replaceChildren(...list.map((text, value) => Object.assign(document.createElement('option'), { value, textContent: text })));
+  const names = () => {
+    add(point, ['(nothing)', ...(p.labels || []).map((l, i) => name(l, i + 1, 'Row'))]);
+    add(series, ['in every series', ...(p.series || []).map((s, i) => `only ${name(s.name, i + 1, 'Series')}`)]);
+  };
+  const sync = () => { point.value = Math.min(now(), p.labels?.length || 0); series.value = p.callSeries <= p.series?.length ? p.callSeries : 0; series.hidden = round || p.chart === 'stacked' || !(p.series?.length > 1) || !(now() > 0); };
+  names(); sync();
+  point.onpointerdown = series.onpointerdown = () => { names(); sync(); }; // (the labels and names as they are now)
+  point.onchange = () => { if (!canEdit(L)) { sync(); return; } setProp(L, 'callPoint', +point.value); renderArtProps(); renderTimeline(); };
+  series.onchange = () => { if (!canEdit(L)) { sync(); return; } if (+series.value) p.callSeries = +series.value; else delete p.callSeries; redraw(); };
+  propViews.add({ el: point, sync });
+}
+/** Row (or series) n of a chart is gone: what it calls out (key: callPoint or callSeries) stays the same one, or is nothing when that was it. */
+function callOutWithout(p, key, n) {
+  const fix = (v) => (v === n ? 0 : v > n ? v - 1 : v);
+  if (p[key]) { p[key] = fix(p[key]); if (!p[key]) delete p[key]; }
+  for (const k of p.anim?.[key] || []) k.v = fix(k.v);
+}
 /** A chart's own settings, and its data: a small table (labels down the side, a column per series; pie and doughnut use the first). Paste
  *  cells from a spreadsheet into it. Every change redraws the chart at once. */
 function chartSettings(slot, p, L) {
@@ -249,6 +270,7 @@ function chartSettings(slot, p, L) {
   q('mk-build').onchange = (e) => { if (!can()) return; p.build = Math.min(30, Math.max(0, +e.target.value || 0)); e.target.value = p.build; saveSoon(); };
   // the data
   const round = p.chart === 'pie' || p.chart === 'doughnut';
+  callOutSettings(q('mk-call'), q('mk-call-series'), p, L, round, redraw);
   p.labels ||= []; p.series ||= [{ name: 'Series 1', values: [] }];
   const cols = round ? p.series.slice(0, 1) : p.series;
   const wrap = $('.ch-data', slot);
@@ -263,7 +285,7 @@ function chartSettings(slot, p, L) {
     const th = head.insertCell();
     th.append(cell(s.name, (v) => (s.name = v), 'ch-name'));
     if (!round) th.append(swatch(s.color || PALETTE[i % PALETTE.length], (v) => (s.color = v)));
-    if (!round && p.series.length > 1) th.append(btn('✕', 'Take this series out', () => p.series.splice(i, 1), 'x'));
+    if (!round && p.series.length > 1) th.append(btn('✕', 'Take this series out', () => { p.series.splice(i, 1); callOutWithout(p, 'callSeries', i + 1); }, 'x'));
   });
   if (!round && p.series.length < 10) head.insertCell().append(btn('+', 'Add a series (a column)', () => p.series.push({ name: `Series ${p.series.length + 1}`, values: p.labels.map(() => 0) })));
   const body = table.createTBody();
@@ -272,7 +294,7 @@ function chartSettings(slot, p, L) {
     if (round) td.append(swatch(p.colors?.[j] || PALETTE[j % PALETTE.length], (v) => { p.colors ||= []; p.colors[j] = v; }));
     td.append(cell(l, (v) => (p.labels[j] = v), 'ch-label'));
     cols.forEach((s) => tr.insertCell().append(cell(s.values?.[j] ?? '', (v) => { s.values ||= []; s.values[j] = v.trim() === '' ? 0 : +v.replace(/[,\s%$£€]/g, '') || 0; }, 'ch-num', 'text')));
-    tr.insertCell().append(btn('✕', 'Take this row out', () => { p.labels.splice(j, 1); for (const s of p.series) s.values?.splice(j, 1); p.colors?.splice(j, 1); }, 'x'));
+    tr.insertCell().append(btn('✕', 'Take this row out', () => { p.labels.splice(j, 1); for (const s of p.series) s.values?.splice(j, 1); p.colors?.splice(j, 1); callOutWithout(p, 'callPoint', j + 1); }, 'x'));
   });
   const foot = body.insertRow().insertCell();
   foot.colSpan = cols.length + 2;
@@ -314,6 +336,8 @@ function madeProps(slot, p, L) {
     <div class="ch-data"></div>
     <div class="mk-row"><label class="check"><input type="checkbox" id="mk-values"${p.values ? ' checked' : ''}> Show values</label>
       <label class="check"><input type="checkbox" id="mk-legend"${p.legend !== false ? ' checked' : ''}> Legend</label></div>
+    <div class="mk-row"><label title="Emphasize one data point: its slice pulls out, its bar or point grows, and the others fade back. Set how much under Call-out amount, below: keyframe that from 0 to 100 to call it out at a time, or on a click (just after a click stop)">Call out <select id="mk-call"></select></label>
+      <select id="mk-call-series" title="Call out this label in every series, or in only one"></select></div>
     <div class="mk-row"><label class="mk-col" title="The colour of the title, labels and numbers">Text <input type="color" id="mk-ink"></label>
       <label title="Its height, as a percent of its width">Height <input type="number" id="mk-aspect" min="20" max="200" step="1"> %</label></div>
     <div class="mk-row"><label title="When the scene plays, the chart grows in over this many seconds from when it comes on (0: it is there at once). Keyframing Grow, below, times it yourself instead">Grow in over <input type="number" id="mk-build" min="0" max="30" step="0.1"> s</label></div>`
@@ -372,7 +396,7 @@ function madeProps(slot, p, L) {
   const look = document.createElement('div');
   look.className = 'props look';
   for (const [k, d] of Object.entries(XPROPS)) {
-    if (!onType(d, p.type) || d.item !== undefined || (d.d3 && !p.d3) || (d.rect && !roundable(p)) || (d.star && p.shape !== 'star') || (d.poly && p.shape !== 'polygon') || !gradOn(d, p)) continue; // (Depth: 3D charts only; Corner radius: rectangles; Points: stars; Sides: polygons; a gradient's colour and angle: while there is one)
+    if (!onType(d, p.type) || d.item !== undefined || (d.d3 && !p.d3) || (d.rect && !roundable(p)) || (d.star && p.shape !== 'star') || (d.poly && p.shape !== 'polygon') || !gradOn(d, p) || !callOn(d, p)) continue; // (Depth: 3D charts only; Corner radius: rectangles; Points: stars; Sides: polygons; a gradient's colour and angle: while there is one)
     const row = document.createElement('div');
     row.className = 'prop-row' + (d.grad ? ' grad-sub' : '');
     const els = propControl(L, k, { reset: true });

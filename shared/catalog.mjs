@@ -37,6 +37,11 @@ export const XPROPS = {
   grow: { label: 'Grow', type: 'num', field: 'grow', dflt: 100, lim: [0, 100], step: 1, unit: '%', on: 'chart', help: 'How much of the chart is there: bars rise, a line draws itself, a pie sweeps round. Keyframe it from 0 to 100 to time it yourself (it then takes the place of Grow in)' },
   round: { label: 'Roundness', type: 'num', field: 'round', dflt: 0, lim: [0, 100], step: 1, unit: '%', on: 'chart', help: 'How rounded the ends of the bars are (bar and stacked bar charts, flat or 3D): 0 is square, 100 is fully round' },
   depth: { label: 'Depth', type: 'num', field: 'depth', dflt: 100, lim: [0, 400], step: 5, unit: '%', on: 'chart', d3: true, help: 'How deep the 3D chart is: 100 is the usual depth, 0 flat, 200 twice as deep. Only for 3D charts' },
+  callPoint: { label: 'Call out', type: 'num', field: 'callPoint', dflt: 0, lim: [0, 40], step: 1, unit: '', on: 'chart', help: 'The data point to call out: 1 is the first label, 2 the second… 0 none. Keyframe it to go from one to another (make the keys Hold to jump)' },
+  callAmount: { label: 'Call-out amount', type: 'num', field: 'callAmount', dflt: 100, lim: [0, 100], step: 5, unit: '%', on: 'chart', call: true, help: 'How far called out the data point is. Keyframe it from 0 to 100, just after a click stop, to call it out on a click' },
+  callPull: { label: 'Pull out', type: 'num', field: 'callPull', dflt: 50, lim: [0, 100], step: 5, unit: '%', on: 'chart', call: true, pie: true, help: 'How far its slice pulls out of the pie or doughnut' },
+  callSize: { label: 'Enlarge', type: 'num', field: 'callSize', dflt: 50, lim: [0, 100], step: 5, unit: '%', on: 'chart', call: true, help: 'How much it grows: a slice reaches further out (and stands taller in 3D), a bar gets wider, a point bigger, and its number with it' },
+  callDim: { label: 'Fade the others', type: 'num', field: 'callDim', dflt: 50, lim: [0, 100], step: 5, unit: '%', on: 'chart', call: true, help: 'How far the other data points fade back to grey' },
   cardBg: { label: 'Background', type: 'color', field: 'bg', dflt: '#ffffff', on: 'chart', optional: true, help: 'The card behind the chart. Untick for none: the chart sits straight on the stage' },
   cardAlpha: { label: 'Background opacity', type: 'num', field: 'bgAlpha', dflt: 100, lim: [0, 100], step: 1, unit: '%', on: 'chart', help: 'How solid the background is: 100 is solid, less lets the stage show through' },
   cardBorder: { label: 'Border', type: 'color', field: 'border', dflt: '#1d1a17', on: 'chart', optional: true, help: 'A line round the card. Untick for none' },
@@ -255,12 +260,14 @@ export function label3d(p) {
   if (p.type === 'light') return `${{ spot: 'Spot', point: 'Point', parallel: 'Parallel', ambient: 'Ambient' }[p.light || 'spot']} light`;
   return null;
 }
-export const propOn = (d, p) => onType(d, p?.type) && (d.item === undefined || d.item < (p.items?.length || 0)) && (!d.lights || d.lights.includes(p.light || 'spot')) && gradOn(d, p);
+export const propOn = (d, p) => onType(d, p?.type) && (d.item === undefined || d.item < (p.items?.length || 0)) && (!d.lights || d.lights.includes(p.light || 'spot')) && gradOn(d, p) && callOn(d, p);
 /** A fill's or a line's gradient kind: p.fillGrad / p.strokeGrad, 'linear' or 'radial' (absent: a solid colour). */
 export const GRADS = [['', 'Solid'], ['linear', 'Linear'], ['radial', 'Radial']];
 export const gradOf = (p, k) => (['linear', 'radial'].includes(p?.[k + 'Grad']) ? p[k + 'Grad'] : '');
 /** Is a gradient's own property (its second colour, its angle) in use: only while its fill or line is a gradient (the angle: a linear one). */
 export const gradOn = (d, p) => !d.grad || (d.linear ? gradOf(p, d.grad) === 'linear' : !!gradOf(p, d.grad));
+/** Is a chart's call-out setting in use: while a data point is called out (Pull out: on a pie or doughnut). */
+export const callOn = (d, p) => (!d.call || p?.callPoint > 0 || !!p?.anim?.callPoint?.length) && (!d.pie || p?.chart === 'pie' || p?.chart === 'doughnut');
 /** Does a look property belong to this kind of art? (on: a kind, or a list of kinds) */
 export const onType = (d, type) => (Array.isArray(d.on) ? d.on.includes(type) : d.on === type);
 

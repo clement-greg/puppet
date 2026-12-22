@@ -79,7 +79,7 @@ export function setProp(L, prop, val) {
   if (!canEdit(L) || !scene) return;
   val = cleanVal(L, prop, val);
   let made = false;
-  if ((prop === 'points' || prop === 'sides') && Number.isFinite(+val)) val = Math.round(+val); // (whole points and sides)
+  if ((prop === 'points' || prop === 'sides' || prop === 'callPoint') && Number.isFinite(+val)) val = Math.round(+val); // (whole points and sides, and data points)
   if (isAnimated(L.item, prop)) { made = !keyAt(L.item, prop, tl.t); putKey(L, prop, tl.t, val); }
   else {
     const p = L.item, was = (prop === 'points' || prop === 'sides') && polyStar(p) && p.shape === (prop === 'points' ? 'star' : 'polygon') ? valueAt(L, prop, tl.t) : null;
