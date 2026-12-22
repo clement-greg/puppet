@@ -137,13 +137,13 @@ The drawing is one SVG. The app finds its parts **by id**, and turns them about 
 An arm is three nested groups that each turn about one point: **the whole arm** about the shoulder (`data-pivot` on `#arm-?`), **the forearm** about the elbow (`data-elbow`), **the hand** about the wrist (`data-wrist`). Draw it hanging at the side, relaxed, slightly away from the body: that is its **resting pose**, and every gesture is worked out from it. The app measures the arm's angles from those three points, so put them on the joints exactly.
 
 - Angles are measured **outward from the body**, the same for both arms: 90° hangs straight down, 180° points straight out sideways, 270° straight up. (A gesture like *point* swings the arm to about 180°; *raise hands* to about 250°.)
-- If the arm isn't drawn in its resting pose, give `data-rest="a b"` on `#arm-?`: the upper arm's angle and the elbow bend for rest (Bill: `data-rest="105 -4"`).
+- If the arm isn't drawn in its resting pose, give `data-rest="a b"` on `#arm-?`: the upper arm's angle and the elbow bend for rest (for example `data-rest="105 -4"`).
 - **Joints:** end the upper arm and start the forearm with round caps (or a circle) centred on the elbow, overlapping, so the joint looks whole at any bend. The same at the shoulder (tuck the top of the arm under the torso or a sleeve) and the wrist.
 - **Pointing hand:** the finger points along the forearm, away from the elbow (with the arm out sideways, it points away from the body).
 - **Middle-finger hand** (`#hand-?-bird`, optional): like the pointing hand, but the finger raised is the middle one, coming out of the middle of the knuckles with a curled finger either side. `[flipOff]` and `[flipOffLeft]` use it; without it they show the pointing hand.
 - **Palm-out hand** (`#hand-?-palm`, optional): the open hand seen from the palm side, along the forearm, with the thumb on the outer side (so it is next to the head when the arm is up). It shows in place of the open hand while the arm is raised for `[wave]`, `[waveLeft]`, `[hello]`, `[raiseHands]`, `[cheer]` and `[tada]`.
 - **Clapping hand** (`#hand-?-clap`, optional): the hand edge-on, along the forearm, with its palm on the outer side. `data-palm` is the middle of the palm's surface, as drawn. With it, `[clap]` works out the arm angles so that the two palms meet in front of the chest, fingers up; without it, the open hands move together at fixed angles.
-- Advanced (see Bill): `data-behind-below="a"` with an `#arm-?-front` part puts the forearm and hand behind `#torso` while the arm hangs lower than angle a; `data-trim-below="a"` shows the arm's `.rest-trim` parts only then.
+- Advanced: `data-behind-below="a"` with an `#arm-?-front` part puts the forearm and hand behind `#torso` while the arm hangs lower than angle a; `data-trim-below="a"` shows the arm's `.rest-trim` parts only then (see Bill).
 
 ### Legs and feet
 
