@@ -179,10 +179,16 @@ export async function playScene(sc, { intro = null } = {}) { // intro: a scene t
     }
   })();
   // art that comes and goes
+  // (at `t`, do it: also what is due at the very moment the scene ends, whose timer may come after the one that ends it)
+  const comeOrGo = (t, f) => upto(t).then((ok) => {
+    if (!ok && !(tok.alive && tok.end >= t - 1e-6)) return;
+    f();
+    if (tok.done) render3dSoon(); // (its last frame was drawn without this)
+  });
   const cutAt = (x) => (x.out > 0 && (!fixed || x.out < fixed) ? +x.out : Infinity);
   for (const p of sc.art || []) {
-    if (spanIn(p) > 0 && (!fixed || p.in < fixed)) upto(spanIn(p)).then((ok) => ok && setArtLive(p, true));
-    if (cutAt(p) < Infinity) upto(cutAt(p)).then((ok) => ok && setArtLive(p, false));
+    if (spanIn(p) > 0 && (!fixed || p.in < fixed)) comeOrGo(spanIn(p), () => setArtLive(p, true));
+    if (cutAt(p) < Infinity) comeOrGo(cutAt(p), () => setArtLive(p, false));
   }
   /** One puppet's clips, each at its time while the puppet is in the scene: one line at a time (the next one cuts off a line still talking),
    *  actions alongside. A clip that plays all the way through is measured, so its length on the timeline is the real one. */
@@ -209,7 +215,7 @@ export async function playScene(sc, { intro = null } = {}) { // intro: a scene t
     try {
       if (spanIn(lane) > 0) { if (!(await upto(spanIn(lane)))) return; enterPuppet(a, true, lane); }
       const out = cutAt(lane);
-      if (out < Infinity) upto(out).then((ok) => { if (!ok) return; ctl.cut = true; a.puppet.stop(); a.setPresence('off', lane.trans?.out ? 0 : 350); });
+      if (out < Infinity) comeOrGo(out, () => { ctl.cut = true; a.puppet.stop(); a.setPresence('off', lane.trans?.out ? 0 : 350); });
       await runClips(lane, ctl);
     } finally { ctl.done = true; }
   }
