@@ -49,6 +49,8 @@ const ROLES = [
     { id: `hand-${s}-fist`, label: 'Fist', sec: `arm-${s}`, hide: true, help: 'For fist shakes (optional)' },
     { id: `hand-${s}-point`, label: 'Pointing hand', sec: `arm-${s}`, hide: true, help: 'The finger along the forearm (optional)' },
     { id: `hand-${s}-bird`, label: 'Middle-finger hand', sec: `arm-${s}`, hide: true, help: 'The middle finger along the forearm, for [flipOff] (optional; without it, the pointing hand)' },
+    { id: `hand-${s}-palm`, label: 'Palm-out hand', sec: `arm-${s}`, hide: true, help: 'The open hand from the palm side, along the forearm, for [wave] and raised arms (optional; without it, the open hand)' },
+    { id: `hand-${s}-clap`, label: 'Clapping hand', sec: `arm-${s}`, hide: true, help: 'The hand edge-on, along the forearm, its palm on the outer side, for [clap] (optional; without it, the open hand)' },
     { id: `hand-${s}`, label: 'Cuff (shown with every hand)', sec: `arm-${s}`, more: true },
     { id: `arm-${s}-front`, label: 'Front part (behind the body when hanging)', sec: `arm-${s}`, more: true },
     { id: `leg-${s}`, label: 'Leg', sec: `leg-${s}`, need: true, help: 'Swings at the hip' },
@@ -325,8 +327,8 @@ function guessJoint(key) {
   const [k, s] = [key.replace(/-[lr]$/, ''), key.slice(-1)];
   if (key === 'rig') { const f = B('foot-l', 'foot-r') || B('leg-l', 'leg-r') || art; return [mid(f), Math.max(f[3], art[3] - h(art) * 0.002)]; }
   if (key === 'head') { const b = B('head', 'eye-l', 'eye-r', 'brow-l', 'brow-r', ...MOUTHS.map(([f]) => 'mouth-' + f)); return b ? [mid(b), b[3] - h(b) * 0.04] : [mid(art), art[1] + h(art) * 0.3]; }
-  const up = B(`arm-${s}`), front = B(`arm-${s}-front`), fore = B(`forearm-${s}`), hand = B(`hand-${s}`, `hand-${s}-open`, `hand-${s}-fist`, `hand-${s}-point`, `hand-${s}-bird`);
-  const whole = B(`arm-${s}`, `arm-${s}-front`, `forearm-${s}`, `hand-${s}`, `hand-${s}-open`, `hand-${s}-fist`, `hand-${s}-point`, `hand-${s}-bird`);
+  const up = B(`arm-${s}`), front = B(`arm-${s}-front`), fore = B(`forearm-${s}`), hand = B(`hand-${s}`, `hand-${s}-open`, `hand-${s}-fist`, `hand-${s}-point`, `hand-${s}-bird`, `hand-${s}-palm`, `hand-${s}-clap`);
+  const whole = B(`arm-${s}`, `arm-${s}-front`, `forearm-${s}`, `hand-${s}`, `hand-${s}-open`, `hand-${s}-fist`, `hand-${s}-point`, `hand-${s}-bird`, `hand-${s}-palm`, `hand-${s}-clap`);
   const side = s === 'l' ? art[0] + w(art) * 0.2 : art[2] - w(art) * 0.2; // no arm yet: somewhere sensible
   if (k === 'arm') return up ? [mid(up), up[1] + inset(up)] : whole ? [mid(whole), whole[1] + inset(whole)] : [side, art[1] + h(art) * 0.45];
   if (k === 'elbow') {
@@ -364,7 +366,7 @@ function parentOf(c) {
 }
 // deepest first, so each group is finished before it goes in its parent
 const BUILD_ORDER = [
-  ...['l', 'r'].flatMap((s) => [`hand-${s}-open`, `hand-${s}-fist`, `hand-${s}-point`, `hand-${s}-bird`, `hand-${s}`, `forearm-${s}`, `arm-${s}-front`, `arm-${s}`, `foot-${s}`, `leg-${s}`]),
+  ...['l', 'r'].flatMap((s) => [`hand-${s}-open`, `hand-${s}-fist`, `hand-${s}-point`, `hand-${s}-bird`, `hand-${s}-palm`, `hand-${s}-clap`, `hand-${s}`, `forearm-${s}`, `arm-${s}-front`, `arm-${s}`, `foot-${s}`, `leg-${s}`]),
   ...MOUTHS.map(([f]) => 'mouth-' + f), 'mouth', 'eye-l', 'eye-l-closed', 'eye-r', 'eye-r-closed', 'brow-l', 'brow-r', 'head', 'torso', 'rig',
 ];
 const REQUIRED = new Set(['rig', 'head', 'arm-l', 'arm-r', 'leg-l', 'leg-r']);
@@ -399,7 +401,7 @@ function build() {
   const kids = new Map(), add = (c, key, node) => { if (!kids.has(c)) kids.set(c, []); kids.get(c).push({ key, node }); };
   for (const u of units) if (u.role !== 'discard' && u.role !== 'shadow') add(containerOf(u.role), u.pe, unitNode(u));
   const need = new Set(REQUIRED);
-  for (const s of ['l', 'r']) if (used(`hand-${s}-fist`) || used(`hand-${s}-point`) || used(`hand-${s}-bird`)) { need.add(`hand-${s}-open`); need.add(`hand-${s}`); }
+  for (const s of ['l', 'r']) if (used(`hand-${s}-fist`) || used(`hand-${s}-point`) || used(`hand-${s}-bird`) || used(`hand-${s}-palm`) || used(`hand-${s}-clap`)) { need.add(`hand-${s}-open`); need.add(`hand-${s}`); }
   for (const s of ['l', 'r']) if (used(`hand-${s}-open`)) need.add(`hand-${s}`);
   for (const s of ['l', 'r']) if (present(`arm-${s}-front`)) need.add(`arm-${s}-front`);
   if (MOUTHS.some(([f]) => used('mouth-' + f))) need.add('mouth');

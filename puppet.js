@@ -1332,11 +1332,16 @@
         // a gesture moving this limb wins; otherwise a dragged joint, then a held pose, then rest
         const tgt = gp[L.name] ? { ...L.rest, ...(L.override || held[L.name]), ...gp[L.name] }
           : L.override || { ...L.rest, ...held[L.name] };
-        // hand shape: open | fist | point | bird  (pose.hand = { armR: 'point' }; pose.fist = { armR: true } still works)
+        // hand shape: open | fist | point | bird | palm | clap  (pose.hand = { armR: 'point' }; pose.fist = { armR: true } still works)
         if (L.shapes) {
           const pick = (p) => p?.hand?.[L.name] || (p?.fist?.[L.name] ? 'fist' : null);
           let want = (L.override && L.override.hand) || pick(gp) || pick(held) || 'open';
           if (!L.shapes[want] && want === 'bird') want = 'point';
+          // the palm-out hand only shows while the arm is up: it turns over on the way up and back on the way down
+          const raised = L.ang?.a > 150;
+          if (want === 'palm' && !raised) want = 'open';
+          else if (want === 'open' && L.shape === 'palm' && raised) want = 'palm';
+          if (!L.shapes[want] && (want === 'palm' || want === 'clap')) want = 'open';
           if (want !== L.shape && L.shapes[want]) {
             L.shape = want;
             for (const [k, el] of Object.entries(L.shapes)) if (el) el.style.display = k === want ? '' : 'none';
@@ -1436,9 +1441,9 @@
   // ---------------------------------------------------------------------------
   const arm = (a, b = 0, h = 0) => ({ a, b, h });
   const CUT_POSES = {
-    handsUp: { armL: arm(248, 12), armR: arm(248, 12) },
+    handsUp: { armL: arm(248, 12), armR: arm(248, 12), hand: { armL: 'palm', armR: 'palm' } },
     hips:    { armL: arm(142, -72, -45), armR: arm(138, -68, -45) },
-    tada:    { armL: arm(212, 18, 15), armR: arm(212, 18, 15) },
+    tada:    { armL: arm(212, 18, 15), armR: arm(212, 18, 15), hand: { armL: 'palm', armR: 'palm' } },
     shrug:   { armL: arm(104, 104, 40), armR: arm(104, 104, 40) },
     pointR:  { armR: arm(178, 2), hand: { armR: 'point' } },
     pointL:  { armL: arm(178, 2), hand: { armL: 'point' } },
@@ -1450,11 +1455,11 @@
     return { [side]: arm(196 + 4 * sx, 72 + 10 * sy, 10 * sx) };
   };
   const CUT_GESTURES = {
-    wave: (t, d, p) => ({ ...p, armR: arm(200, 84 + 16 * wave(t, 2), 14 * wave(t, 2)) }),
-    waveLeft: (t, d, p) => ({ ...p, armL: arm(200, 84 + 16 * wave(t, 2), 14 * wave(t, 2)) }),
+    wave: (t, d, p) => ({ ...p, armR: arm(200, 84 + 16 * wave(t, 2), 14 * wave(t, 2)), hand: { armR: 'palm' } }),
+    waveLeft: (t, d, p) => ({ ...p, armL: arm(200, 84 + 16 * wave(t, 2), 14 * wave(t, 2)), hand: { armL: 'palm' } }),
     hello: (t, d, p) => CUT_GESTURES.wave(t, d, p),
-    raiseHands: (t, d, p) => ({ ...p, ...CUT_POSES.handsUp }),
-    cheer: (t, d, p) => { const b = Math.abs(wave(t, 1.6)); return { ...p, armL: arm(238 + 14 * b, 14 + 8 * b), armR: arm(238 + 14 * b, 14 + 8 * b) }; },
+    raiseHands: (t, d, p) => ({ ...p, ...CUT_POSES.handsUp }), // (palms out: CUT_POSES)
+    cheer: (t, d, p) => { const b = Math.abs(wave(t, 1.6)); return { ...p, armL: arm(238 + 14 * b, 14 + 8 * b), armR: arm(238 + 14 * b, 14 + 8 * b), hand: { armL: 'palm', armR: 'palm' } }; },
     shrug: (t, d, p) => ({ ...p, ...CUT_POSES.shrug, head: { y: 4 } }),
     point: (t, d, p) => ({ ...p, armR: arm(178 + 4 * jabAt(t), 2 - 4 * jabAt(t)) }),
     pointLeft: (t, d, p) => ({ ...p, armL: arm(178 + 4 * jabAt(t), 2 - 4 * jabAt(t)) }),
@@ -1464,7 +1469,8 @@
     clap: (t, d, p) => {
       const c = (1 - Math.cos((t / 1000) * Math.PI * 2 * 2.2)) / 2; // 0 apart → 1 together
       const L = arm(126 - 10 * c, -100 - 8 * c, -10 - 12 * c);
-      return { ...p, armL: L, armR: { ...L } };
+      // meet: a puppet with clapping hands (#hand-?-clap) brings its palms together instead (see _meetAim)
+      return { ...p, armL: { ...L, meet: c }, armR: { ...L, meet: c }, hand: { armL: 'clap', armR: 'clap' } };
     },
     fistShake: (t, d, p) => ({ ...p, ...fistShakeCut(t, d, p, 'armR') }),
     fistShakeLeft: (t, d, p) => ({ ...p, ...fistShakeCut(t, d, p, 'armL') }),
@@ -1555,9 +1561,11 @@
           const trim = parseFloat(g.getAttribute('data-trim-below'));
           if (Number.isFinite(trim)) L.trim = { below: trim, on: null, els: [...g.querySelectorAll('.rest-trim')].map((el) => ({ el, clip: el.getAttribute('clip-path') })) };
           if (L.front && $('torso') && Number.isFinite(behind)) Object.assign(L, { behindBelow: behind, torso: $('torso'), frontParent: L.front.parentNode, frontNext: L.front.nextSibling, isBack: false });
-          // extra hand shapes, if the art has them (hand-l-fist, hand-l-point, hand-l-bird: the middle finger)
-          const shapes = { open: $(`hand-${k}-open`), fist: $(`hand-${k}-fist`), point: $(`hand-${k}-point`), bird: $(`hand-${k}-bird`) };
-          if (shapes.fist || shapes.point || shapes.bird) L.shapes = shapes; // no 'bird' drawn: it shows 'point'
+          // extra hand shapes, if the art has them (hand-l-fist, hand-l-point, hand-l-bird: the middle finger, hand-l-palm: open, palm out,
+          // hand-l-clap: seen edge-on, its data-palm the middle of the palm)
+          const shapes = { open: $(`hand-${k}-open`), fist: $(`hand-${k}-fist`), point: $(`hand-${k}-point`), bird: $(`hand-${k}-bird`), palm: $(`hand-${k}-palm`), clap: $(`hand-${k}-clap`) };
+          if (shapes.clap?.hasAttribute('data-palm')) L.palm = pt(shapes.clap, 'data-palm');
+          if (Object.values(shapes).some((el, i) => i && el)) L.shapes = shapes; // no 'bird' drawn: it shows 'point'
         } else {
           const foot = $('foot-' + k);
           Object.assign(L, { foot, heel: pt(foot, 'data-pivot') });
@@ -1632,6 +1640,7 @@
     /** Joint angles this limb should head for: given directly by a cut-out pose, else worked out from Edgar's numbers. */
     _limbAim(L, tgt, top) {
       if (L.arm) {
+        if (top && top.meet != null && L.palm) return this._meetAim(L, top.meet);
         if (top && top.a != null) return { a: top.a, b: top.b ?? L.restB, h: top.h ?? 0 };
         // Edgar's shoulder→wrist direction, as an outward angle, mapped onto this arm: his rest → its rest;
         // straight down, across, up and just past up stay put. The arm keeps its resting bend.
@@ -1654,6 +1663,23 @@
       const lift = Math.max(0, L.edgarLen - Math.hypot(w[0] - L.s[0], w[1] - L.s[1])) * this.unit;
       const rot = tgt.rot || 0;
       return { turn, lift, foot: L.right ? -rot : rot }; // his foot turns are mirrored; here + lifts the toe
+    }
+    /** Joint angles that bring this hand's palm (data-palm) to the middle of the chest, fingers up: c 0 apart → 1 touching the other one. */
+    _meetAim(L, c) {
+      c = Math.min(1.03, c * 1.7); // (stay together a moment: the arms ease toward this, and would turn back before they touched)
+      const rad = Math.PI / 180, sg = L.right ? -1 : 1, [px, py] = L.piv;
+      const other = this.limbs[L.right ? 'armL' : 'armR'] || L;
+      const l1 = Math.hypot(L.elbow[0] - px, L.elbow[1] - py), l2 = Math.hypot(L.wrist[0] - L.elbow[0], L.wrist[1] - L.elbow[1]);
+      const up = -90 + 14 * (1 - c); // which way the fingers point (outward angle): straight up as the palms meet
+      const turn = (up - L.upRest - L.b0) * sg * rad, vx = L.palm[0] - L.wrist[0], vy = L.palm[1] - L.wrist[1];
+      // the wrist: where it must be for the palm to be on the middle line, at chest height
+      const x = (px + other.piv[0]) / 2 - sg * 0.3 * l1 * (1 - c) - (vx * Math.cos(turn) - vy * Math.sin(turn));
+      const y = py + 0.62 * l1;
+      const dx = (x - px) * sg, dy = y - py;
+      const dist = clamp(Math.hypot(dx, dy), Math.abs(l1 - l2) + 0.01, l1 + l2 - 0.01), dir = Math.atan2(dy, dx) / rad;
+      const corner = (p, q) => Math.acos(clamp((p * p + dist * dist - q * q) / (2 * p * dist), -1, 1)) / rad;
+      const a = dir + corner(l1, l2), fore = dir - corner(l2, l1); // (elbow out and down)
+      return { a, b: fore - a, h: up - fore };
     }
     _stepLimb(L, tgt, k, top) {
       const c = L.cur;

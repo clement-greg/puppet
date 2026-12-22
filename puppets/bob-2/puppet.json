@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "bob-2",
+  "name": "Bob 2.0",
+  "rig": "cutout",
+  "about": "weary man in a tweed jacket",
+  "description": "A tired, rumpled middle-aged man in a worn brown tweed jacket with an orange badge on the pocket, a striped shirt, a loose plaid tie, corduroy trousers and scuffed boots. Messy greying hair, heavy eyes and a permanent worried frown. Long-suffering, dry and quietly resigned.",
+  "author": "",
+  "license": "",
+  "version": "2.1.0",
+  "defaults": {
+    "scale": 1,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Low, gravelly and slow; a tired sigh in every line."
+    }
+  }
+}
