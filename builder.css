@@ -1399,13 +1399,13 @@ dialog.fxx.editing .fxx-tabs { opacity: .45; pointer-events: none; }
 .fxe-foot { margin-top: auto; padding-top: 6px; }
 .fxx-mine { margin-top: 0; }
 
-/* A scene transition of your own in the effect explorer: two little scenes, night going to day (shared/custom-effects.mjs: customSceneLook). */
-.fxx-view:has(> .fxx-sc) { background: #111; }
-.fxx-sc { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+/* A scene transition in the effect explorer: two little scenes, night going to day, played as the stage does (stage.mjs: buildSceneTrans). */
+.fxx-view:has(> .fxx-new-sc) { background: #111; isolation: isolate; }
+.fxx-new-sc { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.scene-ghost[hidden] { display: none; }
+.fxx-sc { position: absolute; inset: 0; overflow: hidden; }
 .fxx-sc.old { background: linear-gradient(#0d1430, #2b3c78 62%, #3a3550 62%); }
 .fxx-sc.new { background: linear-gradient(#7fb7f0, #cfe6fb 62%, #a7cf7a 62%); }
-.fxx-sc.bd { z-index: 0; }
-.fxx-sc.cover { z-index: 3; }
 .fxx-new { border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
 dialog.fxx.editing .fxx-new { display: none; }
 .fxx-tabs button { white-space: nowrap; }
