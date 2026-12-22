@@ -73,7 +73,7 @@ The work, for an AI or a person:
 | `rig` | required | `"cutout"` for every new drawn puppet, `"model"` for a 3D model (see *3D puppets*). (`"edgar"` is Edgar's own drawing, whose rig is built for his exact shape.) |
 | `about` | | A few words, shown in the **+ Add puppet** menu ("cat in a space suit"). |
 | `description` | | Who it is: looks and personality. |
-| `author`, `license`, `version`, `created` | | Credit and history. |
+| `author`, `license`, `version`, `created` | | Credit and history. Raise `version` when you change a puppet in the repo: on a site with blob storage, a deployed puppet replaces a copy installed there only when its version is later. |
 | `defaults.scale` | | Its size on the stage, 0.2–3 (1 fills the stage's height, about). |
 | `defaults.hue` | | A colour turn, in degrees, for the first copy in a cast (copies get other colours). Usually 0. |
 | `defaults.voice` | | `elevenVoice`: an ElevenLabs voice id (optional: voice ids belong to an account, so leave it empty unless it is a premade voice). `model`: an ElevenLabs model id, or empty. `description`: what it should sound like, to help someone pick a voice. |

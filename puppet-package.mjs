@@ -267,6 +267,27 @@ function extras(files, warnings) {
   return files;
 }
 
+/** Is version a later than version b? Compared number by number: '2.10.0' is later than '2.9'. */
+export function laterVersion(a, b) {
+  const nums = (v) => (String(v ?? '').match(/\d+/g) || []).map(Number), x = nums(a), y = nums(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+/**
+ * For the blob store's restore: the folders of puppets that came with this deploy in a later version than the copy stored when one was
+ * installed from the page (['puppets/bob/', …]). The same or an earlier version here: the stored copy wins, with whatever was changed in it.
+ */
+export async function newerPuppets(root, names, read) {
+  const version = (json) => JSON.parse(json).version || '1.0.0', out = [];
+  await Promise.all(names.filter((n) => /^puppets\/[^/]+\/puppet\.json$/.test(n)).map(async (n) => {
+    try {
+      const file = path.join(root, ...n.split('/'));
+      if (fs.existsSync(file) && laterVersion(version(fs.readFileSync(file, 'utf8')), version(await read(n)))) out.push(n.slice(0, -'puppet.json'.length));
+    } catch (e) { console.warn(`[puppets] could not compare ${n} with its stored copy: ${e.message}`); }
+  }));
+  return out.sort();
+}
+
 // ---- the installed puppets ------------------------------------------------------------------------------------------------
 
 export function createLibrary(dir) {
