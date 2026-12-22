@@ -29,6 +29,7 @@ import { applyPresence, removeLayer, renderSceneHead } from './layers.mjs';
 import { hideMany, isPicked, layerMarquee, lockMany, manyBarDrag, multiLayers, multiMenu, pickLayer, pruneMulti, renameLayer, renderDetail, selectLayer } from './timeline-select.mjs';
 import { CLIP_ROWS, addClip, clipDropZone, drawClips, drawKeys, marquee, propControl, propViews, refreshKeySel, selectClip, syncProps, timeAtX } from './timeline-grid.mjs';
 import { is3dKind } from './space3d.mjs';
+import { startAt, stopAt } from './track-time.mjs';
 
 // ---- scene editor: a timeline (the scene explorer, one bar per layer) and the details of the selected layer ----
 export const sceneIndex = () => Math.max(0, comp.scenes.indexOf(scene));
@@ -721,18 +722,36 @@ function drawTrackRow(el, t, row, tickCss) {
   tr.style.backgroundImage = tickCss.map((g) => `repeating-linear-gradient(90deg, ${g})`).join(', ');
   tr.onclick = (e) => { if (e.target === tr) selectTrack(t); };
   const { pps } = tl.cur, bar = document.createElement('div');
-  bar.className = 'tl-bar audio' + (t === selectedTrack ? ' sel' : '') + (first ? '' : ' cont-l') + (last ? '' : ' cont-r') + (missing ? ' missing' : '') + (a < 0 ? ' cut-l' : '') + (b > tl.cur.end + 1e-6 ? ' cut-r' : '');
+  bar.className = 'tl-bar audio' + (t === selectedTrack ? ' sel' : '') + (first ? '' : ' cont-l') + (last ? '' : ' cont-r') + (first && last ? '' : ' fixed') + (missing ? ' missing' : '') + (a < 0 ? ' cut-l' : '') + (b > tl.cur.end + 1e-6 ? ' cut-r' : '');
   bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
-  bar.innerHTML = `${first ? '<i class="tl-grip l"></i>' : ''}<span class="tl-bar-label"></span>${last ? '<i class="tl-grip r"></i>' : ''}`;
+  bar.innerHTML = '<i class="tl-grip l"></i><span class="tl-bar-label"></span><i class="tl-grip r"></i>';
   $('.tl-bar-label', bar).textContent = `♪ ${t.name}${t.loop ? ' ⟳' : ''}`;
   bar.title = `${t.name}: ${first ? (a < 0 ? `starts ${fmtT(-a)} into its sound` : `starts at ${fmtT(a)}`) : `on from scene ${ai + 1}`}, ${last ? (+t.end > 0 ? (b > tl.cur.end + 1e-6 ? 'plays until the scene is over (its end is after it: cut off)' : `stops at ${fmtT(b)}`) : 'plays until the scene is over') : `goes on into scene ${sceneIndex() + 2}`}`
-    + (first || last ? '\nDrag its ends to change when it starts and stops' : '') + (first && last ? ', its middle to move it' : '');
+    + `\nDrag an end to start or stop it partway through this scene${first && last ? ', its middle to move it' : ''}. Right-click for more.`;
   bar.addEventListener('pointerdown', (e) => trackDrag(e, bar, t));
+  nm.oncontextmenu = tr.oncontextmenu = (e) => { e.preventDefault(); if (!running) menuAtPointer(e, (pin) => trackMenu(pin, t)); };
   tr.appendChild(bar);
 }
+/** A track's menu: start or stop it at the playhead, or at this scene's edges, or let it run on. */
+function trackMenu(anchor, t) {
+  const i = sceneIndex(), { first, last } = trackSpan(t), n = comp.scenes.length, at = fmtT(tl.t);
+  const to = (fn) => () => { fn(); trackMoved(); };
+  menuAt(anchor, [
+    { label: `Start at the playhead (${at})`, run: to(() => startAt(comp.scenes, t, i, Math.min(tl.t, tl.cur.end - 0.1))) },
+    { label: `Stop at the playhead (${at})`, run: to(() => stopAt(comp.scenes, t, i, tl.t)) },
+    null,
+    ...(first && !+t.start ? [] : [{ label: 'Start when this scene starts', run: to(() => startAt(comp.scenes, t, i)) }]),
+    ...(last && !(+t.end > 0) ? [] : [{ label: 'Stop when this scene is over', run: to(() => stopAt(comp.scenes, t, i)) }]),
+    ...(last && i === n - 1 ? [] : [{ label: 'Play on to the end of the show', run: to(() => stopAt(comp.scenes, t, n - 1)) }]),
+    { label: 'Track settings', run: () => selectTrack(t) },
+  ]);
+}
+/** A track starts or stops somewhere else now: save it, and show it wherever it is drawn. */
+export function trackMoved() { save(); renderTracks(); renderTrackEdit(); renderTimeline(); }
 /** Drag a track's bar: its left end is when it starts in its first scene, its right end when it stops in its last (at the scene's end: when it
  *  is over). Its middle moves it, when it starts and stops in this scene. Snaps to 0.1 s. It may hang off either end: before 0 it starts
- *  partway into its sound, after the end it is cut off when the scene ends. */
+ *  partway into its sound, after the end it is cut off when the scene ends. In a scene it only passes through, dragging an end in makes the
+ *  track start (or stop) there instead; back at the scene's edge it goes on as before. */
 function trackDrag(e, bar, t) {
   if (e.button !== 0) return;
   e.preventDefault(); e.stopPropagation();
@@ -743,9 +762,19 @@ function trackDrag(e, bar, t) {
   const x0 = e.clientX, clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   grab(bar, e);
   let changed = false;
+  const i = sceneIndex(), was = { from: t.from, to: t.to, start: t.start, end: t.end };
   const move = (ev) => {
     const dx = (ev.clientX - x0) / pps;
     let a = a0, b = b0;
+    if (mode === 'l' ? !first : mode === 'r' && !last) { // it only passes through this scene at that end
+      Object.assign(t, was);
+      for (const k of ['start', 'end']) if (t[k] === undefined) delete t[k];
+      if (mode === 'l') { a = clampTo(r1(a0 + dx), 0, Math.min(b0, end) - 0.1); if (a > 0.04) startAt(comp.scenes, t, i, a); }
+      else { b = clampTo(r1(b0 + dx), Math.max(a0, 0) + 0.1, end); if (b < end - 0.04) stopAt(comp.scenes, t, i, b); }
+      changed = true;
+      bar.style.left = a * pps + 'px'; bar.style.width = Math.max(4, (b - a) * pps) + 'px';
+      return;
+    }
     if (mode === 'l') a = clampTo(r1(a0 + dx), -3600, Math.min(last ? b0 : end, end) - 0.1);
     else if (mode === 'r') b = clampTo(r1(b0 + dx), Math.max(first ? a0 : 0, 0) + 0.1, 3600);
     else { const len = b0 - a0; a = clampTo(r1(a0 + dx), 0.1 - len, end - 0.1); b = r1(a + len); }
@@ -756,8 +785,7 @@ function trackDrag(e, bar, t) {
   };
   const up = () => {
     bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
-    if (changed) save();
-    renderTrackEdit(); renderTimeline();
+    if (changed) trackMoved(); else { renderTrackEdit(); renderTimeline(); }
   };
   bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
 }

@@ -183,9 +183,9 @@ export function setupLayers1() {
         importFiles(files, { pos: at, t: dropTime(e) });
         return;
       }
-      if (k.audio) { // tracks belong to the show and play under whole scenes: it starts at this scene
+      if (k.audio) { // a track belongs to the show: it starts here and plays on under the scenes after
         const f = soundFiles.find((x) => x.file === e.dataTransfer.getData(AUDIO_MIME));
-        if (f) { addTrack(f, { quiet: true }); toast(`Added "${f.name}" as a track from scene ${sceneIndex() + 1}. Tracks play under whole scenes: drag the ends of its bar in the Scenes panel.`); }
+        if (f) { const at = dropTime(e); addTrack(f, { quiet: true, at }); toast(`Added "${f.name}" as a track from scene ${sceneIndex() + 1}${at > 0 ? `, ${at} s in,` : ''} to the end of the show. Drag the ends of its bar, here in any scene or in the Scenes panel, to change when it starts and stops.`); }
         return;
       }
       const rows = tlRows(), last = rows[rows.length - 1]?.key;

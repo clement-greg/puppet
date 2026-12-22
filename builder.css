@@ -445,9 +445,9 @@ dialog.lightbox.audio-cache:not([open]) { display: none; }
 .tl-bar.art { background: #6a5bc2; }
 .tl-bar.audio { background: #2f8a7a; }
 .tl-bar.audio.missing { background: #9a9a94; }
-.tl-bar.audio.cont-l { border-top-left-radius: 0; border-bottom-left-radius: 0; cursor: default; }
-.tl-bar.audio.cont-r { border-top-right-radius: 0; border-bottom-right-radius: 0; cursor: default; }
-.tl-bar.audio.cont-l:not(.cont-r), .tl-bar.audio.cont-r:not(.cont-l) { cursor: default; }
+.tl-bar.audio.cont-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.tl-bar.audio.cont-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.tl-bar.audio.fixed { cursor: default; } /* (it goes on into another scene: only its ends move) */
 /* a bar that hangs off the start or the end of the scene: square, dashed where the scene cuts it */
 .tl-bar.cut-l { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 2px dashed rgba(255, 255, 255, .7); }
 .tl-bar.cut-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }

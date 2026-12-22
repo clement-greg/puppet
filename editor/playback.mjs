@@ -1,6 +1,7 @@
 // Playing scenes and the whole show, and the audio tracks under them.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
+import { trackScenes } from './track-time.mjs';
 import { EASES } from '../shared/catalog.mjs';
 import { $, wait } from './util.mjs';
 import { clipHash } from './composition.mjs';
@@ -417,13 +418,7 @@ export const audio = (() => {
   const live = new Map(); // track id → { el, gain, t }
   let active = false; // is a show or scene playing its tracks? (its last scene stays current on the end screen, where they must not start again)
   const spent = new Set(); // tracks that don't loop and have played to the end of their sound: not again until the show stops
-  const sceneAt = (id) => comp.scenes.findIndex((s) => s.id === id);
-  function span(t) {
-    let a = sceneAt(t.from), b = sceneAt(t.to);
-    if (a < 0) a = 0;
-    if (b < 0) b = comp.scenes.length - 1;
-    return a <= b ? [a, b] : [b, a];
-  }
+  const span = (t) => trackScenes(comp.scenes, t);
   function start(t, from = 0) { // from: seconds into its sound
     const f = soundFiles.find((x) => x.file === t.file);
     if (!f) { console.warn(`[audio] "${t.name}": its sound file is gone`); return; }
