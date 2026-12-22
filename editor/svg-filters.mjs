@@ -1186,8 +1186,14 @@ export function fxFilter(fx = {}, opacity = 100, el = null, kk = null, clock = n
   if (opacity < 100) f.push(`opacity(${opacity / 100})`);
   return f.join(' ');
 }
-/** The time the art on the stage is drawn at: the playhead, or the clock of the scene that plays. Opacity is a filter, so it composes with the fades of [show] / [hide]. */
-export const stageT = () => (running ? (sceneTok.alive && !sceneTok.done && sceneTok.sc === artShown ? sceneTok.now() : 0) : tl.t);
+/** The time the art on the stage is drawn at: the playhead, or the clock of the scene that plays (once it is over, its last moment: the stage
+ *  holds there until the next scene). Opacity is a filter, so it composes with the fades of [show] / [hide]. */
+export const stageT = () => {
+  if (!running) return tl.t;
+  if (sceneTok.sc !== artShown || !sceneTok.now) return 0;
+  const t = sceneTok.end ?? sceneTok.now(), len = +sceneTok.sc.duration || 0;
+  return len > 0 ? Math.min(t, len) : t;
+};
 export function placeArt(el, p, t = stageT(), v = artAt(p, t)) {
   el._v = v; // (where it is drawn: the next scene glides from here)
   if (is3dKind(p)) { render3dSoon(); return; } // (3D objects, the camera and lights: editor/world3d.mjs draws them)
