@@ -254,7 +254,7 @@ function poseObject(e, L, t, aspect, look) {
     const clip = e.clips.find((c) => c.name === p.clip) || e.clips[0];
     const act = e.mixer.clipAction(clip);
     if (!act.isRunning()) { e.mixer.stopAllAction(); act.play(); }
-    e.mixer.setTime(Math.max(0, t + (running ? heldTime() : 0) - (+p.in || 0)) * num(p.clipSpeed, 1)); // (it doesn't stop at a click stop)
+    e.mixer.setTime(Math.max(0, t + (running ? heldTime() : 0) - (+p.in || 0)) * num(p.clipSpeed, 1)); // (it doesn't stop at a click stop, or when the scene is over)
   } else e.mixer?.stopAllAction();
   return v;
 }

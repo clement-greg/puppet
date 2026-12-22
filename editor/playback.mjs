@@ -20,7 +20,7 @@ import { markPlaying } from './scenes-panel.mjs';
 import { has3d } from './space3d.mjs';
 import { captionLine, clearCaptions, clipCaptionCfg } from './captions.mjs';
 import { assetSrc, preloadShow, releaseShow } from './preload.mjs';
-import { render3d } from './world3d.mjs';
+import { render3d, render3dSoon } from './world3d.mjs';
 import { applyPresence, selectScene } from './layers.mjs';
 import { editorFlush, laneOf, markStop, rawIn, renderTimeline, sceneIndex, settleEnd, spanIn, tl, tlTick, unfollowAll } from './timeline.mjs';
 
@@ -74,8 +74,14 @@ function sleepUntil(tok, t) {
 }
 /** Hold the scene's clock at `t` (a click stop): keyframes, art coming and going and clips timed after it wait; what is playing finishes. */
 function holdScene(tok, t) { tok.frozen = t; tok.frozeAt = performance.now(); tok.holds++; }
-/** How long the scene has stood at click stops, this one too (seconds): a 3D model's own animation runs on through them, as a puppet's breathing does. */
-export const heldTime = (tok = sceneTok) => (tok.heldFor || 0) + (tok.frozen != null && !tok.done ? (performance.now() - tok.frozeAt) / 1000 : 0);
+/** How long the scene has stood at click stops, this one too, and at its end once it is over (seconds): a 3D model's own animation runs on through them,
+ *  as a puppet's breathing does. */
+export const heldTime = (tok = sceneTok) => (tok.heldFor || 0) + (tok.done ? (performance.now() - tok.overAt) / 1000 : tok.frozen != null ? (performance.now() - tok.frozeAt) / 1000 : 0);
+/** The scene is over: its clock stands at its last moment. */
+function endScene(tok) {
+  if (!tok.done) { tok.heldFor = heldTime(tok); tok.end ??= tok.now(); tok.overAt = performance.now(); tok.done = true; } // (it can end at a click stop: that wait counts too)
+  [...tok.sleepers].forEach((f) => f());
+}
 /** The clock goes on from where it was held. */
 function releaseScene(tok) {
   if (tok.frozen == null) return;
@@ -138,7 +144,14 @@ export async function playScene(sc, { intro = null } = {}) { // intro: a scene t
   };
   const is3 = has3d(sc);
   const animated = is3 || lays.some((L) => moves(L.item) || growsIn(L.art)) || sceneEvents(sc).length > 0 || hasLookTimes(sc) || hasLookAnim(sc);
-  const tick = () => { if (!tok.alive || tok.done) return; frame(fixed ? Math.min(tok.now(), fixed) : tok.now()); requestAnimationFrame(tick); };
+  const lively = (sc.art || []).some((p) => p.type === 'model' && p.clip !== ''); // (3D models that play their own animation: they go on when the scene is over, until the next one)
+  const tick = () => {
+    if (!tok.alive) return;
+    if (!tok.done) frame(fixed ? Math.min(tok.now(), fixed) : tok.now());
+    else if (lively && running && sceneTok === tok) render3dSoon();
+    else return;
+    requestAnimationFrame(tick);
+  };
   if (animated) requestAnimationFrame(tick);
   // who is on stage when it starts: no lane, gone; in at 0, stays as it is if it is there, or comes on; in later, gone until then
   for (const a of actors.values()) {
@@ -205,7 +218,7 @@ export async function playScene(sc, { intro = null } = {}) { // intro: a scene t
     if (fixed) {
       if (!(await upto(fixed))) return false;
       for (const [l, ctl] of ctls) if (!ctl.done) { ctl.cut = true; actors.get(l.who).puppet.stop(); } // still talking or acting: that's the end
-      tok.end = tok.now(); tok.done = true; [...tok.sleepers].forEach((f) => f());
+      endScene(tok);
       await results;
       return true;
     }
@@ -218,8 +231,7 @@ export async function playScene(sc, { intro = null } = {}) { // intro: a scene t
     await Promise.race([Promise.allSettled([...effects]), wait(4000)]);
     return tok.alive;
   } finally {
-    tok.end ??= tok.now();
-    tok.done = true; [...tok.sleepers].forEach((f) => f());
+    endScene(tok);
     if (animated && tok.alive) frame(fixed ? Math.min(tok.end, fixed) : tok.end); // the last moment
     if (measured) { save(); if (sc === scene) renderTimeline(); }
   }
