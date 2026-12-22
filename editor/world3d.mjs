@@ -17,6 +17,7 @@ import { valueAt, scaleAt, transFilter } from '../app.js';
 import { drawArtSel, fxFilter, stageT } from './svg-filters.mjs';
 import { isAnimated, transClip } from './animation.mjs';
 import { artShown } from './state.mjs';
+import { heldTime, running } from './playback.mjs';
 
 let THREE = null, loaders = null, loading = null, failed = false;
 const G = { renderer: null, scene: null, camera: null, rig: null, ray: null, objs: new Map(), lights: new Map(), canvases: [], wraps: new Map(), gizmo: new Map(), cam: null, groups: [] };
@@ -253,7 +254,7 @@ function poseObject(e, L, t, aspect, look) {
     const clip = e.clips.find((c) => c.name === p.clip) || e.clips[0];
     const act = e.mixer.clipAction(clip);
     if (!act.isRunning()) { e.mixer.stopAllAction(); act.play(); }
-    e.mixer.setTime(Math.max(0, t - (+p.in || 0)) * num(p.clipSpeed, 1));
+    e.mixer.setTime(Math.max(0, t + (running ? heldTime() : 0) - (+p.in || 0)) * num(p.clipSpeed, 1)); // (it doesn't stop at a click stop)
   } else e.mixer?.stopAllAction();
   return v;
 }
