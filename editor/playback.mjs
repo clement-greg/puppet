@@ -415,6 +415,7 @@ export const timelineSpace = (e) => e.key === ' ' && inTimeline && !typing(e) &&
 // ---- audio tracks ----------------------------------------------------------------------------------------------
 export const audio = (() => {
   const live = new Map(); // track id → { el, gain, t }
+  let active = false; // is a show or scene playing its tracks? (its last scene stays current on the end screen, where they must not start again)
   const spent = new Set(); // tracks that don't loop and have played to the end of their sound: not again until the show stops
   const sceneAt = (id) => comp.scenes.findIndex((s) => s.id === id);
   function span(t) {
@@ -476,14 +477,14 @@ export const audio = (() => {
     for (const id of [...live.keys()]) if (!comp.tracks.some((t) => t.id === id)) stop(id, 0.3);
   }
   /** Scene i is starting (its clock at 0); the tick below follows its clock from there. */
-  function enter(i) { sync(i, 0); }
-  function stopAll(fade = 0.5) { spent.clear(); for (const id of [...live.keys()]) stop(id, live.get(id).t.fadeOut ? Math.min(fade, +live.get(id).t.fadeOut) : fade); }
+  function enter(i) { active = true; sync(i, 0); }
+  function stopAll(fade = 0.5) { active = false; spent.clear(); for (const id of [...live.keys()]) stop(id, live.get(id).t.fadeOut ? Math.min(fade, +live.get(id).t.fadeOut) : fade); }
   /** A track's settings changed while it plays. */
   function update(t) { const L = live.get(t.id); if (L) { L.t = t; L.el.loop = !!t.loop; ramp(L, 0.2); } }
   // dip tracks under dialogue
   let speaking = false;
   setInterval(() => {
-    if (running && sceneTok.alive && sceneTok.sc === comp.scenes[running.index]) sync(running.index, sceneTok.now()); // a track's start / end inside a scene
+    if (active && running && sceneTok.alive && sceneTok.sc === comp.scenes[running.index]) sync(running.index, sceneTok.now()); // a track's start / end inside a scene
     const now = [...actors.values()].some((a) => a.puppet._speaking) && !mimeMode();
     if (now === speaking) return;
     speaking = now;
