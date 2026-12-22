@@ -34,6 +34,7 @@ function jobsFor(from, speech, signal) {
   const files = new Map(), lines = new Map(); // (by what they get, so each thing is fetched once)
   const add = (key, job) => { if (!files.has(key)) files.set(key, job); };
   for (const sc of [...comp.scenes.slice(from), ...comp.scenes.slice(0, from)]) {
+    if (sc.hidden) continue; // (skipped in the show)
     for (const p of sc.art || []) {
       const f = p.file && artFile(p.file);
       if (f && f.kind !== 'model') add(f.url, () => (f.kind === 'video' ? keep(f.url, signal) : keepPicture(f.url, signal)));

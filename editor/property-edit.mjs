@@ -1,6 +1,7 @@
 // Editing a property: a static value, or (once it has keyframes) a keyframe at the playhead.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
+import { sceneBefore } from './scene-order.mjs';
 import { XPROPS } from '../shared/catalog.mjs';
 import { STAGE_MOVES } from './composition.mjs';
 import { $ } from './util.mjs';
@@ -88,9 +89,9 @@ export function setProp(L, prop, val) {
   }
   propChanged(L, { keys: made });
 }
-/** The same layer in the scene before this one, if it is there (a puppet that was on stage in the last scene). */
+/** The same layer in the scene that plays before this one, if it is there (a puppet that was on stage in the last scene). */
 export function prevSceneLayer(L) {
-  const i = comp.scenes.indexOf(scene), prev = i > 0 ? comp.scenes[i - 1] : null;
+  const prev = sceneBefore(comp.scenes, scene);
   return prev && L ? layerOf(prev, L.key) : null;
 }
 /** The spot the last stage move in a puppet layer's clips sent it to by time `end` ([teleport right], [walk left], [appear center]...), or null. */
@@ -116,7 +117,7 @@ export function lastStageMove(P, end) {
 export function matchPrevScene(L) {
   const P = prevSceneLayer(L);
   if (!P || !canEdit(L)) return;
-  const end = runLen(comp.scenes[comp.scenes.indexOf(scene) - 1]);
+  const end = runLen(sceneBefore(comp.scenes, scene));
   const props = [...new Set([...transformProps(L), ...propsFor(P)])].filter((k) => k !== 'scaleY' || scaleSplit(P.item) || scaleSplit(L.item));
   const moved = P.kind === 'puppet' && !isAnimated(P.item, 'pos') ? lastStageMove(P, end) : null;
   for (const prop of props) {

@@ -167,23 +167,29 @@ export function createShows(api) {
     else { const v = num(d, 0.5, 3600); if (v === undefined) fail('duration is seconds, or "auto"'); s.duration = r2(v); }
   }
 
-  function addScene(comp, { name, at, duration, trigger, repeat, transition, puppets = [] }) {
+  /** hidden: the show skips the scene when it is presented. */
+  function setHidden(s, h) {
+    if (h === undefined) return;
+    if (h) s.hidden = true; else delete s.hidden;
+  }
+
+  function addScene(comp, { name, at, duration, trigger, repeat, transition, hidden, puppets = [] }) {
     const s = { id: uid(), name: String(name || `Scene ${comp.scenes.length + 1}`).slice(0, 80), lanes: [], trigger: { type: 'click', delay: 2 }, tl: 1 };
-    setTrigger(s, trigger); setRepeat(s, repeat); setTransition(s, transition); setDuration(s, duration);
+    setTrigger(s, trigger); setRepeat(s, repeat); setTransition(s, transition); setDuration(s, duration); setHidden(s, hidden);
     for (const p of puppets) s.lanes.push({ id: uid(), who: castOf(comp, p).id, clips: [] });
     const i = at ? Math.max(0, Math.min(comp.scenes.length, +at - 1)) : comp.scenes.length;
     comp.scenes.splice(i, 0, s);
-    return { scene: i + 1, id: s.id, name: s.name };
+    return { scene: i + 1, id: s.id, name: s.name, ...(s.hidden ? { hidden: true } : {}) };
   }
 
-  function updateScene(comp, ref, { name, duration, trigger, repeat, transition, transition_to_all, looks, events, click_stops, move_to }) {
+  function updateScene(comp, ref, { name, duration, trigger, repeat, transition, transition_to_all, looks, events, click_stops, hidden, move_to }) {
     const s = sceneOf(comp, ref);
     if (name) s.name = String(name).slice(0, 80);
-    setTrigger(s, trigger); setRepeat(s, repeat); setTransition(s, transition); setDuration(s, duration);
+    setTrigger(s, trigger); setRepeat(s, repeat); setTransition(s, transition); setDuration(s, duration); setHidden(s, hidden);
     setLooks(s, looks); setEvents(s, events); setStops(s, click_stops);
     if (transition_to_all) for (const x of comp.scenes) { if (s.transition) x.transition = { ...s.transition }; else delete x.transition; }
     if (move_to) { comp.scenes.splice(comp.scenes.indexOf(s), 1); comp.scenes.splice(Math.max(0, Math.min(comp.scenes.length, +move_to - 1)), 0, s); }
-    return { scene: comp.scenes.indexOf(s) + 1, id: s.id, name: s.name, ...(s.repeat ? { repeat: s.repeat } : {}), ...(s.stageFx ? { looks: s.stageFx } : {}), ...(s.lookTimes ? { lookTimes: s.lookTimes } : {}), ...(s.lookAnim ? { lookKeyframes: s.lookAnim } : {}), ...(s.events ? { events: s.events.map(({ id, ...e }) => e) } : {}), ...(s.stops ? { clickStops: s.stops.map((x) => (x.key ? { t: x.t, key: x.key } : x.t)) } : {}), ...(transition_to_all ? { transitionToAll: comp.scenes.length } : {}) };
+    return { scene: comp.scenes.indexOf(s) + 1, id: s.id, name: s.name, ...(s.hidden ? { hidden: true } : {}), ...(s.repeat ? { repeat: s.repeat } : {}), ...(s.stageFx ? { looks: s.stageFx } : {}), ...(s.lookTimes ? { lookTimes: s.lookTimes } : {}), ...(s.lookAnim ? { lookKeyframes: s.lookAnim } : {}), ...(s.events ? { events: s.events.map(({ id, ...e }) => e) } : {}), ...(s.stops ? { clickStops: s.stops.map((x) => (x.key ? { t: x.t, key: x.key } : x.t)) } : {}), ...(transition_to_all ? { transitionToAll: comp.scenes.length } : {}) };
   }
 
   function deleteScene(comp, ref) {
@@ -1214,6 +1220,7 @@ export function createShows(api) {
     const cast = new Map(comp.cast.map((c) => [c.id, c]));
     return {
       scene: i + 1, id: s.id, name: s.name,
+      ...(s.hidden ? { hidden: true } : {}),
       duration: s.duration ?? 'auto',
       trigger: s.trigger?.type === 'delay' ? `delay ${s.trigger.delay}s` : s.trigger?.type || 'click',
       ...(s.repeat ? { repeat: s.repeat } : {}),
@@ -1273,6 +1280,7 @@ export function createShows(api) {
     const problems = [], warnings = [];
     for (const c of comp.cast) if (!puppets.some((p) => p.id === (c.kind || 'edgar'))) problems.push(`Cast member ${c.name} is a "${c.kind}" puppet, which is not installed (it will be drawn as Edgar).`);
     if (!comp.scenes.length) problems.push('The show has no scenes.');
+    else if (comp.scenes.every((s) => s.hidden)) warnings.push('Every scene is hidden: there is nothing to present (update_scene hidden: false).');
     for (const id of usedEffectIds(comp)) if (!fx.known.includes(id)) problems.push(`It uses the custom effect "${id}", which is neither in the library nor carried by the show: that part won't play. create_effect it again, or take it off.`);
     for (const b of fx.bad) warnings.push(`Custom effect ${b.id} doesn't check out and is left out: ${b.error}`);
     for (const t of comp.tracks || []) if (!sounds.some((f) => f.file === t.file)) problems.push(`Track "${t.name}": sound ${t.file} is not in the sound library.`);
