@@ -1,0 +1,21 @@
+{
+  "format": "edgar-puppet",
+  "formatVersion": 1,
+  "id": "alvin",
+  "name": "Alvin",
+  "rig": "cutout",
+  "about": "handyman in a hard hat",
+  "description": "A friendly, easy-going handyman in a yellow hard hat, blue work shirt and a tool belt that is always full. A little bashful, honest and dependable: he has seen every kind of leak, creak and short circuit, and is happy to explain how he'll fix it.",
+  "author": "",
+  "license": "",
+  "version": "1.1.0",
+  "defaults": {
+    "scale": 1,
+    "hue": 0,
+    "voice": {
+      "elevenVoice": "",
+      "model": "",
+      "description": "Warm, friendly and down to earth; an unhurried middle-aged man with a smile in his voice."
+    }
+  }
+}
