@@ -288,7 +288,7 @@ export function createShows(api) {
   // ---- art -----------------------------------------------------------------------------------------------------------------
 
   /** A chart (the format charts.js draws) from add_art's chart settings: { type, d3, depth, title, labels, series, colors, values,
-   *  legend, ink, bg, bgAlpha, round, border, borderW, aspect, build }. */
+   *  legend, ink, bg, bgAlpha, round, border, borderW, aspect, build, callout: { point, series, amount, pull, size, dim } | null }. */
   function makeChart(c) {
     const kind = c.type ?? c.chart ?? 'bar';
     if (!CHART_TYPES.includes(kind)) fail(`chart.type must be one of ${CHART_TYPES.join(', ')}`);
@@ -311,6 +311,17 @@ export function createShows(api) {
     for (const [k, lo, hi] of [['bgAlpha', 0, 100], ['round', 0, 100], ['borderW', 0, 20]]) if (c[k] != null) p[k] = num(c[k], lo, hi);
     if (c.ink) p.ink = colour(c.ink, 'chart.ink');
     if (c.border) p.border = colour(c.border, 'chart.border');
+    if (c.callout) {
+      const o = c.callout, find = (v, names, what) => { // (its name, or its number from 1)
+        const i = Number.isInteger(v) ? v - 1 : names.findIndex((x) => x.trim().toLowerCase() === String(v).trim().toLowerCase());
+        if (!(i >= 0 && i < names.length)) fail(`chart.callout.${what}: there is no "${v}". It is one of ${names.join(', ')} (or its number, 1 = the first).`);
+        return i + 1;
+      };
+      if (o.point == null) fail('chart.callout needs a point: the label to call out ("Apples"), or its number (1 = the first).');
+      p.callPoint = find(o.point, labels, 'point');
+      if (o.series != null) p.callSeries = find(o.series, p.series.map((s) => s.name), 'series');
+      for (const [k, field] of [['amount', 'callAmount'], ['pull', 'callPull'], ['size', 'callSize'], ['dim', 'callDim']]) if (o[k] != null) { const v = num(o[k], 0, 100); if (v === undefined) fail(`chart.callout.${k} is a number, 0 to 100.`); p[field] = v; }
+    }
     return p;
   }
 
@@ -735,8 +746,11 @@ export function createShows(api) {
     if (chart) {
       if (it.type !== 'chart') fail('chart is for a chart.');
       const was = { type: it.chart, d3: it.d3, depth: it.depth, title: it.title, labels: it.labels, series: it.series, colors: it.colors, values: it.values, legend: it.legend, build: it.build, bg: it.bg ?? null, bgAlpha: it.bgAlpha, ink: it.ink, border: it.border, borderW: it.borderW, round: it.round, aspect: it.aspect };
+      const o = chart.callout, had = { point: it.callPoint <= it.labels?.length ? it.callPoint : undefined, series: it.callSeries <= it.series?.length ? it.callSeries : undefined, amount: it.callAmount, pull: it.callPull, size: it.callSize, dim: it.callDim };
+      if (o && typeof o !== 'object') fail('chart.callout is { point, series, amount, pull, size, dim }, or null for none.');
+      if (o) chart = { ...chart, callout: { ...had, ...o } };
       const next = makeChart({ ...was, ...chart });
-      for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect']) { if (next[k] === undefined) delete it[k]; else it[k] = next[k]; }
+      for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect', ...(chart.callout !== undefined ? ['callPoint', 'callSeries', 'callAmount', 'callPull', 'callSize', 'callDim'] : [])]) { if (next[k] === undefined) delete it[k]; else it[k] = next[k]; }
     }
     applyCommon(comp, s, L, a);
     const label = L.kind === 'art' ? artNamesOf({ art: [it] })[0] || it.id : L.label; // as it now is (a new file, text or name)
@@ -1186,7 +1200,7 @@ export function createShows(api) {
     if (it.type === 'shape' || it.type === 'path') for (const k of ['fill', 'stroke']) if (it[k] && it[k + 'Grad']) look[k + '_gradient'] = { type: it[k + 'Grad'], to: it[k + '2'], ...(it[k + 'Stops']?.length ? { stops: it[k + 'Stops'] } : {}), ...(it[k + 'Grad'] === 'linear' ? { angle: it[k + 'Angle'] ?? XPROPS[k + 'Angle'].dflt } : {}) };
     if (it.type === 'path') { for (const k of ['closed', 'stroke', 'fill', 'strokeW', 'dash', 'cap', 'join', 'arrowS', 'arrowE', 'trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); look.points = (it.pts || []).length; }
     if (it.type === 'vector') { look.shapes = (it.items || []).length; for (const k of ['trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); }
-    if (it.type === 'chart') for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'grow', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect']) Object.assign(look, opt(k));
+    if (it.type === 'chart') for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'grow', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect', 'callPoint', 'callSeries', 'callAmount', 'callPull', 'callSize', 'callDim']) Object.assign(look, opt(k));
     if (KINDS_3D.includes(it.type)) for (const k of ['shape', 'text', 'font', 'bold', 'file', 'clip', 'clipSpeed', 'aim', 'light', 'shadows', 'color', 'metal', 'rough', 'depth', 'bevel', 'zoom', 'tx', 'ty', 'tz', 'intensity', 'cone', 'feather', 'shadowDark', 'castShadow', 'acceptShadow', 'unlit']) Object.assign(look, opt(k));
     return {
       id: it.id, layer: L.key, ...(it.type ? { type: it.type } : { file: it.file }), ...opt('name'),
