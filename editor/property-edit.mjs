@@ -16,7 +16,7 @@ import { syncProps } from './timeline-grid.mjs';
 import { multiLayers, pickLayer, renderDetail, selectLayer, stageMarquee } from './timeline-select.mjs';
 import { alignTo, setAlignKey } from './align.mjs';
 import { artAt, artCornerEl, artCornerEls, artEdgeEls, artEls, artFile, artRotEl, artSizeEl, artWrapEl, defaultArtW } from './art.mjs';
-import { CORNER_IN, cornerIndex, drawArtSel, placeArt, selectedArt, selectedPuppet } from './svg-filters.mjs';
+import { CORNER_IN, cornerIndex, drawArtSel, layerBox, placeArt, selectedArt, selectedPuppet } from './svg-filters.mjs';
 import {
   puppetProps, staticVal, valueAt, valuesAt,
 } from '../app.js';
@@ -203,7 +203,7 @@ export function resetProp(L, prop) {
 }
 
 // on the stage: drag to move, the corner handle resizes (about the centre), the round handle turns it. They write the layer's properties at the playhead.
-function artDrag(e, mode) {
+function artDrag(e, mode, click) {
   const p = selectedArt(), s = p ? null : selectedPuppet(), L = p ? layerOf(scene, 'a:' + p.id) : s && layerOf(scene, tl.sel);
   if (!canEdit(L)) return; // (a locked layer can be selected, not dragged)
   e.preventDefault(); e.stopPropagation();
@@ -214,6 +214,7 @@ function artDrag(e, mode) {
   try { target.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
   let moved = false;
   const move = (ev) => {
+    if (!moved && click && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 3) return; // (still a click)
     if (!moved && mode === 'size' && L.kind === 'puppet' && !animPos) setProp(L, 'pos', v0.pos); // a puppet resizes about its middle, which stays where it is (its place becomes a free one)
     moved = true;
     if (mode === 'move') setProp(L, 'pos', { x: v0.pos.x + (ev.clientX - start.x) / SW, y: v0.pos.y + (ev.clientY - start.y) / SH });
@@ -230,7 +231,7 @@ function artDrag(e, mode) {
       setProp(L, 'rot', Math.round(rot * 10) / 10);
     }
   };
-  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); syncProps(); };
+  const up = (ev) => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); syncProps(); if (!moved && ev.type === 'pointerup') click?.(); };
   target.addEventListener('pointermove', move);
   target.addEventListener('pointerup', up);
   target.addEventListener('pointercancel', up);
@@ -316,7 +317,7 @@ function cornerDrag(e, i) {
   });
 }
 /** Drag one of several selected layers on the stage: they all move by as much (not the locked ones). A click without a drag selects just that one. */
-function manyDrag(e, key) {
+function manyDrag(e, key, click) {
   e.preventDefault(); e.stopPropagation();
   const r = stageEl.getBoundingClientRect(), SW = r.width, SH = r.height, x0 = e.clientX, y0 = e.clientY;
   const many = multiLayers().filter(canEdit).map((L) => ({ L, p: valueAt(L, 'pos', tl.t) }));
@@ -329,7 +330,8 @@ function manyDrag(e, key) {
   };
   const up = () => {
     removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-    if (!moved) { if (alignTo() === 'key') { setAlignKey(key); renderDetail(); drawArtSel(); } else selectLayer(key); } // (aligning to a key object: a click makes it the key)
+    if (!moved && click) click();
+    else if (!moved) { if (alignTo() === 'key') { setAlignKey(key); renderDetail(); drawArtSel(); } else selectLayer(key); } // (aligning to a key object: a click makes it the key)
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
 }
@@ -347,6 +349,19 @@ export function stageHit(e) {
   const s = selectedPuppet(), b = s?.a.box(), r = stageEl.getBoundingClientRect(); // inside the selected puppet's outline: it is still the one
   return b && Math.abs(e.clientX - r.left - b.cx) < b.w / 2 && Math.abs(e.clientY - r.top - b.cy) < b.h / 2 ? { puppet: s.cast.id } : null;
 }
+/** The selected layer (or one of several) whose outline the pointer is in, whatever is drawn in front of it: its key, or null. Not a locked one, nor one
+ *  that fills the stage (a backdrop: everything is inside its outline, so nothing else could be picked up). */
+function selectedUnder(e) {
+  const r = stageEl.getBoundingClientRect(), SW = stageEl.clientWidth, SH = stageEl.clientHeight, k = r.width / (SW || 1);
+  const x = (e.clientX - r.left) / k, y = (e.clientY - r.top) / k;
+  for (const L of tl.sel ? [layerOf(scene, tl.sel)] : multiLayers()) {
+    const b = L && canEdit(L) && !L.item.off && layerBox(L);
+    if (!b || (b.w >= SW * 0.95 && b.h >= SH * 0.95)) continue;
+    const th = (b.rot * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th), dx = x - b.cx, dy = y - b.cy; // (turned back upright)
+    if (Math.abs(dx * c + dy * s) <= b.w / 2 && Math.abs(-dx * s + dy * c) <= b.h / 2) return L.key;
+  }
+  return null;
+}
 /** Make a text's box just wide enough for its longest line, so nothing wraps (the letters keep their size; it widens about its middle). */
 export function fitTextBox(p, L) {
   const el = artEls.get(p.id), t = el?.querySelector('.st-text');
@@ -363,12 +378,18 @@ export function fitTextBox(p, L) {
 export function setupPropertyEdit() {
   actorsEl.addEventListener('pointerdown', (e) => {
     if (running || e.button !== 0) return;
-    const hit = stageHit(e);
+    const hit = stageHit(e), adding = e.shiftKey || e.metaKey || e.ctrlKey;
+    const held = adding || directOn() ? null : selectedUnder(e);
+    if (held && held !== (hit && (hit.art ? 'a:' + hit.art : 'p:' + hit.puppet))) { // the selection is behind something else: a drag moves it, a click picks what is in front
+      const pick = () => { if (hit) selectLayer(hit.art ? 'a:' + hit.art : 'p:' + hit.puppet); };
+      if (tl.multi.size) manyDrag(e, held, pick); else { if (tl.fx) selectLayer(held); artDrag(e, 'move', pick); }
+      return;
+    }
     if (!hit) { stageMarquee(e, null); return; } // empty stage: a click deselects, a drag selects what the box touches
     const key = hit.art ? 'a:' + hit.art : 'p:' + hit.puppet;
     if (layerOf(scene, key)?.item.locked) { stageMarquee(e, key); return; } // a locked layer: a click selects it, a drag draws a box as on the empty stage
     if (directOn() && directEdit(hit)) { e.preventDefault(); return; } // Direct selection: a line or shape opens its points
-    if ((e.shiftKey || e.metaKey || e.ctrlKey) && (tl.sel || tl.multi.size)) { e.preventDefault(); pickLayer({ metaKey: true }, key); return; } // adds it to the selection, or takes it out
+    if (adding && (tl.sel || tl.multi.size)) { e.preventDefault(); pickLayer({ metaKey: true }, key); return; } // adds it to the selection, or takes it out
     if (tl.multi.has(key)) { manyDrag(e, key); return; } // one of several selected: they all move
     if (tl.sel !== key || tl.fx) selectLayer(key); // (the explorer, the Script panel and the outline follow)
     artDrag(e, 'move');
