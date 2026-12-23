@@ -155,7 +155,13 @@ async function trashThem(shows, dirs) {
   errorsOf(out.errors);
   return { files: out.files, folders: out.folders };
 }
+let deleting = false;
 async function deleteItems(list) {
+  if (deleting) return;
+  deleting = true;
+  try { await deleteThem(list); } finally { deleting = false; }
+}
+async function deleteThem(list) {
   const go = tops(list), dirs = go.filter((x) => x.folder).map((x) => x.path), shows = go.filter((x) => !x.folder).map((x) => x.c);
   if (!go.length) return;
   const n = shows.length + dirs.reduce((a, f) => a + showsIn(f).length, 0);
@@ -273,7 +279,7 @@ function paint() {
   const act = (label, run, title) => { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'small', textContent: label, title }); b.onclick = run; $('.fb-acts', foot).appendChild(b); };
   const k = mac ? '⌘' : 'Ctrl+';
   if (sel.length === 1) { act('Open', () => open(sel[0]), 'Enter, or double-click'); act('Rename', rename, 'F2'); }
-  if (sel.length) { act('Cut', () => cutOrCopy(true), `${k}X`); act('Copy', () => cutOrCopy(false), `${k}C`); act('Delete', () => deleteItems(sel), mac ? '⌘⌫ or Delete' : 'Delete'); }
+  if (sel.length) { act('Cut', () => cutOrCopy(true), `${k}X`); act('Copy', () => cutOrCopy(false), `${k}C`); act('Delete', () => deleteItems(sel), 'Delete'); }
   if (clip) act(`Paste ${say(clip.items)}`, () => paste(), `${k}V`);
 }
 function open(it) { if (it.folder) goTo(it.path); else openComposition(it.c); }
@@ -361,14 +367,16 @@ export function startKey(e) {
   if (menuUp) { if (e.key === 'Escape') { e.preventDefault(); menuUp.remove(); } return; }
   const cmd = mac ? e.metaKey : e.ctrlKey, k = e.key, low = k.toLowerCase(), take = () => { e.preventDefault(); return true; };
   if (cmd && low === 'z' && !e.shiftKey) { take(); undo(); return; }
-  if (k === 'Backspace' && !cmd || (e.altKey || cmd) && k === 'ArrowUp') { take(); goUp(); return; }
+  if (k === 'Backspace' && !mac && !cmd || (e.altKey || cmd) && k === 'ArrowUp') { // (a Mac's Delete key is Backspace: it deletes, below)
+    take(); goUp(); return;
+  }
   if (trash) return;
   const sel = picked(), i = items.findIndex((x) => x.key === active);
   if (cmd && low === 'a') { take(); selected = new Set(items.map((x) => x.key)); paint(); }
   else if (cmd && low === 'x') { take(); cutOrCopy(true); }
   else if (cmd && low === 'c') { if (sel.length) { take(); cutOrCopy(false); } }
   else if (cmd && low === 'v') { take(); paste(); }
-  else if (k === 'Delete' || (cmd && k === 'Backspace')) { take(); deleteItems(sel); }
+  else if (k === 'Delete' || k === 'Backspace') { take(); if (!e.repeat) deleteItems(sel); } // (held down, it doesn't go on to the next one)
   else if (k === 'F2') { take(); rename(); }
   else if (k === 'Escape') { take(); if (clip) clip = null; else selected.clear(); paint(); }
   else if (cmd && k === 'ArrowDown') { take(); if (sel.length === 1) open(sel[0]); }
