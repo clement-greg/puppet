@@ -12,6 +12,7 @@ import { exportFrameMenu } from './frame-export.mjs';
 import { OPEN_SHOW, blankShow, fetchShows, freeShowPath, joinPath, overwriteOk, save, showBase, showFolder, showKey, showPaths, showSafe, showSaved, showStamp } from './shows.mjs';
 import { renderShowPath, resetHistory } from './history.mjs';
 import { resetStage, syncActors } from './stage.mjs';
+import { stageDialog } from './stage-size.mjs';
 import { stopAll } from './playback.mjs';
 import { editorFlush, palette } from './timeline.mjs';
 import { selectScene } from './layers.mjs';
@@ -272,6 +273,7 @@ export function setupShowsMenu1() {
     { label: 'Recent', icon: 'recent', sub: (settings.recent || []).map((id) => compositions.find((c) => c.id === id)).filter(Boolean).slice(0, 8)
       .map((c) => ({ label: (c === comp ? '✓ ' : '\u2003') + c.name + (showFolder(showPaths.get(c) || '') ? `  — ${showFolder(showPaths.get(c))}` : ''), current: c === comp, run: () => openComposition(c) })) },
     null,
+    { label: 'Stage size and colour…', icon: 'shape', run: stageDialog },
     { label: 'Duplicate this composition', icon: 'duplicate', run: () => {
       const from = comp, c = { ...structuredClone(comp), id: uid(), name: comp.name + ' (copy)', created: Date.now() };
       showPaths.set(c, freeShowPath(showHere(), c.name));

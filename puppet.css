@@ -54,9 +54,9 @@ html[data-theme=minimalist] {
   --ink: #1a1a1a; --muted: #777777; --line: #e6e6e6; --accent: #2b2b2b;
 }
 
-/* ---- the stage: always 16:9, so the preview and the show look the same ---- */
+/* ---- the stage: 16:9 unless the show sets its size (--stage-ar, --stage-px: editor/stage-size.mjs), so the preview and the show look the same ---- */
 .stage-frame { position: relative; container-type: size; display: grid; place-items: center; background: #1b130d; overflow: hidden; }
-.stage { position: relative; width: min(100cqw, calc(100cqh * 16 / 9)); aspect-ratio: 16 / 9; background: var(--stage); overflow: hidden; }
+.stage { position: relative; width: min(100cqw, calc(100cqh * var(--stage-ar, 1.777778))); aspect-ratio: var(--stage-ar, 16 / 9); background: var(--stage); overflow: hidden; }
 .actors { position: absolute; inset: 0; z-index: 1; }
 /* one puppet: the wrapper moves, fades and scales; the SVG inside carries the colour */
 /* (no will-change: a GPU layer per puppet, each the stage's full height, runs Chrome out of tile memory full screen on a big display, and puppets blink out in pieces) */

@@ -6,6 +6,7 @@ import { NARRATOR } from '../shared/catalog.mjs';
 import { HUES, NAMES, clipComposition, slugName, voiceFrom } from './composition.mjs';
 import { coverWidth } from './draw.mjs';
 import { artFiles, artListed, comp, compositions, scene, selectedTrack, setSelectedTrack, setSoundFiles, soundFiles } from './state.mjs';
+import { stageOf } from '../shared/stage-size.mjs';
 import { settings } from './store.mjs';
 import { menuAt, setOptions, ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
@@ -321,7 +322,7 @@ export async function convertBackgrounds(c, moved) {
       if (!p) {
         const id = ids.get(f.file) || uid();
         ids.set(f.file, id);
-        p = { id, file: f.file, x: 0.5, y: 0.5, w: coverWidth(f.w && f.h ? { w: f.w, h: f.h } : null), rot: 0, flip: false };
+        p = { id, file: f.file, x: 0.5, y: 0.5, w: coverWidth(f.w && f.h ? { w: f.w, h: f.h } : null, stageOf(c).aspect), rot: 0, flip: false };
         if (hidden) p.hidden = true;
         sc.art = [...(sc.art || []), p];
         here.set(f.file, p); made.push('a:' + id);

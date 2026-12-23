@@ -4,6 +4,7 @@
 // An open editor page takes the new version when it is next focused (freshenShow in app.js).
 
 import { SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, DIR_TRANSITIONS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
+import { stageOf } from '../shared/stage-size.mjs';
 import { CUSTOM, registerCustomEffects, carriedEffects, embedEffects, usedEffectIds } from '../shared/custom-effects.mjs';
 import { NARRATOR, isNarrator } from '../shared/catalog.mjs';
 import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GROUPS, LOOK_GROUPS, STAGE_EVENTS, onType, KINDS_3D, PRIMS, LIGHT_TYPES, FONTS_3D, propOn, label3d } from './looks.mjs';
@@ -11,7 +12,6 @@ import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GRO
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 /** A cast member's name as the editor makes it (app.js slugName): spaces become -, only letters, digits, _ . - are kept, at most 24. */
 export const slugName = (s) => String(s || '').trim().replace(/\s+/g, '-').replace(/[^\w.-]/g, '').slice(0, 24);
-const STAGE_H = 9 / 16; // the stage's height, in widths of it
 const DASHES = { solid: null, dash: [4, 2], long: [9, 3], dot: [0, 2], dashdot: [6, 2, 0, 2] };
 const CAPS = ['round', 'butt', 'square'], JOINS = ['round', 'miter', 'bevel'], ENDS = ['arrow', 'tri', 'dot', 'bar'];
 const isColour = (v) => /^#[0-9a-f]{3,8}$/i.test(v || '');
@@ -358,7 +358,8 @@ export function createShows(api) {
 
   /** A drawn line's points, given on the stage ([{ x, y, in?: { x, y }, out?: { x, y }, smooth? }] in fractions of the stage), as the
    *  editor keeps them (app.js normPath): a box fitted to the line (x, y its middle, w its width, aspect), the points in widths of that box. */
-  function fitPath(points) {
+  function fitPath(points, comp) {
+    const STAGE_H = 1 / stageOf(comp).aspect; // the stage's height, in widths of it
     if (!Array.isArray(points) || points.length < 2) fail('A path needs at least two points: [{ x, y }, …] in fractions of the stage.');
     const U = (q, what) => { if (!q || !Number.isFinite(+q.x) || !Number.isFinite(+q.y)) fail(`${what} needs x and y (fractions of the stage).`); return { x: +q.x, y: +q.y * STAGE_H }; };
     const pts = points.map((q, i) => ({ a: U(q, `Point ${i + 1}`), i: q.in ? U(q.in, `Point ${i + 1}'s in handle`) : null, o: q.out ? U(q.out, `Point ${i + 1}'s out handle`) : null, s: !!q.smooth }));
@@ -416,7 +417,7 @@ export function createShows(api) {
   }
 
   /** The look of a piece of art of its own type (text, shape, path, chart, a file, a 3D layer): the fields update_layer's look and add_art set. */
-  async function applyLook(p, look = {}) {
+  async function applyLook(p, look = {}, comp = null) {
     const colourOrNone = (k, v, field = k) => { if (v === undefined) return; if (v === null || v === 'none' || v === false) delete p[field]; else { if (!isColour(v)) fail(`${k} must be a #rrggbb colour, or null for none.`); p[field] = v; } };
     const colourReq = (k, v, field = k) => { if (v === undefined) return; if (!isColour(v)) fail(`${k} must be a #rrggbb colour.`); p[field] = v; };
     const n = (k, v, field = k) => { if (v === undefined || v === null) return; const d = XPROPS[k]; const x = num(v, ...d.lim); if (x === undefined) fail(`${k} is a number, ${d.lim[0]} to ${d.lim[1]}.`); p[field] = r2(x); };
@@ -462,7 +463,7 @@ export function createShows(api) {
       n('points', look.star_points); n('inner', look.inner_radius); n('sides', look.sides);
       for (const k of ['points', 'sides']) if (p[k] !== undefined) p[k] = Math.round(p[k]);
     } else if (type === 'path' || type === 'vector') {
-      if (look.points !== undefined) Object.assign(p, fitPath(look.points));
+      if (look.points !== undefined) Object.assign(p, fitPath(look.points, comp));
       if (look.closed !== undefined) { if (look.closed) p.closed = true; else delete p.closed; }
       colourOrNone('stroke', look.stroke); colourOrNone('fill', look.fill); n('lineW', look.line_width, 'strokeW');
       gradient('fill_gradient', 'fill', look.fill_gradient); gradient('stroke_gradient', 'stroke', look.stroke_gradient);
@@ -553,20 +554,20 @@ export function createShows(api) {
       const f = lib.find((a) => a.file === file) || lib.find((a) => a.name.toLowerCase() === String(file).toLowerCase());
       if (!f) fail(`There is no art "${file}". In the library: ${lib.map((a) => a.file).join(', ') || 'nothing'}`);
       if (f.kind === 'model') return addArt(comp, sceneRef, { file, object3d: { kind: 'model' }, name, x, y, w, opacity, in: tin, out: tout, backdrop, enter, exit, ...rest });
-      p = { id: uid(), file: f.file, x: 0.5, y: 0.5, w: backdrop ? 1 : 0.3, rot: 0, flip: false };
+      p = { id: uid(), file: f.file, x: 0.5, y: 0.5, w: backdrop ? Math.max(1, +(16 / 9 / stageOf(comp).aspect).toFixed(4)) : 0.3, rot: 0, flip: false };
     } else if (text) {
       p = { id: uid(), type: 'text', text: String(text), font: 'rounded', size: 12, color: '#ffffff', bold: true, align: 'center', outline: '#1d1a17', x: 0.5, y: 0.2, w: 0.5, rot: 0, flip: false };
-      await applyLook(p, style);
+      await applyLook(p, style, comp);
     } else if (shape) {
       const k = typeof shape === 'string' ? { shape } : shape;
       const sh = k.shape || 'round';
       if (!(sh in SHAPES)) fail(`shape is one of ${Object.keys(SHAPES).join(', ')}.`);
       p = { id: uid(), type: 'shape', shape: sh, aspect: SHAPES[sh], fill: sh === 'bubble' ? '#ffffff' : '#e8742f', stroke: '#1d1a17', strokeW: 2, x: 0.5, y: 0.5, w: 0.22, rot: 0, flip: false };
-      await applyLook(p, { ...k, shape: undefined });
+      await applyLook(p, { ...k, shape: undefined }, comp);
     } else if (path) {
       p = { id: uid(), type: 'path', stroke: '#1d1a17', strokeW: 6, cap: 'round', join: 'round', rot: 0, flip: false };
       const { draw_on, ...look } = path;
-      await applyLook(p, look);
+      await applyLook(p, look, comp);
       if (!p.pts) fail('A path needs points: [{ x, y }, …] in fractions of the stage.');
       if (draw_on > 0) (p.anim ||= {}).trimEnd = [{ t: r2(+tin > 0 ? +tin : 0), v: 0, ease: 'inout' }, { t: r2((+tin > 0 ? +tin : 0) + +draw_on), v: 100, ease: 'inout' }];
     } else fail('Give a file from the art library (list_library), a text, a shape, a path or a chart.');
@@ -763,7 +764,7 @@ export function createShows(api) {
     const asked = Object.keys(a).filter((k) => a[k] !== undefined).concat(look ? ['look'] : [], chart ? ['chart'] : []);
     if (!asked.length) fail('Nothing to change: give a setting (get_show shows the layer as it is).');
     if (it.locked && !(a.locked === false)) fail(`${L.label} is locked in "${s.name}". Pass locked: false (with your changes) to unlock it.`);
-    if (look) { if (L.kind !== 'art') fail('look is for art.'); await applyLook(it, look); }
+    if (look) { if (L.kind !== 'art') fail('look is for art.'); await applyLook(it, look, comp); }
     if (chart) {
       if (it.type !== 'chart') fail('chart is for a chart.');
       const was = { type: it.chart, d3: it.d3, depth: it.depth, title: it.title, labels: it.labels, series: it.series, colors: it.colors, values: it.values, legend: it.legend, build: it.build, bg: it.bg ?? null, bgAlpha: it.bgAlpha, ink: it.ink, border: it.border, borderW: it.borderW, round: it.round, aspect: it.aspect };

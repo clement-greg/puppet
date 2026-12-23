@@ -2,8 +2,9 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { $, $$ } from './util.mjs';
-import { pen } from './state.mjs';
-import { stageFrame } from './stage.mjs';
+import { comp, pen } from './state.mjs';
+import { stageOf } from '../shared/stage-size.mjs';
+import { stageEl, stageFrame } from './stage.mjs';
 import { typing } from './playback.mjs';
 import { directOn, penShown, penTool, setDirect } from './pen.mjs';
 
@@ -16,8 +17,8 @@ const PV_MIN = 0.25, PV_MAX = 8;
 const pvZoomSel = $('#pv-zoom-sel');
 /** The stage's size at zoom 1 (fitted in the frame), and the frame's. */
 function pvSizes() {
-  const fw = stageFrame.clientWidth, fh = stageFrame.clientHeight, w = Math.min(fw, fh * 16 / 9);
-  return { fw, fh, w, h: w * 9 / 16 };
+  const fw = stageFrame.clientWidth, fh = stageFrame.clientHeight, { aspect } = stageOf(comp), w = Math.min(fw, fh * aspect);
+  return { fw, fh, w, h: w / aspect };
 }
 function pvApply() {
   const { fw, fh, w, h } = pvSizes();
@@ -108,6 +109,7 @@ export function setupPreviewZoom() {
   stageFrame.addEventListener('dblclick', (e) => { if (pvLive() && (pv.space || handOn())) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   stageFrame.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); }); // (no middle-click paste or autoscroll)
   stageFrame.addEventListener('mousedown', (e) => { if (e.button === 1 && pvLive()) e.preventDefault(); }, true); // (no autoscroll)
-  new ResizeObserver(() => pvApply()).observe(stageFrame);
+  const ro = new ResizeObserver(() => pvApply());
+  ro.observe(stageFrame); ro.observe(stageEl); // (the stage: the show's stage size changed)
   pvApply();
 }

@@ -7,6 +7,7 @@
 
 import { stageEl } from './stage.mjs';
 import { comp, scene } from './state.mjs';
+import { stageOf } from '../shared/stage-size.mjs';
 import { playT, fmtT } from './timeline.mjs';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -351,7 +352,7 @@ async function fontFaces(families) {
 /** The stage now, as an SVG document: { svg, w, h } (w × h: its size in the show, 1920 × 1080 for a 16:9 stage). */
 export async function stageSvg({ width = FRAME_W, height } = {}) {
   const SW = stageEl.clientWidth, SH = stageEl.clientHeight, r = stageEl.getBoundingClientRect();
-  height ??= Math.round((width * SH) / (SW || 1)); // (the stage's own shape: 1080 for a 16:9 stage)
+  height ??= Math.round(width / stageOf(comp).aspect); // (the show's own shape: 1080 for a 16:9 stage)
   const stageScreen = new DOMMatrix().translate(r.left, r.top).scale(r.width / (stageEl.offsetWidth || 1), r.height / (stageEl.offsetHeight || 1)).translate(stageEl.clientLeft, stageEl.clientTop); // (the preview may be zoomed)
   const ctx = { defs: [], wantIds: new Set(), own: new Set(), families: new Set(), seq: 0 };
   const cs = getComputedStyle(stageEl);
@@ -390,21 +391,22 @@ const save = (blob, file) => {
 };
 const fileBase = () => `${comp?.name || 'show'}${scene?.name ? `-${scene.name}` : ''}-${fmtT(playT()).replace(/[:.]/g, '-')}`.replace(/[^\w.-]+/g, '-').replace(/-+/g, '-');
 
-/** Export the frame at the playhead. format: 'svg' | 'png' | 'jpeg' | 'webp'; scale: of 1920 × 1080 (pictures). */
+/** Export the frame at the playhead. format: 'svg' | 'png' | 'jpeg' | 'webp'; scale: of the stage's own size, 1920 × 1080 unless the show sets it (pictures). */
 export async function exportFrame(format = 'png', scale = 1) {
-  if (format === 'svg') { const { svg } = await stageSvg(); save(new Blob([svg], { type: 'image/svg+xml' }), `${fileBase()}.svg`); return; }
+  if (format === 'svg') { const { svg } = await stageSvg({ width: stageOf(comp).w }); save(new Blob([svg], { type: 'image/svg+xml' }), `${fileBase()}.svg`); return; }
   const type = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[format] || 'image/png';
-  save(await stagePicture(type, scale), `${fileBase()}${scale !== 1 ? `@${scale}x` : ''}.${format === 'jpeg' ? 'jpg' : format}`);
+  save(await stagePicture(type, (scale * stageOf(comp).w) / FRAME_W), `${fileBase()}${scale !== 1 ? `@${scale}x` : ''}.${format === 'jpeg' ? 'jpg' : format}`);
 }
 
 /** The File menu's "Export frame" items. */
 export const exportFrameMenu = (onError) => {
   const go = (f, s) => () => exportFrame(f, s).catch((e) => { console.error('[export frame]', e); onError?.(e); });
+  const { w, h } = stageOf(comp), size = (k = 1) => `${w * k} × ${h * k}`;
   return [
     { label: 'SVG (vector)', run: go('svg') },
-    { label: 'PNG – 1920 × 1080', run: go('png') },
-    { label: 'PNG – 3840 × 2160', run: go('png', 2) },
-    { label: 'JPEG – 1920 × 1080', run: go('jpeg') },
-    { label: 'WebP – 1920 × 1080', run: go('webp') },
+    { label: `PNG – ${size()}`, run: go('png') },
+    { label: `PNG – ${size(2)}`, run: go('png', 2) },
+    { label: `JPEG – ${size()}`, run: go('jpeg') },
+    { label: `WebP – ${size()}`, run: go('webp') },
   ];
 };

@@ -6,7 +6,8 @@ import { CUSTOM, customFxValues, filterAttr, paramsFrom, strengthOf, timedAt } f
 import { colour, seeded, uid } from './util.mjs';
 import { anchorOf, clampR, cleanAnchor, fxProps, hex2, isAnimated, keysOf, mixColour, roundTo, transClip } from './animation.mjs';
 import { boxOf, cornerFs, cornerOf, coverWidth, madeKind, roundable } from './draw.mjs';
-import { artSel, artShown, pen, scene, setArtSel, setArtShown } from './state.mjs';
+import { artSel, artShown, comp, pen, scene, setArtSel, setArtShown } from './state.mjs';
+import { stageOf } from '../shared/stage-size.mjs';
 import { save } from './shows.mjs';
 import { actors, actorsEl, stageEl, syncOver } from './stage.mjs';
 import { artLive, running, sceneTok } from './playback.mjs';
@@ -1419,7 +1420,7 @@ export async function addArt(file, at = {}) {
   const photo = /^\.(jpe?g)$|^\.(mp4|webm|mov)$/i.test(file.match(/\.\w+$/)?.[0] || '');
   const backdrop = at.backdrop || (photo && size && !at.pos && at.x === undefined && Math.abs(size.w / size.h / (16 / 9) - 1) < 0.06);
   const p = { id: uid(), file, x: at.x ?? 0.5, y: at.y ?? 0.5, w, rot: 0, flip: false };
-  if (backdrop) Object.assign(p, { x: 0.5, y: 0.5, w: coverWidth(size) });
+  if (backdrop) Object.assign(p, { x: 0.5, y: 0.5, w: coverWidth(size, stageOf(comp).aspect) });
   if (at.t > 0.04) p.in = r1(at.t);
   scene.art = [...(scene.art || []), p];
   const back = sceneLayers(scene).find((L) => L.key !== 'a:' + p.id); // the one at the very back now

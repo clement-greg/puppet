@@ -10,6 +10,7 @@ import { FX_GROUPS, TRANS_GROUPS, TRANS_HELP, cleanTrans, cleanVector, fxOn, fxP
 import { CAPS, DASHES, ENDS, JOINS, boxOf, gradStops, cornerOf, polyStarAspect, coverWidth, dashKind, madeKind, pathD, pathPoly, pathSegs, roundable, subsOf } from './draw.mjs';
 import { ART_MIME, HABITS, applyHabits, elementSubs, habitOn, unOutline } from './svg-paths.mjs';
 import { artFiles, artSel, artShown, comp, compositions, laneEds, pen, scene, setArtFiles, setArtListed, setPen } from './state.mjs';
+import { stageOf } from '../shared/stage-size.mjs';
 import { remember, settings } from './store.mjs';
 import { menuAt, ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
@@ -227,7 +228,7 @@ export function renderArtPanel() { renderPuppetRows(); renderArtGrid(); }
 async function fillStage(L) {
   if (!canEdit(L)) return;
   const size = ['shape', 'chart', 'path', 'vector'].includes(L.art.type) ? { w: 1, h: L.art.aspect || 0.6 } : await artSize(artFile(L.art.file));
-  setProp(L, 'pos', { x: 0.5, y: 0.5 }); setProp(L, 'rot', 0); setProp(L, 'scale', coverWidth(size));
+  setProp(L, 'pos', { x: 0.5, y: 0.5 }); setProp(L, 'rot', 0); setProp(L, 'scale', coverWidth(size, stageOf(comp).aspect));
 }
 /** A text's or a shape's own settings, at the top of its Properties. They aren't keyframed: the four properties below are. */
 /** Which data point a chart calls out: its label, and (bars and lines with several series) all its series or only one. In step with the playhead, as it can be keyframed. */

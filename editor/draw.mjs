@@ -241,5 +241,5 @@ export function vectorSvg(p, { w = p.w, hit = true, thumb = false } = {}) {
 
 // ---- fonts: the six built in, and the ones in fonts/ (added from Google Fonts, or uploaded). A text's font is a built-in key or 'f:<family>'.
 export const FONT_FALLBACK = { Serif: 'Georgia, serif', Handwriting: 'cursive', Monospace: 'monospace' };
-/** Width (a fraction of the stage's) that makes a picture of this proportion cover the 16:9 stage, centred and upright. */
-export const coverWidth = (size) => (size ? +Math.max(1, size.w / size.h / (16 / 9)).toFixed(4) : 1);
+/** Width (a fraction of the stage's) that makes a picture of this proportion cover the stage (aspect: its width / height), centred and upright. */
+export const coverWidth = (size, aspect = 16 / 9) => +Math.max(1, (size ? size.w / size.h : 16 / 9) / aspect).toFixed(4);
