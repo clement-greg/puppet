@@ -14,6 +14,7 @@
 // GET  /api/voice-library?search=&gender=&page= → { voices, hasMore }: ElevenLabs' shared library    POST /api/voices/add { ownerId, voiceId, name } adds one to the account
 // GET  /api/shows      → { shows: [{ path, comp, modified }], folders: ['Christmas', 'Christmas/2026', …] }: the compositions, one file each in data/shows/
 //                          and trashed: the ids of the shows in data/shows/.trash
+// GET /api/shows/versions?id=  a show's earlier versions (data/shows/.versions); &at= gives one of them
 // PUT  /api/shows?path=Folder/Name[&overwrite=1][&base=<modified>] (a composition) saves it there (moving it if it was elsewhere; 409 { exists } if another show is;
 //      409 { stale, modified } if its file was saved since base, by another page)
 // DELETE /api/shows?path= moves one to data/shows/.trash    POST /api/shows/folder { path } makes a folder
@@ -60,6 +61,7 @@ import { createAuth } from './auth.mjs';
 import { createOAuth } from './oauth.mjs';
 import { createMcpHttp } from './mcp/http.mjs';
 import { createUploadLinks } from './upload-links.mjs';
+import { createVersions, writeSafe } from './safe-files.mjs';
 import { ASSET_KINDS, createAssetProjects } from './shared/asset-projects.mjs';
 import { checkEffect, MAX_EFFECTS } from './shared/custom-effects.mjs';
 
@@ -75,7 +77,7 @@ if (fs.existsSync(envFile)) {
 }
 
 // ---- the lasting copy in Azure Blob Storage (when STORAGE_* are set): fill the folders from it before anything reads them ----
-// Every write below calls blob.sync(file) after it, which copies the change up in the background.
+// Every write below calls blob.sync(file) after it, which copies the change up in the background; every delete, blob.drop(file).
 const blob = createBlobStore({ root: ROOT, dirs: ['data', 'art', 'audio', 'fonts', '.tts-cache', 'puppets'], seed: ['data', 'art', 'audio', 'fonts', '.tts-cache'] });
 if (blob.enabled) {
   const t = Date.now();
@@ -510,10 +512,7 @@ function storeRead(key) {
   try { return JSON.parse(fs.readFileSync(storeFile(key), 'utf8')); } catch { return null; }
 }
 function storeWrite(key, value) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = storeFile(key) + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
-  fs.renameSync(tmp, storeFile(key)); // never leave a half-written file
+  writeSafe(storeFile(key), JSON.stringify(value, null, 2));
   blob.sync(storeFile(key));
 }
 
@@ -536,6 +535,8 @@ function readEffects() { const v = storeRead('effects'); return Array.isArray(v?
 const SHOWS_DIR = path.join(DATA_DIR, 'shows');
 const SHOWS_TRASH = path.join(SHOWS_DIR, '.trash'); // deleted or replaced shows go here, not away
 const showsIndex = new Map(); // composition id → its path (kept by scanning and by writing)
+const versions = createVersions(path.join(SHOWS_DIR, '.versions')); // each show as it was earlier (safe-files.mjs)
+const lastSaved = new Map(); // composition id → { rel, text }: each show's file as last seen or saved, to put back one that vanishes (blob storage on)
 /** A path from a page, cleaned: folders and a name, none empty, none starting with a dot, no characters a file name can't have. null if it won't do. */
 function showRel(p) {
   const parts = String(p ?? '').replace(/\\/g, '/').split('/').map((x) => x.trim()).filter(Boolean);
@@ -561,16 +562,32 @@ function scanShows() {
       if (e.isDirectory()) { folders.push(r); walk(path.join(dir, e.name), r); continue; }
       if (!e.isFile() || !e.name.toLowerCase().endsWith('.json')) continue;
       try {
-        const comp = JSON.parse(fs.readFileSync(path.join(dir, e.name), 'utf8'));
+        const text = fs.readFileSync(path.join(dir, e.name), 'utf8'), comp = JSON.parse(text);
         if (!comp || typeof comp !== 'object' || !Array.isArray(comp.scenes)) continue;
         const p = r.slice(0, -5);
         shows.push({ path: p, comp, modified: fs.statSync(path.join(dir, e.name)).mtimeMs });
-        if (comp.id) { showsIndex.set(comp.id, p); if (!assetShows.has(comp.id)) assetShows.note(comp); } // (a show from before assets belonged to shows, or put there by hand: what it uses is its own)
+        if (comp.id) { showsIndex.set(comp.id, p); if (blob.enabled) lastSaved.set(comp.id, { rel: p, text }); if (!assetShows.has(comp.id)) assetShows.note(comp); } // (a show from before assets belonged to shows, or put there by hand: what it uses is its own)
       } catch (err) { console.warn(`[shows] ${r} is not a show:`, err.message); }
     }
   };
   walk(SHOWS_DIR, '');
-  return { shows, folders, trashed: trashedIds() };
+  const trashed = trashedIds();
+  // a show that was here and is gone, though nothing deleted or moved it: the disk lost it, so it is put back. (Only where the folder is the
+  // server's alone, with blob storage: elsewhere someone may have taken the file out by hand.)
+  for (const [id, was] of lastSaved) {
+    if (showsIndex.has(id)) continue;
+    if (trashed.includes(id)) { lastSaved.delete(id); continue; }
+    const file = showFile(was.rel);
+    if (fs.existsSync(file)) continue; // (there, but it couldn't be read just now)
+    try {
+      writeSafe(file, was.text);
+      blob.sync(file);
+      showsIndex.set(id, was.rel);
+      shows.push({ path: was.rel, comp: JSON.parse(was.text), modified: fs.statSync(file).mtimeMs });
+      console.warn(`[shows] ${was.rel} had vanished from the disk: put back as it was last saved`);
+    } catch (e) { console.error(`[shows] ${was.rel} vanished from the disk and could not be put back: ${e.message}`); }
+  }
+  return { shows, folders, trashed };
 }
 /** The ids of the shows in the trash: a page doesn't bring one of those back from its browser's copy. */
 const trashSeen = new Map(); // file name → id (the files never change once there)
@@ -586,7 +603,9 @@ function trashedIds() {
 }
 const toTrash = (rel) => {
   const to = path.join(SHOWS_TRASH, `${new Date().toISOString().replace(/[:.]/g, '-')} ${rel.replace(/\//g, ' - ')}.json`);
-  try { fs.mkdirSync(SHOWS_TRASH, { recursive: true }); fs.renameSync(showFile(rel), to); blob.sync(showFile(rel), to); } catch { /* already gone */ }
+  try { fs.mkdirSync(SHOWS_TRASH, { recursive: true }); fs.renameSync(showFile(rel), to); blob.sync(to); } catch { /* already gone */ }
+  blob.drop(showFile(rel));
+  for (const [id, s] of lastSaved) if (s.rel === rel) lastSaved.delete(id);
 };
 /** Write a show at a path. A show saved somewhere new (its id was elsewhere) moves there. Another show at that path: { conflict } unless overwrite (then that one goes to the trash).
  *  base: the time of the file the page loaded or last saved; if the file has been saved since (by another page), { stale, modified } and nothing is written. */
@@ -607,11 +626,15 @@ function writeShow(rel, comp, { overwrite = false, base = 0 } = {}) {
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (was && was !== rel && fs.existsSync(showFile(was))) fs.renameSync(showFile(was), file); // moved or renamed: the same file, somewhere else
-  const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(comp, null, 2));
-  fs.renameSync(tmp, file); // never leave a half-written file
-  blob.sync(file, was && showFile(was));
+  if (fs.existsSync(file)) { // (its last version is kept, now and then)
+    try { const v = versions.keep(comp.id, file); blob.sync(...v.made); blob.drop(...v.dropped); } catch (e) { console.warn(`[shows] no earlier version of ${rel} kept: ${e.message}`); }
+  }
+  const text = JSON.stringify(comp, null, 2);
+  writeSafe(file, text);
+  blob.sync(file);
+  if (was && was !== rel) blob.drop(showFile(was));
   showsIndex.set(comp.id, rel);
+  if (blob.enabled) lastSaved.set(comp.id, { rel, text });
   assetShows.note(comp);
   return { path: rel, modified: fs.statSync(file).mtimeMs };
 }
@@ -625,7 +648,8 @@ function writeShow(rel, comp, { overwrite = false, base = 0 } = {}) {
   let n = 0;
   for (const c of Array.isArray(list) ? list : []) if (c && Array.isArray(c.scenes) && c.id && !showsIndex.has(c.id)) { writeShow(freeShow('', c.name), c); n++; }
   fs.renameSync(old, old + '.moved-to-shows');
-  blob.sync(old, old + '.moved-to-shows');
+  blob.sync(old + '.moved-to-shows');
+  blob.drop(old);
   console.log(`[shows] ${n} composition(s) moved from data/compositions.json to data/shows/ (the old file is data/compositions.json.moved-to-shows)`);
 })();
 
@@ -794,6 +818,13 @@ const appServer = http.createServer(async (req, res) => {
       return json(res, 200, { deleted: id });
     }
     if (pathname === '/api/shows' && req.method === 'GET') return json(res, 200, scanShows());
+    if (pathname === '/api/shows/versions' && req.method === 'GET') { // ?id=: a show's earlier versions, newest first; &at=: that one, whole
+      const id = searchParams.get('id'), at = searchParams.get('at');
+      if (!at) return json(res, 200, { versions: versions.list(id) });
+      const file = versions.file(id, at);
+      if (!file) return json(res, 404, { error: 'There is no such version' });
+      return json(res, 200, { at, comp: JSON.parse(fs.readFileSync(file, 'utf8')) });
+    }
     if (pathname === '/api/shows' && req.method === 'PUT') { // ?path=Folder/Name[&overwrite=1], the composition as the body
       const rel = showRel(searchParams.get('path'));
       if (!rel) return json(res, 400, { error: 'That is not a name a show can have' });
@@ -847,7 +878,7 @@ const appServer = http.createServer(async (req, res) => {
       }
       if (req.method === 'DELETE') {
         try { fs.unlinkSync(storeFile(key)); } catch { /* already gone */ }
-        blob.sync(storeFile(key));
+        blob.drop(storeFile(key));
         return json(res, 200, { deleted: key });
       }
     }
@@ -895,7 +926,7 @@ const appServer = http.createServer(async (req, res) => {
       if (others.length) return json(res, 200, { removed: file, keptFor: others });
       try { fs.unlinkSync(path.join(AUDIO_DIR, file)); } catch { return json(res, 404, { error: 'No such audio file' }); }
       assetShows.remove('audio', file);
-      blob.sync(path.join(AUDIO_DIR, file));
+      blob.drop(path.join(AUDIO_DIR, file));
       console.log(`[audio] deleted ${file}`);
       return json(res, 200, { deleted: file });
     }
@@ -975,7 +1006,7 @@ const appServer = http.createServer(async (req, res) => {
       const family = decodeURIComponent(pathname.slice('/api/fonts/'.length));
       const list = listFonts(), gone = list.find((x) => x.family === family);
       if (!gone) return json(res, 404, { error: 'No such font' });
-      for (const f of gone.faces) { try { fs.unlinkSync(path.join(FONT_DIR, path.basename(f.file))); } catch { /* already gone */ } blob.sync(path.join(FONT_DIR, path.basename(f.file))); }
+      for (const f of gone.faces) { try { fs.unlinkSync(path.join(FONT_DIR, path.basename(f.file))); } catch { /* already gone */ } blob.drop(path.join(FONT_DIR, path.basename(f.file))); }
       saveFonts(list.filter((x) => x !== gone));
       console.log(`[fonts] removed ${family}`);
       return json(res, 200, { ok: true });
@@ -1056,7 +1087,7 @@ const appServer = http.createServer(async (req, res) => {
       if (others.length) return json(res, 200, { removed: file, keptFor: others });
       try { fs.unlinkSync(path.join(ART_DIR, file)); } catch { return json(res, 404, { error: 'No such art' }); }
       assetShows.remove('art', file);
-      blob.sync(path.join(ART_DIR, file));
+      blob.drop(path.join(ART_DIR, file));
       console.log(`[art] deleted ${file}`);
       return json(res, 200, { deleted: file });
     }
@@ -1066,7 +1097,7 @@ const appServer = http.createServer(async (req, res) => {
       if (!/^[0-9a-f]{40}$/.test(key)) return json(res, 400, { error: 'Not a cache key' });
       cache.delete(key);
       try { fs.unlinkSync(cacheFile(key)); } catch { return json(res, 404, { error: 'No such cached line' }); }
-      blob.sync(cacheFile(key));
+      blob.drop(cacheFile(key));
       return json(res, 200, { deleted: key });
     }
     if (pathname === '/api/tts/cache' && req.method === 'DELETE') {

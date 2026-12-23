@@ -178,6 +178,39 @@ async function saveShowAs() {
   openComposition(c); save();
   copyShowAssets(from, c);
 }
+/** Earlier versions of this show, which the server keeps as it is saved: the one picked opens as a show of its own, so nothing is replaced. */
+async function showVersions() {
+  const from = comp, when = (t) => new Date(t).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const get = async (q) => { const r = await fetch(`/api/shows/versions?id=${encodeURIComponent(from.id)}${q}`), d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || r.status); return d; };
+  let list;
+  try { list = (await get('')).versions; } catch (e) { ui.alert('The earlier versions could not be listed: ' + e.message, 'Earlier versions'); return; }
+  if (!list.length) { ui.alert('There are none yet. One is kept every ten minutes or so while the show is being changed.', 'Earlier versions'); return; }
+  const at = await new Promise((resolve) => {
+    const dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox shows-dlg' });
+    dlg.innerHTML = '<h2>Earlier versions</h2><p class="hint">The one you pick opens as a show of its own. This one stays as it is.</p><div class="sb-list" tabindex="0"></div><div class="row lb-buttons"><button type="button" class="sb-cancel">Cancel</button></div>';
+    const finish = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+    for (const v of list) {
+      const row = Object.assign(document.createElement('button'), { type: 'button', className: 'sb-row sb-show' });
+      row.innerHTML = '<span class="sb-ico">🎭</span><span class="sb-nm"></span>';
+      $('.sb-nm', row).textContent = when(v.time);
+      row.onclick = () => finish(v);
+      $('.sb-list', dlg).appendChild(row);
+    }
+    $('.sb-cancel', dlg).onclick = () => finish(null);
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(null); });
+    document.body.appendChild(dlg);
+    dlg.showModal();
+  });
+  if (!at) return;
+  try {
+    const c = { cast: [], tracks: [], ...(await get(`&at=${encodeURIComponent(at.at)}`)).comp, id: uid(), created: Date.now() };
+    c.name = `${c.name || 'Show'} (${when(at.time)})`;
+    migrateScenes(c); cleanComposition(c); clipComposition(c);
+    showPaths.set(c, freeShowPath(showFolder(showPaths.get(from) || ''), c.name));
+    compositions.push(c); save(); openComposition(c);
+    copyShowAssets(from, c);
+  } catch (e) { ui.alert('That version could not be opened: ' + e.message, 'Earlier versions'); }
+}
 function download(data, file) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: file });
@@ -278,6 +311,7 @@ export function setupShowsMenu1() {
       compositions.push(c); save(); openComposition(c);
       copyShowAssets(from, c);
     } },
+    { label: 'Earlier versions…', icon: 'recent', run: showVersions },
     { label: 'Export show…', icon: 'export', run: () => download({ edgarComposition: 1, composition: comp }, `${(comp.name || 'show').replace(/[^\w.-]+/g, '-')}.json`) },
     { label: 'Export frame (at the playhead)', icon: 'art', sub: exportFrameMenu((e) => ui.alert(`Couldn't export the frame: ${e.message}`, 'Export frame')) },
     { label: 'Import…', icon: 'import', run: () => $('#comp-import').click() },
