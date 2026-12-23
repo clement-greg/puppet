@@ -1,7 +1,7 @@
 // The Scenes panel: the scene cards and audio tracks (the composer), adding and reordering scenes, and the selected scene's trigger, transition and settings.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
-import { SCENE_DIRS, SCENE_TRANS, SCENE_TRANS_DUR } from '../shared/catalog.mjs';
+import { SCENE_DIRS, SCENE_TRANS } from '../shared/catalog.mjs';
 import { $, $$, uid } from './util.mjs';
 import { newScene } from './composition.mjs';
 import { SCENE_TRANS_HELP, SCENE_TRANS_ICON, cleanSceneTrans, sceneStops, sceneTrans, transHasDir } from './animation.mjs';
@@ -16,6 +16,7 @@ import { EYE_OFF, EYE_ON, castOf, fmtT, layerOf, renderTimeline, runLen, sceneIn
 import { startAt, stopAt } from './track-time.mjs';
 import { selectLayer } from './timeline-select.mjs';
 import { applyPresence, renderSceneHead, selectScene, triggerText } from './layers.mjs';
+import { openEffectExplorer } from './effect-explorer.mjs';
 import { renderStageFx } from './stage-looks.mjs';
 import { placeArt, showArt } from './svg-filters.mjs';
 import { artEls } from './art.mjs';
@@ -33,37 +34,18 @@ export function renderTrigger() {
 
 
 // ---- the transition into the selected scene (in the Scenes panel) ----
-const transPick = $('#sc-trans-pick');
 export function renderSceneTrans() {
-  fillTransPick();
-  const x = sceneTrans(scene), type = x?.type || 'none';
-  for (const b of transPick.children) { b.classList.toggle('on', b.dataset.k === type); b.setAttribute('aria-checked', b.dataset.k === type); b.disabled = !scene; }
+  const x = sceneTrans(scene);
   const now = $('#sc-trans-now');
   now.classList.toggle('none', !x);
   now.innerHTML = x ? `<span class="st-ic">${SCENE_TRANS_ICON[x.type]}</span><span class="st-l"></span>` : '<span class="st-l">None</span>';
   $('.st-l', now).textContent ||= SCENE_TRANS.find(([k]) => k === x.type)[1];
   now.title = x ? SCENE_TRANS_HELP[x.type] : '';
   $('#sc-trans-explore').disabled = !scene;
-  if (!scene) closeTransPick();
   $('#sc-trans-opts').hidden = !x;
   $('#sc-trans-dir').hidden = !x || !transHasDir(x.type);
   if (x) { $('#sc-trans-dir').value = x.dir || 'right'; $('#sc-trans-dur').value = x.dur; }
   renderStageFx();
-}
-/** The gallery of every scene transition, as a popover under the Explore button. */
-function openTransPick() {
-  const btn = $('#sc-trans-explore');
-  transPick.hidden = false;
-  btn.setAttribute('aria-expanded', 'true');
-  const r = btn.getBoundingClientRect(), w = transPick.offsetWidth, h = transPick.offsetHeight;
-  transPick.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
-  transPick.style.top = `${r.bottom + 4 + h <= innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - h)}px`;
-  (transPick.querySelector('button.on') || transPick.firstElementChild)?.focus();
-}
-function closeTransPick() {
-  if (transPick.hidden) return;
-  transPick.hidden = true;
-  $('#sc-trans-explore').setAttribute('aria-expanded', 'false');
 }
 /** Show a scene's transition on the stage in the editor: from the scene before (as it is near its end), or from black for the first. */
 function previewSceneTrans(sc) {
@@ -393,41 +375,10 @@ export function setupScenesPanel1() {
   });
 }
 
-/** The gallery's buttons, one per scene transition: made again when the list has changed (the user's own ★ ones come and go). */
-let filled = '';
-function fillTransPick() {
-  const sig = JSON.stringify(SCENE_TRANS.map(([k, l]) => [k, l, SCENE_TRANS_ICON[k]]));
-  if (sig === filled) return;
-  filled = sig;
-  transPick.replaceChildren();
-  for (const [k, label] of SCENE_TRANS) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.dataset.k = k; b.title = SCENE_TRANS_HELP[k]; b.setAttribute('role', 'radio');
-    b.innerHTML = `<span class="st-ic">${SCENE_TRANS_ICON[k]}</span><span class="st-l">${label}</span>`;
-    b.onclick = () => {
-      if (!scene) return;
-      if (k === 'none') delete scene.transition;
-      else scene.transition = { type: k, dur: scene.transition?.type === k ? scene.transition.dur : SCENE_TRANS_DUR[k], dir: scene.transition?.dir };
-      cleanSceneTrans(scene);
-      closeTransPick(); $('#sc-trans-explore').focus();
-      save(); renderSceneTrans(); renderComposer();
-      if (k !== 'none') previewSceneTrans(scene);
-    };
-    transPick.appendChild(b);
-  }
-}
-
 /** The wiring this part of the page needs (app.js calls it where this code used to be, so it runs in the same order). */
 export function setupScenesPanel2() {
-  fillTransPick();
-  // the popover: the Explore button opens and closes it; a click elsewhere, Esc, a scroll or a resize closes it
-  $('#sc-trans-explore').onclick = () => (transPick.hidden ? openTransPick() : closeTransPick());
-  document.addEventListener('mousedown', (e) => { if (!transPick.contains(e.target) && !e.target.closest('#sc-trans-explore')) closeTransPick(); }, true);
-  transPick.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); closeTransPick(); $('#sc-trans-explore').focus(); }
-  });
-  addEventListener('resize', closeTransPick);
-  document.addEventListener('scroll', (e) => { if (!transPick.contains(e.target)) closeTransPick(); }, true);
+  $('#sc-trans-explore').onclick = () => openEffectExplorer({ tab: 'scene', pick: sceneTrans(scene)?.type });
+  $('#sc-trans-none').onclick = () => { if (!scene) return; delete scene.transition; endSceneTrans(); save(); renderSceneTrans(); renderComposer(); $('#sc-trans-explore').focus(); };
   $('#sc-trans-dir').innerHTML = SCENE_DIRS.map(([d, l]) => `<option value="${d}">${l}</option>`).join('');
   $('#sc-trans-dir').onchange = (e) => { const x = sceneTrans(scene); if (!x) return; x.dir = e.target.value; save(); previewSceneTrans(scene); };
   $('#sc-trans-dur').onchange = (e) => { const x = sceneTrans(scene); if (!x) return; x.dur = +e.target.value; cleanSceneTrans(scene); save(); renderSceneTrans(); renderComposer(); };

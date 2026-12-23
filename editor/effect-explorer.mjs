@@ -76,7 +76,7 @@ function layerSample(L) {
 }
 /** How far through a scene transition its still is, where halfway shows little (all black, all white, edge-on…). */
 const SCENE_STILL = { black: 0.3, flash: 0.25, iris: 0.3, curtain: 0.3, spin: 0.3, flip: 0.3, crosszoom: 0.35, smoke: 0.22, door: 0.4, origami: 0.42, glitch: 0.3 };
-export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
+export function openEffectExplorer({ L = null, tab = 'layer', pick } = {}) {
   if (isNarrator(L?.cast)) L = null; // (a voice only: nothing to put an effect on)
   $('dialog.fxx')?.remove();
   const dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox fxx' });
@@ -192,7 +192,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   const loop = (now) => { for (const x of views) if (x.v.live || x.it.kind === 'trans') paint(x.v, x.it, x.vals, now); raf = requestAnimationFrame(loop); };
   const defaults = (it) => (it.kind === 'layer' ? Object.fromEntries(fxProps(it.key).map((k) => [k, XPROPS[k].dflt]))
     : it.kind === 'stage' ? Object.fromEntries(stageFxProps(it.key).map((k) => [k, SPROPS[k].dflt])) : it.kind === 'event' ? newStageEvent(it.key, 0)
-    : it.kind === 'scene' ? { dur: SCENE_TRANS_DUR[it.key], dir: (scene?.transition?.type === it.key && scene.transition.dir) || 'right' } : { dur: TRANS_DUR[it.key] });
+    : it.kind === 'scene' ? { dur: (scene?.transition?.type === it.key && scene.transition.dur) || SCENE_TRANS_DUR[it.key], dir: (scene?.transition?.type === it.key && scene.transition.dir) || 'right' } : { dur: TRANS_DUR[it.key] });
   const itemsOf = () => ({ // (again each time: custom effects come and go)
     layer: FX_GROUPS.map(([key, label]) => ({ kind: 'layer', key, label, help: FX_GROUP_HELP[key] })),
     trans: TRANSITIONS.map(([key, label]) => ({ kind: 'trans', key, label, help: TRANS_HELP[key] })),
@@ -377,7 +377,7 @@ export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
   function afterChange() { renderTimeline(); if (scene) applyStageFx(scene, true); if (L) relayerQuiet(); }
   const relayerQuiet = () => { showLayerNow(L); drawArtSel(); applyPresence(); };
   dlg.showModal();
-  showTab(tab);
+  showTab(tab, pick);
   raf = requestAnimationFrame(loop);
 }
 
