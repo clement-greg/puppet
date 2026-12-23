@@ -81,6 +81,8 @@ export function clipEstimate(c) {
   if (c.kind !== 'act') return Math.max(0.4, pauseSecs(c.text) + wordCount(c.text) * 0.38);
   let n = pauseSecs(c.text);
   for (const m of String(c.text).matchAll(/\[([^\]]*)\]/g)) {
+    const spot = /^\s*walk(?:[ :]+([\d.]+))?\s*$/i.exec(m[1]); // ([walk 4]: on the spot, 4 s)
+    if (spot?.[1]) { n += +spot[1]; continue; }
     const parts = m[1].split('+').map((x) => x.trim().split(/[ :]+/)[0]).filter(Boolean);
     if (parts.length && parts[0].toLowerCase() !== 'pause') n += Math.max(...parts.map(actPartSecs));
   }

@@ -1,7 +1,7 @@
 // The stage and its puppets: putting a scene's puppets and art on the stage, where they stand and how they look at a time.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
-import { EASES, EVENT_TAGS, NARRATOR, STAGE_SPOTS } from '../shared/catalog.mjs';
+import { EASES, EVENT_TAGS, NARRATOR, STAGE_SPOTS, ownActions, profilesOf } from '../shared/catalog.mjs';
 import { $, seeded, wait } from './util.mjs';
 import { STAGE_MOVES } from './composition.mjs';
 import { jumpy, ramp, sampleKeys, transClip, transEnd, transLook } from './animation.mjs';
@@ -21,7 +21,7 @@ import { running, sceneTok } from './playback.mjs';
 import { render3dSoon } from './world3d.mjs';
 import { masksSoon, ownMasks } from './masks.mjs';
 import { Body3d, modelThumb } from './body3d.mjs';
-import { modelClips } from './model-actions.mjs';
+import { kindProfiles, modelClips } from './model-actions.mjs';
 import { CUSTOM, customSceneLook, layerArt, paramsFrom, timedAt } from '../shared/custom-effects.mjs';
 
 // ============================================ the stage and its puppets ============================================
@@ -48,25 +48,37 @@ export const PUPPET_KINDS = {
 };
 export const kindFrom = (p) => ({ label: p.name, about: p.about || `${p.rig} puppet`, url: p.url, manifest: p });
 export async function loadPuppetKind(k) {
-  modelClips.set(k.manifest?.id, k.manifest?.model?.clips || []);
+  const builtIn = (name) => [...Object.keys(EdgarPuppet.GESTURES), ...Object.keys(EdgarPuppet.POSES), 'walk'].some((x) => x.toLowerCase() === name.toLowerCase());
+  modelClips.set(k.manifest?.id, [...(k.manifest?.model?.clips || []), ...ownActions(k.manifest, builtIn)]);
+  kindProfiles.delete(k.manifest?.id);
   if (k.manifest?.rig === 'model') { // (a 3D puppet: an empty drawing as big as it is stands in for it; its model is loaded when it is on a stage)
     k.svg = EdgarPuppet.modelSvg(k.manifest.model);
     k.thumb = k.manifest.preview ? null : () => modelThumb(k.url, k.manifest.model);
     return;
   }
-  try {
-    const r = await fetch(k.url, { cache: 'no-cache' });
+  const drawing = async (url, name) => {
+    const r = await fetch(url, { cache: 'no-cache' });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const doc = new DOMParser().parseFromString(await r.text(), 'image/svg+xml');
     const svg = doc.documentElement;
     if (svg.nodeName !== 'svg') throw new Error('not an SVG');
     svg.removeAttribute('id');
     svg.classList.add('puppet-svg');
+    if (name !== 'front' && !k.manifest.profiles?.[name]) return null;
     // its <style> goes to the shared holder once (each copy loses its own, like Edgar's)
     const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
     svg.querySelectorAll('style').forEach((st) => defs.appendChild(document.importNode(st, true)));
+    svg.querySelectorAll('style').forEach((st) => st.remove());
     artHolder.appendChild(defs);
-    k.svg = document.importNode(svg, true);
+    return document.importNode(svg, true);
+  };
+  try {
+    const front = await drawing(k.url, 'front'), others = {};
+    // its other profiles: drawings of their own (one that won't load is left out: the puppet still has the rest)
+    await Promise.all(Object.entries(k.manifest?.profileUrls || {}).map(async ([n, url]) => { try { others[n] = await drawing(url, n); } catch (e) { console.warn(`[puppets] couldn't load ${url}:`, e.message); } }));
+    k.svg = EdgarPuppet.composeProfiles(front, others, k.manifest?.profiles);
+    const has = profilesOf(k.manifest).filter((n) => n === 'front' || others[k.manifest.profiles[n].mirror || n]);
+    if (has.length > 1) kindProfiles.set(k.manifest.id, has);
   } catch (e) { console.warn(`[puppets] couldn't load ${k.url}:`, e.message); }
 }
 export const kindId = (c) => (PUPPET_KINDS[c.kind]?.svg ? c.kind : 'edgar');
@@ -107,7 +119,7 @@ function makeActor(cast) {
   wrap.appendChild(holder);
   actorsEl.appendChild(wrap);
   const model = PUPPET_KINDS[kind].manifest?.rig === 'model' ? PUPPET_KINDS[kind].manifest.model : null;
-  const puppet = EdgarPuppet.create(svg, { idPrefix: prefix, model });
+  const puppet = EdgarPuppet.create(svg, { idPrefix: prefix, model, profiles: PUPPET_KINDS[kind].manifest?.profiles });
   const body = model ? new Body3d(PUPPET_KINDS[kind].url, puppet, model) : null; // (a 3D puppet: its canvas is over its svg, which is only what is measured and clicked)
   if (body) {
     holder.appendChild(body.canvas);
@@ -141,8 +153,12 @@ function makeActor(cast) {
   function figureBox() {
     if (figure) return figure;
     let b;
+    // (always the front's: every profile stands in the same place at the same size, so turning doesn't move it)
+    const sides = [...svg.children].filter((g) => g.hasAttribute('data-profile')), was = sides.map((g) => g.style.display);
+    sides.forEach((g) => { g.style.display = g.getAttribute('data-profile') === 'front' ? '' : 'none'; });
     if (svg.dataset.figure) { const [x, y, width, height] = svg.dataset.figure.split(' ').map(Number); b = { x, y, width, height }; }
     else try { b = svg.getBBox(); } catch { b = null; }
+    sides.forEach((g, i) => { g.style.display = was[i]; });
     if (!b || !b.width) b = { x: VIEWBOX.x, y: VIEWBOX.y, width: VIEWBOX.width, height: VIEWBOX.height };
     figure = { x0: (b.x - VIEWBOX.x) / VIEWBOX.width, x1: (b.x + b.width - VIEWBOX.x) / VIEWBOX.width, y0: (b.y - VIEWBOX.y) / VIEWBOX.height, y1: (b.y + b.height - VIEWBOX.y) / VIEWBOX.height };
     return figure;
@@ -171,7 +187,7 @@ function makeActor(cast) {
     const tf = getComputedStyle(wrap).transform;
     const m = new DOMMatrixReadOnly(tf === 'none' ? undefined : tf);
     place({ x: m.e, y: m.f, s: Math.hypot(m.a, m.b) || cur.s });
-    if (walking) { walking = false; if (puppet._gesture?.name === 'march') { puppet._gesture.resolve(false); puppet._gesture = null; } }
+    if (walking) { walking = false; if (puppet._gesture?.name === 'walk') { puppet._gesture.resolve(false); puppet._gesture = null; } }
   }
   const show = (on, ms = 150) => {
     wrap.style.transition = (wrap.style.transition && wrap.style.transition !== 'none' ? wrap.style.transition + ', ' : '') + `opacity ${ms}ms ease`;
@@ -218,9 +234,11 @@ function makeActor(cast) {
     if (how === 'walk' && !st.hidden && drive.pos) { place(t); return; } // keyframed position: it is where the keys say, a walk has nowhere to go
     if (how === 'walk' && !st.hidden) {
       const dist = Math.hypot(t.x - cur.x, t.y - cur.y);
-      const ms = Math.round(Math.min(2600, 500 + dist * 1.6 * (800 / Math.max(300, stageEl.clientHeight))));
-      if (dist > 20 && !puppet._gesture) { walking = true; puppet.gesture('march', { duration: ms }).then(() => { walking = false; }, () => {}); }
-      place(t, ms);
+      const steps = puppet._gestureDef('walk'), stride = steps?.stride > 0 && steps.stride * figRect(t).h; // (a walk drawn for this profile: as fast as its steps go, so its feet don't slide)
+      const ms = Math.round(stride ? Math.min(12000, Math.max(300, (dist / stride) * steps.cycle)) : Math.min(2600, 500 + dist * 1.6 * (800 / Math.max(300, stageEl.clientHeight))));
+      const ahead = { left: -1, right: 1 }[puppet.profile] || 0; // (going the way it isn't facing, it walks backwards)
+      if (steps && dist > 20 && !puppet._gesture) { walking = true; puppet.gesture('walk', { duration: ms, reverse: ahead * (t.x - cur.x) < 0 }).then(() => { walking = false; }, () => {}); }
+      place(t, ms, stride ? 'linear' : undefined);
       await wait(ms);
       if (my === token && (drive.pos || drive.scale)) place(target(drive.pos || st.spot, S()));
       return;
@@ -291,11 +309,17 @@ function makeActor(cast) {
     st.spot = spotName(o.pos) || spotName(o.spot ?? h.spot) || 'center';
     st.scale = clampScale(o.scale ?? h.scale ?? 1);
     st.hidden = show ? false : !!h.hidden;
+    face();
     wrap.getAnimations().forEach((an) => an.cancel());
     place(target(st.spot, S()));
     wrap.style.transition = 'none';
     wrap.style.opacity = st.hidden ? '0' : '';
     offstage(st.hidden);
+  }
+  /** Turn it to the profile it starts this scene in (its layer's, else the cast's), if it has that one. */
+  function face() {
+    const p = homeOf(a).profile;
+    puppet.setProfile(puppet.profiles.includes(p) ? p : puppet.profiles[0]);
   }
   /** Starts off stage: the editor shows it as a faint, outlined ghost (CSS, only while nothing plays), so it can be found and placed. */
   function offstage(on) {
@@ -363,6 +387,7 @@ function makeActor(cast) {
   puppet.on('tag', (name, arg) => {
     const n = name.toLowerCase();
     if (voiceOnly && !['show', 'hide', 'resetscene', 'reset'].includes(n) && !EVENT_TAGS[n]) return; // (nobody to move or size)
+    if (n === 'walk' && (!arg || parseFloat(arg) > 0)) return; // (on the spot: the puppet did it)
     if (STAGE_MOVES[n]) { const p = moveTo(arg ?? 'center', STAGE_MOVES[n]); STAGE_MOVES[n] === 'walk' || STAGE_MOVES[n] === 'instant' ? trackEffect(p) : holdFor(p); }
     else if (n === 'scale' || n === 'size') setScale(arg ?? 1);
     else if (n === 'grow' || n === 'bigger') setScale(st.scale * (parseFloat(arg) || 1.25));
@@ -379,7 +404,7 @@ function makeActor(cast) {
   puppet.on('tts', (e) => ttsNote(e));
   puppet.on('error', (e) => console.warn(`[voice] ${cast.name}:`, e?.message || e));
 
-  Object.defineProperties(a, Object.getOwnPropertyDescriptors({ moveTo, vanish, setScale, goHome, setPresence, relayout, applyLook, spotName, setProps, centreOf, live, drop, get drive() { return drive; }, get here() { return level === 'on'; }, get spot() { return st.spot; }, get scale() { return st.scale; }, get hidden() { return voiceOnly || st.hidden; }, box: () => figRect(cur) }));
+  Object.defineProperties(a, Object.getOwnPropertyDescriptors({ moveTo, vanish, setScale, goHome, face, setPresence, relayout, applyLook, spotName, setProps, centreOf, live, drop, get drive() { return drive; }, get here() { return level === 'on'; }, get spot() { return st.spot; }, get scale() { return st.scale; }, get hidden() { return voiceOnly || st.hidden; }, box: () => figRect(cur) }));
   applyLook();
   return a;
 }
@@ -424,13 +449,14 @@ export const laneOver = (lane) => {
   const o = {}, kp = sampleKeys('pos', lane.anim?.pos, 0), ks = sampleKeys('scale', lane.anim?.scale, 0); // (keyframed: where the keys put it at the start)
   if (ks) o.scale = Math.abs(ks); else if (lane.scale) o.scale = Math.abs(+lane.scale); // (its size; a negative scale flips it, see scaleAt)
   if (kp) o.pos = kp; else if (Number.isFinite(lane.x) && Number.isFinite(lane.y)) o.pos = { x: lane.x, y: lane.y }; else if (lane.spot) o.spot = lane.spot;
+  if (lane.profile) o.profile = lane.profile;
   return Object.keys(o).length ? o : null;
 };
 
-/** { spot, scale, hidden } this puppet starts the scene it is in with (spot: a name, or { x, y }). */
+/** { spot, scale, hidden, profile } this puppet starts the scene it is in with (spot: a name, or { x, y }). */
 export function homeOf(a) {
   const h = a.cast.home || {}, o = a.over || {};
-  return { spot: o.pos || a.spotName(o.spot ?? h.spot) || 'center', scale: o.scale ?? h.scale ?? 1, hidden: a.voiceOnly || !!h.hidden };
+  return { spot: o.pos || a.spotName(o.spot ?? h.spot) || 'center', scale: o.scale ?? h.scale ?? 1, hidden: a.voiceOnly || !!h.hidden, profile: o.profile || h.profile || 'front' };
 }
 export const sameSpot = (p, q) => (typeof p === 'object' && typeof q === 'object' ? Math.abs(p.x - q.x) < 0.002 && Math.abs(p.y - q.y) < 0.002 : p === q);
 /**
@@ -441,6 +467,7 @@ export function syncOver(sc, { place = false } = {}) {
   for (const a of actors.values()) {
     const o = laneOver(laneOf(sc, a.cast.id));
     a.over = o;
+    if (place && !running) a.face();
     if (place && !running && (o || a.overOn)) a.goHome(); // (a.overOn: it was put where a lane said, so it has to be put back)
   }
 }
@@ -451,6 +478,7 @@ export function resetStage({ animate = false } = {}) {
     resetLook(a);
     const h = homeOf(a);
     const atHome = sameSpot(a.spot, h.spot) && Math.abs(a.scale - h.scale) < 0.01 && a.hidden === !!h.hidden;
+    a.face();
     if (!animate) a.goHome();
     else if (!atHome) trackEffect(h.hidden ? a.vanish('fade') : a.moveTo(h.spot, 'fade', { scale: h.scale }));
   }

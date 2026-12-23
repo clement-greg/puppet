@@ -5,16 +5,17 @@
 //   api: createApi(...) (api.mjs). render: offer render_puppet (a browser is there to draw with: canRender() in render.mjs).
 //   site: the theatre's address as people know it (the API's own address can be an internal one: see mcp/http.mjs).
 
-import { catalog } from './catalog.mjs';
+import { PROFILE_NAMES, catalog, isBuiltInAction } from './catalog.mjs';
+import { PROFILES, actionsOf, profilesOf } from '../shared/catalog.mjs';
 import { guides, MAKE_PUPPET, WRITE_SHOW } from './guides.mjs';
 import { CUSTOM, KINDS, eventTag } from '../shared/custom-effects.mjs';
 import { renderSheet, renderScene } from './render.mjs';
 import { createShows } from './shows.mjs';
 import { looksCatalog, SHAPES, FONTS } from './looks.mjs';
-import { svgProblem } from '../puppet-package.mjs';
+import { profileFile, svgProblem } from '../puppet-package.mjs';
 import { createHash } from 'node:crypto';
 
-const VIEWS = ['poses', 'face', 'mouths', 'gestures'];
+const VIEWS = ['poses', 'face', 'mouths', 'gestures', 'profiles'];
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
 const numb = (description, extra = {}) => ({ type: 'number', description, ...extra });
 /** A fill's or a line's gradient, in a shape's or a path's look. */
@@ -26,6 +27,27 @@ const READ = { readOnlyHint: true, openWorldHint: false };
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const manifestArg = { type: ['object', 'string'], description: 'puppet.json: the manifest, as an object or JSON text.' };
 const svgArg = str('puppet.svg: the whole rigged drawing, as SVG text.');
+const PROFILE = (d) => str(d, { enum: PROFILE_NAMES });
+const drawingsArg = { type: 'object', description: 'The drawings of its other profiles, by name: { "left": "<svg…>", "back": "<svg…>" }. Not for one that mirrors another ({ "mirror": "left" } in the manifest).', additionalProperties: { type: 'string' } };
+const ASK = 'ASK THE USER FIRST which profiles (front, left, right, back…) and which actions in each they want, and build only those: each one is real work. Don\'t guess or build extras.';
+const chosenArg = {
+  type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } },
+  description: 'What the user chose when you asked them which profiles and actions to build: each profile with its actions, e.g. { "front": ["wave", "walk"], "left": ["walk"] }; "all" in a profile\'s list means every built-in action. The package is checked against it.',
+};
+/** What a puppet has against what the user asked for (chosen: { front: ['wave'], left: ['walk'] }): what is missing, and what nobody asked for. */
+function againstChoice(manifest, chosen) {
+  const problems = [], warnings = [], has = profilesOf(manifest);
+  for (const [n, names] of Object.entries(chosen)) {
+    if (!PROFILES[n]) { problems.push(`chosen names a profile "${n}"; the profiles are ${PROFILE_NAMES.join(', ')}.`); continue; }
+    if (!has.includes(n)) { problems.push(`The user chose the ${n} profile, but the puppet doesn't have it.`); continue; }
+    const acts = actionsOf(manifest, n), mine = Object.keys(acts).filter((k) => acts[k]).map((k) => k.toLowerCase()), want = (Array.isArray(names) ? names : []).map((x) => String(x).toLowerCase());
+    for (const a of want) if (!mine.includes(a) && !(acts.all && isBuiltInAction(a))) problems.push(`The user chose "${a}" in the ${n} profile, but its actions don't have it.`);
+    const extra = want.includes('all') ? [] : mine.filter((a) => !want.includes(a));
+    if (extra.length) warnings.push(`The ${n} profile also has ${extra.map((a) => (a === 'all' ? 'every built-in action (say which in profiles.front.actions if the user wants only some)' : a)).join(', ')}, which the user did not ask for.`);
+  }
+  for (const n of has) if (!(n in chosen)) warnings.push(`It has a ${n} profile the user did not ask for.`);
+  return { problems, warnings };
+}
 const DESTROY = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
 const TRANS = { type: ['string', 'object', 'null'], description: 'A layer transition (get_catalog): a type like "fade" or a custom one like "my-swoop" (list_effects), or { type, dur (seconds) }; null or "none" takes it off.' };
 /** What a custom effect is, in short (list_effects, create_effect). */
@@ -51,7 +73,7 @@ const LAYER_PROPS = {
 };
 
 /** A manifest and drawing as the server's check / install want them. */
-const pkg = ({ manifest, svg, readme }) => ({ manifest: typeof manifest === 'string' ? manifest : JSON.stringify(manifest), svg, ...(readme ? { readme } : {}) });
+const pkg = ({ manifest, svg, readme, drawings }) => ({ ...(drawings ? { drawings } : {}), manifest: typeof manifest === 'string' ? manifest : JSON.stringify(manifest), svg, ...(readme ? { readme } : {}) });
 
 /** The server's version: 1.2.<a fingerprint of the tools offered> (names, descriptions, input schemas, annotations). It changes
  *  whenever a tool is added, removed or changed, so a client that keeps the tool list until the version changes fetches it again.
@@ -88,7 +110,7 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'list_library',
-      description: 'What the theatre has to use: the installed puppets (id, name, about; a 3D one also has is3d and actions: the [actions] of its own that its clips can use besides the usual ones), the art library (pictures and videos, for add_art), the sound files and the added fonts (for a text\'s style.font). Art and sounds belong to shows: give show for that show\'s own; without it, every show\'s are listed, each with the shows it is in. upload_asset adds more; import_assets brings in another show\'s.',
+      description: 'What the theatre has to use: the installed puppets (id, name, about; profiles: the sides it can be seen from, [turn left], each with the actions it does there; a 3D one has is3d and actions instead: the [actions] of its own that its clips can use besides the usual ones), the art library (pictures and videos, for add_art), the sound files and the added fonts (for a text\'s style.font). Art and sounds belong to shows: give show for that show\'s own; without it, every show\'s are listed, each with the shows it is in. upload_asset adds more; import_assets brings in another show\'s.',
       inputSchema: obj({ show: str('Only this show\'s art and sounds: its path or name.') }),
       annotations: READ,
       run: async ({ show } = {}) => {
@@ -97,7 +119,7 @@ export function createTools({ api, render = true, site = api.base }) {
         const inShows = (f) => (only ? {} : { shows: (f.shows || []).map((id) => paths.get(id)).filter(Boolean) });
         const [puppets, art, audio, fonts, effects] = await Promise.all([S.installedPuppets(), api('/api/art' + q), api('/api/audio' + q), api('/api/fonts'), api('/api/effects')]);
         return {
-          puppets: puppets.map((p) => ({ id: p.id, name: p.name, about: p.about || '', description: p.description || '', ...(p.voiceOnly ? { voiceOnly: true } : {}), ...(p.rig === 'model' ? { is3d: true, actions: (p.model?.clips || []).map((c) => c.action) } : {}) })),
+          puppets: puppets.map((p) => ({ id: p.id, name: p.name, about: p.about || '', description: p.description || '', ...(p.voiceOnly ? { voiceOnly: true } : {}), ...(p.rig === 'model' ? { is3d: true, actions: (p.model?.clips || []).map((c) => c.action) } : p.voiceOnly ? {} : { profiles: Object.fromEntries(profilesOf(p).map((n) => { const a = actionsOf(p, n); return [n, Object.keys(a).filter((k) => a[k] && k !== 'all').concat(a.all ? ['every built-in action'] : [])]; })) }) })),
           art: art.data.map((a) => ({ file: a.file, name: a.name, kind: a.kind, ...(a.w ? { size: `${a.w}×${a.h}` } : {}), ...inShows(a) })),
           audio: audio.data.map((a) => ({ file: a.file, name: a.name, ...inShows(a) })),
           fonts: fonts.data.map((f) => ({ family: f.family, from: f.source })),
@@ -181,10 +203,10 @@ export function createTools({ api, render = true, site = api.base }) {
     // ---- puppets -----------------------------------------------------------------------------------------------------------
     {
       name: 'get_puppet',
-      description: 'An installed puppet\'s manifest (puppet.json), and with include_svg its drawing (puppet.svg): to learn from one, or to change it and install it again.',
-      inputSchema: obj({ id: str('The puppet\'s id.'), include_svg: { type: 'boolean', description: 'Also return the drawing (it can be long).' } }, ['id']),
+      description: 'An installed puppet\'s manifest (puppet.json, with its profiles and their actions), and with include_svg its drawing (puppet.svg, or the profile you name): to learn from one, or to change it and install it again.',
+      inputSchema: obj({ id: str('The puppet\'s id.'), include_svg: { type: 'boolean', description: 'Also return the drawing (it can be long).' }, profile: PROFILE('Which profile\'s drawing (default front).') }, ['id']),
       annotations: READ,
-      run: async ({ id, include_svg }) => {
+      run: async ({ id, include_svg, profile = 'front' }) => {
         const p = (await S.installedPuppets()).find((x) => x.id === id);
         if (!p) throw new Error(`There is no puppet "${id}".`);
         if (id === 'narrator') return { manifest: p, note: 'The narrator is a voice only: it is built in and has no drawing or package.' };
@@ -192,7 +214,10 @@ export function createTools({ api, render = true, site = api.base }) {
         const out = { manifest: p };
         if (include_svg && p.rig === 'model') out.note = 'A 3D puppet: a model (puppet.glb), not a drawing. render_puppet shows it.';
         else if (include_svg) {
-          const r = await api(`/puppets/${encodeURIComponent(id)}/puppet.svg`, { raw: true });
+          if (!profilesOf(p).includes(profile)) throw new Error(`${p.name} has no ${profile} profile. It has: ${profilesOf(p).join(', ')}.`);
+          const from = p.profiles?.[profile]?.mirror || profile;
+          if (from !== profile) out.note = `Its ${profile} profile is the ${from} one mirrored: this is the ${from} drawing.`;
+          const r = await api(`/puppets/${encodeURIComponent(id)}/${profileFile(from)}`, { raw: true });
           out.svg = await r.text();
         }
         return out;
@@ -200,21 +225,66 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'check_puppet',
-      description: 'Check a puppet (puppet.json + puppet.svg) without installing it. Returns ok, the problems (each must be fixed: it can\'t be installed with any) and warnings (things it can\'t do).',
-      inputSchema: obj({ manifest: manifestArg, svg: svgArg }, ['manifest', 'svg']),
+      description: 'Check a puppet (puppet.json + puppet.svg, and the drawings of its other profiles) without installing it. For a new puppet: ' + ASK + ' Returns ok, the problems (each must be fixed: it can\'t be installed with any) and warnings (things it can\'t do).',
+      inputSchema: obj({ manifest: manifestArg, svg: svgArg, drawings: drawingsArg }, ['manifest', 'svg']),
       annotations: READ,
       run: async (a) => (await api('/api/puppets/check', { method: 'POST', body: pkg(a) })).data,
     },
     {
       name: 'install_puppet',
-      description: 'Install a puppet in the theatre, so it can be cast in shows (it appears in + Add puppet). Checked first: refused with the problems if it has any. replace: true to install over an installed puppet with the same id.',
-      inputSchema: obj({ manifest: manifestArg, svg: svgArg, readme: str('Optional notes for people: who drew it, how it was made.'), replace: { type: 'boolean' } }, ['manifest', 'svg']),
+      description: 'Install a puppet in the theatre, so it can be cast in shows (it appears in + Add puppet). Checked first: refused with the problems if it has any. replace: true to install over an installed puppet with the same id (its other profiles stay, unless the manifest\'s profiles say otherwise). A new puppet needs chosen: ' + ASK,
+      inputSchema: obj({ manifest: manifestArg, svg: svgArg, drawings: drawingsArg, chosen: chosenArg, readme: str('Optional notes for people: who drew it, how it was made.'), replace: { type: 'boolean' } }, ['manifest', 'svg']),
       annotations: WRITE,
-      run: async ({ replace, ...a }) => {
+      run: async ({ replace, chosen, ...a }) => {
+        const m = typeof a.manifest === 'string' ? JSON.parse(a.manifest) : a.manifest;
+        const isNew = !(await S.installedPuppets()).some((p) => p.id === m?.id);
+        if (isNew && !(chosen && Object.keys(chosen).length)) throw new Error('This is a new puppet, so install_puppet needs chosen: the profiles and actions the user asked for. If you have not asked them yet, ask now: which sides should it be seen from (front, left, right, back, or turned a little), and which actions in each? Then make the package match, and send it again.');
+        const fit = chosen ? againstChoice(m, chosen) : { problems: [], warnings: [] };
+        if (fit.problems.length) throw new Error('It is not what the user chose, so nothing was installed:\n- ' + fit.problems.join('\n- '));
         const { status, data } = await api(`/api/puppets${replace ? '?replace=1' : ''}`, { method: 'POST', body: pkg(a) });
         if (status === 409) throw new Error(`${data.error} Pass replace: true to replace it, or give the new one another id.`);
         if (status === 422) throw new Error(`${data.error}\n- ${data.problems.join('\n- ')}`);
-        return { installed: data.puppet.id, name: data.puppet.name, warnings: data.warnings };
+        return { installed: data.puppet.id, name: data.puppet.name, profiles: profilesOf(data.puppet), warnings: [...fit.warnings, ...data.warnings] };
+      },
+    },
+    {
+      name: 'set_puppet_profile',
+      description: 'Change an installed puppet later: add a profile (another side it is seen from) or replace its drawing, add, change or take away actions in a profile, or remove a profile. Everything else about the puppet stays. ' + ASK + ' '
+        + 'Read get_guide "puppet-rig" (Profiles) first. svg: that profile\'s rigged drawing (get_puppet include_svg shows the front, to match). mirror: use another profile\'s drawing and actions mirrored instead (right from left), no drawing needed. '
+        + 'actions are added to the ones it has: { "walk": { dur, loop, stride, frames } } its own, { "wave": true } the built-in one, { "wave": null } takes it away. render_puppet view "profiles" shows the result.',
+      inputSchema: obj({
+        puppet: str('The installed puppet\'s id.'), profile: PROFILE('The profile to add or change.'), svg: str('Its rigged drawing, as SVG text (needed for a new profile, unless mirror).'),
+        mirror: PROFILE('Make it this profile mirrored.'), actions: { type: 'object', description: 'Actions to add or change in this profile (null takes one away).' }, remove: { type: 'boolean', description: 'Take the whole profile out of the puppet.' },
+      }, ['puppet', 'profile']),
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      run: async ({ puppet, profile, svg, mirror, actions, remove }) => {
+        const p = (await S.installedPuppets()).find((x) => x.id === puppet);
+        if (!p) throw new Error(`There is no puppet "${puppet}".`);
+        if (p.rig !== 'cutout') throw new Error(`Only a drawn (cutout) puppet has profiles: ${p.name} is ${p.rig === 'model' ? 'a 3D model' : 'built in'}.`);
+        const profiles = structuredClone(p.profiles || {}), had = profilesOf(p).includes(profile), cur = profiles[profile] || {};
+        if (remove) {
+          if (profile === 'front') throw new Error('Every puppet keeps its front.');
+          if (!had) throw new Error(`${p.name} has no ${profile} profile.`);
+          delete profiles[profile];
+        } else {
+          if (svg === undefined && mirror === undefined && actions === undefined) throw new Error('Give svg, mirror, actions or remove.');
+          if (svg !== undefined && mirror !== undefined) throw new Error('Give svg or mirror, not both.');
+          if (!had && svg === undefined && mirror === undefined) throw new Error(`${p.name} has no ${profile} profile yet, so it needs svg (its drawing) or mirror.`);
+          const next = { ...cur };
+          if (svg !== undefined) { if (next.mirror && !next.actions) next.actions = structuredClone(actionsOf(p, profile)); delete next.mirror; }
+          if (mirror !== undefined) next.mirror = mirror;
+          if (actions !== undefined) {
+            next.actions = { ...(next.mirror && !next.actions ? structuredClone(actionsOf({ profiles }, next.mirror)) : actionsOf(p, profile)), ...actions };
+            for (const [k, a] of Object.entries(next.actions)) if (a === null || a === false) delete next.actions[k];
+          }
+          profiles[profile] = next;
+        }
+        const front = profile === 'front' && svg !== undefined ? svg : await (await api(`/puppets/${encodeURIComponent(puppet)}/puppet.svg`, { raw: true })).text();
+        const version = String(p.version || '1.0.0').replace(/(\d+)(?!.*\d)/, (n) => +n + 1); // (later than the copy that came with the app, so that one doesn't replace it)
+        const { status, data } = await api('/api/puppets?replace=1', { method: 'POST', body: pkg({ manifest: { ...p, version, profiles }, svg: front, ...(svg !== undefined && profile !== 'front' ? { drawings: { [profile]: svg } } : {}) }) });
+        if (status === 422) throw new Error(`${data.error}\n- ${data.problems.join('\n- ')}`);
+        if (status >= 400) throw new Error(data?.error || `HTTP ${status}`);
+        return { puppet, version, profiles: Object.fromEntries(profilesOf(data.puppet).map((n) => [n, Object.keys(actionsOf(data.puppet, n))])), warnings: data.warnings };
       },
     },
     {
@@ -235,27 +305,29 @@ export function createTools({ api, render = true, site = api.base }) {
     {
       name: 'render_puppet',
       description: 'Draw a puppet and return a picture, to see whether it looks and moves right. Give an installed puppet\'s id, or svg (a drawing not installed yet). '
-        + 'view "poses": at rest and in arm and leg poses (joints, hands); "face": every expression, closed eyes, looking aside; "mouths": all twelve mouth frames; "gestures": every gesture part-way through. '
-        + 'Or cells: your own list, each { label, gesture, at (0-1 of the way through it), pose, expression, mouth, eyes, look: [x, y], zoom: "head" }.',
+        + 'view "poses": at rest and in arm and leg poses (joints, hands); "face": every expression, closed eyes, looking aside; "mouths": all twelve mouth frames; "gestures": every gesture part-way through; "profiles": every side it has at rest and four moments of each of its actions there. '
+        + 'Or cells: your own list, each { label, gesture, at (0-1 of the way through it), pose, expression, mouth, eyes, look: [x, y], zoom: "head", profile }. profile turns every cell to that side. For a drawing of another side that isn\'t installed yet: svg (the front), manifest and drawings.',
       inputSchema: obj({
         puppet: str('An installed puppet\'s id (or "edgar").'),
         svg: str('A drawing to try before installing it (instead of puppet).'),
+        manifest: manifestArg, drawings: drawingsArg, profile: PROFILE('Show it from this side (default front).'),
         view: str('What to show (default poses).', { enum: VIEWS }),
         cells: { type: 'array', description: 'Your own cells instead of a view.', items: { type: 'object' }, maxItems: 40 },
         hue: numb('A colour turn in degrees, as a cast member\'s hue.'),
       }),
       annotations: READ,
-      run: async ({ puppet, svg, view = 'poses', cells, hue }) => {
+      run: async ({ puppet, svg, manifest, drawings, profile, view = 'poses', cells, hue }) => {
         if (puppet === 'narrator') throw new Error('The narrator is a voice only: there is nothing to draw.');
         if (!puppet && !svg) throw new Error('Give puppet (an installed puppet\'s id) or svg.');
-        if (svg) { const why = svgProblem(svg); if (why) throw new Error(why); }
+        for (const x of [svg, ...Object.values(drawings || {})]) if (x) { const why = svgProblem(x); if (why) throw new Error(why); }
+        const man = typeof manifest === 'string' ? JSON.parse(manifest) : manifest;
         if (puppet && !svg && !(await S.installedPuppets()).some((p) => p.id === puppet)) throw new Error(`There is no puppet "${puppet}". Pass svg to draw one that isn't installed.`);
-        const r = await renderSheet({ ...(svg ? { svg } : { puppet }), view, ...(cells ? { cells } : {}), ...(hue ? { hue } : {}) }, api);
+        const r = await renderSheet({ ...(svg ? { svg, manifest: man, drawings } : { puppet }), ...(profile ? { profile } : {}), view, ...(cells ? { cells } : {}), ...(hue ? { hue } : {}) }, api);
         // a drawing that isn't installed yet: the rig check too, since a missing part can still draw (it just won't move)
         let rig = null;
         if (svg) {
           const rigName = /data-rig\s*=\s*["']edgar["']/.test(svg) ? 'edgar' : 'cutout';
-          rig = (await api('/api/puppets/check', { method: 'POST', body: pkg({ manifest: { format: 'edgar-puppet', formatVersion: 1, id: 'draft', name: 'Draft', rig: rigName }, svg }) })).data;
+          rig = (await api('/api/puppets/check', { method: 'POST', body: pkg({ manifest: man || { format: 'edgar-puppet', formatVersion: 1, id: 'draft', name: 'Draft', rig: rigName }, svg, drawings }) })).data;
         }
         const text = `${svg ? 'The drawing' : puppet} · ${cells ? `${cells.length} cells` : `view ${view}`} · ${r.width}×${r.height}`
           + (r.problems.length ? `\nProblems drawing it:\n- ${r.problems.join('\n- ')}` : '')
@@ -325,7 +397,7 @@ export function createTools({ api, render = true, site = api.base }) {
         path: str('Where to save it: "Name" or "Folder/Name" (folders are made as needed).'),
         cast: { type: 'array', description: 'The puppets in the show.', items: obj({
           puppet: str('An installed puppet\'s id (list_library), or "narrator" for a voice only.'), name: str('Its name in this show (default: the puppet\'s own).'),
-          spot: str('Where it stands at the start of a scene.'), scale: numb('Its size, 0.2-3.'), hue: numb('A colour turn in degrees.'), voice: str('An ElevenLabs voice id.'),
+          spot: str('Where it stands at the start of a scene.'), scale: numb('Its size, 0.2-3.'), profile: PROFILE('Which side it is seen from, at the start of a scene (list_library: profiles).'), hue: numb('A colour turn in degrees.'), voice: str('An ElevenLabs voice id.'),
         }, ['puppet']) },
       }, ['path']),
       annotations: WRITE,
@@ -362,7 +434,7 @@ export function createTools({ api, render = true, site = api.base }) {
     {
       name: 'add_cast_member',
       description: 'Add a puppet to a show\'s cast. It is in no scene until you place it (place_puppet or add_clips). puppet "narrator" adds a narrator: a voice only, with nothing on the stage.',
-      inputSchema: obj({ show: SHOW, puppet: str('An installed puppet\'s id, or "narrator".'), name: str('Its name in this show.'), spot: str('Its home spot.'), scale: numb('0.2-3'), hue: numb('degrees'), voice: str('An ElevenLabs voice id.') }, ['show', 'puppet']),
+      inputSchema: obj({ show: SHOW, puppet: str('An installed puppet\'s id, or "narrator".'), name: str('Its name in this show.'), spot: str('Its home spot.'), scale: numb('0.2-3'), profile: PROFILE('Which side it is usually seen from.'), hue: numb('degrees'), voice: str('An ElevenLabs voice id.') }, ['show', 'puppet']),
       annotations: WRITE,
       run: async ({ show, ...c }) => {
         const puppets = await S.installedPuppets();
@@ -376,7 +448,7 @@ export function createTools({ api, render = true, site = api.base }) {
         show: SHOW, member: str('The cast member\'s name or id.'), name: str('A new name (letters, digits, _ . -; spaces become -).'),
         puppet: str('An installed puppet\'s id to draw it as.'), hue: numb('A colour turn, degrees (0-359).'), voice: { type: ['string', 'null'], description: 'An ElevenLabs voice id (list_voices); null for the default.' },
         model: str('The voice model: "" (default), eleven_turbo_v2_5, eleven_flash_v2_5 or eleven_multilingual_v2.'),
-        spot: str('Its home spot.'), scale: numb('Its home size, 0.2-3.'), starts_hidden: { type: 'boolean', description: 'It starts each scene off stage (until [appear] brings it in).' },
+        spot: str('Its home spot.'), scale: numb('Its home size, 0.2-3.'), profile: PROFILE('Which side it is usually seen from (one it has: list_library).'), starts_hidden: { type: 'boolean', description: 'It starts each scene off stage (until [appear] brings it in).' },
       }, ['show', 'member']),
       annotations: WRITE,
       run: async ({ show, ...a }) => {
@@ -443,7 +515,8 @@ export function createTools({ api, render = true, site = api.base }) {
       inputSchema: obj({
         show: SHOW, scene: SCENE, puppet: str('The cast member\'s name.'),
         in: { type: ['number', 'null'] }, out: { type: ['number', 'null'] }, spot: { type: ['string', 'null'] }, x: numb('0-1, left to right'), y: numb('0-1, top to bottom'),
-        scale: { type: ['number', 'null'] }, enter: { type: ['string', 'object', 'null'] }, exit: { type: ['string', 'object', 'null'] },
+        scale: { type: ['number', 'null'] }, profile: { type: ['string', 'null'], enum: [...PROFILE_NAMES, null], description: 'Which side it is seen from when the scene starts (one it has: list_library). [turn left] in a clip turns it during the scene.' },
+        enter: { type: ['string', 'object', 'null'] }, exit: { type: ['string', 'object', 'null'] },
       }, ['show', 'scene', 'puppet']),
       annotations: WRITE,
       run: ({ show, scene, ...a }) => S.changeShow(show, (comp) => S.placePuppet(comp, scene, a)),
@@ -727,7 +800,8 @@ export function createTools({ api, render = true, site = api.base }) {
     name: 'puppetmaster',
     version: versionOf(offered),
     instructions: `PuppetMaster is a puppet theatre (${site}): talking SVG puppets act out shows of scenes. With these tools you can make new puppets and write shows.
-- Making a puppet: read get_guide "puppet-rig" and "starter-puppet" first. Then write puppet.json and puppet.svg, check_puppet until it has no problems, render_puppet (with svg) and look at the pictures, fix what looks wrong, then install_puppet.
+- Making a puppet: FIRST ask the user which profiles (front, left, right, back…) and which actions in each they want, and build only those. Then read get_guide "puppet-rig" and "starter-puppet" and write puppet.json and puppet.svg, check_puppet until it has no problems, render_puppet (with svg) and look at the pictures, fix what looks wrong, then install_puppet (chosen: what the user picked).
+- Changing a puppet later: set_puppet_profile adds a profile or an action to an installed puppet. Ask the user which first.
 - Writing a show: read get_guide "shows" first, list_library, then create_show / add_scene / place_puppet / add_clips, and validate_show at the end.
 - [actions] in clips must be names from get_catalog: anything else is spoken aloud.`
       + (render ? '\n- render_scene draws a scene at the times you give, as the editor does: use it only when the user asks you to look at or review a scene, not to check your own work (a person usually reviews it).' : '\n- render_puppet and render_scene are not available on this server (no browser to draw with): check_puppet still checks the rig.'),

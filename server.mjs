@@ -39,6 +39,7 @@
 // Puppet packages (see puppet-package.mjs and docs/PUPPET_PACKAGE.md): installed puppets are puppets/<id>/{puppet.json, puppet.svg, README.md?, preview.png?}
 // GET  /api/puppets            → [{ id, name, about, rig, defaults, url, … }]
 // POST /api/puppets[?replace=1] (a .puppet zip, JSON { manifest, svg, readme? }, or a .glb model with ?name=) installs one → { puppet, warnings }; 422 { error, problems, warnings }; 409 { exists }
+//                                 drawings: { left: svg, … }: its other profiles. Sent without profiles, or without one's drawing, it keeps those of the installed puppet it replaces (from, or manifest.id)
 // POST /api/puppets/check      (the same body) → { ok, manifest, problems, warnings }: checks a package without installing it
 // POST /api/puppets/export     JSON { manifest, svg? } → a .puppet file: an installed puppet (by manifest.id) with the manifest's fields changed, or a drawing sent along (Edgar)
 // GET  /api/puppets/<id>/export → its .puppet file    GET /api/puppets/starter → the starter puppet (docs/puppet-starter)    DELETE /api/puppets/<id>
@@ -56,7 +57,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { unzip, checkPackage, createLibrary, newerPuppets, packFiles, LIMIT as PUPPET_LIMIT } from './puppet-package.mjs';
+import { unzip, checkPackage, createLibrary, newerPuppets, packFiles, profileFile, LIMIT as PUPPET_LIMIT } from './puppet-package.mjs';
 import { createBlobStore } from './blob-store.mjs';
 import { createAuth } from './auth.mjs';
 import { createOAuth } from './oauth.mjs';
@@ -840,8 +841,19 @@ function packageFrom(buf, req) {
   const files = new Map();
   if (body.manifest != null) files.set('puppet.json', Buffer.from(typeof body.manifest === 'string' ? body.manifest : JSON.stringify(body.manifest)));
   if (typeof body.svg === 'string') files.set('puppet.svg', Buffer.from(body.svg));
+  for (const [n, svg] of Object.entries(body.drawings || {})) if (typeof svg === 'string') files.set(profileFile(n), Buffer.from(svg));
+  keepProfiles(files, body.from);
   if (typeof body.readme === 'string') files.set('README.md', Buffer.from(body.readme));
   return files;
+}
+/** A drawing sent by itself (the puppet editor's, install_puppet's) is the front: the other profiles of the installed puppet it came from, or replaces, stay with it unless the manifest says otherwise. */
+function keepProfiles(files, from) {
+  let m, old;
+  try { m = JSON.parse(files.get('puppet.json').toString('utf8')); old = puppetLib.files(String(from || m.id)); } catch { return; } // (a new puppet, or no manifest: the check says so)
+  const had = JSON.parse(old.get('puppet.json').toString('utf8')).profiles;
+  if (!had || typeof m !== 'object') return;
+  if (m.profiles === undefined) { m.profiles = had; files.set('puppet.json', Buffer.from(JSON.stringify(m))); }
+  for (const n of Object.keys(m.profiles || {})) { const f = profileFile(n); if (n !== 'front' && !m.profiles[n]?.mirror && !files.has(f) && old.has(f)) files.set(f, old.get(f)); }
 }
 function sendPackage(res, files, id) {
   const zipped = packFiles(files);
@@ -1129,6 +1141,7 @@ const appServer = http.createServer(async (req, res) => {
       const files = typeof body.svg === 'string' ? new Map([['puppet.svg', Buffer.from(body.svg)]]) : puppetLib.files(id);
       const installed = files.has('puppet.json') ? JSON.parse(files.get('puppet.json').toString('utf8')) : {};
       files.set('puppet.json', Buffer.from(JSON.stringify({ ...installed, ...body.manifest, defaults: { ...installed.defaults, ...body.manifest?.defaults } })));
+      if (typeof body.svg === 'string') keepProfiles(files, body.from);
       const pkg = checkPackage(files);
       if (pkg.problems.length) return json(res, 422, { error: 'That puppet can\'t be packed.', problems: pkg.problems });
       pkg.files.set('puppet.json', Buffer.from(JSON.stringify(pkg.manifest, null, 2) + '\n'));

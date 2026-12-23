@@ -4,6 +4,7 @@
 import { sceneBefore } from './scene-order.mjs';
 import { XPROPS } from '../shared/catalog.mjs';
 import { STAGE_MOVES } from './composition.mjs';
+import { kindProfiles } from './model-actions.mjs';
 import { $ } from './util.mjs';
 import { PROP_LABEL, anchorOf, cleanVal, isAnimated, keysOf, propsFor, roundTo, scaleSplit, transformProps } from './animation.mjs';
 import { boxOf, cornerFs, cornerOf, madeKind, polyStar, polyStarAspect, roundable } from './draw.mjs';
@@ -104,12 +105,25 @@ export function lastStageMove(P, end) {
     for (const m of String(c.text || '').matchAll(/\[([^\]]*)\]/g)) {
       for (const part of m[1].split('+')) {
         const [name, ...rest] = part.trim().split(/\s+/), n = (name || '').toLowerCase(), arg = rest.join(' ') || null;
+        if (n === 'walk' && parseFloat(arg) > 0) continue; // ([walk 4]: on the spot)
         if (STAGE_MOVES[n]) spot = arg ?? 'center';
         else if (MOVE_TO.has(n) && arg) spot = arg;
       }
     }
   }
   return spot;
+}
+/** Which side of a puppet we see at time `end` of its scene: its last [turn …] by then, else how it started. */
+export function lastProfile(P, end) {
+  const out = Number.isFinite(P.item.out) ? Math.min(end, P.item.out) : end;
+  let side = P.item.profile || P.cast.home?.profile || 'front';
+  for (const c of [...(P.item.clips || [])].filter((x) => x.t <= out).sort((a, b) => a.t - b.t)) {
+    for (const m of String(c.text || '').matchAll(/\[([^\]]*)\]/g)) for (const part of m[1].split('+')) {
+      const [, n] = /^\s*(?:turn|profile)[\s:]+([\w-]+)\s*$/i.exec(part) || [];
+      if (n && kindProfiles.get(P.cast.kind)?.includes(n.toLowerCase())) side = n.toLowerCase();
+    }
+  }
+  return side;
 }
 /** Start this scene where the scene before left the layer: each of its properties (position, scale, rotation, opacity, 3D, the effects that
  *  were on) at the end of the scene before becomes its value at the start of this one. A property with keys here gets (or moves) its key at 0.
@@ -119,6 +133,12 @@ export function matchPrevScene(L) {
   if (!P || !canEdit(L)) return;
   const end = runLen(sceneBefore(comp.scenes, scene));
   const props = [...new Set([...transformProps(L), ...propsFor(P)])].filter((k) => k !== 'scaleY' || scaleSplit(P.item) || scaleSplit(L.item));
+  if (P.kind === 'puppet' && L.kind === 'puppet') { // (facing the way it was left)
+    const side = lastProfile(P, end);
+    if (side === (L.cast.home?.profile || 'front')) delete L.item.profile; else L.item.profile = side;
+    const a = actors.get(L.cast.id);
+    if (a) { a.over = laneOver(L.item); a.overOn = !!a.over; a.face(); }
+  }
   const moved = P.kind === 'puppet' && !isAnimated(P.item, 'pos') ? lastStageMove(P, end) : null;
   for (const prop of props) {
     let v = prop === 'scaleY' && !scaleSplit(P.item) ? 100 * valueAt(P, 'scale', end) : valueAt(P, prop, end);

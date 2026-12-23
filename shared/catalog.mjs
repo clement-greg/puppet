@@ -692,3 +692,25 @@ export const DIR_TRANSITIONS = ['push', 'wipe', 'reveal', 'cover', 'whip', 'brus
 /** The cast kind of a narrator: a cast member that is only a voice. It has a layer in a scene (its in and out) and lines on it, but nothing on the stage. */
 export const NARRATOR = 'narrator';
 export const isNarrator = (c) => c?.kind === NARRATOR;
+
+// ---- the sides a puppet can be drawn from (its profiles) --------------------------------------------------------------------
+// The front is puppet.svg, and every puppet has it. The others are optional: puppet.<name>.svg and an entry in the manifest's profiles, with the actions it
+// does seen from there (see docs/PUPPET_PACKAGE.md). view: how it is rigged (as profileView in puppet.js).
+export const PROFILES = {
+  front: { label: 'Front', view: 'front' }, left: { label: 'Left profile', view: 'side' }, right: { label: 'Right profile', view: 'side' }, back: { label: 'Back', view: 'back' },
+  'front-left': { label: 'Front, turned left', view: 'front' }, 'front-right': { label: 'Front, turned right', view: 'front' },
+  'back-left': { label: 'Back, turned left', view: 'back' }, 'back-right': { label: 'Back, turned right', view: 'back' },
+};
+/** The profiles a puppet has, from its manifest: ['front', 'left', …]. */
+export const profilesOf = (manifest) => ['front', ...Object.keys(manifest?.profiles || {}).filter((n) => n !== 'front' && PROFILES[n])];
+/** What a puppet does seen from one side: { all: true } (every built-in action) and its own list { name: true | { dur, frames… } }. A mirrored profile does what its original does. */
+export function actionsOf(manifest, profile = 'front') {
+  const all = manifest?.profiles || {}, p = all[profile];
+  return p?.actions || (p?.mirror && all[p.mirror]?.actions) || (profile === 'front' ? { all: true } : {});
+}
+/** The actions a puppet has of its own, in any profile (written in its manifest, not built in): [{ action, dur (s) }]. */
+export function ownActions(manifest, builtIn = () => false) {
+  const out = new Map();
+  for (const n of profilesOf(manifest)) for (const [action, a] of Object.entries(actionsOf(manifest, n))) if (a && typeof a === 'object' && !builtIn(action)) out.set(action.toLowerCase(), { action, dur: (a.dur * (a.loop ? a.times || 2 : 1)) / 1000 });
+  return [...out.values()];
+}

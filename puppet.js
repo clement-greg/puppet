@@ -500,19 +500,58 @@
     return n;
   }
 
+  // [turn left] [turn back] [turn front]: which side of it we see
+  const TURN_TAGS = ['turn', 'profile'];
+  /** How a profile is rigged: 'side' (seen edge-on: near and far limbs, angles measured forward), 'back' (no face) or 'front'. */
+  const profileView = (name) => (name === 'left' || name === 'right' ? 'side' : /^back/.test(name) ? 'back' : 'front');
+
+  // ---------------------------------------------------------------------------
+  // A puppet's own actions, written in its manifest (profiles.<name>.actions), for the profile they are drawn for:
+  //   { dur: ms (one cycle, if it loops), loop: true, times: 2 (cycles when it is not told how long), stride: 0.6 (a walk: how far a cycle goes, in figure heights),
+  //     frames: [{ at: 0..1, armNear: { a, b, h }, legNear: { turn, knee, foot, lift }, …, root: { x, y, rot }, head: { x, y, rot }, face: { browY, browRot }, hand: { armNear: 'fist' } }] }
+  // Each number moves smoothly through the frames that give it. (front and back: armL, armR, legL, legR; the sides: armNear, armFar, legNear, legFar.)
+  // ---------------------------------------------------------------------------
+  const LIMB_KEYS = { armFar: 'armL', armNear: 'armR', legFar: 'legL', legNear: 'legR' };
+  function compileAction(a) {
+    const dur = a.dur || 1000, chans = {}, hands = [];
+    for (const f of [...a.frames].sort((x, y) => x.at - y.at)) {
+      for (const [part, v] of Object.entries(f)) {
+        if (part === 'at') continue;
+        if (part === 'hand') { hands.push([f.at, Object.fromEntries(Object.entries(v).map(([k, s]) => [LIMB_KEYS[k] || k, s]))]); continue; }
+        const key = LIMB_KEYS[part] || part;
+        for (const [n, x] of Object.entries(v)) ((chans[key] ||= {})[n] ||= []).push([f.at, x]);
+      }
+    }
+    /** A channel at u (0..1): a smooth curve through its points, round the loop. */
+    const at = (pts, u) => {
+      const n = pts.length;
+      if (n === 1) return pts[0][1];
+      if (!a.loop) { if (u <= pts[0][0]) return pts[0][1]; if (u >= pts[n - 1][0]) return pts[n - 1][1]; }
+      const p = (i) => { const k = ((i % n) + n) % n, turn = Math.floor(i / n); return a.loop ? [pts[k][0] + turn, pts[k][1]] : pts[clamp(i, 0, n - 1)]; };
+      let i = pts.length - 1;
+      while (i >= 0 && pts[i][0] > u) i--;
+      const [t0, v0] = p(i), [t1, v1] = p(i + 1), span = t1 - t0 || 1, k = (u - t0) / span;
+      const [tm, vm] = p(i - 1), [t2, v2] = p(i + 2);
+      const m0 = (t1 - tm ? (v1 - vm) / (t1 - tm) : 0) * span, m1 = (t2 - t0 ? (v2 - v0) / (t2 - t0) : 0) * span, k2 = k * k, k3 = k2 * k;
+      return (2 * k3 - 3 * k2 + 1) * v0 + (k3 - 2 * k2 + k) * m0 + (3 * k2 - 2 * k3) * v1 + (k3 - k2) * m1;
+    };
+    return {
+      dur: a.loop ? dur * (a.times || 2) : dur, cycle: dur, stride: a.loop ? a.stride || 0 : 0,
+      pose: (t) => {
+        const u = a.loop ? (((t / dur) % 1) + 1) % 1 : clamp(t / dur, 0, 1), out = {};
+        for (const [part, c] of Object.entries(chans)) { out[part] = {}; for (const n in c) out[part][n] = at(c[n], u); }
+        if (hands.length) out.hand = (hands.filter(([x]) => x <= u).pop() || hands[a.loop ? hands.length - 1 : 0])[1];
+        return out;
+      },
+    };
+  }
+
   // ---------------------------------------------------------------------------
   class EdgarPuppet {
     constructor(svg, options = {}) {
       this.svg = svg;
       const prefix = options.idPrefix || ''; // several puppets on one page: each copy's ids carry its own prefix
-      const $ = (id) => svg.querySelector('#' + prefix + id);
-      this._bind($);
-      this.frames = {};
-      for (const f of FRAMES) {
-        const g = $('mouth-' + f);
-        if (g) this.frames[f] = g;
-      }
-      this.frames.rest.removeAttribute('display');
+      this._bindProfiles(svg, prefix, options.profiles || {});
 
       this._root = { x: 0, y: 0, rot: 0 };
       this._gesture = null;
@@ -542,6 +581,56 @@
       this._last = performance.now();
       this._tick = this._tick.bind(this);
       requestAnimationFrame(this._tick);
+    }
+
+    /**
+     * A puppet can be drawn from several sides (its profiles: front, left, right, back… see EdgarPuppet.composeProfiles): each is a drawing of its own,
+     * with its own parts, in a <g data-profile> of the one svg. All of them are found once; setProfile shows one and makes it the one that is moved.
+     */
+    _bindProfiles(svg, prefix, manifest) {
+      const groups = [...svg.children].filter((g) => g.hasAttribute('data-profile'));
+      this._views = {};
+      for (const root of groups.length ? groups : [svg]) {
+        const name = root === svg ? 'front' : root.getAttribute('data-profile'), pre = prefix + (name === 'front' ? '' : name + '-');
+        const $ = (id) => svg.querySelector('#' + pre + id);
+        this.view = profileView(name);
+        this.mirrored = root.hasAttribute('data-mirrored');
+        this._bind($, root);
+        this.frames = {};
+        for (const f of FRAMES) {
+          const g = $('mouth-' + f);
+          if (g) this.frames[f] = g;
+        }
+        this.frames.rest?.removeAttribute('display');
+        const def = manifest[name] || {}, acts = def.actions ?? (def.mirror ? manifest[def.mirror]?.actions : undefined);
+        // what it can do seen from this side (see compileAction). The front without a list: everything built in; another side without one: nothing yet
+        this.actions = acts ? Object.fromEntries(Object.entries(acts).filter(([, a]) => a).map(([k, a]) => [k, typeof a === 'object' ? compileAction(a) : true])) : name === 'front' ? null : {};
+        this._views[name] = { root, ...Object.fromEntries(['view', 'mirrored', 'el', 'limbs', 'frames', 'unit', 'faceUnit', 'actions'].map((k) => [k, this[k]])) };
+      }
+      this.profile = Object.keys(this._views)[0];
+      Object.assign(this, this._views[this.profile]);
+    }
+    /** The sides this puppet is drawn from: ['front', 'left', …]. */
+    get profiles() { return Object.keys(this._views); }
+
+    /** Turn to another profile ('left', 'right', 'back', 'front'…). What it is saying goes on; an action goes on as that side does it, or ends if it can't. False if it has no such drawing. */
+    setProfile(name) {
+      const key = this.profiles.find((p) => p.toLowerCase() === String(name || 'front').toLowerCase());
+      if (!key) { console.warn(`[EdgarPuppet] this puppet has no "${name}" profile (it has: ${this.profiles.join(', ')})`); return false; }
+      if (key === this.profile) return true;
+      this._views[this.profile].root.style.display = 'none';
+      this._views[key].root.style.display = '';
+      this.profile = key;
+      Object.assign(this, this._views[key]);
+      for (const [k, g] of Object.entries(this.frames)) if (k === (this.frames[this._frame] ? this._frame : 'rest')) g.removeAttribute('display'); else g.setAttribute('display', 'none');
+      const g = this._gesture;
+      if (g && (g.name || g.def.names)) {
+        const def = g.name ? this._gestureDef(g.name) : this.combineGestures(g.def.names);
+        if (def) g.def = def; else { this._gesture = null; g.resolve(true); }
+      }
+      if (this._heldName) this._held = this._poseDef(this._heldName) || null;
+      this._emit('profile', key);
+      return true;
     }
 
     /** Find the drawing's parts (Edgar's rig: bendable limbs). Other rigs override this and the _render* hooks. */
@@ -766,9 +855,10 @@
       }
       const find = (obj) => Object.keys(obj).find((k) => k.toLowerCase() === n);
       let k;
-      if ((k = this._gestureKey(n))) this.gesture(k);
+      if ((k = this._tagGestureKey(n, arg))) this.gesture(k, n === 'walk' && arg ? { duration: clamp(parseFloat(arg), 0.2, 60) * 1000 } : {}); // ([walk 4]: on the spot, 4 s)
+      else if (TURN_TAGS.includes(n)) this.setProfile(arg || 'front');
       else if ((k = find(EXPRESSIONS))) this.setExpression(k);
-      else if ((k = find(POSES))) this.hold(k);
+      else if ((k = find(POSES))) { if (this._poseDef(k)) this.hold(k); } // (not one it does in this profile: nothing)
       else if (n === 'rest' || n === 'release') this.hold(null);
       else if (n === 'pause') { /* handled by the speech paths */ }
       else if (EYE_TAGS[n] !== undefined) this.setEyes(EYE_TAGS[n]);
@@ -782,7 +872,7 @@
     _runGroup(parts) {
       const keys = [];
       for (const { name, arg } of parts) {
-        const k = this._gestureKey(name);
+        const k = this._tagGestureKey(name, arg);
         if (k) { keys.push(k); this._emit('tag', name, arg); } else this._runTag(name, arg);
       }
       if (keys.length === 1) this.gesture(keys[0]);
@@ -795,7 +885,9 @@
      */
     combineGestures(names) {
       const defs = names.map((n) => (typeof n === 'string' ? this._gestureDef(n) : n)).filter(Boolean);
+      if (!defs.length) return null;
       return {
+        names,
         dur: Math.max(...defs.map((d) => d.dur)),
         own: defs.some((d) => d.own),
         pose: (t) => {
@@ -927,7 +1019,8 @@
 
     /** Play a gesture by name (see EdgarPuppet.GESTURES) or a custom {dur, pose(t,dur)}. Resolves when done. */
     gesture(g, opts = {}) {
-      const def = typeof g === 'string' ? this._gestureDef(g) : g;
+      let def = typeof g === 'string' ? this._gestureDef(g) : g;
+      if (def && opts.reverse) { const fwd = def; def = { ...fwd, pose: (t, d) => fwd.pose(-t, d) }; } // (a walk backwards)
       if (!def) return Promise.reject(new Error('Unknown gesture: ' + g));
       this._gesture?.resolve(false);
       return new Promise((resolve) => {
@@ -936,12 +1029,13 @@
       });
     }
 
-    /** The gesture called name (a puppet with its own way of doing it can override this). */
-    _gestureDef(name) { return GESTURES[name]; }
+    /** The gesture called name (a puppet with its own way of doing it can override this). 'walk' is the walk across the stage, or on the spot: a march unless it has its own. */
+    _gestureDef(name) { return GESTURES[name === 'walk' ? 'march' : name]; }
     _poseDef(name) { return POSES[name]; }
 
     /** Hold a pose until released: a name from EdgarPuppet.POSES or {armL:{e,w,rot}, legR:{…}, root:{x,y,rot}}. null releases. */
     hold(pose) {
+      this._heldName = typeof pose === 'string' ? pose : null;
       this._held = pose == null ? null : typeof pose === 'string' ? this._poseDef(pose) : pose;
       if (pose != null && !this._held) throw new Error('Unknown pose: ' + pose);
     }
@@ -967,7 +1061,7 @@
     /** Release all limb overrides, held poses and gestures. */
     resetRig() {
       for (const L of Object.values(this.limbs)) L.override = null;
-      this._held = null;
+      this._held = this._heldName = null;
       this._gesture?.resolve(false);
       this._gesture = null;
     }
@@ -1067,11 +1161,13 @@
       if (q.length || (this._tagGesture && !this._wordSince)) { q.push([pos, name, arg]); return; }
       this._startTag(pos, name, arg);
     }
-    _gestureKey(name) { const n = String(name).toLowerCase(); return Object.keys(GESTURES).find((k) => k.toLowerCase() === n); }
+    _gestureKey(name) { const n = String(name).toLowerCase(); return n === 'walk' ? n : Object.keys(GESTURES).find((k) => k.toLowerCase() === n); }
+    /** The gesture an [action] starts: [walk] and [walk 4] walk on the spot, but [walk left] goes there (the stage does that). */
+    _tagGestureKey(name, arg) { return String(name).toLowerCase() === 'walk' && arg && !(parseFloat(arg) > 0) ? null : this._gestureKey(name); }
     _startTag(pos, name, arg) {
       this._cue(pos, 'tag');
       this._runTag(name, arg);
-      if (!groupParts(name).some((m) => this._gestureKey(m.name)) || !this._gesture) return;
+      if (!(name.includes('+') ? groupParts(name) : [{ name, arg }]).some((m) => this._tagGestureKey(m.name, m.arg)) || !this._gesture) return;
       const g = (this._tagGesture = this._gesture);
       this._wordSince = false;
       new Promise((r) => { const res = g.resolve; g.resolve = (v) => { res(v); r(); }; }).then(() => {
@@ -1197,8 +1293,8 @@
     _showFrame(name) {
       if (!this.frames[name]) name = 'rest';
       if (name === this._frame) return;
-      this.frames[this._frame].setAttribute('display', 'none');
-      this.frames[name].removeAttribute('display');
+      this.frames[this._frame]?.setAttribute('display', 'none');
+      this.frames[name]?.removeAttribute('display'); // (seen from behind there is no mouth)
       this._frame = name;
       this._emit('mouth', name);
     }
@@ -1504,16 +1600,18 @@
   };
 
   class CutoutPuppet extends EdgarPuppet {
-    _bind($) {
+    _bind($, root) {
       const pt = (el, a) => (el?.getAttribute(a) || '0 0').trim().split(/[\s,]+/).map(Number);
-      const svg = this.svg;
-      this.unit = parseFloat(svg.getAttribute('data-unit')) || 1;
-      this.faceUnit = parseFloat(svg.getAttribute('data-face-unit')) || this.unit / 2.3;
+      this.unit = parseFloat(root.getAttribute('data-unit')) || 1;
+      this.faceUnit = parseFloat(root.getAttribute('data-face-unit')) || this.unit / 2.3;
+      // seen from the side: l is the far limb and r the near one, and every angle is measured forward (a: 90 hangs down, 180 straight ahead) for both
+      const side = this.view === 'side', facesRight = side && this._drawnFacing(root) === 'right';
+      const [l, r] = side ? ['far', 'near'] : ['l', 'r'];
       const rig = $('rig'), head = $('head');
       this.el = {
         rig, rigPivot: pt(rig, 'data-pivot'), shadow: $('shadow'), head, headPivot: pt(head, 'data-pivot'),
-        brows: ['l', 'r'].map((k) => ({ g: $('brow-' + k), c: pt($('brow-' + k), 'data-center') })),
-        eyes: ['l', 'r'].map((k) => ({ g: $('eye-' + k), closed: $('eye-' + k + '-closed'), c: pt($('eye-' + k), 'data-center') })),
+        brows: [l, r].map((k) => ({ g: $('brow-' + k), c: pt($('brow-' + k), 'data-center') })),
+        eyes: [l, r].map((k) => ({ g: $('eye-' + k), closed: $('eye-' + k + '-closed'), c: pt($('eye-' + k), 'data-center') })),
       };
       const sh = this.el.shadow;
       if (sh) {
@@ -1524,18 +1622,18 @@
       // Gestures speak Edgar's pose numbers ({e, w, rot}); this puppet turns them into joint angles.
       // A cut-out gesture can also give angles directly: arms {a, b, h}, legs {turn, lift, foot} (see CUT_GESTURES).
       this.limbs = {};
-      const parts = { armL: 'l', armR: 'r', legL: 'l', legR: 'r' };
+      const parts = { armL: l, armR: r, legL: l, legR: r };
       const deg = (p, q) => Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI;
       const dist = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]);
       for (const [name, d] of Object.entries(LIMBS)) {
         const k = parts[name], arm = name.startsWith('arm');
         const g = $((arm ? 'arm-' : 'leg-') + k);
         if (!g) continue;
-        const right = name.endsWith('R');
+        const edgarRight = name.endsWith('R'), right = side ? facesRight : edgarRight; // (which way is outward: his arm's, for his numbers, and this one's)
         const piv = pt(g, 'data-pivot');
         const L = {
           name, s: d.s, rest: { e: [...d.e], w: [...d.w], rot: 0 }, cur: { e: [...d.e], w: [...d.w], rot: 0 },
-          shapes: null, shape: 'open', override: null, group: g, g, piv, right, arm,
+          shapes: null, shape: 'open', override: null, group: g, g, piv, right, edgarRight, arm,
           edgarRest: deg(d.s, d.w), edgarLen: dist(d.s, d.w),
         };
         if (arm) {
@@ -1552,7 +1650,7 @@
           L.restB = Number.isFinite(rb) ? rb : L.b0;
           const l1 = dist(piv, elbow), l2 = dist(elbow, wrist), rad = Math.PI / 180;
           const hand = [l1 * Math.cos(L.restA * rad) + l2 * Math.cos((L.restA + L.restB) * rad), l1 * Math.sin(L.restA * rad) + l2 * Math.sin((L.restA + L.restB) * rad)];
-          L.outRest = [CutoutPuppet._out(L.edgarRest, right), CutoutPuppet._out(Math.atan2(hand[1], hand[0]) / rad, false)]; // Edgar's rest, and where this hand rests
+          L.outRest = [CutoutPuppet._out(L.edgarRest, edgarRight), CutoutPuppet._out(Math.atan2(hand[1], hand[0]) / rad, false)]; // Edgar's rest, and where this hand rests
           L.ang = { a: L.restA, b: L.restB, h: 0 };
           // data-behind-below="a" (with a #arm-?-front part): while the upper arm hangs lower than that, the forearm and hand
           // go behind the torso (a body turned a little away); raised, they come back in front of it for the gestures
@@ -1568,8 +1666,9 @@
           if (Object.values(shapes).some((el, i) => i && el)) L.shapes = shapes; // no 'bird' drawn: it shows 'point'
         } else {
           const foot = $('foot-' + k);
-          Object.assign(L, { foot, heel: pt(foot, 'data-pivot') });
-          L.ang = { turn: 0, lift: 0, foot: 0 };
+          // #shin-? (optional; data-knee on the leg) bends at the knee, with the foot in it. From the side + swings forward, + bends the knee, + lifts the toe
+          Object.assign(L, { foot, heel: pt(foot, 'data-pivot'), shin: $('shin-' + k), sole: $('sole-' + k), knee: pt(g, 'data-knee'), sg: right && side ? -1 : 1 });
+          L.ang = { turn: 0, knee: 0, lift: 0, foot: 0 };
         }
         this.limbs[name] = L;
       }
@@ -1582,12 +1681,14 @@
       if (o < -90) o += 360;
       return o;
     }
+    /** Which way a side view is drawn: its own name, or the one it mirrors. */
+    _drawnFacing(root) { return root.getAttribute('data-mirrored') || root.getAttribute('data-profile'); }
     showHandles() { /* joint handles are Edgar-only */ }
     _pointerLook(e) {
       const r = this.svg.getBoundingClientRect();
       const vb = this.svg.viewBox.baseVal;
       const k = r.width / vb.width;
-      const [fx, fy] = this.el.eyes[0].c;
+      const [fx, fy] = this.view === 'front' && this.el.eyes[0].g ? this.el.eyes[0].c : [this.el.headPivot[0] - 70, this.el.headPivot[1] - 90];
       const cx = r.left + (fx + 70 - vb.x) * k, cy = r.top + (fy - vb.y) * k;
       this._look.manual = true;
       this._look.tx = clamp((e.clientX - cx) / (100 * this.unit * k), -1, 1);
@@ -1605,13 +1706,14 @@
       const f = this.faceUnit;
       this.el.eyes.forEach((eye, i) => {
         if (!eye.g) return;
-        const open = (this._eyeOverride[i] ?? this.face.eyeOpen) * blinkF[i];
+        // (from the side there is one eye to see: a wink of either is a wink)
+        const open = (this._eyeOverride[i] ?? this.face.eyeOpen) * (this.view === 'side' ? Math.min(...blinkF) : blinkF[i]);
         const closed = open < 0.15;
         eye.g.style.display = closed ? 'none' : '';
         if (eye.closed) eye.closed.style.display = closed ? 'inline' : 'none';
         if (closed) return;
         const [cx, cy] = eye.c, s = this.face.pupil;
-        const x = L.x * 4.5 * f, y = L.y * 2 * f;
+        const x = L.x * 4.5 * f * (this.mirrored ? -1 : 1), y = L.y * 2 * f;
         eye.g.setAttribute('transform',
           `translate(${(x + cx).toFixed(2)} ${(y + cy).toFixed(2)}) scale(${s.toFixed(3)} ${(s * Math.min(1, open)).toFixed(3)}) translate(${-cx} ${-cy})`);
       });
@@ -1632,11 +1734,22 @@
       sh.style.opacity = (this.el.shadowO * (1 - air)).toFixed(3);
     }
     _gestureDef(name) {
+      const act = this._action(name) || (name === 'walk' && this._action('march'));
+      if (typeof act === 'object') return act;
+      if (this.actions && !act && !this.actions.all) return null; // (not one it does in this profile)
+      if (name === 'walk') name = 'march';
       const base = GESTURES[name], own = CUT_GESTURES[name];
       if (!base || !own) return base;
       return (this._cutDefs ||= {})[name] ||= { dur: base.dur, pose: (t, d) => own(t, d, base.pose(t, d)) };
     }
-    _poseDef(name) { return CUT_POSES[name] || POSES[name]; }
+    _poseDef(name) { return !this.actions || this.actions.all || this._action(name) ? CUT_POSES[name] || POSES[name] : null; }
+    /** What the manifest says about an action in the profile showing: its frames (compiled), true (the built-in one) or undefined. */
+    _action(name) { const n = String(name).toLowerCase(), k = Object.keys(this.actions || {}).find((x) => x.toLowerCase() === n && x !== 'all'); return k && this.actions[k]; }
+    _gestureKey(name) {
+      const n = String(name).toLowerCase(), mine = Object.entries(this.actions || {}).find(([k, a]) => k.toLowerCase() === n && typeof a === 'object');
+      const k = mine ? mine[0] : super._gestureKey(name);
+      return k && this._gestureDef(k) ? k : undefined;
+    }
     /** Joint angles this limb should head for: given directly by a cut-out pose, else worked out from Edgar's numbers. */
     _limbAim(L, tgt, top) {
       if (L.arm) {
@@ -1645,7 +1758,7 @@
         // Edgar's shoulder→wrist direction, as an outward angle, mapped onto this arm: his rest → its rest;
         // straight down, across, up and just past up stay put. The arm keeps its resting bend.
         const w = tgt.w || L.rest.w;
-        const o = CutoutPuppet._out(Math.atan2(w[1] - L.s[1], w[0] - L.s[0]) * 180 / Math.PI, L.right);
+        const o = CutoutPuppet._out(Math.atan2(w[1] - L.s[1], w[0] - L.s[0]) * 180 / Math.PI, L.edgarRight ?? L.right);
         const [eR, oR] = L.outRest;
         const map = [[-90, -90], [60, 60], [eR, oR], [270, 270], [330, 330]];
         let out = o;
@@ -1655,14 +1768,14 @@
         }
         return { a: L.restA + out - oR, b: L.restB, h: 0 };
       }
-      if (top && (top.turn != null || top.lift != null || top.foot != null)) return { turn: top.turn ?? 0, lift: (top.lift ?? 0) * this.unit, foot: top.foot ?? 0 };
+      if (top && (top.turn != null || top.lift != null || top.foot != null || top.knee != null)) return { turn: top.turn ?? 0, knee: top.knee ?? 0, lift: (top.lift ?? 0) * this.unit, foot: top.foot ?? 0 };
       // leg: swing by the change in Edgar's hip→ankle direction; a shorter leg (knee up) lifts the foot
       const w = tgt.w || L.rest.w;
       let turn = Math.atan2(w[1] - L.s[1], w[0] - L.s[0]) * 180 / Math.PI - L.edgarRest;
       turn = ((turn + 540) % 360) - 180;
       const lift = Math.max(0, L.edgarLen - Math.hypot(w[0] - L.s[0], w[1] - L.s[1])) * this.unit;
       const rot = tgt.rot || 0;
-      return { turn, lift, foot: L.right ? -rot : rot }; // his foot turns are mirrored; here + lifts the toe
+      return { turn, knee: 0, lift, foot: L.edgarRight ?? L.right ? -rot : rot }; // his foot turns are mirrored; here + lifts the toe
     }
     /** Joint angles that bring this hand's palm (data-palm) to the middle of the chest, fingers up: c 0 apart → 1 touching the other one. */
     _meetAim(L, c) {
@@ -1717,8 +1830,17 @@
           }
         }
       } else {
-        L.g.setAttribute('transform', `translate(0 ${(-A.lift).toFixed(2)}) ${r(A.turn, L.piv)}`);
-        L.foot?.setAttribute('transform', r(A.foot, L.heel));
+        const sg = L.sg || 1;
+        L.g.setAttribute('transform', `translate(0 ${(-A.lift).toFixed(2)}) ${r(A.turn * sg, L.piv)}`);
+        let foot = r(A.foot * sg, L.heel);
+        if (this.view === 'side') L.shin?.setAttribute('transform', r(-A.knee * sg, L.knee));
+        else if (L.shin) { // (seen from in front or behind, a bent knee is a shorter shin; from behind the sole of the shoe comes into view)
+          const k = clamp(A.knee, 0, 80) * Math.PI / 180, c = Math.cos(k), flat = (s, y) => `translate(0 ${(y * (1 - s)).toFixed(2)}) scale(1 ${s.toFixed(4)})`;
+          L.shin.setAttribute('transform', flat(c, L.knee[1]));
+          foot = `${flat(1 / c, L.heel[1])} ${foot}`;
+          L.sole?.setAttribute('transform', flat(Math.max(0.001, Math.sin(k)), L.heel[1] + 24 * this.unit / 1.95));
+        }
+        L.foot?.setAttribute('transform', foot);
       }
     }
   }
@@ -1741,7 +1863,7 @@
         const L = { name, s: d.s, rest: { e: [...d.e], w: [...d.w], rot: 0 }, cur: { e: [...d.e], w: [...d.w], rot: 0 }, shapes: null, shape: 'open', override: null, right, arm: isArm, on: 0,
           edgarRest: at, edgarLen: Math.hypot(d.w[0] - d.s[0], d.w[1] - d.s[1]) };
         if (isArm) Object.assign(L, { restA: 97, restB: -5, outRest: [CutoutPuppet._out(at, right), 94.5], ang: { a: 97, b: -5, h: 0 } });
-        else L.ang = { turn: 0, lift: 0, foot: 0 };
+        else L.ang = { turn: 0, knee: 0, lift: 0, foot: 0 };
         this.limbs[name] = L;
       }
     }
@@ -1749,10 +1871,10 @@
     _clipFor(name) { const n = String(name).toLowerCase(); return this._clips.find((c) => c.action.toLowerCase() === n); }
     _gestureKey(name) { return this._clipFor(name)?.action || super._gestureKey(name); }
     _gestureDef(name) {
-      let c = this._clipFor(name), loop = false;
-      if (!c && name === 'march') { c = ['walk', 'walking', 'walkCycle', 'walkInPlace'].map((n) => this._clipFor(n)).find(Boolean); loop = !!c; } // (walking across the stage: its own walk, round and round)
+      let c = this._clipFor(name), loop = !!c && name === 'walk';
+      if (!c && (name === 'march' || name === 'walk')) { c = ['walk', 'walking', 'walkCycle', 'walkInPlace'].map((n) => this._clipFor(n)).find(Boolean); loop = !!c; } // (walking across the stage: its own walk, round and round)
       if (!c) return super._gestureDef(name);
-      return { own: true, dur: loop ? GESTURES.march.dur : c.dur * 1000, pose: (t) => { this._clipNext = { clip: c.clip, t: loop ? (t / 1000) % c.dur : Math.min(t / 1000, c.dur) }; return {}; } };
+      return { own: true, dur: loop && name !== 'walk' ? GESTURES.march.dur : c.dur * 1000, pose: (t) => { this._clipNext = { clip: c.clip, t: loop ? (t / 1000) % c.dur : Math.min(t / 1000, c.dur) }; return {}; } };
     }
     _pointerLook(e) {
       const r = this.svg.getBoundingClientRect();
@@ -1791,6 +1913,44 @@
 <ellipse id="shadow" cx="${cx}" cy="477" rx="${Math.min(fw * 0.42, 130)}" ry="11" opacity=".2"/><g fill-opacity="0"><rect id="body" x="${cx - fw / 2}" y="38" width="${fw}" height="440"/><rect id="head" x="${cx - hw / 2}" y="38" width="${hw}" height="105"/></g>
 ${FRAMES.map((f) => `<g id="mouth-${f}"${f === 'rest' ? '' : ' display="none"'}/>`).join('')}</svg>`, 'image/svg+xml');
     return document.importNode(doc.documentElement, true);
+  };
+
+  /**
+   * One svg with every side of a puppet in it: front is its drawing, drawings the others by profile name ({ left: <svg>, … }), profiles the manifest's
+   * (a profile can be another one mirrored: { right: { mirror: 'left' } }; parts of class "mirror-hide", lettering say, are left out of it). Each side is a
+   * <g data-profile>, only the front showing, and its ids start with the profile's name (left-rig). A puppet with only a front is returned as it is.
+   */
+  EdgarPuppet.composeProfiles = (front, drawings = {}, profiles = {}) => {
+    const names = Object.keys(profiles).filter((n) => n !== 'front' && drawings[profiles[n].mirror || n]);
+    if (!names.length) return front;
+    const NS = 'http://www.w3.org/2000/svg', out = front.cloneNode(false);
+    const side = (name, src, mirror) => {
+      const g = document.createElementNS(NS, 'g'), art = src.cloneNode(true);
+      g.setAttribute('data-profile', name);
+      for (const a of ['data-unit', 'data-face-unit']) if (src.hasAttribute(a)) g.setAttribute(a, src.getAttribute(a));
+      let into = g;
+      if (mirror) {
+        art.querySelectorAll('.mirror-hide').forEach((x) => x.remove());
+        g.setAttribute('data-mirrored', mirror);
+        into = g.appendChild(document.createElementNS(NS, 'g'));
+        const x = parseFloat(art.querySelector('#rig')?.getAttribute('data-pivot')) || 0;
+        into.setAttribute('transform', `matrix(-1 0 0 1 ${2 * x} 0)`); // (about its feet, so it turns on the spot)
+      }
+      if (name !== 'front') {
+        g.style.display = 'none';
+        const ids = new Set(), p = name + '-', fix = (v) => v.replace(/url\(#([^)]+)\)/g, (m, id) => (ids.has(id) ? `url(#${p}${id})` : m));
+        art.querySelectorAll('[id]').forEach((el) => { ids.add(el.id); el.id = p + el.id; });
+        for (const el of art.querySelectorAll('*')) for (const a of [...el.attributes]) {
+          if ((a.name === 'href' || a.name === 'xlink:href') && a.value[0] === '#' && ids.has(a.value.slice(1))) el.setAttribute(a.name, '#' + p + a.value.slice(1));
+          else if (a.value.includes('url(#')) el.setAttribute(a.name, fix(a.value));
+        }
+      }
+      into.append(...art.childNodes);
+      return g;
+    };
+    out.appendChild(side('front', front));
+    for (const n of names) out.appendChild(side(n, drawings[profiles[n].mirror || n], profiles[n].mirror));
+    return out;
   };
 
   EdgarPuppet.FRAMES = FRAMES;

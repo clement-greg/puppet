@@ -2,7 +2,8 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { createScriptEditor } from '../script-editor.js';
-import { STAGE_SPOTS, isNarrator } from '../shared/catalog.mjs';
+import { PROFILES, STAGE_SPOTS, isNarrator } from '../shared/catalog.mjs';
+import { kindProfiles } from './model-actions.mjs';
 import { $, $$ } from './util.mjs';
 import { wordCount } from './composition.mjs';
 import { isAnimated, keysOf } from './animation.mjs';
@@ -371,13 +372,24 @@ function puppetExtras(L) {
   const lane = L.item, c = L.cast, el = document.createElement('div');
   el.className = 'prop-extra';
   el.innerHTML = `<label class="tl-field" title="Where it stands when the scene starts: its home, one of the nine spots, or a free place (dragged on the stage, or typed as Position). Not while its position is animated">Place <select id="pl-spot"></select></label>
+    <label class="tl-field" id="pl-face" title="Which side of it we see when the scene starts. [turn left], [turn back]… in its clips turn it during the scene">Facing <select></select></label>
     <button type="button" class="small" id="pl-reset" title="Back to the cast member's home spot and size in this scene (taking out the position and scale keyframes, if it has any)">Reset to home</button>`;
-  const spot = $('#pl-spot', el), reset = $('#pl-reset', el);
+  const spot = $('#pl-spot', el), reset = $('#pl-reset', el), face = $('#pl-face select', el), sides = kindProfiles.get(c.kind) || [];
+  $('#pl-face', el).hidden = !sides.length;
+  setOptions(face, [{ value: '', label: `Usual (${(PROFILES[c.home?.profile] || PROFILES.front).label.toLowerCase()})` }, ...sides.map((n) => ({ value: n, label: PROFILES[n].label }))], lane.profile || '');
+  face.onchange = () => {
+    if (!canEdit(L)) return sync();
+    if (face.value) lane.profile = face.value; else delete lane.profile;
+    const a = actors.get(c.id);
+    if (a) { a.over = laneOver(lane); a.overOn = !!a.over; if (!running) a.face(); }
+    propChanged(L);
+  };
   setOptions(spot, [{ value: '', label: 'Home' }, ...STAGE_SPOTS.map((n) => ({ value: n, label: ACTION.label('', n) })), { value: 'custom', label: 'Custom' }], '');
   const sync = () => {
     const custom = Number.isFinite(lane.x) && Number.isFinite(lane.y), anim = isAnimated(lane, 'pos');
     spot.value = anim || custom ? 'custom' : lane.spot || '';
     spot.disabled = anim || !canEdit(L);
+    face.value = lane.profile || ''; face.disabled = !canEdit(L);
     reset.hidden = !(lane.scale || custom || lane.spot || anim || isAnimated(lane, 'scale'));
   };
   spot.onchange = () => {

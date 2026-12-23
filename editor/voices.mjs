@@ -1,7 +1,8 @@
 // The cast and the voice picker: your voices and ElevenLabs' library, searched together.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
-import { STAGE_SPOTS, isNarrator } from '../shared/catalog.mjs';
+import { PROFILES, STAGE_SPOTS, isNarrator } from '../shared/catalog.mjs';
+import { kindProfiles } from './model-actions.mjs';
 import { $, $$ } from './util.mjs';
 import { slugName, voiceFrom } from './composition.mjs';
 import { comp, scene } from './state.mjs';
@@ -310,6 +311,7 @@ function castCard(c, title) {
         <option value="eleven_multilingual_v2">Multilingual v2 · richest</option>
       </select></label>
       <label>Home <select class="h-spot"></select></label>
+      <label title="Which side of it we usually see. Each scene can start it another way, and [turn left] in a clip turns it">Facing <select class="h-profile"></select></label>
       <label>Size <input type="number" class="h-scale" min="0.2" max="3" step="0.05"></label>
     </div>
     <label class="check"><input type="checkbox" class="h-hidden"> Starts off stage (bring it on with [appear] or [beamIn])</label>`;
@@ -317,10 +319,16 @@ function castCard(c, title) {
   q('.cast-swatch').style.filter = `hue-rotate(${c.hue || 0}deg)`;
   q('.cast-name').value = c.name;
   setOptions(q('.c-kind'), Object.entries(PUPPET_KINDS).filter(([, k]) => k.svg && !k.voiceOnly).map(([id, k]) => ({ value: id, label: `${k.label} (${k.about})` })), kindId(c));
-  q('.c-kind').onchange = () => { c.kind = q('.c-kind').value; save(); syncActors(); layoutActors(); actors.get(c.id)?.goHome(); renderPuppetRows(); };
+  q('.c-kind').onchange = () => { c.kind = q('.c-kind').value; facing(); save(); syncActors(); layoutActors(); actors.get(c.id)?.goHome(); renderPuppetRows(); };
   q('.cast-hue').value = c.hue || 0;
   q('.v-model').value = v.model || '';
   setOptions(q('.h-spot'), STAGE_SPOTS.map((s) => ({ value: s, label: ACTION.label('', s) })), c.home?.spot || 'center');
+  const facing = () => {
+    const sides = kindProfiles.get(c.kind) || [];
+    setOptions(q('.h-profile'), (sides.length ? sides : ['front']).map((n) => ({ value: n, label: PROFILES[n].label })), sides.includes(c.home?.profile) ? c.home.profile : 'front');
+    q('.h-profile').closest('label').hidden = !sides.length;
+  };
+  facing();
   q('.h-scale').value = c.home?.scale ?? 1;
   q('.h-hidden').checked = !!c.home?.hidden;
   q('.cast-del').disabled = comp.cast.length < 2;
@@ -334,8 +342,8 @@ function castCard(c, title) {
     onPick: (id) => { v.elevenVoice = id; save(); renderTimeline(); },
   }));
   q('.v-model').onchange = () => { v.model = q('.v-model').value; save(); };
-  const home = () => { c.home = { spot: q('.h-spot').value, scale: Math.min(3, Math.max(0.2, parseFloat(q('.h-scale').value) || 1)), hidden: q('.h-hidden').checked }; save(); if (!running) actors.get(c.id)?.goHome(); renderTimeline(); };
-  q('.h-spot').onchange = home; q('.h-scale').onchange = home; q('.h-hidden').onchange = home;
+  const home = () => { c.home = { spot: q('.h-spot').value, scale: Math.min(3, Math.max(0.2, parseFloat(q('.h-scale').value) || 1)), hidden: q('.h-hidden').checked, ...(q('.h-profile').value !== 'front' ? { profile: q('.h-profile').value } : {}) }; save(); if (!running) actors.get(c.id)?.goHome(); renderTimeline(); };
+  q('.h-spot').onchange = home; q('.h-scale').onchange = home; q('.h-hidden').onchange = home; q('.h-profile').onchange = home;
   q('.cast-test').onclick = (e) => {
     const a = actors.get(c.id);
     if (previews[v.elevenVoice]) return playSample(previews[v.elevenVoice], e.currentTarget);
@@ -356,7 +364,7 @@ function castCard(c, title) {
     castBox?.dlg.close();
   };
   if (isNarrator(c)) { // (no drawing and no place on the stage: its name, colour on the timeline and voice are all there is)
-    for (const s of ['.c-kind', '.h-spot', '.h-scale', '.h-hidden']) q(s).closest('label').remove();
+    for (const s of ['.c-kind', '.h-spot', '.h-profile', '.h-scale', '.h-hidden']) q(s).closest('label').remove();
     q('.cast-rig').remove(); q('.cast-export').remove();
   }
   return card;

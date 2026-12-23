@@ -4,6 +4,7 @@
 //   puppet.json   the manifest: who the puppet is (see checkManifest)
 //   puppet.svg    the rigged drawing (see checkSvg, and docs/PUPPET_PACKAGE.md for the whole contract)
 //   puppet.glb    instead of puppet.svg, for a 3D puppet (rig "model"): a rigged glTF model, whose animations are actions (see glb-info.mjs)
+//   puppet.<profile>.svg  optional: the same puppet seen from another side (left, right, back…), a rigged drawing of its own (see checkProfiles)
 //   README.md     optional: notes for people
 //   preview.png   optional: a picture of it
 // Installed puppets live in puppets/<id>/ as those same files. No dependencies: the zip is read and written with zlib.
@@ -12,12 +13,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { checkModel } from './glb-info.mjs';
+import { PROFILES } from './shared/catalog.mjs';
+import { actionTaken, isBuiltInAction } from './mcp/catalog.mjs';
 
 export const FORMAT = 'edgar-puppet';
 export const FORMAT_VERSION = 1;
 export const RIGS = ['cutout', 'edgar', 'model'];
 export const LIMIT = { zip: 40 * 1024 * 1024, svg: 10 * 1024 * 1024, glb: 40 * 1024 * 1024, json: 64 * 1024, readme: 256 * 1024, preview: 2 * 1024 * 1024, files: 40 };
-const FILES = ['puppet.json', 'puppet.svg', 'puppet.glb', 'README.md', 'preview.png'];
+/** The drawing of a profile: puppet.svg (the front), puppet.left.svg, … */
+export const profileFile = (name) => (name === 'front' ? 'puppet.svg' : `puppet.${name}.svg`);
+const PROFILE_FILES = Object.keys(PROFILES).filter((n) => n !== 'front').map(profileFile);
+const FILES = ['puppet.json', 'puppet.svg', ...PROFILE_FILES, 'puppet.glb', 'README.md', 'preview.png'];
 const RESERVED = new Set(['edgar', 'narrator', 'starter', 'export']); // edgar and the narrator (a voice only) are built into the page; the others are API paths
 // the mouth frames a puppet can have (see FRAMES in puppet.js): rest is required, the rest fall back to it
 const MOUTHS = ['rest', 'small', 'AH', 'OH', 'OO', 'EE', 'FV', 'laugh', 'frown', 'pout', 'grimace', 'grin'];
@@ -118,9 +124,12 @@ function scanSvg(text) {
 }
 const nums = (v, n) => { const a = String(v ?? '').trim().split(/[\s,]+/).map(Number); return a.length === n && a.every(Number.isFinite) ? a : null; };
 
-/** Check a rigged drawing against its rig: { problems: [...], warnings: [...] }. Problems stop it being installed; warnings are things it can't do. */
-export function checkSvg(text, rig = 'cutout') {
-  const problems = [], warnings = [];
+/**
+ * Check a rigged drawing against its rig: { problems: [...], warnings: [...] }. Problems stop it being installed; warnings are things it can't do.
+ * view: how it is seen (PROFILES): a side has near and far limbs and one eye, a back has no face.
+ */
+export function checkSvg(text, rig = 'cutout', view = 'front') {
+  const problems = [], warnings = [], sides = view === 'side' ? ['near', 'far'] : ['l', 'r'], face = view !== 'back', eyes = !face ? [] : view === 'side' ? ['near'] : sides;
   if (Buffer.byteLength(text) > LIMIT.svg) return { problems: ['puppet.svg is too large (max 10 MB).'], warnings };
   const unsafe = svgProblem(text);
   if (unsafe) return { problems: [unsafe.replace('art can\'t', 'a puppet can\'t')], warnings };
@@ -145,9 +154,9 @@ export function checkSvg(text, rig = 'cutout') {
   const unit = parseFloat(root.attrs['data-unit']);
   if (!(unit > 0)) warnings.push(`The <svg> has no data-unit: it is taken as 1. It should be about the drawing's height in Edgar units (Edgar is 483 tall)${vb ? `, so about ${(vb[3] / 483).toFixed(2)} for this viewBox` : ''}; it scales head bobs, hops and eye movements.`);
   // the parts
-  for (const id of ['rig', 'head', 'mouth-rest', 'arm-l', 'arm-r', 'leg-l', 'leg-r']) if (!has(id)) problems.push(`#${id} is missing: every cutout puppet needs it.`);
+  for (const id of ['rig', 'head', ...(face ? ['mouth-rest'] : []), ...sides.flatMap((x) => [`arm-${x}`, `leg-${x}`])]) if (!has(id)) problems.push(`#${id} is missing: every ${view === 'front' ? 'cutout puppet' : `${view} view`} needs it.`);
   point('rig', 'data-pivot'); point('head', 'data-pivot');
-  for (const s of ['l', 'r']) {
+  for (const s of sides) {
     point(`arm-${s}`, 'data-pivot'); point(`arm-${s}`, 'data-elbow'); point(`arm-${s}`, 'data-wrist');
     point(`leg-${s}`, 'data-pivot');
     if (has(`arm-${s}`) && at(`arm-${s}`).attrs['data-rest'] != null && !nums(at(`arm-${s}`).attrs['data-rest'], 2)) problems.push(`#arm-${s} data-rest must be two numbers, "upper-arm-angle elbow-bend".`);
@@ -155,30 +164,104 @@ export function checkSvg(text, rig = 'cutout') {
     else if (!inside(`forearm-${s}`, `arm-${s}`) && !inside(`forearm-${s}`, `arm-${s}-front`)) problems.push(`#forearm-${s} must be inside #arm-${s} (or its #arm-${s}-front part).`);
     if (!has(`hand-${s}`)) warnings.push(`No #hand-${s}: that hand can't turn.`);
     else if (has(`forearm-${s}`) && !inside(`hand-${s}`, `forearm-${s}`)) problems.push(`#hand-${s} must be inside #forearm-${s}.`);
-    if (has(`hand-${s}`) && !['open', 'fist', 'point'].some((k) => has(`hand-${s}-${k}`))) warnings.push(`#hand-${s} has no #hand-${s}-fist or #hand-${s}-point: it keeps the same shape when it points or makes a fist.`);
+    if (view === 'front' && has(`hand-${s}`) && !['open', 'fist', 'point'].some((k) => has(`hand-${s}-${k}`))) warnings.push(`#hand-${s} has no #hand-${s}-fist or #hand-${s}-point: it keeps the same shape when it points or makes a fist.`);
     for (const k of ['fist', 'point', 'bird', 'palm', 'clap']) if (has(`hand-${s}-${k}`) && !hidden(`hand-${s}-${k}`)) problems.push(`#hand-${s}-${k} must start hidden (display="none"): only the open hand shows at rest.`);
     if (!has(`foot-${s}`)) warnings.push(`No #foot-${s}: that foot can't tap or point its toe.`);
     else { point(`foot-${s}`, 'data-pivot'); if (has(`leg-${s}`) && !inside(`foot-${s}`, `leg-${s}`)) problems.push(`#foot-${s} must be inside #leg-${s}.`); }
+    if (has(`shin-${s}`)) {
+      point(`leg-${s}`, 'data-knee');
+      if (!inside(`shin-${s}`, `leg-${s}`)) problems.push(`#shin-${s} must be inside #leg-${s}.`);
+      if (has(`foot-${s}`) && !inside(`foot-${s}`, `shin-${s}`)) problems.push(`#foot-${s} must be inside #shin-${s} (it goes where the shin goes).`);
+    } else if (view === 'side') warnings.push(`No #shin-${s}: that knee can't bend, so a walk looks stiff.`);
+  }
+  for (const s of eyes) {
     if (!has(`eye-${s}`)) warnings.push(`No #eye-${s}: it can't blink, look around or open wide.`);
     else { point(`eye-${s}`, 'data-center'); if (!has(`eye-${s}-closed`)) warnings.push(`No #eye-${s}-closed: when it blinks that eye just disappears.`); }
     if (!has(`brow-${s}`)) warnings.push(`No #brow-${s}: its expressions are weaker without eyebrows.`);
     else point(`brow-${s}`, 'data-center');
   }
   // the rig sets these groups' transforms itself: one of their own would be lost, and one on a group around them moves the drawing off its pivots
-  const rigged = ['rig', 'head', 'shadow', ...['l', 'r'].flatMap((x) => [`arm-${x}`, `arm-${x}-front`, `forearm-${x}`, `hand-${x}`, `leg-${x}`, `foot-${x}`, `eye-${x}`, `brow-${x}`])];
+  const rigged = ['rig', 'head', 'shadow', ...sides.flatMap((x) => [`arm-${x}`, `arm-${x}-front`, `forearm-${x}`, `hand-${x}`, `leg-${x}`, `shin-${x}`, `foot-${x}`, `eye-${x}`, `brow-${x}`])];
   for (const id of rigged) if (has(id) && at(id).attrs.transform != null) problems.push(`#${id} has a transform, but the rig sets that itself (so it would be lost). Put the transform on the shapes inside it, or bake it into their coordinates.`);
   for (const id of rigged) { const outer = has(id) && at(id).parents.find((p) => !rigged.includes(p) && ids.get(p)?.attrs.transform != null); /* (a rigged one is reported above) */ if (outer) { problems.push(`#${outer} has a transform, which moves #${id} away from its pivots (they are read as drawn). Bake it into the coordinates.`); break; } }
-  for (const id of ['head', 'arm-l', 'arm-r', 'leg-l', 'leg-r']) if (has(id) && has('rig') && !inside(id, 'rig')) problems.push(`#${id} must be inside #rig (the whole figure hops, sways and leans with #rig).`);
-  for (const id of ['mouth-rest', 'eye-l', 'eye-r', 'brow-l', 'brow-r']) if (has(id) && has('head') && !inside(id, 'head')) problems.push(`#${id} must be inside #head (it turns and bobs with the head).`);
+  for (const id of ['head', ...sides.flatMap((x) => [`arm-${x}`, `leg-${x}`])]) if (has(id) && has('rig') && !inside(id, 'rig')) problems.push(`#${id} must be inside #rig (the whole figure hops, sways and leans with #rig).`);
+  for (const id of ['mouth-rest', ...eyes.flatMap((x) => [`eye-${x}`, `brow-${x}`])]) if (has(id) && has('head') && !inside(id, 'head')) problems.push(`#${id} must be inside #head (it turns and bobs with the head).`);
   if (!has('shadow')) warnings.push('No #shadow: nothing stays on the floor when it hops.');
   else if (has('rig') && !inside('shadow', 'rig')) problems.push('#shadow must be inside #rig, as its first child (it is moved back down to the floor when the figure hops or leans).');
   else if (!nums(`${at('shadow').attrs.cx} ${at('shadow').attrs.cy}`, 2)) warnings.push('#shadow works best as an <ellipse> with cx and cy.');
+  if (!face) return { problems, warnings }; // (seen from behind)
   // the mouth
   const missing = MOUTHS.filter((f) => f !== 'rest' && !has('mouth-' + f));
   if (missing.length) warnings.push(`Missing mouth frames (they fall back to mouth-rest, so the lip sync is flatter): ${missing.map((f) => 'mouth-' + f).join(', ')}.`);
   for (const f of MOUTHS) if (f !== 'rest' && has('mouth-' + f) && !hidden('mouth-' + f)) problems.push(`#mouth-${f} must start hidden (display="none"): only #mouth-rest shows at first.`);
   if (hidden('mouth-rest')) problems.push('#mouth-rest must not start hidden.');
   return { problems, warnings };
+}
+
+const LIMB_FIELDS = { arm: ['a', 'b', 'h'], leg: ['turn', 'knee', 'foot', 'lift'] }, BODY_FIELDS = { root: ['x', 'y', 'rot'], head: ['x', 'y', 'rot'], face: ['browY', 'browRot'] };
+const HANDS = ['open', 'fist', 'point', 'bird', 'palm', 'clap'];
+/** One of a profile's actions (true: the built-in one; or its own frames, see compileAction in puppet.js), checked and tidied; its problems go in problems. */
+function checkAction(name, a, view, where, problems) {
+  const at = `${where} action "${name}"`, bad = (msg) => { problems.push(`${at}: ${msg}`); };
+  if (!/^[A-Za-z]{2,24}$/.test(name)) return bad('an action\'s name is 2 to 24 letters, like "walk" or "bigWave".');
+  if (a === false || a === null) return undefined;
+  if (name === 'all') return a === true ? true : bad('must be true ("all": true is every built-in action).');
+  if (a === true) return isBuiltInAction(name) ? true : bad('is not a built-in action, so it needs its own frames: { "dur": 1000, "frames": [...] }.');
+  if (typeof a !== 'object' || Array.isArray(a)) return bad('must be true (the built-in one) or { dur, loop, frames }.');
+  if (actionTaken(name) && !isBuiltInAction(name)) return bad('that name already means something else in a clip (see get_catalog).');
+  const sides = view === 'side' ? ['Near', 'Far'] : ['L', 'R'], limbs = sides.flatMap((s) => [`arm${s}`, `leg${s}`]);
+  const out = {}, num = (k, lo, hi) => { if (a[k] === undefined) return; if (+a[k] >= lo && +a[k] <= hi) out[k] = +a[k]; else bad(`"${k}" must be a number from ${lo} to ${hi}.`); };
+  if (a.dur === undefined) bad('needs "dur" (ms: one cycle, if it loops).');
+  num('dur', 100, 60000);
+  if (a.loop) { out.loop = true; num('times', 1, 100); num('stride', 0, 5); }
+  if (!Array.isArray(a.frames) || !a.frames.length || a.frames.length > 60) return bad('needs "frames": 1 to 60 of { "at": 0 to 1, … }.');
+  out.frames = [];
+  for (const [i, f] of a.frames.entries()) {
+    const in_ = `frame ${i + 1}`, o = {};
+    if (!f || typeof f !== 'object' || !(+f.at >= 0 && +f.at <= 1)) { bad(`${in_} needs "at", from 0 (the start) to 1 (the end).`); continue; }
+    if (a.loop && +f.at === 1) { bad(`${in_} is at 1: a loop's end is its start, so leave that frame out.`); continue; }
+    if (out.frames.some((x) => x.at === +f.at)) { bad(`two frames are at ${+f.at}.`); continue; }
+    o.at = +f.at;
+    for (const [part, v] of Object.entries(f)) {
+      if (part === 'at') continue;
+      const fields = limbs.includes(part) ? LIMB_FIELDS[part.slice(0, 3)] : BODY_FIELDS[part];
+      if (part === 'hand') { if (v && typeof v === 'object' && Object.entries(v).every(([k, s]) => limbs.includes(k) && k.startsWith('arm') && HANDS.includes(s))) o.hand = v; else bad(`${in_}: hand is { "${limbs[0]}": one of ${HANDS.join(', ')} }.`); continue; }
+      if (!fields) { bad(`${in_} has "${part}"; from this side the parts are ${[...limbs, ...Object.keys(BODY_FIELDS), 'hand'].join(', ')}.`); continue; }
+      if (!v || typeof v !== 'object' || !Object.entries(v).every(([k, x]) => fields.includes(k) && typeof x === 'number' && Math.abs(x) <= 1080)) { bad(`${in_}: ${part} is { ${fields.join(', ')} }, each a number.`); continue; }
+      o[part] = { ...v };
+    }
+    out.frames.push(o);
+  }
+  return out;
+}
+/** The manifest's profiles: { left: { actions: { walk: {…} } }, right: { mirror: 'left' }, back: {…} }, checked and tidied; undefined if it has none. */
+export function checkProfiles(profiles, rig, problems) {
+  if (profiles == null) return undefined;
+  if (typeof profiles !== 'object' || Array.isArray(profiles)) { problems.push('"profiles" must be an object: { "left": { "actions": { … } }, … }.'); return undefined; }
+  if (!Object.keys(profiles).length) return undefined;
+  if (rig !== 'cutout') { problems.push(`Only a cutout puppet can have profiles (this one's rig is "${rig}").`); return undefined; }
+  const out = {};
+  for (const n of Object.keys(profiles)) if (!PROFILES[n]) problems.push(`There is no profile "${n}": use ${Object.keys(PROFILES).join(', ')}.`);
+  for (const [name, { view }] of Object.entries(PROFILES)) {
+    const p = profiles[name], where = `Profile ${name}`;
+    if (p === undefined) continue;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) { problems.push(`${where} must be an object: { "actions": { … } }.`); continue; }
+    const o = {};
+    if (p.mirror !== undefined) {
+      const src = PROFILES[p.mirror];
+      if (name === 'front' || p.mirror === 'front' || p.mirror === name || !profiles[p.mirror] || profiles[p.mirror].mirror !== undefined || src?.view !== view) problems.push(`${where}: "mirror" must name another profile of this puppet with a drawing of its own, seen the same way (right: { "mirror": "left" }).`);
+      else o.mirror = p.mirror;
+    }
+    if (p.actions !== undefined) {
+      if (!p.actions || typeof p.actions !== 'object' || Array.isArray(p.actions)) problems.push(`${where}: "actions" must be an object: { "walk": { "dur": 1000, "loop": true, "frames": [...] }, "wave": true }.`);
+      else {
+        o.actions = {};
+        for (const [k, a] of Object.entries(p.actions)) { const v = checkAction(k, a, view, where, problems); if (v !== undefined) o.actions[k] = v; }
+      }
+    }
+    out[name] = o;
+  }
+  return out;
 }
 
 /** A manifest, checked and tidied: { manifest, problems }. */
@@ -208,6 +291,8 @@ export function checkManifest(m) {
       voice: { elevenVoice: str(voice.elevenVoice, 64) || '', model: str(voice.model, 64) || '', description: str(voice.description, 500) || '' },
     },
   };
+  const profiles = checkProfiles(m.profiles, m.rig, problems);
+  if (profiles) manifest.profiles = profiles;
   if (m.rig === 'model' && m.model && typeof m.model === 'object') manifest.model = m.model; // (what the model has in it: worked out from the file when it is installed, see checkModel)
   for (const k of Object.keys(manifest)) if (manifest[k] === undefined) delete manifest[k];
   return { manifest, problems };
@@ -253,11 +338,33 @@ export function checkPackage(files) {
   problems.push(...s.problems); warnings.push(...s.warnings);
   // a drawing's <style> rules are shared by the whole page (one copy for all the puppets of a kind), so its class names are made its own
   if (m.manifest?.id && json.rig !== 'edgar') {
-    if (/<style\b[^>]*>[^<]*?(?:^|[\s,}>])(?:svg|g|path|circle|rect|ellipse|line|polygon|polyline|text|\*)\s*[{,:]/i.test(svgText)) problems.push('puppet.svg\'s <style> has rules for whole element types (like "path { … }"); they would restyle every puppet and drawing on the page. Use classes instead.');
+    if (HARD_STYLE.test(svgText)) problems.push('puppet.svg\'s <style> has rules for whole element types (like "path { … }"); they would restyle every puppet and drawing on the page. Use classes instead.');
     const scoped = scopeClasses(svgText, m.manifest.id);
     if (scoped !== svgText) files.set('puppet.svg', Buffer.from(scoped));
   }
+  checkProfileDrawings(m.manifest, files, svgText, problems, warnings);
   return { manifest: m.manifest, files: extras(files, warnings), problems, warnings };
+}
+const HARD_STYLE = /<style\b[^>]*>[^<]*?(?:^|[\s,}>])(?:svg|g|path|circle|rect|ellipse|line|polygon|polyline|text|\*)\s*[{,:]/i;
+/** The drawings of the other profiles: each one the manifest has (and isn't another mirrored) needs its file, rigged for how it is seen and the same size as the front. */
+function checkProfileDrawings(manifest, files, front, problems, warnings) {
+  const size = (svg) => scanSvg(svg).root?.attrs.viewBox?.trim().split(/[\s,]+/).map(Number).join(' ');
+  for (const [name, { view }] of Object.entries(PROFILES)) {
+    if (name === 'front') continue;
+    const file = profileFile(name), p = manifest?.profiles?.[name], raw = files.get(file);
+    if (!p || p.mirror) {
+      if (raw) { warnings.push(`${file} was left out: ${p ? `the ${name} profile is the ${p.mirror} one mirrored` : `puppet.json has no "${name}" in its profiles`}.`); files.delete(file); }
+      continue;
+    }
+    if (!raw) { problems.push(`The ${name} profile has no drawing: add ${file}, or make it another one mirrored ("mirror").`); continue; }
+    const text = raw.toString('utf8'), s = checkSvg(text, 'cutout', view), say = (x) => `${file}: ${x.replaceAll('puppet.svg', 'the drawing')}`;
+    problems.push(...s.problems.map(say)); warnings.push(...s.warnings.map(say));
+    if (size(text) !== size(front)) problems.push(`${file}: its viewBox must be the same as puppet.svg's ("${size(front)}"), with the figure as tall and its feet on the same floor, so it doesn't jump when it turns.`);
+    if (HARD_STYLE.test(text)) problems.push(`${file}: its <style> has rules for whole element types (like "path { … }"); use classes instead.`);
+    const scoped = scopeClasses(text, `${manifest.id}-${name}`);
+    if (scoped !== text) files.set(file, Buffer.from(scoped));
+    if (!Object.keys(p.actions || {}).length) warnings.push(`The ${name} profile lists no actions: seen from there it can stand, talk and turn, but does no gestures and slides when it moves.`);
+  }
 }
 /** The optional files, left out when they are no good. */
 function extras(files, warnings) {
@@ -303,6 +410,10 @@ export function createLibrary(dir) {
         if (m.problems.length || m.manifest.id !== id) { console.warn(`[puppets] ${id}: ${m.problems[0] || `its id is "${m.manifest.id}", not the folder's name`}`); continue; }
         const art = m.manifest.rig === 'model' ? 'puppet.glb' : 'puppet.svg', v = Math.round(fs.statSync(path.join(f, art)).mtimeMs);
         const p = { ...m.manifest, url: `/puppets/${id}/${art}?v=${v}` };
+        for (const [n, x] of Object.entries(m.manifest.profiles || {})) {
+          const file = path.join(f, profileFile(n));
+          if (n !== 'front' && !x.mirror && fs.existsSync(file)) (p.profileUrls ||= {})[n] = `/puppets/${id}/${profileFile(n)}?v=${Math.round(fs.statSync(file).mtimeMs)}`;
+        }
         if (fs.existsSync(path.join(f, 'preview.png'))) p.preview = `/puppets/${id}/preview.png?v=${v}`;
         out.push(p);
       } catch (e) { console.warn(`[puppets] ${id}: ${e.message}`); }
@@ -321,7 +432,7 @@ export function createLibrary(dir) {
     fs.mkdirSync(tmp, { recursive: true });
     try {
       fs.writeFileSync(path.join(tmp, 'puppet.json'), JSON.stringify(manifest, null, 2) + '\n');
-      for (const k of ['puppet.svg', 'puppet.glb', 'README.md', 'preview.png']) if (files.get(k)) fs.writeFileSync(path.join(tmp, k), files.get(k));
+      for (const k of FILES.slice(1)) if (files.get(k)) fs.writeFileSync(path.join(tmp, k), files.get(k));
       if (fs.existsSync(f)) fs.rmSync(f, { recursive: true, force: true });
       fs.renameSync(tmp, f);
     } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
