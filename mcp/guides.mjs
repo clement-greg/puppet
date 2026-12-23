@@ -13,6 +13,7 @@ A **show** is a cast of puppets, scenes in order and audio tracks. It is saved a
 
 ## The pieces
 - **Cast**: the puppets in the show. Each is an installed puppet (list_library), with its own name (unique in the show), home spot, size, colour (hue) and voice.
+- **A narrator** is a cast member that is only a voice: cast the built-in puppet "narrator", give it a voice, and add_clips its lines like a puppet's. Nothing of it is on the stage, so its clips are lines only (they may have [pause], [show …] / [hide …] and stage events like [shake]), and its layer has only in and out. When captions are on, its lines are closed captions along the bottom.
 - **Scenes** play in order. A scene has a **run time** (duration in seconds, or "auto": until its clips finish), a **trigger** that says how the show moves on afterwards (click, auto, or delay N seconds), an optional **repeat** (play it N times, or loop forever until a click / Space / →, which always move on) and an optional **transition** into it (fade, black, push, wipe, split, reveal, cover, shape, bars, zoom).
 - **A puppet is in a scene only if it has a layer there** (place_puppet, or add_clips puts it in). A layer has an in and out time (default: the whole scene) and a place (one of nine spots, or x / y as fractions of the stage: 0,0 top left, 1,1 bottom right; y is where the middle of the figure is) and a scale (0.2-3).
 - **Clips** are what a puppet says and does, each starting at a time t (seconds from the start of the scene):

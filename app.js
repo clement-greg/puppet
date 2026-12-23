@@ -18,7 +18,7 @@ import { setShapeTool, setupShapeTools } from './editor/shape-tools.mjs';
 import { initDock } from './dock.js';
 import { chartSvg, newChart, CHART_TYPES, PALETTE } from './charts.js';
 import {
-  BLENDS, DIR_TRANSITIONS, EASES, EVENT_TAGS, FONTS, LIGHT_TYPES, LIMITS, PRIMS, SCENE_DIRS, SCENE_TRANS, SCENE_TRANS_DUR, SHAPES, SPROPS, STAGE_EVENTS, STAGE_SPOTS, TRANSITIONS, TRANS_DUR, XPROPS, onType,
+  BLENDS, DIR_TRANSITIONS, EASES, EVENT_TAGS, FONTS, LIGHT_TYPES, LIMITS, PRIMS, SCENE_DIRS, SCENE_TRANS, SCENE_TRANS_DUR, SHAPES, SPROPS, STAGE_EVENTS, STAGE_SPOTS, TRANSITIONS, TRANS_DUR, XPROPS, isNarrator, NARRATOR, onType,
 } from './shared/catalog.mjs';
 import {
   $, $$, colour, esc, seeded, uid, wait,
@@ -348,6 +348,13 @@ function insertPuppet() {
     extra: [{ label: 'Import a puppet…', run: () => puppetIn.click() }],
   });
 }
+/** Insert › Narrator line: a new line at the playhead for the show's narrator (a voice with nothing on the stage), who is added the first time. */
+function insertNarration() {
+  if (running) return;
+  const c = comp.cast.find(isNarrator);
+  if (c) addPuppetToScene(c.id); else addPuppet(NARRATOR);
+  addClip(layerOf(scene, 'p:' + comp.cast.find(isNarrator).id), 'say', tl.t);
+}
 /** Insert › Art…: a drawing, photo or video from the art library into this scene. */
 function insertArt() {
   pickAsset({
@@ -395,6 +402,7 @@ function insertModel() {
 const inScene = (fn) => (...a) => (scene ? fn(...a) : toast('Select a scene first.'));
 $('#btn-insert-menu').onclick = inScene((e) => menuAt(e.currentTarget, [
   { label: 'Puppet…', icon: 'puppet', run: insertPuppet },
+  { label: 'Narrator line', icon: 'narrator', run: insertNarration },
   { label: 'Art…', icon: 'art', run: insertArt },
   { label: 'Audio…', icon: 'audio', run: insertAudio },
   null,
@@ -413,6 +421,7 @@ $('#tb-shape').onclick = inScene((e) => menuAt(e.currentTarget, shapeItems()));
 $('#tb-chart').onclick = inScene((e) => menuAt(e.currentTarget, chartItems()));
 $('#tb-3d').onclick = inScene((e) => menuAt(e.currentTarget, items3d()));
 $('#tb-puppet').onclick = inScene(insertPuppet);
+$('#tb-narrator').onclick = inScene(insertNarration);
 $('#tb-art').onclick = inScene(insertArt);
 $('#tb-audio').onclick = inScene(insertAudio);
 compName.value = comp.name;

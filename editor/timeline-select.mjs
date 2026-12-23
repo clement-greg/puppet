@@ -2,7 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { createScriptEditor } from '../script-editor.js';
-import { STAGE_SPOTS } from '../shared/catalog.mjs';
+import { STAGE_SPOTS, isNarrator } from '../shared/catalog.mjs';
 import { $, $$ } from './util.mjs';
 import { wordCount } from './composition.mjs';
 import { isAnimated, keysOf } from './animation.mjs';
@@ -235,7 +235,7 @@ export function manyBarDrag(e, bar, L) {
 /** Show (on false) or hide (on true) these layers. */
 export function hideMany(Ls, on) {
   if (running || !Ls.length) return;
-  for (const L of Ls) if (on) L.item.off = true; else delete L.item.off;
+  for (const L of Ls.filter((x) => !isNarrator(x.cast))) if (on) L.item.off = true; else delete L.item.off;
   save(); showArt(scene); renderTimeline(); renderDetail(); drawArtSel();
 }
 export function lockMany(Ls, on) {
@@ -349,7 +349,7 @@ function renderLayerDetail() {
     return;
   }
   $('#props-hint').hidden = !!L;
-  $('#palette').hidden = L?.kind !== 'puppet';
+  $('#palette').hidden = L?.kind !== 'puppet' || isNarrator(L.cast); // (a narrator has nothing to act with)
   $('#tl-hint').hidden = L?.kind === 'puppet';
   $('#tl-hint').textContent = !scene ? '' : L?.kind === 'art' ? 'A piece of art has no script: place and size it in the Properties panel.' : tlRows().length ? 'Select a puppet in the scene explorer to script what it says and does, or a piece of art to place and size it.' : 'Drag puppets and art into the scene from Assets, then select one to work on it.';
   if (L?.kind === 'art') { renderArtProps(); return; }
@@ -409,7 +409,7 @@ function puppetExtras(L) {
 /** The selected puppet: in the Script panel the selected clip's text (or, with none selected, a list of its clips); in the Properties panel its time
  *  in the scene and its properties. */
 function mountLane(box, pbox, lane, c) {
-  const clip = tl.clip && lane.clips?.includes(tl.clip) ? tl.clip : null;
+  const clip = tl.clip && lane.clips?.includes(tl.clip) ? tl.clip : null, voice = isNarrator(c);
   const el = document.createElement('div');
   el.className = 'lane';
   el.innerHTML = `
@@ -449,17 +449,16 @@ function mountLane(box, pbox, lane, c) {
   $('.lock-note', pel).hidden = !lock;
   const props = document.createElement('fieldset'); // (a locked layer's controls are all disabled with it)
   props.className = 'lock-fs'; props.disabled = lock;
-  props.appendChild(propsBox(L, puppetExtras(L)));
-  props.appendChild(habitsBox(L));
-  props.appendChild(effectsBox(L));
-  props.appendChild(maskBox(L));
+  if (voice) props.innerHTML = '<p class="hint">A narrator is only a voice: nothing of it is on the stage. Its voice is in its ✎ box in Assets.</p>';
+  else props.append(propsBox(L, puppetExtras(L)), habitsBox(L), effectsBox(L));
+  if (!voice) props.appendChild(maskBox(L));
   pel.appendChild(props);
   pbox.appendChild(pel);
   if (!clip) { // no clip selected: its clips, in time order, to pick one; and ways to make one
     $('.lane-note', el).textContent = `${(lane.clips || []).length} clip${(lane.clips || []).length === 1 ? '' : 's'}`;
     const list = $('.clip-list', el);
-    list.innerHTML = `<div class="clip-add"><button type="button" class="small" data-k="say">+ Line at the playhead</button><button type="button" class="small" data-k="act">+ Actions at the playhead</button></div>
-      <p class="hint">Click a clip in the timeline to edit it. Double-click the 💬 Dialog or ✋ Actions row to add one at that time, or drag an action from the Actions panel onto the Actions row.</p>`;
+    list.innerHTML = `<div class="clip-add"><button type="button" class="small" data-k="say">+ Line at the playhead</button>${voice ? '' : '<button type="button" class="small" data-k="act">+ Actions at the playhead</button>'}</div>
+      <p class="hint">Click a clip in the timeline to edit it. ${voice ? 'Double-click the 💬 Dialog row to add a line at that time.' : 'Double-click the 💬 Dialog or ✋ Actions row to add one at that time, or drag an action from the Actions panel onto the Actions row.'}</p>`;
     for (const b of $$('.clip-add button', list)) { b.disabled = lock; b.onclick = () => addClip(L, b.dataset.k, tl.t); }
     for (const k of lane.clips || []) {
       const row = document.createElement('button');
@@ -489,7 +488,7 @@ function mountLane(box, pbox, lane, c) {
   capSel.onchange = () => { if (!canEdit(L)) return; setClipCaption(clip, capSel.value); save(); renderTimeline(); };
   const ed = createScriptEditor($('.lane-script', el), {
     catalog: ACTION,
-    placeholder: clip.kind === 'say' ? `What ${c.name} says, starting at ${fmtT(clip.t)}. Type [ for actions in the line.` : `What ${c.name} does at ${fmtT(clip.t)}: drag or click actions in from the Actions panel, or type [. Words make it a line.`,
+    placeholder: clip.kind === 'say' ? `What ${c.name} says, starting at ${fmtT(clip.t)}. Type [ for ${voice ? 'pauses, art and stage events' : 'actions'} in the line.` : `What ${c.name} does at ${fmtT(clip.t)}: drag or click actions in from the Actions panel, or type [. Words make it a line.`,
   });
   setLoadingScene(true);
   try { ed.value = clip.text; } finally { setLoadingScene(false); }
@@ -505,7 +504,7 @@ function mountLane(box, pbox, lane, c) {
     clearTimeout(barsT); barsT = setTimeout(() => { if (laneEds.includes(x)) renderTimeline(); }, 400); // its bar follows the words
   });
   for (const ev of ['focusin', 'pointerdown', 'keydown']) el.addEventListener(ev, () => { if (activeLane !== x) activateLane(x); });
-  const offAc = attachAutocomplete(ed.el, ed.autocomplete);
+  const offAc = attachAutocomplete(ed.el, ed.autocomplete, { voiceOnly: voice });
   x.dispose = () => { clearTimeout(barsT); offAc(); ed.destroy(); pel.remove(); };
   laneEds.push(x);
   box.appendChild(el);

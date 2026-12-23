@@ -76,6 +76,7 @@ export const MENU_ICONS = Object.fromEntries(Object.entries({
   reset: '<path d="M2.75 8a5.25 5.25 0 1 0 1.6-3.8"/><path d="M2.5 1.75v3h3"/>',
   puppet: '<circle cx="8" cy="5" r="3"/><path d="M3 14.5c0-3 2.2-5 5-5s5 2 5 5M8 2V.5"/>',
   art: '<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><circle cx="5.5" cy="6.25" r="1.25"/><path d="M2 12l3.75-3.5 2.75 2.5 2-2 3.5 3.25"/>',
+  narrator: '<rect x="5.75" y="1.5" width="4.5" height="8" rx="2.25"/><path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2.25M5.5 14.5h5"/>',
   audio: '<path d="M6 12.5V3l7.5-1.5V11"/><circle cx="4.25" cy="12.5" r="1.75"/><circle cx="11.75" cy="11" r="1.75"/>',
   text: '<path d="M3 3.5V2.5h10v1M8 2.5v11M6 13.5h4"/>',
   chart: '<path d="M2 13.5h12M4 13.5V8M7 13.5V4M10 13.5V9.5M13 13.5V6"/>',

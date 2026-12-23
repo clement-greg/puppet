@@ -2,6 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { $, esc, uid } from './util.mjs';
+import { NARRATOR } from '../shared/catalog.mjs';
 import { HUES, NAMES, clipComposition, slugName, voiceFrom } from './composition.mjs';
 import { coverWidth } from './draw.mjs';
 import { artFiles, artListed, comp, compositions, scene, selectedTrack, setSelectedTrack, setSoundFiles, soundFiles } from './state.mjs';
@@ -111,13 +112,15 @@ export function uninstallMenu(anchor) {
 export function addPuppet(kind) {
   const taken = new Set(comp.cast.map((c) => c.name.toLowerCase()));
   const own = slugName(PUPPET_KINDS[kind].label); // a new Bill is called Bill, if that name is free
+  const voiceOnly = kind === NARRATOR;
   const name = (kind !== 'edgar' && !taken.has(own.toLowerCase()) ? own : null)
+    || (voiceOnly ? Array.from({ length: taken.size + 1 }, (_, i) => `${own}-${i + 2}`).find((n) => !taken.has(n.toLowerCase())) : null)
     || NAMES.find((n) => !taken.has(n.toLowerCase())) || `Puppet-${comp.cast.length + 1}`;
   const sameKind = comp.cast.filter((c) => kindId(c) === kind), d = PUPPET_KINDS[kind].manifest?.defaults || {};
   const hue = kind !== 'edgar' && !sameKind.length ? d.hue || 0 // the first one keeps its own colours (or the package's)
     : HUES.find((h) => !sameKind.some((c) => (c.hue || 0) === h)) ?? Math.floor(Math.random() * 360);
   const usedSpots = new Set(comp.cast.map((c) => c.home?.spot));
-  const spot = ['right', 'left', 'bottomRight', 'bottomLeft', 'topRight', 'topLeft'].find((s) => !usedSpots.has(s)) || 'center';
+  const spot = voiceOnly ? 'center' : ['right', 'left', 'bottomRight', 'bottomLeft', 'topRight', 'topLeft'].find((s) => !usedSpots.has(s)) || 'center';
   const voice = structuredClone(comp.cast[0]?.voice || voiceFrom(settings));
   if (d.voice?.elevenVoice) Object.assign(voice, { elevenVoice: d.voice.elevenVoice, model: d.voice.model || voice.model }); // the package's own voice
   const c = newPuppet(name, hue, { spot, scale: d.scale > 0 ? d.scale : kind === 'edgar' ? 0.7 : 1, hidden: false }, voice, kind);

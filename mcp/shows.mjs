@@ -5,6 +5,7 @@
 
 import { SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, DIR_TRANSITIONS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
 import { CUSTOM, registerCustomEffects, carriedEffects, embedEffects, usedEffectIds } from '../shared/custom-effects.mjs';
+import { NARRATOR, isNarrator } from '../shared/catalog.mjs';
 import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GROUPS, LOOK_GROUPS, STAGE_EVENTS, onType, KINDS_3D, PRIMS, LIGHT_TYPES, FONTS_3D, propOn, label3d } from './looks.mjs';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -112,7 +113,8 @@ export function createShows(api) {
 
   async function installedPuppets() {
     const { data } = await api('/api/puppets');
-    return [{ id: 'edgar', name: 'Edgar', about: 'letter puppet (built in)', defaults: { scale: 0.7 } }, ...data];
+    return [{ id: 'edgar', name: 'Edgar', about: 'letter puppet (built in)', defaults: { scale: 0.7 } },
+      { id: NARRATOR, name: 'Narrator', about: 'a voice only (built in)', description: 'Speaks its lines with nothing on the stage. Its clips are lines only: no gestures, place or look.', voiceOnly: true, defaults: { hue: 200 } }, ...data];
   }
 
   const HUES = [0, 200, 110, 285, 45, 330, 160];
@@ -126,6 +128,7 @@ export function createShows(api) {
     if (nm !== asked) warnings.push(`Named ${nm}: cast names have no spaces or other signs, so [after ${nm}] can name them.`);
     if (comp.cast.some((c) => c.name.toLowerCase() === nm.toLowerCase())) fail(`The cast already has a ${nm}. Give this one another name.`);
     const used = new Set(comp.cast.map((c) => c.home?.spot));
+    if (isNarrator({ kind: kind.id })) { if (spot !== undefined || scale !== undefined) warnings.push(`${nm} is only a voice: spot and scale do nothing.`); spot = 'center'; }
     const where = spot && SPOTS.includes(spot) ? spot : ['right', 'left', 'bottomRight', 'bottomLeft', 'topRight', 'topLeft'].find((s) => !used.has(s)) || 'center';
     if (spot && !SPOTS.includes(spot)) warnings.push(`"${spot}" is not a spot; ${nm} stands ${where}.`);
     const same = comp.cast.filter((c) => (c.kind || 'edgar') === kind.id);
@@ -212,9 +215,17 @@ export function createShows(api) {
     return l;
   }
 
+  /** Refuse settings a narrator has no use for: it is a voice, with nothing on the stage. */
+  function voiceCheck(c, a, keys) {
+    const bad = isNarrator(c) ? Object.keys(a).filter((k) => a[k] !== undefined && a[k] !== null && !keys.includes(k)) : [];
+    if (bad.length) fail(`${c.name} is a narrator, only a voice, so it has no ${bad.join(', ')}. It takes ${keys.join(', ')}.`);
+  }
+
   /** Put a puppet in a scene, or change when and where it is: in / out (seconds), spot or x / y (fractions of the stage), scale. */
   function placePuppet(comp, sceneRef, { puppet, in: tin, out: tout, spot, x, y, scale, enter, exit }) {
-    const s = sceneOf(comp, sceneRef), c = castOf(comp, puppet), l = laneOf(s, c, true);
+    const s = sceneOf(comp, sceneRef), c = castOf(comp, puppet);
+    voiceCheck(c, { spot, x, y, scale, enter, exit }, ['in', 'out']);
+    const l = laneOf(s, c, true);
     if (tin !== undefined) { if (tin === null || +tin === 0) delete l.in; else l.in = r2(num(tin, -3600, 3600)); } // (below 0: it came on before the scene starts, which cuts that part off)
     if (tout !== undefined) { if (tout === null) delete l.out; else l.out = r2(num(tout, 0, 3600)); }
     if (spot !== undefined) { if (spot && !SPOTS.includes(spot)) fail(`spot must be one of ${SPOTS.join(', ')}`); delete l.x; delete l.y; if (spot) l.spot = spot; else delete l.spot; }
@@ -228,7 +239,7 @@ export function createShows(api) {
       if (!Object.keys(l.trans).length) delete l.trans;
     }
     if (l.in != null && l.out != null && l.out <= l.in) fail('out must be after in.');
-    return { scene: s.name, puppet: c.name, in: l.in ?? 0, out: l.out ?? 'end of scene', place: l.spot || (l.x != null ? { x: l.x, y: l.y } : `home (${c.home?.spot})`), scale: l.scale ?? 'home' };
+    return { scene: s.name, puppet: c.name, in: l.in ?? 0, out: l.out ?? 'end of scene', ...(isNarrator(c) ? { place: 'none: a voice only' } : { place: l.spot || (l.x != null ? { x: l.x, y: l.y } : `home (${c.home?.spot})`), scale: l.scale ?? 'home' }) };
   }
 
   function removePuppet(comp, sceneRef, puppet) {
@@ -241,7 +252,7 @@ export function createShows(api) {
   const artNamesOf = (s) => (s.art || []).map((a) => a.name || (KINDS_3D.includes(a.type) && a.type !== 'model' ? label3d(a) : a.type === 'text' ? String(a.text || '').split('\n')[0] : a.file?.replace(/\.\w+$/, ''))).filter(Boolean);
 
   /** Check one clip's text for the scene: problems as strings. */
-  function clipProblems(s, text, c) { return checkClipText(text, { artNames: artNamesOf(s), own: actsOf(c).map((a) => a.action) }).map((p) => p.problem); }
+  function clipProblems(s, text, c) { return checkClipText(text, { artNames: artNamesOf(s), own: actsOf(c).map((a) => a.action), voiceOnly: isNarrator(c) }).map((p) => p.problem); }
 
   /** Add clips: [{ puppet, t, text, kind?, voice? }]. A puppet not in the scene is put in it. Refuses the lot if any clip's [actions] are wrong. */
   function addClips(comp, sceneRef, clips) {
@@ -251,6 +262,7 @@ export function createShows(api) {
     clips.forEach((k, i) => {
       if (!Number.isFinite(+k.t) || +k.t < 0) problems.push(`clip ${i + 1}: t is the start time in seconds (0 or more)`);
       if (!String(k.text || '').trim()) problems.push(`clip ${i + 1}: it has no text`);
+      if (isNarrator(castOf(comp, k.puppet)) && (k.kind === 'act' || !hasWords(k.text || ''))) problems.push(`clip ${i + 1} (${k.puppet}): a narrator only speaks: give it a line with words`);
       for (const p of clipProblems(s, k.text || '', castOf(comp, k.puppet))) problems.push(`clip ${i + 1} (${k.puppet}): ${p}`);
       castOf(comp, k.puppet);
     });
@@ -273,7 +285,7 @@ export function createShows(api) {
     const s = sceneOf(comp, sceneRef);
     const find = (id) => { for (const l of s.lanes) { const c = (l.clips || []).find((x) => x.id === id); if (c) return [l, c]; } fail(`Scene "${s.name}" has no clip ${id}. get_show lists the clip ids.`); };
     const problems = [];
-    for (const e of edits) { const [l] = find(e.id); if (e.text !== undefined) for (const p of clipProblems(s, e.text, comp.cast.find((x) => x.id === l.who))) problems.push(`${e.id}: ${p}`); }
+    for (const e of edits) { const [l] = find(e.id); if (!e.delete && isNarrator(comp.cast.find((x) => x.id === l.who)) && (e.kind === 'act' || (e.text !== undefined && !hasWords(e.text)))) problems.push(`${e.id}: a narrator only speaks: give it a line with words`); if (e.text !== undefined) for (const p of clipProblems(s, e.text, comp.cast.find((x) => x.id === l.who))) problems.push(`${e.id}: ${p}`); }
     if (problems.length) fail('Nothing was changed. Fix these and send them all again:\n- ' + problems.join('\n- '));
     const done = [];
     for (const e of edits) {
@@ -643,6 +655,7 @@ export function createShows(api) {
     if (mask.layer !== undefined) {
       const src = layerOf(comp, s, mask.layer), it = src.item;
       if (src.key === L.key) fail('A layer can\'t mask itself.');
+      if (isNarrator(src.cast)) fail(`${src.label} is a narrator, only a voice: it can't mask anything.`);
       if (KINDS_3D.includes(it.type) || it.is3d) fail('A 3D layer can\'t be a mask: use 2D art, a text, a shape or a puppet (is3d: false).');
       if (/\.(mp4|webm|mov|m4v|ogv)$/i.test(it.file || '')) fail('A video can\'t be a mask (but it can be masked).');
       const items = new Map([...s.lanes.map((l) => ['p:' + l.who, l]), ...(s.art || []).map((p) => ['a:' + p.id, p])]);
@@ -703,6 +716,7 @@ export function createShows(api) {
   /** The settings every layer has, and the ones only puppets or only art have. Used by update_layer, and add_art for the extras. */
   function applyCommon(comp, s, L, a) {
     const it = L.item, art = L.kind === 'art';
+    voiceCheck(L.cast, a, ['in', 'out', 'order', 'locked']);
     const only = (what, keys) => { const bad = keys.filter((k) => a[k] !== undefined); if (bad.length) fail(`${bad.join(', ')}: only for ${what}.`); };
     if (art) only('puppets (art uses w, hidden and look)', ['spot', 'scale', 'reset_home', 'blink', 'idle', 'follow']);
     else only('art', ['w', 'flip', 'hidden', 'name', 'look', 'chart']);
@@ -778,6 +792,7 @@ export function createShows(api) {
   function setKeyframes(comp, sceneRef, { layer, prop, keys = [], mode = 'replace' }) {
     const s = sceneOf(comp, sceneRef), L = layerOf(comp, s, layer), it = L.item;
     if (it.locked) fail(`${L.label} is locked in "${s.name}"; unlock it first (update_layer locked: false).`);
+    if (isNarrator(L.cast)) fail(`${L.label} is a narrator, only a voice: it has nothing to animate.`);
     const d = XPROPS[prop];
     const basic = ['pos', 'scale', 'scaleY', 'rot', 'opacity'];
     if (!basic.includes(prop) && !d) fail(`There is no property "${prop}". Every layer: ${basic.join(', ')} and effect settings (get_catalog looks.effects); art also has its type's look props (get_catalog looks.keyframes).`);
@@ -968,8 +983,10 @@ export function createShows(api) {
     if (puppet !== undefined) {
       const kind = puppets.find((p) => p.id === puppet || p.name.toLowerCase() === String(puppet).toLowerCase());
       if (!kind) fail(`There is no puppet "${puppet}". Installed: ${puppets.map((p) => p.id).join(', ')}`);
+      if (isNarrator(c) !== isNarrator({ kind: kind.id })) fail('A puppet can\'t become a narrator (a voice only), or a narrator a puppet: add another cast member and give it the lines.');
       c.kind = kind.id;
     }
+    voiceCheck(c, { spot, scale, starts_hidden }, ['name', 'hue', 'voice', 'model']);
     if (hue !== undefined) { const h = num(hue, -3600, 3600); if (h === undefined) fail('hue is degrees.'); c.hue = Math.round(((h % 360) + 360) % 360); }
     c.voice ||= { engine: 'elevenlabs', elevenVoice: '', model: '', rate: 1 };
     if (voice !== undefined) c.voice.elevenVoice = voice ? String(voice) : '';

@@ -35,7 +35,8 @@ function allActions() {
     ...artNames().flatMap((n) => [{ name: 'show ' + n, kind: 'art' }, { name: 'hide ' + n, kind: 'art' }]),
   ].filter((a) => !seen.has(a.name.toLowerCase()) && seen.add(a.name.toLowerCase()));
 }
-export function attachAutocomplete(ta, io) {
+const VOICE_KINDS = new Set(['pause', 'pause2', 'art', 'stageEvent', 'stageReset']); // what a narrator can do in a line: the rest needs a body
+export function attachAutocomplete(ta, io, { voiceOnly = false } = {}) {
   const menu = document.createElement('ul');
   menu.className = 'ac-menu';
   menu.setAttribute('role', 'listbox');
@@ -69,7 +70,7 @@ export function attachAutocomplete(ta, io) {
     const m = before?.match(/\[([A-Za-z]*(?: [\w.-]*)?)$/);
     if (!m) return close();
     const q = m[1].toLowerCase();
-    const all = allActions();
+    const all = allActions().filter((a) => !voiceOnly || VOICE_KINDS.has(a.kind));
     const next = [...all.filter((a) => a.name.toLowerCase().startsWith(q)), ...all.filter((a) => !a.name.toLowerCase().startsWith(q) && a.name.toLowerCase().includes(q))];
     if (!next.length) return close();
     const newStart = before.length - m[0].length;

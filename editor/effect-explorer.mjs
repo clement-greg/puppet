@@ -1,7 +1,7 @@
 // The effect explorer: every layer effect, transition and stage look, live on a sample, to try out and add; and the user's own (★) effects, to edit and delete.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
-import { SCENE_DIRS, SCENE_TRANS, SCENE_TRANS_DUR, SPROPS, STAGE_EVENTS, TRANSITIONS, TRANS_DUR, XPROPS } from '../shared/catalog.mjs';
+import { SCENE_DIRS, SCENE_TRANS, SCENE_TRANS_DUR, SPROPS, STAGE_EVENTS, TRANSITIONS, TRANS_DUR, XPROPS, isNarrator } from '../shared/catalog.mjs';
 import { $, $$ } from './util.mjs';
 import { FX_GROUPS, FX_GROUP_HELP, SCENE_TRANS_HELP, TRANS_HELP, cleanSceneTrans, cleanTrans, eventLook, fxOn, fxProps, newStageEvent, transClip, transHasDir, transLook } from './animation.mjs';
 import { scene } from './state.mjs';
@@ -77,6 +77,7 @@ function layerSample(L) {
 /** How far through a scene transition its still is, where halfway shows little (all black, all white, edge-on…). */
 const SCENE_STILL = { black: 0.3, flash: 0.25, iris: 0.3, curtain: 0.3, spin: 0.3, flip: 0.3, crosszoom: 0.35, smoke: 0.22, door: 0.4, origami: 0.42, glitch: 0.3 };
 export function openEffectExplorer({ L = null, tab = 'layer' } = {}) {
+  if (isNarrator(L?.cast)) L = null; // (a voice only: nothing to put an effect on)
   $('dialog.fxx')?.remove();
   const dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox fxx' });
   dlg.innerHTML = `<div class="fxx-head"><h2>Effect explorer</h2>

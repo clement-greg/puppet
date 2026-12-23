@@ -1,7 +1,7 @@
 // The stage and its puppets: putting a scene's puppets and art on the stage, where they stand and how they look at a time.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
-import { EASES, EVENT_TAGS, STAGE_SPOTS } from '../shared/catalog.mjs';
+import { EASES, EVENT_TAGS, NARRATOR, STAGE_SPOTS } from '../shared/catalog.mjs';
 import { $, seeded, wait } from './util.mjs';
 import { STAGE_MOVES } from './composition.mjs';
 import { jumpy, ramp, sampleKeys, transClip, transEnd, transLook } from './animation.mjs';
@@ -43,6 +43,8 @@ const artHolder = (() => {
 // cut-out puppet (rigid parts on pivots, see puppet.js).
 export const PUPPET_KINDS = {
   edgar: { label: 'Edgar', about: 'letter puppet', svg: TEMPLATE_SVG, builtIn: true, manifest: { id: 'edgar', name: 'Edgar', rig: 'edgar', about: 'letter puppet', description: 'The letter puppet: rubber-hose arms and legs that bend, and a big mouth.', defaults: { scale: 0.7, hue: 0 } } },
+  // a narrator: heard, never seen. Its drawing is an empty stand-in, so it speaks like any puppet (voices, captions, timing), and its actor is never shown
+  [NARRATOR]: { label: 'Narrator', about: 'voice only', svg: EdgarPuppet.modelSvg({ box: [0.5, 1] }), builtIn: true, voiceOnly: true, manifest: { id: NARRATOR, name: 'Narrator', rig: 'voice', about: 'voice only', description: 'A voice with nothing on the stage: lines for a storyteller or an announcer.', defaults: { scale: 1, hue: 200 } } },
 };
 export const kindFrom = (p) => ({ label: p.name, about: p.about || `${p.rig} puppet`, url: p.url, manifest: p });
 export async function loadPuppetKind(k) {
@@ -97,7 +99,8 @@ function makeActor(cast) {
   prefixIds(svg, prefix);
   svg.setAttribute('aria-label', cast.name);
   const wrap = document.createElement('div');
-  wrap.className = 'actor';
+  const voiceOnly = !!PUPPET_KINDS[kind].voiceOnly; // (a narrator)
+  wrap.className = 'actor' + (voiceOnly ? ' voice-only' : '');
   const holder = document.createElement('div'); // between the wrapper (moves, and the poof / fade / beam effects) and the svg (presence): the rotation and opacity properties
   holder.className = 'actor-holder';
   holder.appendChild(svg);
@@ -115,7 +118,7 @@ function makeActor(cast) {
     };
     body.ready.then(() => render3dSoon());
   }
-  const a = { cast, kind, vb: VIEWBOX, wrap, holder, svg, puppet, body, props: {}, over: null, st: { spot: 'center', scale: 1, hidden: false, away: 0 } };
+  const a = { cast, kind, voiceOnly, vb: VIEWBOX, wrap, holder, svg, puppet, body, props: {}, over: null, st: { spot: 'center', scale: 1, hidden: false, away: 0 } };
   const st = a.st;
   let cur = { x: 0, y: 0, s: 1 }, token = 0, figure = null, walking = false;
   // what the properties (see Properties and keyframes) drive: pos { x, y } (where the figure's anchor point is, as fractions of the stage: its middle
@@ -359,6 +362,7 @@ function makeActor(cast) {
   const holdFor = (p) => trackEffect(p);
   puppet.on('tag', (name, arg) => {
     const n = name.toLowerCase();
+    if (voiceOnly && !['show', 'hide', 'resetscene', 'reset'].includes(n) && !EVENT_TAGS[n]) return; // (nobody to move or size)
     if (STAGE_MOVES[n]) { const p = moveTo(arg ?? 'center', STAGE_MOVES[n]); STAGE_MOVES[n] === 'walk' || STAGE_MOVES[n] === 'instant' ? trackEffect(p) : holdFor(p); }
     else if (n === 'scale' || n === 'size') setScale(arg ?? 1);
     else if (n === 'grow' || n === 'bigger') setScale(st.scale * (parseFloat(arg) || 1.25));
@@ -375,7 +379,7 @@ function makeActor(cast) {
   puppet.on('tts', (e) => ttsNote(e));
   puppet.on('error', (e) => console.warn(`[voice] ${cast.name}:`, e?.message || e));
 
-  Object.defineProperties(a, Object.getOwnPropertyDescriptors({ moveTo, vanish, setScale, goHome, setPresence, relayout, applyLook, spotName, setProps, centreOf, live, drop, get drive() { return drive; }, get here() { return level === 'on'; }, get spot() { return st.spot; }, get scale() { return st.scale; }, get hidden() { return st.hidden; }, box: () => figRect(cur) }));
+  Object.defineProperties(a, Object.getOwnPropertyDescriptors({ moveTo, vanish, setScale, goHome, setPresence, relayout, applyLook, spotName, setProps, centreOf, live, drop, get drive() { return drive; }, get here() { return level === 'on'; }, get spot() { return st.spot; }, get scale() { return st.scale; }, get hidden() { return voiceOnly || st.hidden; }, box: () => figRect(cur) }));
   applyLook();
   return a;
 }
@@ -426,7 +430,7 @@ export const laneOver = (lane) => {
 /** { spot, scale, hidden } this puppet starts the scene it is in with (spot: a name, or { x, y }). */
 export function homeOf(a) {
   const h = a.cast.home || {}, o = a.over || {};
-  return { spot: o.pos || a.spotName(o.spot ?? h.spot) || 'center', scale: o.scale ?? h.scale ?? 1, hidden: !!h.hidden };
+  return { spot: o.pos || a.spotName(o.spot ?? h.spot) || 'center', scale: o.scale ?? h.scale ?? 1, hidden: a.voiceOnly || !!h.hidden };
 }
 export const sameSpot = (p, q) => (typeof p === 'object' && typeof q === 'object' ? Math.abs(p.x - q.x) < 0.002 && Math.abs(p.y - q.y) < 0.002 : p === q);
 /**
@@ -534,7 +538,7 @@ function beamColumn(host, r, ms, random) {
 }
 /** Where a layer is drawn on the stage now: { cx, cy, w, h } in stage px, or null. */
 function layerRect(L) {
-  if (L.kind === 'puppet') { const a = actors.get(L.cast.id); return a && a.here ? a.box() : null; }
+  if (L.kind === 'puppet') { const a = actors.get(L.cast.id); return a && a.here && !a.voiceOnly ? a.box() : null; }
   const el = artEls.get(L.art.id);
   if (!el || el.hidden) return null;
   const S = stageEl.getBoundingClientRect(), b = el.getBoundingClientRect(), k = stageEl.clientWidth / (S.width || 1);
