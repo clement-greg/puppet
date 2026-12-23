@@ -8,7 +8,55 @@
   "description": "A stout, grey-haired man in wire-rimmed glasses and an orange jumpsuit with black side stripes, an Elevate badge and matching orange slip-ons. Calm, kindly and quietly amused, with the small smile of someone who has heard it all before.",
   "author": "",
   "license": "",
-  "version": "2.0.1",
+  "version": "2.1.0",
+  "profiles": {
+    "left": {
+      "actions": {
+        "walk": {
+          "dur": 1100,
+          "loop": true,
+          "times": 2,
+          "stride": 0.54,
+          "frames": [
+            { "at": 0, "legNear": { "turn": 24, "knee": 4, "foot": 12 }, "legFar": { "turn": -19, "knee": 20, "foot": -6 }, "armNear": { "a": 62, "b": 14, "h": 0 }, "armFar": { "a": 114, "b": 24, "h": 0 }, "root": { "y": 7, "rot": -2 }, "head": { "y": 1, "rot": 2 } },
+            { "at": 0.12, "legNear": { "turn": 15, "knee": 12, "foot": -3 } },
+            { "at": 0.14, "legFar": { "turn": -6, "knee": 54, "foot": -8 } },
+            { "at": 0.25, "legNear": { "turn": 2, "knee": 4, "foot": 2 }, "armNear": { "a": 86, "b": 16, "h": 0 }, "armFar": { "a": 90, "b": 18, "h": 0 }, "root": { "y": 0, "rot": -1 }, "head": { "y": 0, "rot": 0 } },
+            { "at": 0.28, "legFar": { "turn": 17, "knee": 48, "foot": 2 } },
+            { "at": 0.4, "legNear": { "turn": -14, "knee": 6, "foot": 8 }, "legFar": { "turn": 27, "knee": 16, "foot": 10 } },
+            { "at": 0.5, "legFar": { "turn": 24, "knee": 4, "foot": 12 }, "legNear": { "turn": -19, "knee": 20, "foot": -6 }, "armNear": { "a": 114, "b": 24, "h": 0 }, "armFar": { "a": 62, "b": 14, "h": 0 }, "root": { "y": 7, "rot": -2 }, "head": { "y": 1, "rot": 2 } },
+            { "at": 0.62, "legFar": { "turn": 15, "knee": 12, "foot": -3 } },
+            { "at": 0.64, "legNear": { "turn": -6, "knee": 54, "foot": -8 } },
+            { "at": 0.75, "legFar": { "turn": 2, "knee": 4, "foot": 2 }, "armNear": { "a": 90, "b": 18, "h": 0 }, "armFar": { "a": 86, "b": 16, "h": 0 }, "root": { "y": 0, "rot": -1 }, "head": { "y": 0, "rot": 0 } },
+            { "at": 0.78, "legNear": { "turn": 17, "knee": 48, "foot": 2 } },
+            { "at": 0.9, "legFar": { "turn": -14, "knee": 6, "foot": 8 }, "legNear": { "turn": 27, "knee": 16, "foot": 10 } }
+          ]
+        }
+      }
+    },
+    "right": {
+      "mirror": "left"
+    },
+    "back": {
+      "actions": {
+        "walk": {
+          "dur": 1100,
+          "loop": true,
+          "times": 2,
+          "frames": [
+            { "at": 0, "legL": { "turn": 0, "knee": 0, "lift": 3, "foot": 0 }, "legR": { "turn": 0, "knee": 16, "lift": 0, "foot": 0 }, "armL": { "a": 97, "b": 2, "h": 0 }, "armR": { "a": 104, "b": -14, "h": 0 }, "root": { "x": 0, "y": 3, "rot": 0 }, "head": { "rot": 0 } },
+            { "at": 0.14, "legR": { "turn": 0, "knee": 52, "lift": 2, "foot": 0 } },
+            { "at": 0.25, "legL": { "turn": 0, "knee": 0, "lift": 0, "foot": 0 }, "armL": { "a": 101, "b": -4, "h": 0 }, "armR": { "a": 101, "b": -4, "h": 0 }, "root": { "x": -5, "y": 0, "rot": -1.4 }, "head": { "rot": 1.5 } },
+            { "at": 0.3, "legR": { "turn": 0, "knee": 26, "lift": 5, "foot": 0 } },
+            { "at": 0.5, "legR": { "turn": 0, "knee": 0, "lift": 3, "foot": 0 }, "legL": { "turn": 0, "knee": 16, "lift": 0, "foot": 0 }, "armL": { "a": 104, "b": -14, "h": 0 }, "armR": { "a": 97, "b": 2, "h": 0 }, "root": { "x": 0, "y": 3, "rot": 0 }, "head": { "rot": 0 } },
+            { "at": 0.64, "legL": { "turn": 0, "knee": 52, "lift": 2, "foot": 0 } },
+            { "at": 0.75, "legR": { "turn": 0, "knee": 0, "lift": 0, "foot": 0 }, "armL": { "a": 101, "b": -4, "h": 0 }, "armR": { "a": 101, "b": -4, "h": 0 }, "root": { "x": 5, "y": 0, "rot": 1.4 }, "head": { "rot": -1.5 } },
+            { "at": 0.8, "legL": { "turn": 0, "knee": 26, "lift": 5, "foot": 0 } }
+          ]
+        }
+      }
+    }
+  },
   "defaults": {
     "scale": 1,
     "hue": 0,

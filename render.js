@@ -9,6 +9,7 @@
 
   // A cell: { label, gesture, at (0..1 of the gesture), pose, expression, mouth, eyes, look: [x, y], zoom: 'full' | 'head' }
   const VIEWS = {
+    profiles: { columns: 5, cell: { w: 230, h: 340 }, cells: [] }, // (see profileCells)
     poses: {
       columns: 4, cell: { w: 260, h: 320 },
       cells: [
@@ -28,6 +29,17 @@
     gestures: { columns: 6, cell: { w: 180, h: 230 }, cells: Object.keys(EdgarPuppet.GESTURES).map((g) => ({ label: g, gesture: g, at: 0.35 })) },
   };
 
+  /** Every side a puppet has: at rest, and four moments of each action its manifest writes for it. */
+  function profileCells(profiles) {
+    const cells = [];
+    for (const [name, p] of Object.entries({ front: {}, ...profiles })) {
+      cells.push({ label: name, profile: name });
+      const acts = p.actions || (p.mirror && profiles[p.mirror]?.actions) || {};
+      for (const [k, a] of Object.entries(acts)) if (a && typeof a === 'object') for (const at of [0, 0.25, 0.5, 0.75]) cells.push({ label: `${name}: ${k} ${at}`, profile: name, gesture: k, at: a.loop ? at : Math.max(0.05, at) });
+    }
+    return cells;
+  }
+
   const SVGNS = 'http://www.w3.org/2000/svg';
   const styleHolder = document.createElementNS(SVGNS, 'svg');
   styleHolder.setAttribute('width', 0); styleHolder.setAttribute('height', 0); styleHolder.style.position = 'absolute';
@@ -46,11 +58,11 @@
     }
   }
 
-  /** What is installed under this id, when it is a 3D puppet (rig "model"), else null. */
-  async function loadModel({ puppet, svg }) {
-    if (svg || !puppet || puppet === 'edgar') return null;
+  /** What is installed under this id (or for a drawing not installed yet, the manifest sent with it). */
+  async function loadManifest({ puppet, svg, manifest }) {
+    if (svg || !puppet || puppet === 'edgar') return manifest || null;
     const p = (await (await fetch('/api/puppets', { cache: 'no-store' })).json()).find((x) => x.id === puppet);
-    return p?.rig === 'model' ? p : null;
+    return p || null;
   }
 
   async function loadSvg({ puppet, svg }) {
@@ -78,7 +90,7 @@
 
   /** The head's box in the drawing's units (before any pose), padded: the view for faces and mouths. */
   function headBox(svg, prefix) {
-    const head = svg.querySelector(`#${prefix}head`) || svg.querySelector(`#${prefix}face`);
+    const head = svg.querySelector(`[data-profile]:not([style*="none"]) [id$="-head"]`) || svg.querySelector(`#${prefix}head`) || svg.querySelector(`#${prefix}face`);
     const vb = svg.viewBox.baseVal;
     try {
       const b = head.getBBox();
@@ -116,8 +128,9 @@
     window.requestAnimationFrame = () => 0; // (each tick asks for the next frame: here they are stepped by hand)
     try {
       for (const { p, c } of puppets) {
-        const dur = c.gesture ? p._gestureDef(p._gestureKey(c.gesture)).dur || 1000 : 0;
-        const start = SETTLE - Math.min(0.98, Math.max(0, c.at ?? 0.35)) * dur; // (below 0: it is already under way when this begins)
+        const def = c.gesture && p._gestureDef(p._gestureKey(c.gesture)), dur = def ? def.dur || 1000 : 0;
+        // (one that loops: at is how far through a cycle, in its second one, so it is already in its stride)
+        const start = SETTLE - (def?.stride !== undefined && def.cycle < dur ? (1 + Math.min(0.98, Math.max(0, c.at ?? 0.35))) * def.cycle : Math.min(0.98, Math.max(0, c.at ?? 0.35)) * dur); // (below 0: it is already under way when this begins)
         let waiting = !!c.gesture;
         for (let i = 1; i <= n; i++) {
           if (waiting && i * STEP >= start) {
@@ -134,7 +147,8 @@
 
   window.renderSheet = async function renderSheet(opts = {}) {
     const view = VIEWS[opts.view] || VIEWS.poses;
-    const cells = Array.isArray(opts.cells) && opts.cells.length ? opts.cells : view.cells;
+    const manifest = await loadManifest(opts), profiles = manifest?.profiles || {};
+    const cells = Array.isArray(opts.cells) && opts.cells.length ? opts.cells : opts.view === 'profiles' ? profileCells(profiles) : view.cells;
     const cellSize = { ...view.cell, ...(opts.cell || {}) };
     const columns = Math.max(1, Math.min(cells.length, opts.columns || view.columns));
     const problems = [];
@@ -144,8 +158,14 @@
     sheet.style.gridTemplateColumns = `repeat(${columns}, ${cellSize.w}px)`;
     sheet.style.gridAutoRows = `${cellSize.h}px`;
 
-    const kind = await loadModel(opts), Body = kind ? (await import('/editor/body3d.mjs')).Body3d : null, bodies = [];
-    const template = kind ? EdgarPuppet.modelSvg(kind.model) : await loadSvg(opts);
+    const kind = manifest?.rig === 'model' ? manifest : null, Body = kind ? (await import('/editor/body3d.mjs')).Body3d : null, bodies = [];
+    let template = kind ? EdgarPuppet.modelSvg(kind.model) : await loadSvg(opts);
+    if (!kind) {
+      const others = {};
+      for (const [n, text] of Object.entries(opts.drawings || {})) others[n] = await loadSvg({ svg: text });
+      for (const [n, url] of Object.entries(manifest?.profileUrls || {})) others[n] ||= await loadSvg({ svg: await (await fetch(url, { cache: 'no-store' })).text() });
+      template = EdgarPuppet.composeProfiles(template, others, profiles);
+    }
     const puppets = [];
     cells.forEach((c, i) => {
       const cell = document.createElement('div');
@@ -164,7 +184,10 @@
       if (opts.hue) svg.style.filter = `hue-rotate(${+opts.hue}deg)`;
       fig.appendChild(svg);
       try {
-        const p = EdgarPuppet.create(svg, { idPrefix: prefix, autoBlink: false, idle: false, model: kind?.model });
+        const p = EdgarPuppet.create(svg, { idPrefix: prefix, autoBlink: false, idle: false, model: kind?.model, profiles });
+        const side = c.profile || opts.profile;
+        if (side && !p.setProfile(side)) throw new Error(`It has no ${side} profile (it has: ${p.profiles.join(', ')})`);
+        if (side && !opts.cells && ((c.gesture && !p._gestureKey(c.gesture)) || (c.pose && !p._poseDef(c.pose)))) { fig.textContent = `not one of its ${side} actions`; return; }
         if (kind) { const b = bodyIn(Body, kind, p, svg, fig, c.zoom === 'head', cellSize); bodies.push(b); }
         else if (c.zoom === 'head') svg.setAttribute('viewBox', headBox(svg, prefix).map((v) => v.toFixed(1)).join(' '));
         if (c.expression) p.setExpression(c.expression);
@@ -172,7 +195,7 @@
         if (c.mouth) p.setMouth(c.mouth);
         if (c.eyes) p.setEyes(c.eyes);
         p.lookAt(...(c.look || [0, 0]));
-        if (c.gesture && !p._gestureKey(c.gesture)) throw new Error('Unknown gesture: ' + c.gesture);
+        if (c.gesture && !p._gestureKey(c.gesture)) throw new Error(side && EdgarPuppet.GESTURES[c.gesture] ? `${c.gesture} isn't one of its ${side} actions` : 'Unknown gesture: ' + c.gesture);
         puppets.push({ p, c });
       } catch (e) {
         cell.classList.add('error');

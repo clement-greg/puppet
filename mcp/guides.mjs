@@ -38,6 +38,7 @@ Call get_catalog for every name. The common ones:
 - expressions: ${catalog.expressions.names.join(', ')}
 - stage: [move left], [poof right], [teleport center], [vanish], [appear left], [scale 1.5], [resetScene]; spots: ${catalog.stage.spots.join(', ')}
 - timing: [pause] (0.5 s) or [pause 2]
+- profiles: [turn left], [turn right], [turn back], [turn front] turn a puppet to be seen from another side, if it has it (list_library: profiles). place_puppet profile sets how it starts the scene. To walk across the stage properly: [turn left] [move left], then [turn front]. Each profile does only the actions listed for it. [walk 4] walks on the spot for 4 s.
 
 ## A good way to work
 1. list_library to see the puppets and art; create_show with a cast (or get_show on an existing one).
@@ -133,14 +134,18 @@ export const guides = {
 
 export const MAKE_PUPPET = (description) => `Make a new puppet for PuppetMaster: ${description || '(ask me what character I want)'}
 
+First, ask me these two things (with your question tool, if you have one), unless I have already said. Wait for my answer, and build only what I choose: every extra profile is a whole new drawing, and every extra action is more work.
+- **Profiles:** which sides should it be seen from? front (always), left, right (it can be the left one mirrored), back, or turned a little (front-left, front-right, back-left, back-right).
+- **Actions:** for each profile, which ones? For the front the built-in ones (wave, point, shrug, clap, dance…) come free with the rig, but the extra hands they use (fist, pointing, palm, clap) are drawn only if wanted. A side or back view needs its own: walk is the usual one.
+
 Work like this:
 1. Read the guides "puppet-rig" and "starter-puppet" (get_guide) if you haven't. Pip is a working rig: copy its structure.
 2. Design the character front-on, standing, arms hanging at its sides, in flat vector shapes. Pick a unique lower-case id.
    If I gave you a picture of the character, match it: its proportions, colours, clothes and face. Redraw it as flat shapes (don't embed the picture), turn it to face front if it doesn't, and put its arms down at its sides.
-3. Write puppet.json and puppet.svg, following the rig exactly: every required id, the nesting, the data- pivots on the joints, all twelve mouth frames (all but mouth-rest hidden), data-unit = viewBox height ÷ 483.
+3. Write puppet.json (with "profiles": the ones I chose, and their actions) and puppet.svg, and one more rigged drawing for each other profile (see Profiles in the guide), following the rig exactly: every required id, the nesting, the data- pivots on the joints, all twelve mouth frames (all but mouth-rest hidden), data-unit = viewBox height ÷ 483.
 4. check_puppet, and fix every problem. Read the warnings.
-5. render_puppet with your svg (view "poses", then "mouths" and "face") and LOOK at the pictures: joints that come apart, hands pointing the wrong way, parts swinging through the head, mouths in the wrong place or a different size. If I gave you a picture, compare the render with it side by side. Fix the drawing and render again until it looks right.
-6. install_puppet. Then tell me its id, and that it is in + Add puppet in the Assets panel.`;
+5. render_puppet with your svg (view "poses", then "mouths" and "face", and "profiles" if it has more than a front) and LOOK at the pictures: joints that come apart, hands pointing the wrong way, parts swinging through the head, mouths in the wrong place or a different size. If I gave you a picture, compare the render with it side by side. Fix the drawing and render again until it looks right.
+6. install_puppet, with chosen: the profiles and actions I picked. Then tell me its id, and that it is in + Add puppet in the Assets panel.`;
 
 export const WRITE_SHOW = (idea) => `Write a puppet show in PuppetMaster: ${idea || '(ask me what the show is about)'}
 

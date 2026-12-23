@@ -41,12 +41,14 @@ async function importPuppet(files, replace = false) {
     name = glb.name.replace(/\.glb$/i, '').replace(/[-_]+/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
   }
   else {
-    const svg = files.find((f) => /\.svg$/i.test(f.name)), json = files.find((f) => /\.json$/i.test(f.name)), readme = files.find((f) => /\.md$/i.test(f.name));
+    const side = (f) => /^puppet\.([a-z-]+)\.svg$/i.exec(f.name)?.[1].toLowerCase(); // (puppet.left.svg: another profile)
+    const svg = files.find((f) => /\.svg$/i.test(f.name) && !side(f)), json = files.find((f) => /\.json$/i.test(f.name)), readme = files.find((f) => /\.md$/i.test(f.name));
     if (!svg) return ui.alert('A puppet is a .puppet file, its puppet.json and puppet.svg picked together, or a rigged 3D model (.glb).', 'Import puppet');
     const base = svg.name.replace(/\.svg$/i, '').replace(/^puppet$/i, json ? 'puppet' : 'new-puppet');
     const id = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 32) || 'new-puppet';
     const manifest = json ? await json.text() : { format: 'edgar-puppet', formatVersion: 1, id, name: base.replace(/[-_]+/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()).slice(0, 40), rig: 'cutout' };
-    body = JSON.stringify({ manifest, svg: await svg.text(), ...(readme ? { readme: await readme.text() } : {}) });
+    const drawings = Object.fromEntries(await Promise.all(files.filter(side).map(async (f) => [side(f), await f.text()])));
+    body = JSON.stringify({ manifest, svg: await svg.text(), drawings, ...(readme ? { readme: await readme.text() } : {}) });
   }
   let r, out;
   try { r = await fetch('/api/puppets?' + new URLSearchParams({ ...(replace ? { replace: 1 } : {}), ...(name ? { name } : {}) }), { method: 'POST', body }); out = await r.json(); } catch (e) { return ui.alert(`The server didn't take it: ${e.message}`, 'Import puppet'); }

@@ -3,7 +3,8 @@
 // saves it with base = the time it was loaded, so it never silently overwrites an edit made in the editor meanwhile (it tries again once).
 // An open editor page takes the new version when it is next focused (freshenShow in app.js).
 
-import { SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, DIR_TRANSITIONS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
+import { actionsOf, ownActions, profilesOf } from '../shared/catalog.mjs';
+import { PROFILE_NAMES, isBuiltInAction, SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, DIR_TRANSITIONS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
 import { CUSTOM, registerCustomEffects, carriedEffects, embedEffects, usedEffectIds } from '../shared/custom-effects.mjs';
 import { NARRATOR, isNarrator } from '../shared/catalog.mjs';
 import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GROUPS, LOOK_GROUPS, STAGE_EVENTS, onType, KINDS_3D, PRIMS, LIGHT_TYPES, FONTS_3D, propOn, label3d } from './looks.mjs';
@@ -77,9 +78,42 @@ export function createShows(api) {
   /** A setting of group g by its own name, or (a custom effect's) by its param's name: 'amount' → 'my-x:amount'. */
   const settingOf = (keys, g, k) => (keys.includes(k) ? k : keys.includes(`${g}:${k}`) ? `${g}:${k}` : null);
 
-  /** The 3D puppets' own actions (their models' animations), by puppet id: { bob3d: [{ action, dur }] }. Read again before each change and check. */
-  let modelActs = new Map();
-  const loadActs = async () => { modelActs = new Map((await installedPuppets()).filter((p) => p.model?.clips?.length).map((p) => [p.id, p.model.clips])); };
+  /** The puppets' own actions (a 3D model's animations, or those written in a manifest's profiles), by puppet id: { bob3d: [{ action, dur }] }, and their manifests. Read again before each change and check. */
+  let modelActs = new Map(), manifests = new Map();
+  const loadActs = async () => {
+    const all = await installedPuppets();
+    manifests = new Map(all.map((p) => [p.id, p]));
+    modelActs = new Map(all.map((p) => [p.id, [...(p.model?.clips || []), ...ownActions(p, isBuiltInAction)]]));
+  };
+  /** Which way a puppet faces: a profile it has, or null for its usual one. */
+  function profileFor(c, name) {
+    if (name === null || name === '' || name === undefined) return null;
+    const has = profilesOf(manifests.get(c.kind || 'edgar')), n = String(name).toLowerCase();
+    if (!PROFILE_NAMES.includes(n)) fail(`profile must be one of ${PROFILE_NAMES.join(', ')}`);
+    if (!has.includes(n)) fail(`${c.name} has no ${n} profile. It has: ${has.join(', ')}. (If the user wants it, set_puppet_profile adds one to the puppet.)`);
+    return n;
+  }
+  /** Gestures and poses a puppet is asked for while it is turned to a profile that doesn't have them (it just doesn't do them): warnings. */
+  function profileWarnings(s, l, c) {
+    const man = manifests.get(c.kind || 'edgar');
+    if (!man?.profiles) return [];
+    const out = [];
+    let now = l.profile || c.home?.profile || 'front';
+    for (const k of l.clips || []) {
+      for (const m of String(k.text).matchAll(/\[([^\]]+)\]/g)) {
+        for (const part of m[1].split('+')) {
+          const [name, arg] = part.trim().split(/[ :]+/), n = (name || '').toLowerCase();
+          if ((n === 'turn' || n === 'profile') && arg) { now = arg.toLowerCase(); continue; }
+          if (!isBuiltInAction(n) && !ownActions(man, isBuiltInAction).some((a) => a.action.toLowerCase() === n)) continue;
+          const acts = actionsOf(man, now), has = Object.keys(acts).filter((x) => acts[x]);
+          const custom = !isBuiltInAction(n);
+          if (has.some((x) => x.toLowerCase() === n) || (acts.all && !custom)) continue;
+          out.push(`${c.name} at ${k.t}s (${k.id}): [${part.trim()}] is not an action of its ${now} profile, so ${n === 'walk' ? 'it slides, or stands still' : 'nothing happens'}. That profile has: ${has.filter((x) => x !== 'all').join(', ') || (acts.all ? 'the built-in actions' : 'none')}.`);
+        }
+      }
+    }
+    return out;
+  }
   const actsOf = (c) => modelActs.get(c?.kind) || [];
 
   /** Load a show, let change(comp) edit it (its return value is passed back), save it. Retries once if the file changed meanwhile. */
@@ -120,7 +154,7 @@ export function createShows(api) {
 
   const HUES = [0, 200, 110, 285, 45, 330, 160];
   /** Add a cast member: { puppet (an installed puppet's id), name, spot, scale, hue, voice }. Returns warnings. */
-  function addCast(comp, { puppet = 'edgar', name, spot, scale, hue, voice } = {}, puppets) {
+  function addCast(comp, { puppet = 'edgar', name, spot, scale, hue, voice, profile } = {}, puppets) {
     const kind = puppets.find((p) => p.id === puppet || p.name.toLowerCase() === String(puppet).toLowerCase());
     if (!kind) fail(`There is no puppet "${puppet}". Installed: ${puppets.map((p) => p.id).join(', ')}`);
     const warnings = [];
@@ -136,6 +170,7 @@ export function createShows(api) {
     const h = Number.isFinite(+hue) ? +hue : same.length ? HUES.find((x) => !same.some((c) => (c.hue || 0) === x)) ?? 0 : kind.defaults?.hue || 0;
     const v = { engine: 'elevenlabs', elevenVoice: voice || kind.defaults?.voice?.elevenVoice || comp.cast[0]?.voice?.elevenVoice || '', model: kind.defaults?.voice?.model || '', rate: 1 };
     const c = { id: uid(), name: nm, kind: kind.id, hue: h, voice: v, home: { spot: where, scale: num(scale, 0.2, 3) ?? (kind.defaults?.scale > 0 ? kind.defaults.scale : 1), hidden: false } };
+    if (profile) { manifests.set(kind.id, kind); const p = profileFor(c, profile); if (p !== 'front') c.home.profile = p; }
     comp.cast.push(c);
     return warnings;
   }
@@ -223,15 +258,16 @@ export function createShows(api) {
   }
 
   /** Put a puppet in a scene, or change when and where it is: in / out (seconds), spot or x / y (fractions of the stage), scale. */
-  function placePuppet(comp, sceneRef, { puppet, in: tin, out: tout, spot, x, y, scale, enter, exit }) {
+  function placePuppet(comp, sceneRef, { puppet, in: tin, out: tout, spot, x, y, scale, profile, enter, exit }) {
     const s = sceneOf(comp, sceneRef), c = castOf(comp, puppet);
-    voiceCheck(c, { spot, x, y, scale, enter, exit }, ['in', 'out']);
+    voiceCheck(c, { spot, x, y, scale, profile, enter, exit }, ['in', 'out']);
     const l = laneOf(s, c, true);
     if (tin !== undefined) { if (tin === null || +tin === 0) delete l.in; else l.in = r2(num(tin, -3600, 3600)); } // (below 0: it came on before the scene starts, which cuts that part off)
     if (tout !== undefined) { if (tout === null) delete l.out; else l.out = r2(num(tout, 0, 3600)); }
     if (spot !== undefined) { if (spot && !SPOTS.includes(spot)) fail(`spot must be one of ${SPOTS.join(', ')}`); delete l.x; delete l.y; if (spot) l.spot = spot; else delete l.spot; }
     if (x !== undefined || y !== undefined) { delete l.spot; l.x = r4(num(x ?? l.x ?? 0.5, ...LIMITS.x)); l.y = r4(num(y ?? l.y ?? 0.6, ...LIMITS.y)); }
     if (scale !== undefined) { if (scale === null) delete l.scale; else l.scale = r4(num(scale, 0.2, 3)); }
+    if (profile !== undefined) { const p = profileFor(c, profile); if (p) l.profile = p; else delete l.profile; }
     for (const [k, v] of [['in', enter], ['out', exit]]) {
       if (v === undefined) continue;
       l.trans ||= {};
@@ -240,7 +276,7 @@ export function createShows(api) {
       if (!Object.keys(l.trans).length) delete l.trans;
     }
     if (l.in != null && l.out != null && l.out <= l.in) fail('out must be after in.');
-    return { scene: s.name, puppet: c.name, in: l.in ?? 0, out: l.out ?? 'end of scene', ...(isNarrator(c) ? { place: 'none: a voice only' } : { place: l.spot || (l.x != null ? { x: l.x, y: l.y } : `home (${c.home?.spot})`), scale: l.scale ?? 'home' }) };
+    return { scene: s.name, puppet: c.name, in: l.in ?? 0, out: l.out ?? 'end of scene', ...(isNarrator(c) ? { place: 'none: a voice only' } : { place: l.spot || (l.x != null ? { x: l.x, y: l.y } : `home (${c.home?.spot})`), scale: l.scale ?? 'home', profile: l.profile || c.home?.profile || 'front' }) };
   }
 
   function removePuppet(comp, sceneRef, puppet) {
@@ -253,7 +289,7 @@ export function createShows(api) {
   const artNamesOf = (s) => (s.art || []).map((a) => a.name || (KINDS_3D.includes(a.type) && a.type !== 'model' ? label3d(a) : a.type === 'text' ? String(a.text || '').split('\n')[0] : a.file?.replace(/\.\w+$/, ''))).filter(Boolean);
 
   /** Check one clip's text for the scene: problems as strings. */
-  function clipProblems(s, text, c) { return checkClipText(text, { artNames: artNamesOf(s), own: actsOf(c).map((a) => a.action), voiceOnly: isNarrator(c) }).map((p) => p.problem); }
+  function clipProblems(s, text, c) { return checkClipText(text, { artNames: artNamesOf(s), own: actsOf(c).map((a) => a.action), voiceOnly: isNarrator(c), profiles: profilesOf(manifests.get(c.kind || 'edgar')) }).map((p) => p.problem); }
 
   /** Add clips: [{ puppet, t, text, kind?, voice? }]. A puppet not in the scene is put in it. Refuses the lot if any clip's [actions] are wrong. */
   function addClips(comp, sceneRef, clips) {
@@ -278,7 +314,8 @@ export function createShows(api) {
       l.clips.sort((a, b) => a.t - b.t);
       added.push({ id: clip.id, puppet: c.name, t: clip.t, kind, about: r2(clipEstimate(kind, clip.text, actsOf(c))) });
     }
-    return { scene: s.name, added, warnings: timingWarnings(comp, s) };
+    const cast = new Set(added.map((x) => x.puppet));
+    return { scene: s.name, added, warnings: [...timingWarnings(comp, s), ...s.lanes.flatMap((l) => { const c = comp.cast.find((x) => x.id === l.who); return c && cast.has(c.name) ? profileWarnings(s, l, c) : []; })] };
   }
 
   /** Change clips by id: [{ id, t?, text?, kind?, voice? }]; or delete them: [{ id, delete: true }]. */
@@ -967,7 +1004,7 @@ export function createShows(api) {
   // ---- the cast, after it is made -----------------------------------------------------------------------------------------------
 
   /** Change a cast member: name (its [after] / [as] in every clip follow), the puppet it is drawn as, colour, voice, home. */
-  function updateCast(comp, { member, name, puppet, hue, voice, model, spot, scale, starts_hidden }, puppets) {
+  function updateCast(comp, { member, name, puppet, hue, voice, model, spot, scale, starts_hidden, profile }, puppets) {
     const c = castOf(comp, member), warnings = [];
     if (name !== undefined) {
       const nm = slugName(name);
@@ -987,7 +1024,7 @@ export function createShows(api) {
       if (isNarrator(c) !== isNarrator({ kind: kind.id })) fail('A puppet can\'t become a narrator (a voice only), or a narrator a puppet: add another cast member and give it the lines.');
       c.kind = kind.id;
     }
-    voiceCheck(c, { spot, scale, starts_hidden }, ['name', 'hue', 'voice', 'model']);
+    voiceCheck(c, { spot, scale, starts_hidden, profile }, ['name', 'hue', 'voice', 'model']);
     if (hue !== undefined) { const h = num(hue, -3600, 3600); if (h === undefined) fail('hue is degrees.'); c.hue = Math.round(((h % 360) + 360) % 360); }
     c.voice ||= { engine: 'elevenlabs', elevenVoice: '', model: '', rate: 1 };
     if (voice !== undefined) c.voice.elevenVoice = voice ? String(voice) : '';
@@ -996,6 +1033,7 @@ export function createShows(api) {
     if (spot !== undefined) { if (!SPOTS.includes(spot)) fail(`spot must be one of ${SPOTS.join(', ')}`); c.home.spot = spot; }
     if (scale !== undefined) { const v = num(scale, 0.2, 3); if (v === undefined) fail('scale is 0.2-3.'); c.home.scale = r4(v); }
     if (starts_hidden !== undefined) c.home.hidden = !!starts_hidden;
+    if (profile !== undefined) { const p = profileFor(c, profile); if (p && p !== 'front') c.home.profile = p; else delete c.home.profile; }
     return { member: { id: c.id, name: c.name, puppet: c.kind || 'edgar', hue: c.hue || 0, voice: c.voice.elevenVoice || null, model: c.voice.model || '', home: c.home }, warnings };
   }
 
@@ -1213,7 +1251,7 @@ export function createShows(api) {
     if (L.kind === 'puppet') {
       return {
         puppet: L.cast.name, layer: L.key,
-        ...(it.spot ? { spot: it.spot } : it.x != null ? { x: it.x, y: it.y } : {}), ...opt('scale'), ...common,
+        ...(it.spot ? { spot: it.spot } : it.x != null ? { x: it.x, y: it.y } : {}), ...opt('scale'), ...opt('profile'), ...common,
         ...Object.fromEntries(Object.keys(HABITS).filter((k) => it[k] !== undefined).map((k) => [k, it[k]])),
         clips: (it.clips || []).map((c) => ({ id: c.id, t: c.t, kind: c.kind, text: c.text, ...(c.len > 0 ? { len: r2(c.len) } : {}), ...(c.voice ? { voice: c.voice } : {}) })),
       };
@@ -1308,6 +1346,9 @@ export function createShows(api) {
         const c = comp.cast.find((x) => x.id === l.who);
         if (!c) { problems.push(`${at}: a layer belongs to a puppet that is not in the cast (${l.who}).`); continue; }
         for (const k of l.clips || []) for (const p of clipProblems(s, k.text, c)) problems.push(`${at}, ${c.name} at ${k.t}s (${k.id}): ${p}`);
+        const facing = [l.profile, c.home?.profile].find(Boolean);
+        if (facing && !profilesOf(manifests.get(c.kind || 'edgar')).includes(facing)) warnings.push(`${at}: ${c.name} is set to its ${facing} profile, which the puppet doesn't have (it is seen from the front).`);
+        for (const w of profileWarnings(s, l, c)) warnings.push(`${at}, ${w}`);
       }
       for (const a of s.art || []) if (a.file && !art.some((f) => f.file === a.file)) problems.push(`${at}: art ${a.file} is not in the art library.`);
       for (const w of timingWarnings(comp, s)) warnings.push(`${at}: ${w}`);

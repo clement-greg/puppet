@@ -4,15 +4,17 @@
 import { STAGE_SPOTS } from '../shared/catalog.mjs';
 import { comp } from './state.mjs';
 import { ACTION, artNames } from './actions.mjs';
-import { modelActions } from './model-actions.mjs';
+import { castProfiles, modelActions } from './model-actions.mjs';
 
 // ---- [action] autocomplete in the scene editor ----
-const ACTION_KINDS = { model: '3D model\'s own', cast: 'wait for this puppet', gesture: 'gesture', pose: 'pose · held', expression: 'expression', eyes: 'eyes', other: 'release pose', pause: 'silence · 0.5s', pause2: 'silence · seconds', gaze: 'eyes · look', gazeReset: 'eyes · glance freely', mouth: 'mouth frame · held', mouthAuto: 'mouth · back to lip sync', art: 'art · fades', stage: 'stage · move', stageFx: 'stage · effect', stageScale: 'stage · size', stageReset: 'everyone home', stageEvent: 'stage · event (whole stage)' };
+const ACTION_KINDS = { model: 'puppet\'s own', turn: 'profile · which side we see', walk: 'on the spot', cast: 'wait for this puppet', gesture: 'gesture', pose: 'pose · held', expression: 'expression', eyes: 'eyes', other: 'release pose', pause: 'silence · 0.5s', pause2: 'silence · seconds', gaze: 'eyes · look', gazeReset: 'eyes · glance freely', mouth: 'mouth frame · held', mouthAuto: 'mouth · back to lip sync', art: 'art · fades', stage: 'stage · move', stageFx: 'stage · effect', stageScale: 'stage · size', stageReset: 'everyone home', stageEvent: 'stage · event (whole stage)' };
 function allActions() {
   const seen = new Set();
   return [
     ...comp.cast.map((c) => ({ name: 'after ' + c.name, kind: 'cast' })),
     ...modelActions().map((a) => ({ name: a.action, kind: 'model' })),
+    ...castProfiles().map((p) => ({ name: 'turn ' + p, kind: 'turn' })),
+    { name: 'walk', kind: 'walk' }, { name: 'walk 3', kind: 'walk' },
     ...ACTION.gestures.map((name) => ({ name, kind: 'gesture' })),
     ...ACTION.poses.map((name) => ({ name, kind: 'pose' })),
     { name: 'pause', kind: 'pause' }, { name: 'pause 1', kind: 'pause2' }, { name: 'pause 2', kind: 'pause2' },

@@ -1,11 +1,11 @@
 // The stage and its [actions]: the spots a puppet can stand on, and every action name a clip can use (for the checker, the palette and autocomplete).
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
-import { EVENT_TAGS, STAGE_EVENTS, STAGE_SPOTS } from '../shared/catalog.mjs';
+import { EVENT_TAGS, PROFILES, STAGE_EVENTS, STAGE_SPOTS } from '../shared/catalog.mjs';
 import { STAGE_MOVES } from './composition.mjs';
 import { comp } from './state.mjs';
 import { showArtFiles } from './project-assets.mjs';
-import { modelActions, modelClips } from './model-actions.mjs';
+import { castProfiles, modelActions, modelClips } from './model-actions.mjs';
 
 // ---- stage geometry and the action catalog ------------------------------------------------------------------
 export const SPOT_ARROWS = { topLeft: '↖', topCenter: '↑', topRight: '↗', left: '←', center: '●', right: '→', bottomLeft: '↙', bottomCenter: '↓', bottomRight: '↘' };
@@ -27,6 +27,7 @@ export const ACTION = (() => {
     if (n === 'as' || n === 'after') return 'cast';
     if (n === 'pause') return 'pause';
     if (n === 'show' || n === 'hide' || n === 'bg' || n === 'background') return 'art';
+    if (n === 'turn' || n === 'profile') return 'gesture';
     if (STAGE_MOVES[n] || stageOther.has(n) || EVENT_TAGS[n]) return 'stage'; // (EVENT_TAGS: custom events come and go)
     if (G.has(n)) return 'gesture';
     if (F.has(n) || n.startsWith('mouth')) return 'face';
@@ -49,6 +50,7 @@ export const ACTION = (() => {
     const n = String(verb).toLowerCase();
     if (n === 'as' || n === 'after') return { type: 'choice', options: castNames().map((c) => ({ value: c, label: c })) };
     if (n === 'pause') return { type: 'number', min: 0, max: 30, step: 0.5, placeholder: '0.5', label: 'seconds' };
+    if (n === 'turn' || n === 'profile') return { type: 'choice', options: castProfiles().map((p) => ({ value: p, label: PROFILES[p].label })) };
     if (STAGE_MOVES[n]) return { type: 'choice', options: STAGE_SPOTS };
     if (['appear', 'reappear', 'beamin'].includes(n)) return { type: 'choice', options: STAGE_SPOTS, optional: true, optionalLabel: 'where it was' };
     if (n === 'scale' || n === 'size') return { type: 'number', min: 0.2, max: 3, step: 0.05, placeholder: '1', label: '× normal' };
@@ -58,16 +60,17 @@ export const ACTION = (() => {
   }
   const verbGroups = () => [
     { label: 'Cast', verbs: ['after'] },
-    ...(modelActions().length ? [{ label: 'From the 3D model', verbs: modelActions().map((a) => a.action) }] : []),
-    { label: 'Gestures', verbs: gestures }, { label: 'Poses (held)', verbs: [...poses, 'release'] },
+    ...(modelActions().length ? [{ label: 'The puppets\' own', verbs: modelActions().map((a) => a.action) }] : []),
+    ...(castProfiles().length ? [{ label: 'Profile', verbs: ['turn'] }] : []),
+    { label: 'Gestures', verbs: [...gestures, 'walk'] }, { label: 'Poses (held)', verbs: [...poses, 'release'] },
     { label: 'Expression', verbs: expressions }, { label: 'Eyes', verbs: [...eyes, ...gaze] }, { label: 'Mouth', verbs: mouths },
     { label: 'Stage', verbs: [...stageVerbs, ...Object.entries(EVENT_TAGS).filter(([, v]) => v.startsWith('my-')).map(([k]) => k)] }, { label: 'Art', verbs: ['show', 'hide'] }, { label: 'Timing', verbs: ['pause'] },
   ];
   const T = (list) => list.map((x) => `[${x}]`);
-  /** Each 3D puppet's own actions, under its name. */
-  const modelTitles = () => comp.cast.map((c) => ({ title: `${c.name}'s own (3D model)`, items: T((modelClips.get(c.kind) || []).map((k) => k.action)) })).filter((g) => g.items.length);
+  /** Each puppet's own actions (a 3D model's, or written for its profiles), under its name. */
+  const modelTitles = () => comp.cast.map((c) => ({ title: `${c.name}'s own`, items: T((modelClips.get(c.kind) || []).map((k) => k.action)) })).filter((g) => g.items.length);
   const paletteGroups = [
-    { id: 'gesture', kind: 'gesture', label: 'Gestures', items: () => [...comp?.cast.length ? modelTitles() : [], { title: 'Gestures', items: T(gestures) }, { title: 'Poses (held until released)', items: T([...poses, 'release']) }] },
+    { id: 'gesture', kind: 'gesture', label: 'Gestures', items: () => [...comp?.cast.length ? modelTitles() : [], ...(castProfiles().length ? [{ title: 'Turn (which side we see)', items: T(castProfiles().map((p) => `turn ${p}`)) }] : []), { title: 'Gestures', items: T([...gestures, 'walk']) }, { title: 'Poses (held until released)', items: T([...poses, 'release']) }] },
     { id: 'face', kind: 'face', label: 'Face', items: () => [{ title: 'Expression', items: T(expressions) }, { title: 'Eyes', items: T([...eyes, ...gaze]) }, { title: 'Mouth (held)', items: T(mouths) }] },
     { id: 'stage', kind: 'stage', label: 'Stage', spotPicker: true, items: ({ spot }) => [
       { title: 'Go to the chosen spot', items: [`[move ${spot}]`, `[poof ${spot}]`, `[fade ${spot}]`, `[teleport ${spot}]`, `[jumpTo ${spot}]`] },

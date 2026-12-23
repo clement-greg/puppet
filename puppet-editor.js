@@ -929,7 +929,7 @@ async function check() {
   if (key === lastChecked) return;
   lastChecked = key;
   let res;
-  try { res = await (await fetch('/api/puppets/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ manifest: manifest(), svg: built }) })).json(); }
+  try { res = await (await fetch('/api/puppets/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ manifest: manifest(), svg: built, from: doc.from }) })).json(); }
   catch { setStatus('The theatre\'s server is not answering: it can\'t check the puppet.', true); return; }
   if (key !== lastChecked) return;
   const list = $('#pe-checks');
@@ -952,7 +952,7 @@ function setStatus(t, bad = false) { const s = $('#pe-status'); s.textContent = 
 async function install(replace = false) {
   if (!built) return;
   const m = manifest();
-  const r = await fetch('/api/puppets' + (replace ? '?replace=1' : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ manifest: m, svg: built, ...(doc.readme ? { readme: doc.readme } : {}) }) });
+  const r = await fetch('/api/puppets' + (replace ? '?replace=1' : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ manifest: m, svg: built, from: doc.from, ...(doc.readme ? { readme: doc.readme } : {}) }) });
   const out = await r.json().catch(() => ({}));
   if (r.status === 409 && out.exists) {
     const same = doc.from === m.id;
@@ -973,7 +973,7 @@ async function download(kind) {
   let blob;
   if (kind === 'svg') blob = new Blob([built], { type: 'image/svg+xml' });
   else {
-    const r = await fetch('/api/puppets/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ manifest: m, svg: built }) });
+    const r = await fetch('/api/puppets/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ manifest: m, svg: built, from: doc.from }) });
     if (!r.ok) { const e = await r.json().catch(() => ({})); return tell(`${e.error || 'It could not be packed.'}${e.problems?.length ? '\n\n' + e.problems.map((p) => '• ' + p).join('\n') : ''}`, 'Download'); }
     blob = await r.blob();
   }

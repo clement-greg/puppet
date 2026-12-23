@@ -159,7 +159,9 @@ export async function playScene(sc, { intro = null } = {}) { // intro: a scene t
   for (const a of actors.values()) {
     const lane = laneOf(sc, a.cast.id), seen = a.here && !a.hidden;
     if (!lane || spanIn(lane) > 0) a.setPresence('off', seen && !intro ? 400 : 0);
-    else if (!seen) enterPuppet(a, false, lane, !!intro || rawIn(lane) < 0); // (in before 0: it is already there, no fade)
+    else if (seen) a.face(); // (already there: it turns to how it starts this scene)
+    if (!lane || spanIn(lane) > 0) continue;
+    if (!seen) enterPuppet(a, false, lane, !!intro || rawIn(lane) < 0); // (in before 0: it is already there, no fade)
     else if (a.over && !(sameSpot(a.spot, homeOf(a).spot) && Math.abs(a.scale - homeOf(a).scale) < 0.01)) a.moveTo(homeOf(a).spot, intro ? 'instant' : 'walk', { scale: homeOf(a).scale }); // already on stage: it goes to the place this scene gives it (after a transition, it is there already)
   }
   if (intro) { await intro; if (!tok.alive) return false; tok.t0 = performance.now(); } // (the clock starts once the scene is in)
