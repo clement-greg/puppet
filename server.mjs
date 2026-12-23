@@ -18,7 +18,7 @@
 // PUT  /api/shows?path=Folder/Name[&overwrite=1][&base=<modified>] (a composition) saves it there (moving it if it was elsewhere; 409 { exists } if another show is;
 //      409 { stale, modified } if its file was saved since base, by another page)
 // DELETE /api/shows?path= moves one to data/shows/.trash    GET /api/shows/trash lists those; POST /api/shows/restore { file } puts one back
-// POST /api/shows/trash { shows, folders } deletes several, and folders with what is in them    POST /api/shows/move { items: [{ from, to, folder }] } moves or renames    GET /api/shows/folder lists the folders    POST /api/shows/folder { path } makes a folder
+// POST /api/shows/trash { shows, folders } deletes several, and folders with what is in them    POST /api/shows/move { items: [{ from, to, folder }] } moves or renames    GET /api/shows/folder lists the folders    GET /api/shows/thumbs, GET / PUT /api/shows/thumb?id=&key= the shows' pictures    POST /api/shows/folder { path } makes a folder
 //   Each of these also sends open pages `event: shows` { id, path, deleted?, from } on /api/livereload, so an editor shows a change made
 //   elsewhere (by Claude through the MCP tools, say) without a reload. from: the X-Page header of the page that made it (it ignores its own).
 //   Likewise a change to the art, audio, fonts or custom effects library (any POST / PUT / DELETE under /api/art, /api/audio, /api/fonts,
@@ -652,6 +652,16 @@ function restoreTrashed(file) {
   return { path: at, id: comp.id };
 }
 
+// ---- each show's picture (a JPEG of its first scene, drawn by the start screen: editor/thumbs.mjs): data/shows/.thumbs/<id>.<key>.jpg ----
+const THUMBS_DIR = path.join(SHOWS_DIR, '.thumbs');
+const thumbOk = (id, key) => /^[\w-]{1,80}$/.test(id || '') && /^[0-9a-f]{16}$/.test(key || '');
+/** { show id: the key of its picture } (the key says what it was drawn from) */
+function thumbs() {
+  let names = [];
+  try { names = fs.readdirSync(THUMBS_DIR); } catch { /* none yet */ }
+  return Object.fromEntries(names.map((f) => /^([\w-]{1,80})\.([0-9a-f]{16})\.jpg$/.exec(f)).filter(Boolean).map((m) => [m[1], m[2]]));
+}
+
 // ---- folders of shows: moving, renaming and deleting (the start screen's file browser) ----
 const relFolder = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
 const relBase = (rel) => rel.slice(rel.lastIndexOf('/') + 1);
@@ -956,6 +966,25 @@ const appServer = http.createServer(async (req, res) => {
       for (const [id, p] of showsIndex) if (p === rel) { showsIndex.delete(id); gone = id; }
       notifyShows(req, { id: gone, path: rel, deleted: true });
       return json(res, 200, { deleted: rel, file }); // (file: its name in the trash, to put it back with)
+    }
+    if (pathname === '/api/shows/thumbs' && req.method === 'GET') return json(res, 200, { thumbs: thumbs() });
+    if (pathname === '/api/shows/thumb' && ['GET', 'PUT'].includes(req.method)) { // ?id=&key=: a show's picture
+      const id = searchParams.get('id'), key = searchParams.get('key');
+      if (!thumbOk(id, key)) return json(res, 400, { error: 'No such picture' });
+      const file = path.join(THUMBS_DIR, `${id}.${key}.jpg`);
+      if (req.method === 'GET') {
+        if (!fs.existsSync(file)) return json(res, 404, { error: 'No such picture' });
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+        return res.end(fs.readFileSync(file));
+      }
+      const pic = await readBinary(req, 512 * 1024);
+      if (!(pic[0] === 0xff && pic[1] === 0xd8 && pic[2] === 0xff)) return json(res, 415, { error: 'Not a JPEG' });
+      if (!showsIndex.has(id)) return json(res, 404, { error: 'No such show' });
+      const old = thumbs()[id];
+      writeSafe(file, pic);
+      blob.sync(file);
+      if (old && old !== key) { const was = path.join(THUMBS_DIR, `${id}.${old}.jpg`); try { fs.unlinkSync(was); } catch { /* already gone */ } blob.drop(was); }
+      return json(res, 200, { id, key });
     }
     if (pathname === '/api/shows/trash' && req.method === 'GET') return json(res, 200, { shows: trashList() });
     if (pathname === '/api/shows/trash' && req.method === 'POST') { // { shows, folders }: paths, all to the trash. Answers { files, folders, errors }: the first two put them back (restore)

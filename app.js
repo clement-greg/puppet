@@ -458,3 +458,4 @@ setupPreviewZoom(); // preview-zoom.mjs
     setTimeout(() => loader.remove(), 400);
   }
 }
+if (window.PM_THUMBS) import('./editor/thumbs.mjs').then((m) => m.setupThumbFrame()); // (a hidden frame of the start screen: thumb-boot.js)

@@ -1157,10 +1157,13 @@ label.fxx-ctl i { font-style: normal; }
 .fb-recent-head { margin: 0 0 8px; font-size: 14px; color: var(--muted); font-weight: 600; }
 .fb-recent { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 24px; }
 .fb-recent[hidden] { display: none; }
-.fb-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.fb-card { display: flex; flex-direction: column; align-items: stretch; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font: inherit; color: var(--ink); text-align: left; cursor: pointer; overflow: hidden; }
 .fb-card:hover, .fb-card:focus-visible { border-color: var(--accent); background: var(--hover); outline: none; }
-.fb-card .sb-ico { grid-row: 1 / 3; font-size: 24px; }
-.fb-card .sb-meta { grid-column: 2; }
+.fb-card .sb-ico { display: grid; place-items: center; aspect-ratio: 16 / 9; border-bottom: 1px solid var(--line); background: var(--bg); font-size: 34px; overflow: hidden; }
+.fb-card .st-nm { padding: 9px 13px 0; }
+.fb-card .sb-meta { padding: 1px 13px 10px; }
+.start-screen .pic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.thumb-frame { position: fixed; left: 0; top: 0; z-index: -1; width: 1600px; height: 1000px; border: 0; pointer-events: none; }
 .start-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .start-head .st-find { width: 200px; margin: 0; }
 .fb-crumbs { flex: 1; min-width: 120px; color: var(--muted); font-size: 15px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -1169,20 +1172,21 @@ label.fxx-ctl i { font-style: normal; }
 .fb-crumb:last-child { color: var(--ink); }
 .fb-crumb:hover { background: var(--hover); }
 .fb-box { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
-.fb-cols { display: flex; gap: 10px; padding: 4px 46px 4px 16px; border-bottom: 1px solid var(--line); }
+.fb-cols { display: flex; gap: 10px; padding: 4px 46px 4px 20px; border-bottom: 1px solid var(--line); }
 .fb-cols[hidden], .fb-foot[hidden] { display: none; }
 .fb-cols button { width: 74px; padding: 3px 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--muted); text-align: right; cursor: pointer; }
 .fb-cols button:first-child { flex: 1; text-align: left; }
 .fb-cols button:last-child { width: 158px; }
 .fb-cols button.on { color: var(--ink); font-weight: 600; }
 .fb-cols i { font-style: normal; }
-.start-list { position: relative; min-height: 220px; max-height: max(220px, calc(92vh - 400px)); padding: 4px 4px 34px; overflow-y: auto; outline: none; }
-.st-row { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 5px 6px 5px 12px; border-radius: 7px; font-size: 14px; color: var(--ink); cursor: default; user-select: none; -webkit-user-select: none; }
+.start-list { position: relative; min-height: 220px; max-height: max(220px, calc(92vh - 520px)); padding: 4px 4px 34px; overflow-y: auto; outline: none; }
+.st-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 5px 6px 5px 10px; border-radius: 7px; font-size: 14px; color: var(--ink); cursor: default; user-select: none; -webkit-user-select: none; }
 .st-row:hover { background: var(--hover); }
 .st-row.on { background: var(--accent-soft); }
 .start-list:focus-visible .st-row.active { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .st-row.cut { opacity: .45; }
-.st-row .sb-ico { flex: none; width: 1.4em; text-align: center; }
+.st-row .sb-ico { flex: none; width: 50px; text-align: center; }
+.st-row .sb-ico.pic { height: 28px; border-radius: 4px; background: var(--bg); overflow: hidden; }
 .start-screen .st-nm { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .start-screen .st-nm b, .start-screen .st-nm small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .start-screen .st-nm b { font-weight: 600; }
