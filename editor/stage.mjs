@@ -234,11 +234,12 @@ function makeActor(cast) {
     if (how === 'instant') { place(t); if (st.hidden) { st.hidden = false; show(true, 0); } return; }
     if (how === 'walk' && !st.hidden && drive.pos) { place(t); return; } // keyframed position: it is where the keys say, a walk has nowhere to go
     if (how === 'walk' && !st.hidden) {
+      if (walking && puppet._gesture === walking) freeze(); // still walking somewhere: it sets off from where it has got to
       const dist = Math.hypot(t.x - cur.x, t.y - cur.y);
       const steps = puppet._gestureDef('walk'), stride = steps?.stride > 0 && steps.stride * figRect(t).h; // (a walk drawn for this profile: as fast as its steps go, so its feet don't slide)
       const ms = Math.round(stride ? Math.min(12000, Math.max(300, (dist / stride) * steps.cycle)) : Math.min(2600, 500 + dist * 1.6 * (800 / Math.max(300, stageEl.clientHeight))));
       const ahead = { left: -1, right: 1 }[puppet.profile] || 0; // (going the way it isn't facing, it walks backwards)
-      const back = ahead * (t.x - cur.x) < 0, free = !puppet._gesture || puppet._gesture === walking; // (a new walk takes over from one still going)
+      const back = ahead * (t.x - cur.x) < 0, free = !puppet._gesture;
       place(t, ms, stride ? 'linear' : undefined);
       // the steps go by the move itself, not by a clock of their own: a busy page starts (or draws) the move late, and it would slide on after its last step
       const move = wrap.getAnimations().find((an) => an.transitionProperty === 'transform');
