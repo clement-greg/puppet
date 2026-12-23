@@ -9,7 +9,8 @@ import { comp, compositions, pen, saveFailed, saveT, saving, scene, setCompositi
 import { store } from './store.mjs';
 import { ui } from './lightbox.mjs';
 import { LOCAL_SHOWS, PAGE_ID, fetchShows, freeShowPath, markSeen, overwriteOk, save, saveStatus, showBase, showFolder, showKey, showPaths, showSaved, showStamp, showsUnloaded } from './shows.mjs';
-import { adoptShow, compName, openComposition, refreshStart } from './shows-menu.mjs';
+import { adoptShow, compName, openComposition } from './shows-menu.mjs';
+import { refreshStart } from './start-screen.mjs';
 import { renderSoundLib, renderTrackEdit } from './library.mjs';
 import { renderPuppetRows } from './voices.mjs';
 import { toast } from './scenes-panel.mjs';
@@ -165,6 +166,7 @@ async function syncShows() {
     for (const x of got.shows) {
       const c = compositions.find((y) => y.id === x.comp.id);
       if (!c) { made.push(adoptShow(x)); markSeen([x.comp.id]); changed = true; continue; }
+      if (showPaths.get(c) !== x.path && (x.comp.name === c.name || showSaved.get(c) === showKey(c))) { showPaths.set(c, x.path); changed = true; } // (moved, by itself or with its folder: the next save goes to it there. Not over a new name typed here)
       if (c === comp) continue; // (freshenShow, below)
       const base = showStamp.get(c) || 0;
       if (!(x.modified > base + 1) || showSaved.get(c) !== showKey(c)) continue;
@@ -177,7 +179,8 @@ async function syncShows() {
     else if (notes.length) toast(notes.join(' '));
     const gone = compositions.filter((c) => c !== comp && showPaths.get(c) && !there.has(c.id) && showSaved.get(c) === showKey(c));
     if (gone.length) { setCompositions(compositions.filter((c) => !gone.includes(c))); changed = true; }
-    if (changed) { try { localStorage.setItem(LOCAL_SHOWS, JSON.stringify(compositions)); } catch { /* full */ } refreshStart(); }
+    if (changed) { try { localStorage.setItem(LOCAL_SHOWS, JSON.stringify(compositions)); } catch { /* full */ } }
+    refreshStart(got.folders); renderShowPath();
   } catch { /* offline: the next change, or a reload, brings them */ }
   finally { syncing = false; }
   if (got) await freshenShow(got, who);
