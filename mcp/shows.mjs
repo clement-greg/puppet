@@ -20,6 +20,7 @@ const isColour = (v) => /^#[0-9a-f]{3,8}$/i.test(v || '');
 const LOOK_TIME_KEYS = ['from', 'until', 'fade_in', 'fade_out'];
 export function createShows(api) {
   const r2 = (v) => Math.round(v * 100) / 100;
+  const r4 = (v) => Math.round(v * 1e4) / 1e4; // places and sizes that are fractions of the stage, as fine as their keyframes (0.01 would be 19 px on a 1920 px stage)
   const num = (v, lo, hi) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : undefined);
   const fail = (msg) => { throw new Error(msg); };
 
@@ -229,8 +230,8 @@ export function createShows(api) {
     if (tin !== undefined) { if (tin === null || +tin === 0) delete l.in; else l.in = r2(num(tin, -3600, 3600)); } // (below 0: it came on before the scene starts, which cuts that part off)
     if (tout !== undefined) { if (tout === null) delete l.out; else l.out = r2(num(tout, 0, 3600)); }
     if (spot !== undefined) { if (spot && !SPOTS.includes(spot)) fail(`spot must be one of ${SPOTS.join(', ')}`); delete l.x; delete l.y; if (spot) l.spot = spot; else delete l.spot; }
-    if (x !== undefined || y !== undefined) { delete l.spot; l.x = r2(num(x ?? l.x ?? 0.5, ...LIMITS.x)); l.y = r2(num(y ?? l.y ?? 0.6, ...LIMITS.y)); }
-    if (scale !== undefined) { if (scale === null) delete l.scale; else l.scale = r2(num(scale, 0.2, 3)); }
+    if (x !== undefined || y !== undefined) { delete l.spot; l.x = r4(num(x ?? l.x ?? 0.5, ...LIMITS.x)); l.y = r4(num(y ?? l.y ?? 0.6, ...LIMITS.y)); }
+    if (scale !== undefined) { if (scale === null) delete l.scale; else l.scale = r4(num(scale, 0.2, 3)); }
     for (const [k, v] of [['in', enter], ['out', exit]]) {
       if (v === undefined) continue;
       l.trans ||= {};
@@ -452,10 +453,10 @@ export function createShows(api) {
       if (look.reveal >= 100) delete p.reveal;
       for (const k of ['bold', 'italic']) if (look[k] !== undefined) { if (look[k]) p[k] = true; else if (k === 'italic') delete p[k]; else p[k] = false; }
       if (look.align !== undefined) { if (!['left', 'center', 'right'].includes(look.align)) fail('align is left, center or right.'); p.align = look.align; }
-      if (look.box !== undefined) { if (look.box === null || +look.box === 1) delete p.box; else { const b = num(look.box, 0.05, 20); if (b === undefined) fail('box is a number, 0.05-20.'); p.box = r2(b); } }
+      if (look.box !== undefined) { if (look.box === null || +look.box === 1) delete p.box; else { const b = num(look.box, 0.05, 20); if (b === undefined) fail('box is a number, 0.05-20.'); p.box = r4(b); } }
     } else if (type === 'shape') {
       if (look.shape !== undefined) { if (!(look.shape in SHAPES)) fail(`shape is one of ${Object.keys(SHAPES).join(', ')}.`); p.shape = look.shape; if (look.aspect === undefined) p.aspect = SHAPES[look.shape]; }
-      if (look.aspect !== undefined) { const a = num(look.aspect, 0.02, 20); if (a === undefined) fail('aspect is height ÷ width, 0.02-20.'); p.aspect = r2(a); }
+      if (look.aspect !== undefined) { const a = num(look.aspect, 0.02, 20); if (a === undefined) fail('aspect is height ÷ width, 0.02-20.'); p.aspect = r4(a); }
       colourOrNone('fill', look.fill); colourOrNone('stroke', look.stroke); n('strokeW', look.stroke_width); n('corner', look.corner_radius);
       gradient('fill_gradient', 'fill', look.fill_gradient); gradient('stroke_gradient', 'stroke', look.stroke_gradient);
       n('points', look.star_points); n('inner', look.inner_radius); n('sides', look.sides);
@@ -571,9 +572,9 @@ export function createShows(api) {
     } else fail('Give a file from the art library (list_library), a text, a shape, a path or a chart.');
     if (name) p.name = String(name).slice(0, 40);
     if (path && (x !== undefined || y !== undefined || w !== undefined)) fail('A path is placed by its points; leave out x, y and w (move it afterwards with update_layer).');
-    if (x !== undefined) p.x = r2(num(x, ...LIMITS.x));
-    if (y !== undefined) p.y = r2(num(y, ...LIMITS.y));
-    if (w !== undefined) p.w = r2(num(w, 0.01, 4));
+    if (x !== undefined) p.x = r4(num(x, ...LIMITS.x));
+    if (y !== undefined) p.y = r4(num(y, ...LIMITS.y));
+    if (w !== undefined) p.w = r4(num(w, 0.01, 4));
     if (opacity !== undefined && opacity !== null) {
       const o = num(opacity, 0, 100);
       if (o === undefined) fail('opacity is a percentage, 0-100 (100: solid).');
@@ -724,10 +725,10 @@ export function createShows(api) {
     if (a.spot !== undefined) { if (a.spot && !SPOTS.includes(a.spot)) fail(`spot must be one of ${SPOTS.join(', ')}`); delete it.x; delete it.y; if (a.spot) it.spot = a.spot; else delete it.spot; }
     if (a.x !== undefined || a.y !== undefined) {
       if (!art) delete it.spot;
-      it.x = r2(num(a.x ?? it.x ?? 0.5, ...LIMITS.x)); it.y = r2(num(a.y ?? it.y ?? (art ? 0.5 : 0.6), ...LIMITS.y));
+      it.x = r4(num(a.x ?? it.x ?? 0.5, ...LIMITS.x)); it.y = r4(num(a.y ?? it.y ?? (art ? 0.5 : 0.6), ...LIMITS.y));
     }
-    if (a.w !== undefined) { const v = num(a.w, 0.01, 4); if (v === undefined) fail('w is the width as a fraction of the stage.'); it.w = r2(v); }
-    if (a.scale !== undefined) { if (a.scale === null) delete it.scale; else it.scale = r2(num(a.scale, 0.2, 3)); }
+    if (a.w !== undefined) { const v = num(a.w, 0.01, 4); if (v === undefined) fail('w is the width as a fraction of the stage.'); it.w = r4(v); }
+    if (a.scale !== undefined) { if (a.scale === null) delete it.scale; else it.scale = r4(num(a.scale, 0.2, 3)); }
     if (a.scale_y !== undefined) { if (a.scale_y === null) { delete it.scaleY; delete it.anim?.scaleY; } else { const v = num(a.scale_y, -300, 300); if (v === undefined) fail('scale_y is a percentage, -300 to 300.'); it.scaleY = r2(v); } }
     if (a.rot !== undefined) { const v = num(a.rot ?? 0, ...LIMITS.rot); if (v === undefined) fail('rot is degrees.'); if (v || art) it.rot = r2(v); else delete it.rot; }
     if (a.opacity !== undefined) { const o = num(a.opacity ?? 100, 0, 100); if (o === undefined) fail('opacity is a percentage, 0-100.'); if (o < 100) it.opacity = r2(o); else delete it.opacity; }
@@ -993,7 +994,7 @@ export function createShows(api) {
     if (model !== undefined) { const M = ['', 'eleven_turbo_v2_5', 'eleven_flash_v2_5', 'eleven_multilingual_v2']; if (!M.includes(model || '')) fail(`model is one of ${M.map((m) => m || '"" (the default)').join(', ')}.`); c.voice.model = model || ''; }
     c.home ||= { spot: 'center', scale: 1, hidden: false };
     if (spot !== undefined) { if (!SPOTS.includes(spot)) fail(`spot must be one of ${SPOTS.join(', ')}`); c.home.spot = spot; }
-    if (scale !== undefined) { const v = num(scale, 0.2, 3); if (v === undefined) fail('scale is 0.2-3.'); c.home.scale = r2(v); }
+    if (scale !== undefined) { const v = num(scale, 0.2, 3); if (v === undefined) fail('scale is 0.2-3.'); c.home.scale = r4(v); }
     if (starts_hidden !== undefined) c.home.hidden = !!starts_hidden;
     return { member: { id: c.id, name: c.name, puppet: c.kind || 'edgar', hue: c.hue || 0, voice: c.voice.elevenVoice || null, model: c.voice.model || '', home: c.home }, warnings };
   }
