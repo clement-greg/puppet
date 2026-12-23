@@ -207,15 +207,15 @@ export function renderComposer() {
   renderTracks();
 }
 
+/** The audio tracks' bars beside (or under) the scene cards. Tracks that don't play at the same time share a lane, so the lanes only take
+ *  as much room as the most tracks that play at once, however many scenes and tracks the show has. */
 export function renderTracks() {
-  const lanes = $('#track-lanes');
+  const lanes = $('#track-lanes'), scrolled = lanes.scrollLeft;
   lanes.innerHTML = '';
   const n = comp.scenes.length, { len, gap } = geo(), step = len + gap;
   const [at, along, coord] = vert ? ['top', 'height', 'clientY'] : ['left', 'width', 'clientX'];
+  const bars = []; // { bar, p, q }: each track's bar, and where it is drawn from and to
   for (const t of comp.tracks) {
-    const lane = document.createElement('div');
-    lane.className = 'track-lane';
-    lane.style[along] = Math.max(1, n) * step - gap + 'px';
     const bar = document.createElement('div');
     bar.className = 'track-bar' + (t === selectedTrack ? ' active' : '') + (soundFiles.some((f) => f.file === t.file) ? '' : ' missing');
     // a card stands for its scene's whole run, so a track that starts or stops partway through a scene has its end partway along the card
@@ -226,13 +226,15 @@ export function renderTracks() {
     const place = () => {
       const { a, b, ta, tb, la, lb } = n ? ends() : { a: 0, b: 0, ta: 0, tb: 1, la: 1, lb: 1 };
       const p = a * step + (ta / la) * len, q = b * step + (tb / lb) * len;
-      bar.style[at] = p + 'px'; bar.style[along] = Math.max(22, q - p) + 'px';
+      const size = Math.max(22, q - p);
+      bar.style[at] = p + 'px'; bar.style[along] = size + 'px';
+      return { bar, p, q: p + size };
     };
     const says = (side) => {
       const { a, b, ta, tb } = ends();
       return side === 'l' ? `scene ${a + 1}${ta > 0 ? ` at ${fmtT(ta)}` : ''}` : `${+t.end > 0 ? '' : 'the end of '}scene ${b + 1}${+t.end > 0 ? ` at ${fmtT(tb)}` : ''}`;
     };
-    place();
+    bars.push(place());
     bar.innerHTML = `<span class="grip l" title="Drag: when it starts (any time in a scene; it sticks to the scenes' edges)"></span><span class="tb-name"></span><span class="grip r" title="Drag: when it stops (any time in a scene; it sticks to the scenes' edges)"></span>`;
     $('.tb-name', bar).textContent = `♪ ${t.name}${t.loop ? ' ⟳' : ''}`;
     if (n) bar.title = `${t.name}: plays from ${says('l')} to ${says('r')}`;
@@ -242,12 +244,13 @@ export function renderTracks() {
       grip.addEventListener('pointerdown', (e) => {
         e.preventDefault(); e.stopPropagation();
         grip.setPointerCapture(e.pointerId);
-        const laneX = lane.getBoundingClientRect()[at], SNAP = len / 16;
+        const laneX = bar.parentElement.getBoundingClientRect()[at], SNAP = len / 16;
         const r = bar.getBoundingClientRect(), off = e[coord] - (side === 'l' ? r[at] : r[vert ? 'bottom' : 'right']); // (the grip is held a little inside the bar's end)
         let moved = false;
         const move = (ev) => {
           if (!moved && Math.abs(ev[coord] - e[coord]) < 3) return;
           moved = true;
+          bar.style.zIndex = 1; // (over the others in its lane, until it is let go and the lanes are worked out again)
           const x = ev[coord] - laneX - off, k = Math.max(0, Math.min(n - 1, Math.floor((x + gap / 2) / step))), px = Math.max(0, Math.min(len, x - k * step));
           const run = runLen(comp.scenes[k]), sec = px < SNAP ? 0 : px > len - SNAP ? run : (px / len) * run;
           const { a, b, ta, tb } = ends();
@@ -264,9 +267,21 @@ export function renderTracks() {
         grip.addEventListener('pointerup', up, { once: true });
       });
     }
-    lane.appendChild(bar);
-    lanes.appendChild(lane);
   }
+  const laneEnds = []; // where the last bar in each lane ends
+  for (const { bar, p, q } of bars.sort((x, y) => x.p - y.p)) {
+    let k = laneEnds.findIndex((end) => end <= p + 0.5);
+    if (k < 0) {
+      k = laneEnds.length;
+      const lane = document.createElement('div');
+      lane.className = 'track-lane';
+      lane.style[along] = Math.max(1, n) * step - gap + 'px';
+      lanes.appendChild(lane);
+    }
+    laneEnds[k] = q;
+    lanes.children[k].appendChild(bar);
+  }
+  lanes.scrollLeft = scrolled;
   if (!comp.tracks.length) lanes.innerHTML = '<div class="lane-empty" title="Add music or sound that plays under a run of scenes">No audio tracks. Drop a sound on the timeline, or use + Track on a sound in the Assets panel, to add music that plays under a run of scenes.</div>';
 }
 
