@@ -1847,6 +1847,16 @@
   }
 
   /**
+   * Edgar with other sides to him (his drawing composed with them, see composeProfiles). From the front he is exactly EdgarPuppet, bendable limbs and all;
+   * his other sides are cut-out drawings, moved as CutoutPuppet moves them. So everything the two do differently asks which side is showing.
+   */
+  class TurningEdgar extends CutoutPuppet {}
+  for (const m of Object.getOwnPropertyNames(CutoutPuppet.prototype)) {
+    const cut = CutoutPuppet.prototype[m], own = EdgarPuppet.prototype[m];
+    if (m !== 'constructor' && own) TurningEdgar.prototype[m] = function (...a) { return (this.view === 'front' ? own : cut).apply(this, a); };
+  }
+
+  /**
    * A 3D puppet: a rigged glTF model. The brain is the same (speech, lip sync, tags, gestures, poses, blinking, gaze); it draws nothing itself, it works out
    * what every part should be doing and editor/body3d.mjs turns the model's bones to it each frame (onFrame). The model's own animations are gestures too
    * (options.model.clips: [{ action, clip, dur }]), and come before a built-in one of the same name: [wave] is the model's own Wave if it has one.
@@ -1973,6 +1983,6 @@ ${FRAMES.map((f) => `<g id="mouth-${f}"${f === 'rest' ? '' : ' display="none"'}/
   global.EdgarPuppet = EdgarPuppet;
   global.CutoutPuppet = CutoutPuppet;
   global.ModelPuppet = ModelPuppet;
-  /** The right puppet class for a drawing: data-rig on the <svg>: "cutout" → CutoutPuppet, "model" → ModelPuppet. */
-  EdgarPuppet.create = (svg, options) => new ({ cutout: CutoutPuppet, model: ModelPuppet }[svg.getAttribute('data-rig')] || EdgarPuppet)(svg, options);
+  /** The right puppet class for a drawing: data-rig on the <svg>: "cutout" → CutoutPuppet, "model" → ModelPuppet; else Edgar's rig, with or without other sides. */
+  EdgarPuppet.create = (svg, options) => new ({ cutout: CutoutPuppet, model: ModelPuppet }[svg.getAttribute('data-rig')] || (svg.querySelector(':scope > [data-profile]') ? TurningEdgar : EdgarPuppet))(svg, options);
 })(window);

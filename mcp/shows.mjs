@@ -4,6 +4,7 @@
 // An open editor page takes the new version when it is next focused (freshenShow in app.js).
 
 import { actionsOf, ownActions, profilesOf } from '../shared/catalog.mjs';
+import { EDGAR } from '../shared/edgar.mjs';
 import { PROFILE_NAMES, isBuiltInAction, SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, DIR_TRANSITIONS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
 import { CUSTOM, registerCustomEffects, carriedEffects, embedEffects, usedEffectIds } from '../shared/custom-effects.mjs';
 import { NARRATOR, isNarrator } from '../shared/catalog.mjs';
@@ -148,7 +149,7 @@ export function createShows(api) {
 
   async function installedPuppets() {
     const { data } = await api('/api/puppets');
-    return [{ id: 'edgar', name: 'Edgar', about: 'letter puppet (built in)', defaults: { scale: 0.7 } },
+    return [{ ...EDGAR, about: 'letter puppet (built in)' },
       { id: NARRATOR, name: 'Narrator', about: 'a voice only (built in)', description: 'Speaks its lines with nothing on the stage. Its clips are lines only: no gestures, place or look.', voiceOnly: true, defaults: { hue: 200 } }, ...data];
   }
 

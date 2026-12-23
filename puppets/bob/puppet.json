@@ -8,7 +8,69 @@
   "description": "A tired, rumpled middle-aged man in a worn brown tweed jacket with an orange badge on the pocket, a striped shirt, a loose plaid tie, corduroy trousers and scuffed boots. Messy greying hair, heavy eyes and a permanent worried frown. Long-suffering, dry and quietly resigned.",
   "author": "",
   "license": "",
-  "version": "2.1.0",
+  "version": "2.2.0",
+  "profiles": {
+    "left": {
+      "actions": {
+        "walk": {
+          "dur": 1100,
+          "loop": true,
+          "times": 2,
+          "stride": 0.481,
+          "frames": [
+            { "at": 0, "legNear": { "turn": 26.7, "knee": 21.3, "foot": 4.7 }, "legFar": { "turn": 4.3, "knee": 43.5, "foot": 8.1 }, "armNear": { "a": 68.0, "b": 7.0, "h": 0 }, "armFar": { "a": 115.0, "b": 21.0, "h": 0 }, "root": { "y": 6.0 }, "head": { "y": 0.86, "rot": 0.87 } },
+            { "at": 0.05, "legNear": { "turn": 18.8, "knee": 13.5, "foot": -10.3 }, "legFar": { "turn": 2.9, "knee": 42.7, "foot": -3.1 }, "armNear": { "a": 69.1, "b": 7.3, "h": 0 }, "armFar": { "a": 113.8, "b": 20.7, "h": 0 }, "root": { "y": 5.62 }, "head": { "y": 1.0, "rot": 1.19 } },
+            { "at": 0.06, "legNear": { "turn": 17.0, "knee": 11.2, "foot": -11.8 }, "legFar": { "turn": 2.5, "knee": 42.2, "foot": -5.7 }, "armNear": { "a": 69.5, "b": 7.5, "h": 0 }, "armFar": { "a": 113.2, "b": 20.5, "h": 0 }, "root": { "y": 5.46 }, "head": { "y": 1.0, "rot": 1.2 } },
+            { "at": 0.1, "legNear": { "turn": 19.2, "knee": 23.5, "foot": 4.3 }, "legFar": { "turn": 2.9, "knee": 41.3, "foot": 3.0 }, "armNear": { "a": 72.2, "b": 8.3, "h": 0 }, "armFar": { "a": 110.2, "b": 19.7, "h": 0 }, "root": { "y": 4.62 }, "head": { "y": 0.94, "rot": 1.05 } },
+            { "at": 0.12, "legNear": { "turn": 17.3, "knee": 22.7, "foot": 5.4 }, "legFar": { "turn": 9.3, "knee": 49.7, "foot": 20.8 }, "armNear": { "a": 74.0, "b": 8.9, "h": 0 }, "armFar": { "a": 108.2, "b": 19.1, "h": 0 }, "root": { "y": 4.13 }, "head": { "y": 0.86, "rot": 0.87 } },
+            { "at": 0.18, "legNear": { "turn": 12.0, "knee": 21.0, "foot": 9.0 }, "legFar": { "turn": 20.1, "knee": 59.3, "foot": 29.7 }, "armNear": { "a": 80.6, "b": 11.0, "h": 0 }, "armFar": { "a": 100.6, "b": 17.0, "h": 0 }, "root": { "y": 2.73 }, "head": { "y": 0.53, "rot": 0.08 } },
+            { "at": 0.24, "legNear": { "turn": 7.2, "knee": 20.4, "foot": 13.2 }, "legFar": { "turn": 29.4, "knee": 62.2, "foot": 33.8 }, "armNear": { "a": 88.6, "b": 13.6, "h": 0 }, "armFar": { "a": 91.6, "b": 14.4, "h": 0 }, "root": { "y": 2.02 }, "head": { "y": 0.18, "rot": -0.76 } },
+            { "at": 0.26, "legNear": { "turn": 5.8, "knee": 20.4, "foot": 14.7 }, "legFar": { "turn": 31.9, "knee": 61.8, "foot": 34.2 }, "armNear": { "a": 91.6, "b": 14.4, "h": 0 }, "armFar": { "a": 88.6, "b": 13.6, "h": 0 }, "root": { "y": 2.02 }, "head": { "y": 0.1, "rot": -0.97 } },
+            { "at": 0.3, "legNear": { "turn": 2.7, "knee": 20.3, "foot": 17.6 }, "legFar": { "turn": 35.6, "knee": 58.6, "foot": 33.9 }, "armNear": { "a": 97.7, "b": 16.2, "h": 0 }, "armFar": { "a": 83.2, "b": 11.8, "h": 0 }, "root": { "y": 2.38 }, "head": { "y": 0.0, "rot": -1.19 } },
+            { "at": 0.34, "legNear": { "turn": -0.1, "knee": 20.4, "foot": 20.0 }, "legFar": { "turn": 37.3, "knee": 52.8, "foot": 32.7 }, "armNear": { "a": 103.4, "b": 17.8, "h": 0 }, "armFar": { "a": 78.2, "b": 10.2, "h": 0 }, "root": { "y": 3.15 }, "head": { "y": 0.04, "rot": -1.12 } },
+            { "at": 0.36, "legNear": { "turn": 3.2, "knee": 29.1, "foot": 21.2 }, "legFar": { "turn": 37.4, "knee": 49.0, "foot": 32.0 }, "armNear": { "a": 105.9, "b": 18.5, "h": 0 }, "armFar": { "a": 76.0, "b": 9.5, "h": 0 }, "root": { "y": 3.63 }, "head": { "y": 0.1, "rot": -0.97 } },
+            { "at": 0.42, "legNear": { "turn": 4.9, "knee": 38.8, "foot": 19.1 }, "legFar": { "turn": 34.4, "knee": 35.0, "foot": 17.6 }, "armNear": { "a": 111.9, "b": 20.1, "h": 0 }, "armFar": { "a": 70.7, "b": 7.9, "h": 0 }, "root": { "y": 5.07 }, "head": { "y": 0.41, "rot": -0.22 } },
+            { "at": 0.43, "legNear": { "turn": 4.9, "knee": 39.8, "foot": 18.2 }, "legFar": { "turn": 33.5, "knee": 32.4, "foot": 15.9 }, "armNear": { "a": 112.6, "b": 20.3, "h": 0 }, "armFar": { "a": 70.1, "b": 7.7, "h": 0 }, "root": { "y": 5.27 }, "head": { "y": 0.47, "rot": -0.08 } },
+            { "at": 0.5, "legNear": { "turn": 4.3, "knee": 43.5, "foot": 8.1 }, "legFar": { "turn": 26.7, "knee": 21.3, "foot": 4.7 }, "armNear": { "a": 115.0, "b": 21.0, "h": 0 }, "armFar": { "a": 68.0, "b": 7.0, "h": 0 }, "root": { "y": 6.0 }, "head": { "y": 0.86, "rot": 0.87 } },
+            { "at": 0.55, "legNear": { "turn": 2.9, "knee": 42.7, "foot": -3.1 }, "legFar": { "turn": 18.8, "knee": 13.5, "foot": -10.3 }, "armNear": { "a": 113.8, "b": 20.7, "h": 0 }, "armFar": { "a": 69.1, "b": 7.3, "h": 0 }, "root": { "y": 5.62 }, "head": { "y": 1.0, "rot": 1.19 } },
+            { "at": 0.56, "legNear": { "turn": 2.5, "knee": 42.2, "foot": -5.7 }, "legFar": { "turn": 17.0, "knee": 11.2, "foot": -11.8 }, "armNear": { "a": 113.2, "b": 20.5, "h": 0 }, "armFar": { "a": 69.5, "b": 7.5, "h": 0 }, "root": { "y": 5.46 }, "head": { "y": 1.0, "rot": 1.2 } },
+            { "at": 0.6, "legNear": { "turn": 2.9, "knee": 41.3, "foot": 3.0 }, "legFar": { "turn": 19.2, "knee": 23.5, "foot": 4.3 }, "armNear": { "a": 110.2, "b": 19.7, "h": 0 }, "armFar": { "a": 72.2, "b": 8.3, "h": 0 }, "root": { "y": 4.62 }, "head": { "y": 0.94, "rot": 1.05 } },
+            { "at": 0.62, "legNear": { "turn": 9.3, "knee": 49.7, "foot": 20.8 }, "legFar": { "turn": 17.3, "knee": 22.7, "foot": 5.4 }, "armNear": { "a": 108.2, "b": 19.1, "h": 0 }, "armFar": { "a": 74.0, "b": 8.9, "h": 0 }, "root": { "y": 4.13 }, "head": { "y": 0.86, "rot": 0.87 } },
+            { "at": 0.68, "legNear": { "turn": 20.1, "knee": 59.3, "foot": 29.7 }, "legFar": { "turn": 12.0, "knee": 21.0, "foot": 9.0 }, "armNear": { "a": 100.6, "b": 17.0, "h": 0 }, "armFar": { "a": 80.6, "b": 11.0, "h": 0 }, "root": { "y": 2.73 }, "head": { "y": 0.53, "rot": 0.08 } },
+            { "at": 0.74, "legNear": { "turn": 29.4, "knee": 62.2, "foot": 33.8 }, "legFar": { "turn": 7.2, "knee": 20.4, "foot": 13.2 }, "armNear": { "a": 91.6, "b": 14.4, "h": 0 }, "armFar": { "a": 88.6, "b": 13.6, "h": 0 }, "root": { "y": 2.02 }, "head": { "y": 0.18, "rot": -0.76 } },
+            { "at": 0.76, "legNear": { "turn": 31.9, "knee": 61.8, "foot": 34.2 }, "legFar": { "turn": 5.8, "knee": 20.4, "foot": 14.7 }, "armNear": { "a": 88.6, "b": 13.6, "h": 0 }, "armFar": { "a": 91.6, "b": 14.4, "h": 0 }, "root": { "y": 2.02 }, "head": { "y": 0.1, "rot": -0.97 } },
+            { "at": 0.8, "legNear": { "turn": 35.6, "knee": 58.6, "foot": 33.9 }, "legFar": { "turn": 2.7, "knee": 20.3, "foot": 17.6 }, "armNear": { "a": 83.2, "b": 11.8, "h": 0 }, "armFar": { "a": 97.7, "b": 16.2, "h": 0 }, "root": { "y": 2.38 }, "head": { "y": 0.0, "rot": -1.19 } },
+            { "at": 0.84, "legNear": { "turn": 37.3, "knee": 52.8, "foot": 32.7 }, "legFar": { "turn": -0.1, "knee": 20.4, "foot": 20.0 }, "armNear": { "a": 78.2, "b": 10.2, "h": 0 }, "armFar": { "a": 103.4, "b": 17.8, "h": 0 }, "root": { "y": 3.15 }, "head": { "y": 0.04, "rot": -1.12 } },
+            { "at": 0.86, "legNear": { "turn": 37.4, "knee": 49.0, "foot": 32.0 }, "legFar": { "turn": 3.2, "knee": 29.1, "foot": 21.2 }, "armNear": { "a": 76.0, "b": 9.5, "h": 0 }, "armFar": { "a": 105.9, "b": 18.5, "h": 0 }, "root": { "y": 3.63 }, "head": { "y": 0.1, "rot": -0.97 } },
+            { "at": 0.92, "legNear": { "turn": 34.4, "knee": 35.0, "foot": 17.6 }, "legFar": { "turn": 4.9, "knee": 38.8, "foot": 19.1 }, "armNear": { "a": 70.7, "b": 7.9, "h": 0 }, "armFar": { "a": 111.9, "b": 20.1, "h": 0 }, "root": { "y": 5.07 }, "head": { "y": 0.41, "rot": -0.22 } },
+            { "at": 0.93, "legNear": { "turn": 33.5, "knee": 32.4, "foot": 15.9 }, "legFar": { "turn": 4.9, "knee": 39.8, "foot": 18.2 }, "armNear": { "a": 70.1, "b": 7.7, "h": 0 }, "armFar": { "a": 112.6, "b": 20.3, "h": 0 }, "root": { "y": 5.27 }, "head": { "y": 0.47, "rot": -0.08 } }
+          ]
+        }
+      }
+    },
+    "right": {
+      "mirror": "left"
+    },
+    "back": {
+      "actions": {
+        "walk": {
+          "dur": 1100,
+          "loop": true,
+          "times": 2,
+          "frames": [
+            { "at": 0, "legL": { "turn": 0, "knee": 0, "lift": 3, "foot": 0 }, "legR": { "turn": 0, "knee": 16, "lift": 0, "foot": 0 }, "armL": { "a": 97, "b": 2, "h": 0 }, "armR": { "a": 104, "b": -14, "h": 0 }, "root": { "x": 0, "y": 3, "rot": 0 }, "head": { "rot": 0 } },
+            { "at": 0.14, "legR": { "turn": 0, "knee": 52, "lift": 2, "foot": 0 } },
+            { "at": 0.25, "legL": { "turn": 0, "knee": 0, "lift": 0, "foot": 0 }, "armL": { "a": 101, "b": -4, "h": 0 }, "armR": { "a": 101, "b": -4, "h": 0 }, "root": { "x": -5, "y": 0, "rot": -1.4 }, "head": { "rot": 1.5 } },
+            { "at": 0.3, "legR": { "turn": 0, "knee": 26.0, "lift": 5, "foot": 0 } },
+            { "at": 0.5, "legR": { "turn": 0, "knee": 0, "lift": 3, "foot": 0 }, "legL": { "turn": 0, "knee": 16, "lift": 0, "foot": 0 }, "armL": { "a": 104, "b": -14, "h": 0 }, "armR": { "a": 97, "b": 2, "h": 0 }, "root": { "x": 0, "y": 3, "rot": 0 }, "head": { "rot": 0 } },
+            { "at": 0.64, "legL": { "turn": 0, "knee": 52, "lift": 2, "foot": 0 } },
+            { "at": 0.75, "legR": { "turn": 0, "knee": 0, "lift": 0, "foot": 0 }, "armL": { "a": 101, "b": -4, "h": 0 }, "armR": { "a": 101, "b": -4, "h": 0 }, "root": { "x": 5, "y": 0, "rot": 1.4 }, "head": { "rot": -1.5 } },
+            { "at": 0.8, "legL": { "turn": 0, "knee": 26.0, "lift": 5, "foot": 0 } }
+          ]
+        }
+      }
+    }
+  },
   "defaults": {
     "scale": 1,
     "hue": 0,

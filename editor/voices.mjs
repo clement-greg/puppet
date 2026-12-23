@@ -231,7 +231,7 @@ function modelPicture(k) {
 export function kindThumb(k) {
   if (k.voiceOnly) return '🎙';
   if (!k.url && !k.thumbSrc && k.svg) {
-    const svg = k.svg instanceof Element ? new XMLSerializer().serializeToString(k.svg) : k.svg; // (Edgar's drawing is in the page)
+    const svg = k.svg instanceof Element ? new XMLSerializer().serializeToString(k.front || k.svg) : k.svg; // (Edgar's drawing is in the page)
     k.thumbSrc = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   }
   if (k.manifest?.rig === 'model') return modelPicture(k);
@@ -388,7 +388,7 @@ function kindPreview(k) {
   if (k.voiceOnly) return Object.assign(document.createElement('span'), { className: 'voice-pic', textContent: '🎙' });
   if (k.manifest?.rig === 'model') return modelPicture(k);
   if (k.manifest?.preview || k.url) return Object.assign(document.createElement('img'), { src: k.manifest?.preview || k.url, alt: '', loading: 'lazy', draggable: false });
-  const svg = k.svg.cloneNode(true);
+  const svg = (k.front || k.svg).cloneNode(true);
   svg.querySelector('defs')?.remove(); // (the shared ones are in the page)
   prefixIds(svg, 'pk-');
   svg.removeAttribute('id'); svg.removeAttribute('width'); svg.removeAttribute('height');

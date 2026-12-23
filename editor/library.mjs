@@ -87,8 +87,9 @@ export async function exportPuppet(c) {
     defaults: { ...k.manifest?.defaults, scale: c.home?.scale ?? 1, hue: c.hue || 0, voice: { ...k.manifest?.defaults?.voice, elevenVoice: c.voice?.elevenVoice || '', model: c.voice?.model || '' } },
   };
   delete manifest.url; delete manifest.preview;
+  if (k.builtIn) delete manifest.profiles; // (Edgar's package is his front: only a cutout package can have other sides)
   const body = { manifest, from: kind };
-  if (k.builtIn) body.svg = new XMLSerializer().serializeToString(k.svg); // (Edgar's drawing is in the page)
+  if (k.builtIn) body.svg = new XMLSerializer().serializeToString(k.front || k.svg); // (Edgar's drawing is in the page)
   try {
     const r = await fetch('/api/puppets/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error([e.error, ...(e.problems || [])].filter(Boolean).join('\n')); }
