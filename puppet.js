@@ -1017,14 +1017,15 @@
 
     // ------------------------------ body rig -------------------------------
 
-    /** Play a gesture by name (see EdgarPuppet.GESTURES) or a custom {dur, pose(t,dur)}. Resolves when done. */
+    /** Play a gesture by name (see EdgarPuppet.GESTURES) or a custom {dur, pose(t,dur)}. Resolves when done.
+     *  opts.clock: a function giving how far in it is (ms), instead of the time since it began: steps that keep up with a walk across the stage. */
     gesture(g, opts = {}) {
       let def = typeof g === 'string' ? this._gestureDef(g) : g;
       if (def && opts.reverse) { const fwd = def; def = { ...fwd, pose: (t, d) => fwd.pose(-t, d) }; } // (a walk backwards)
       if (!def) return Promise.reject(new Error('Unknown gesture: ' + g));
       this._gesture?.resolve(false);
       return new Promise((resolve) => {
-        this._gesture = { def, name: typeof g === 'string' ? g : null, t0: performance.now(), dur: opts.duration ?? def.dur, resolve };
+        this._gesture = { def, name: typeof g === 'string' ? g : null, t0: performance.now(), dur: opts.duration ?? def.dur, clock: opts.clock, resolve };
         this._emit('gesture', typeof g === 'string' ? g : 'custom');
       });
     }
@@ -1346,7 +1347,7 @@
       let gp = {};
       const g = this._gesture;
       if (g) {
-        const t = now - g.t0;
+        const t = g.clock ? g.clock() : now - g.t0;
         if (t >= g.dur) { this._gesture = null; g.resolve(true); this._emit('gestureend'); }
         else gp = g.def.pose(t, g.dur) || {};
       }

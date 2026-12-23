@@ -132,7 +132,7 @@ function makeActor(cast) {
   }
   const a = { cast, kind, voiceOnly, vb: VIEWBOX, wrap, holder, svg, puppet, body, props: {}, over: null, st: { spot: 'center', scale: 1, hidden: false, away: 0 } };
   const st = a.st;
-  let cur = { x: 0, y: 0, s: 1 }, token = 0, figure = null, walking = false;
+  let cur = { x: 0, y: 0, s: 1 }, token = 0, figure = null, walking = null; // (walking: the gesture of the steps it is taking across the stage)
   // what the properties (see Properties and keyframes) drive: pos { x, y } (where the figure's anchor point is, as fractions of the stage: its middle
   // unless the lane moves the anchor) and scale override the spot and size the stage directions work with; rot and opacity are the holder's. null: not
   // driven, the stage directions rule. anchor: the lane's anchor point, in fractions of the drawn figure (see anchorOf); it turns and scales about it.
@@ -187,7 +187,8 @@ function makeActor(cast) {
     const tf = getComputedStyle(wrap).transform;
     const m = new DOMMatrixReadOnly(tf === 'none' ? undefined : tf);
     place({ x: m.e, y: m.f, s: Math.hypot(m.a, m.b) || cur.s });
-    if (walking) { walking = false; if (puppet._gesture?.name === 'walk') { puppet._gesture.resolve(false); puppet._gesture = null; } }
+    if (walking && puppet._gesture === walking) { puppet._gesture = null; walking.resolve(false); }
+    walking = null;
   }
   const show = (on, ms = 150) => {
     wrap.style.transition = (wrap.style.transition && wrap.style.transition !== 'none' ? wrap.style.transition + ', ' : '') + `opacity ${ms}ms ease`;
@@ -237,9 +238,16 @@ function makeActor(cast) {
       const steps = puppet._gestureDef('walk'), stride = steps?.stride > 0 && steps.stride * figRect(t).h; // (a walk drawn for this profile: as fast as its steps go, so its feet don't slide)
       const ms = Math.round(stride ? Math.min(12000, Math.max(300, (dist / stride) * steps.cycle)) : Math.min(2600, 500 + dist * 1.6 * (800 / Math.max(300, stageEl.clientHeight))));
       const ahead = { left: -1, right: 1 }[puppet.profile] || 0; // (going the way it isn't facing, it walks backwards)
-      if (steps && dist > 20 && !puppet._gesture) { walking = true; puppet.gesture('walk', { duration: ms, reverse: ahead * (t.x - cur.x) < 0 }).then(() => { walking = false; }, () => {}); }
+      const back = ahead * (t.x - cur.x) < 0, free = !puppet._gesture || puppet._gesture === walking; // (a new walk takes over from one still going)
       place(t, ms, stride ? 'linear' : undefined);
+      // the steps go by the move itself, not by a clock of their own: a busy page starts (or draws) the move late, and it would slide on after its last step
+      const move = wrap.getAnimations().find((an) => an.transitionProperty === 'transform');
+      if (steps && dist > 20 && free) {
+        puppet.gesture('walk', { duration: ms, reverse: back, clock: move && (() => move.currentTime ?? ms) }).catch(() => {}); // (null: the move was cut short)
+        walking = puppet._gesture;
+      }
       await wait(ms);
+      if (move && my === token) await Promise.race([move.finished.catch(() => {}), wait(3000)]);
       if (my === token && (drive.pos || drive.scale)) place(target(drive.pos || st.spot, S()));
       return;
     }
@@ -346,7 +354,7 @@ function makeActor(cast) {
     const op = (p.opacity ?? 100) * (tr.op ?? 1), k = tr.scale ?? 1, A = p.anchor || { x: 0.5, y: 0.5 };
     const moved = pos?.x !== drive.pos?.x || pos?.y !== drive.pos?.y || sc !== drive.scale || A.x !== drive.anchor.x || A.y !== drive.anchor.y;
     drive.pos = pos; drive.scale = sc; drive.anchor = { x: A.x, y: A.y };
-    if (moved && !st.away && !walking) place(target(pos || st.spot, S()));
+    if (moved && !st.away && !(walking && puppet._gesture === walking)) place(target(pos || st.spot, S()));
     drive.opacity = op; holder.style.opacity = op < 100 ? String(Math.max(0, op) / 100) : '';
     drive.rot = rot;
     const sx = p.sx ?? 1, sy = p.sy ?? 1; // (Scale X and Y apart, or flipped: see scaleAt)
