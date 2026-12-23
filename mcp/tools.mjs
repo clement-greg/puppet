@@ -347,7 +347,7 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'delete_show',
-      description: 'Delete a show. Its file goes to the server\'s trash (data/shows/.trash), where it can be got back by hand. The last show can\'t be deleted.',
+      description: 'Delete a show. Its file goes to the server\'s trash (data/shows/.trash), where it can be put back from (Trash on the start screen of the editor). The last show can\'t be deleted.',
       inputSchema: obj({ show: SHOW }, ['show']),
       annotations: DESTROY,
       run: ({ show }) => S.deleteShow(show),
