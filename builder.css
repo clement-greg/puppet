@@ -638,8 +638,9 @@ label.radio input[type=number] { width: 64px; padding: 2px 5px; }
 .composer.vert .scene-card.drop-before::before, .composer.vert .scene-card.drop-after::after { left: 0; right: 0; width: auto; height: 3px; }
 .composer.vert .scene-card.drop-before::before { top: -6px; }
 .composer.vert .scene-card.drop-after::after { top: auto; bottom: -6px; right: 0; }
-.composer.vert .track-lanes { flex: none; flex-direction: row; margin-top: 0; }
-.composer.vert .track-lane { width: 24px; background: repeating-linear-gradient(180deg, var(--panel-3) 0 var(--card-h, 92px), transparent 0 calc(var(--card-h, 92px) + var(--gap, 8px))); }
+/* (tracks that all play at once scroll sideways: they never take more than this from the cards. The padding is room for the selected bar's outline) */
+.composer.vert .track-lanes { flex: none; flex-direction: row; max-width: 40%; overflow-x: auto; margin: -4px; padding: 4px; }
+.composer.vert .track-lane { flex: none; width: 24px; background: repeating-linear-gradient(180deg, var(--panel-3) 0 var(--card-h, 92px), transparent 0 calc(var(--card-h, 92px) + var(--gap, 8px))); }
 .composer.vert .track-bar { left: 0; width: 24px; height: auto; flex-direction: column; }
 .composer.vert .grip { width: auto; height: 10px; cursor: ns-resize; }
 .composer.vert .tb-name { writing-mode: vertical-rl; padding: 6px 0; }
