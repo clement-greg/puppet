@@ -10,9 +10,9 @@ const have = new Map(); // show id → the key of the picture the server has
 const failed = new Set(); // id:key that could not be drawn: not tried again until the page is reloaded
 let frame = null, run = 0, timer = 0;
 
-/** What a show's picture depends on, as a short text: the first scene, the cast and the show's own settings (not its name, or the other scenes). */
+/** What a show's picture depends on, as a short text: the first scene, the cast and the show's own settings (not its name, or the other scenes). v2: raised when a built-in drawing changes, so every picture is drawn again. */
 function keyOf(c) {
-  const { scenes, name, updated, created, tracks, ...rest } = c, s = 'v1' + JSON.stringify([rest, scenes?.[0] || null]);
+  const { scenes, name, updated, created, tracks, ...rest } = c, s = 'v2' + JSON.stringify([rest, scenes?.[0] || null]);
   let a = 0xdeadbeef, b = 0x41c6ce57;
   for (let i = 0; i < s.length; i++) { const ch = s.charCodeAt(i); a = Math.imul(a ^ ch, 2654435761); b = Math.imul(b ^ ch, 1597334677); }
   a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
