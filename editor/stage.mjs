@@ -2,6 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { EASES, EVENT_TAGS, NARRATOR, STAGE_SPOTS, ownActions, profilesOf } from '../shared/catalog.mjs';
+import { EDGAR } from '../shared/edgar.mjs';
 import { $, seeded, wait } from './util.mjs';
 import { STAGE_MOVES } from './composition.mjs';
 import { jumpy, ramp, sampleKeys, transClip, transEnd, transLook } from './animation.mjs';
@@ -27,6 +28,7 @@ import { CUSTOM, customSceneLook, layerArt, paramsFrom, timedAt } from '../share
 // ============================================ the stage and its puppets ============================================
 export const stageEl = $('#stage'), stageFrame = $('#stage-frame'), actorsEl = $('#actors');
 const TEMPLATE_SVG = $('#puppet-template').content.firstElementChild;
+const EDGAR_SIDES = Object.fromEntries(['left', 'back'].map((n) => [n, $('#puppet-template-' + n).content.firstElementChild]));
 // the art's shared styles and gradients live once, in a hidden SVG; each puppet copy gets its own ids for the rest
 const artHolder = (() => {
   const holder = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -42,10 +44,11 @@ const artHolder = (() => {
 // server (see puppet-package.mjs and docs/PUPPET_PACKAGE.md), each a manifest and a rigged drawing. A drawing with data-rig="cutout" on its <svg> is a
 // cut-out puppet (rigid parts on pivots, see puppet.js).
 export const PUPPET_KINDS = {
-  edgar: { label: 'Edgar', about: 'letter puppet', svg: TEMPLATE_SVG, builtIn: true, manifest: { id: 'edgar', name: 'Edgar', rig: 'edgar', about: 'letter puppet', description: 'The letter puppet: rubber-hose arms and legs that bend, and a big mouth.', defaults: { scale: 0.7, hue: 0 } } },
+  edgar: { label: 'Edgar', about: 'letter puppet', svg: EdgarPuppet.composeProfiles(TEMPLATE_SVG, EDGAR_SIDES, EDGAR.profiles), front: TEMPLATE_SVG, builtIn: true, manifest: EDGAR },
   // a narrator: heard, never seen. Its drawing is an empty stand-in, so it speaks like any puppet (voices, captions, timing), and its actor is never shown
   [NARRATOR]: { label: 'Narrator', about: 'voice only', svg: EdgarPuppet.modelSvg({ box: [0.5, 1] }), builtIn: true, voiceOnly: true, manifest: { id: NARRATOR, name: 'Narrator', rig: 'voice', about: 'voice only', description: 'A voice with nothing on the stage: lines for a storyteller or an announcer.', defaults: { scale: 1, hue: 200 } } },
 };
+kindProfiles.set('edgar', profilesOf(EDGAR));
 export const kindFrom = (p) => ({ label: p.name, about: p.about || `${p.rig} puppet`, url: p.url, manifest: p });
 export async function loadPuppetKind(k) {
   const builtIn = (name) => [...Object.keys(EdgarPuppet.GESTURES), ...Object.keys(EdgarPuppet.POSES), 'walk'].some((x) => x.toLowerCase() === name.toLowerCase());

@@ -72,7 +72,7 @@ The work, for an AI or a person:
 | `format`, `formatVersion` | required | Always `"edgar-puppet"` and `1`. |
 | `id` | required | 2–32 characters: lower-case letters, digits and dashes, starting with a letter. It names the puppet's folder and its class names, so it should be unique. Not `edgar`, `starter` or `export`. |
 | `name` | required | Its default name in a cast (1–40 characters: letters, digits, spaces, `.` `'` `-`). |
-| `rig` | required | `"cutout"` for every new drawn puppet, `"model"` for a 3D model (see *3D puppets*). (`"edgar"` is Edgar's own drawing, whose rig is built for his exact shape.) |
+| `rig` | required | `"cutout"` for every new drawn puppet, `"model"` for a 3D model (see *3D puppets*). (`"edgar"` is Edgar's own drawing, whose rig is built for his exact shape. His own left, right and back are part of the page, in `index.html` and `shared/edgar.mjs`; a package with this rig is its front only.) |
 | `about` | | A few words, shown in the **+ Add puppet** menu ("cat in a space suit"). |
 | `description` | | Who it is: looks and personality. |
 | `author`, `license`, `version`, `created` | | Credit and history. Raise `version` when you change a puppet in the repo: on a site with blob storage, a deployed puppet replaces a copy installed there only when its version is later. |

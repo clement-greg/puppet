@@ -60,16 +60,17 @@
 
   /** What is installed under this id (or for a drawing not installed yet, the manifest sent with it). */
   async function loadManifest({ puppet, svg, manifest }) {
-    if (svg || !puppet || puppet === 'edgar') return manifest || null;
+    if (puppet === 'edgar' && !svg) return manifest || (await import('/shared/edgar.mjs')).EDGAR;
+    if (svg || !puppet) return manifest || null;
     const p = (await (await fetch('/api/puppets', { cache: 'no-store' })).json()).find((x) => x.id === puppet);
     return p || null;
   }
 
-  async function loadSvg({ puppet, svg }) {
+  async function loadSvg({ puppet, svg, side = '' }) {
     let text = svg;
     if (!text && puppet === 'edgar') {
       const html = await (await fetch('/')).text();
-      const t = new DOMParser().parseFromString(html, 'text/html').querySelector('#puppet-template');
+      const t = new DOMParser().parseFromString(html, 'text/html').querySelector('#puppet-template' + (side && '-' + side));
       if (!t) throw new Error('Edgar\'s drawing was not found in index.html');
       return document.importNode(t.content.firstElementChild, true);
     }
@@ -164,6 +165,7 @@
       const others = {};
       for (const [n, text] of Object.entries(opts.drawings || {})) others[n] = await loadSvg({ svg: text });
       for (const [n, url] of Object.entries(manifest?.profileUrls || {})) others[n] ||= await loadSvg({ svg: await (await fetch(url, { cache: 'no-store' })).text() });
+      if (opts.puppet === 'edgar' && !opts.svg) for (const [n, p] of Object.entries(profiles)) if (!p.mirror) others[n] ||= await loadSvg({ puppet: 'edgar', side: n });
       template = EdgarPuppet.composeProfiles(template, others, profiles);
     }
     const puppets = [];

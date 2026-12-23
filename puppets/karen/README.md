@@ -9,3 +9,11 @@ A blonde office worker with a cyborg eye, cut from one 1024 x 1024 picture (tran
 - **One eyebrow** (the human side). The cyborg side has none, as in the picture.
 - **Hands:** the open hand is the picture's own. The palm-out hand (waving, arms raised), the clapping hands (edge-on, palms meeting at the chest), fist, pointing and middle finger are Bob's drawn hands, fitted to Karen's wrists in her skin tones.
 - **Also drawn new:** every mouth but `mouth-rest`, and the lettering of the Elevate badge, which was garbled (its unreadable small print is gone).
+
+## Profiles
+
+- **Left** (`puppet.left.svg`) and **back** (`puppet.back.svg`) are drawn new, as outlined shapes filled with the front's own cloth, at the same size on the same floor line.
+- **Right** is the left mirrored, with what is on one side only changed over: the left shows the cyborg eye and the Elevate badge, the right the human eye with its brow and the name tag.
+- The side view's relaxed hand is drawn for it: the palm faces behind and the fingers curl back.
+- The side view has all 12 mouths and the closed eye (the metal shutter on the cyborg side), drawn for it.
+- Each has a `walk` of its own (in `puppet.json`): from the side with bending knees, heel strike and toe off, its `stride` measured so the planted foot stays put; from behind with the shins shortening and the soles showing. It is the only action those profiles have so far.
