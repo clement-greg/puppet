@@ -650,6 +650,8 @@ label.radio input[type=number] { width: 64px; padding: 2px 5px; }
 body.running .show-hud { display: flex; }
 .hud-wait { animation: hudpulse 1.6s ease-in-out infinite; }
 body.no-click-hint .hud-wait { display: none; } /* turned off in Settings */
+body.no-scene-count #hud-pos { visibility: hidden; } /* (also in Settings; it keeps its place, so the hint stays on the right) */
+body.no-scene-count .show-hud:has(.hud-wait[hidden]), body.no-scene-count.no-click-hint .show-hud { background: none; } /* nothing in it: no shading either */
 @keyframes hudpulse { 50% { opacity: .45; } }
 .show-end { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; text-align: center; background: #000; color: #fff; font-size: 28px; font-weight: 300; }
 .show-end small { display: block; margin-top: 8px; font-size: 13px; opacity: .6; }

@@ -1,4 +1,4 @@
-// Settings: the ⚙ button in the top bar opens a light box: Appearance (the colour theme of the app) and Playing a show (the click hint).
+// Settings: the ⚙ button in the top bar opens a light box: Appearance (the colour theme of the app) and Playing a show (the click hint and the scene count).
 // The theme is a data-theme on <html> (its colours are in puppet.css); it is remembered with the editor's other settings.
 
 import { $ } from './util.mjs';
@@ -35,6 +35,8 @@ export function setTheme(id) {
 
 /** The hint at the bottom of the stage while a show waits for a click ("click or → to go on"): on unless it was turned off. */
 const applyClickHint = () => document.body.classList.toggle('no-click-hint', settings.clickHint === false);
+/** The scene count at the bottom left of the stage while a show plays ("1 / 11"): on unless it was turned off. */
+const applySceneCount = () => document.body.classList.toggle('no-scene-count', settings.sceneCount === false);
 
 let open = null;
 export function settingsDialog() {
@@ -50,6 +52,8 @@ export function settingsDialog() {
       <h3>Playing a show</h3>
       <label class="check"><input type="checkbox" class="set-click-hint"> Show the “click or → to go on” hint</label>
       <p class="hint">It appears at the bottom of the stage when the show is waiting for you. Clicks and keys work the same with it off.</p>
+      <label class="check"><input type="checkbox" class="set-scene-count"> Show the slide count (“1 / 11”)</label>
+      <p class="hint">It appears at the bottom left of the stage while a show plays or is presented.</p>
     </section>
     <div class="row lb-buttons"><button type="button" class="primary" data-a="close">Done</button></div>`;
   const grid = $('.theme-grid', dlg);
@@ -69,6 +73,9 @@ export function settingsDialog() {
   const hint = $('.set-click-hint', dlg);
   hint.checked = settings.clickHint !== false;
   hint.onchange = () => { remember('clickHint', hint.checked); applyClickHint(); };
+  const count = $('.set-scene-count', dlg);
+  count.checked = settings.sceneCount !== false;
+  count.onchange = () => { remember('sceneCount', count.checked); applySceneCount(); };
   const close = () => { dlg.close(); dlg.remove(); open = null; };
   $('[data-a="close"]', dlg).onclick = close;
   dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
@@ -83,5 +90,6 @@ export function settingsDialog() {
 export function setupSettings() {
   applyTheme(settings.theme);
   applyClickHint();
+  applySceneCount();
   $('#btn-settings').onclick = settingsDialog;
 }
