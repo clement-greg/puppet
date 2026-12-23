@@ -1114,7 +1114,7 @@ export function createShows(api) {
     const { shows } = await listShows();
     if (shows.length < 2) fail('That is the only show; the theatre keeps at least one.');
     const { data } = await api(`/api/shows?${new URLSearchParams({ path })}`, { method: 'DELETE' });
-    return { deleted: data.deleted, note: 'It is in data/shows/.trash on the server, if it is wanted back.' };
+    return { deleted: data.deleted, note: 'It is in the trash: Trash on the start screen of the editor puts it back.' };
   }
 
   async function createFolder(p) {

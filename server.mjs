@@ -17,7 +17,7 @@
 // GET /api/shows/versions?id=  a show's earlier versions (data/shows/.versions); &at= gives one of them
 // PUT  /api/shows?path=Folder/Name[&overwrite=1][&base=<modified>] (a composition) saves it there (moving it if it was elsewhere; 409 { exists } if another show is;
 //      409 { stale, modified } if its file was saved since base, by another page)
-// DELETE /api/shows?path= moves one to data/shows/.trash    POST /api/shows/folder { path } makes a folder
+// DELETE /api/shows?path= moves one to data/shows/.trash    GET /api/shows/trash lists those; POST /api/shows/restore { file } puts one back    POST /api/shows/folder { path } makes a folder
 //   Each of these also sends open pages `event: shows` { id, path, deleted?, from } on /api/livereload, so an editor shows a change made
 //   elsewhere (by Claude through the MCP tools, say) without a reload. from: the X-Page header of the page that made it (it ignores its own).
 //   Likewise a change to the art, audio, fonts or custom effects library (any POST / PUT / DELETE under /api/art, /api/audio, /api/fonts,
@@ -604,9 +604,34 @@ function trashedIds() {
 const toTrash = (rel) => {
   const to = path.join(SHOWS_TRASH, `${new Date().toISOString().replace(/[:.]/g, '-')} ${rel.replace(/\//g, ' - ')}.json`);
   try { fs.mkdirSync(SHOWS_TRASH, { recursive: true }); fs.renameSync(showFile(rel), to); blob.sync(to); } catch { /* already gone */ }
+  if (fs.existsSync(showFile(rel))) throw new Error(`${rel} could not be moved to the trash`);
   blob.drop(showFile(rel));
   for (const [id, s] of lastSaved) if (s.rel === rel) lastSaved.delete(id);
+  return fs.existsSync(to) ? path.basename(to) : null;
 };
+/** The shows in the trash, last deleted first: [{ file, name, scenes, deleted }]. */
+function trashList() {
+  let names = [];
+  try { names = fs.readdirSync(SHOWS_TRASH); } catch { return []; }
+  const out = [];
+  for (const file of names) {
+    const m = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z (.+)\.json$/i.exec(file);
+    if (!m) continue;
+    try { const c = JSON.parse(fs.readFileSync(path.join(SHOWS_TRASH, file), 'utf8')); if (Array.isArray(c?.scenes)) out.push({ file, name: c.name || m[6], scenes: c.scenes.length, deleted: Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`) }); } catch { /* not a show */ }
+  }
+  return out.sort((a, b) => b.deleted - a.deleted);
+}
+/** Put a show in the trash back: in the folder it was in, if that is still there, under a name that is free. Returns { path, id }, or null if it isn't in the trash. */
+function restoreTrashed(file) {
+  if (!trashList().some((x) => x.file === file)) return null;
+  const from = path.join(SHOWS_TRASH, file), comp = JSON.parse(fs.readFileSync(from, 'utf8')), was = file.slice(25, -5); // (after the time: its path, / as ' - ')
+  const folder = scanShows().folders.filter((f) => was.startsWith(f.replace(/\//g, ' - ') + ' - ')).sort((a, b) => b.length - a.length)[0] || '';
+  if (!comp.id || showsIndex.has(comp.id)) comp.id = crypto.randomBytes(8).toString('hex'); // (it is among the shows again already: this one is another)
+  const { path: rel } = writeShow(freeShow(folder, folder ? was.slice(folder.length + 2 * (folder.split('/').length - 1) + 3) : was), comp);
+  fs.unlinkSync(from);
+  blob.drop(from);
+  return { path: rel, id: comp.id };
+}
 /** Write a show at a path. A show saved somewhere new (its id was elsewhere) moves there. Another show at that path: { conflict } unless overwrite (then that one goes to the trash).
  *  base: the time of the file the page loaded or last saved; if the file has been saved since (by another page), { stale, modified } and nothing is written. */
 function writeShow(rel, comp, { overwrite = false, base = 0 } = {}) {
@@ -838,11 +863,18 @@ const appServer = http.createServer(async (req, res) => {
     if (pathname === '/api/shows' && req.method === 'DELETE') { // ?path=: to data/shows/.trash
       const rel = showRel(searchParams.get('path'));
       if (!rel) return json(res, 400, { error: 'No such show' });
-      toTrash(rel);
+      const file = toTrash(rel);
       let gone = null;
       for (const [id, p] of showsIndex) if (p === rel) { showsIndex.delete(id); gone = id; }
       notifyShows(req, { id: gone, path: rel, deleted: true });
-      return json(res, 200, { deleted: rel });
+      return json(res, 200, { deleted: rel, file }); // (file: its name in the trash, to put it back with)
+    }
+    if (pathname === '/api/shows/trash' && req.method === 'GET') return json(res, 200, { shows: trashList() });
+    if (pathname === '/api/shows/restore' && req.method === 'POST') { // { file }: a show in the trash goes back among the shows
+      const back = restoreTrashed(String(JSON.parse((await readBody(req)) || '{}').file || ''));
+      if (!back) return json(res, 404, { error: 'That show is not in the trash' });
+      notifyShows(req, back);
+      return json(res, 200, back);
     }
     if (pathname === '/api/shows/folder' && req.method === 'POST') { // { path }: a new folder (and any folders on the way to it)
       const rel = showRel(JSON.parse((await readBody(req)) || '{}').path);

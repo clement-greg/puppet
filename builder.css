@@ -1167,6 +1167,13 @@ label.fxx-ctl i { font-style: normal; }
 .st-row .st-nm small { color: var(--muted); font-size: 12px; }
 .st-row .st-nm small:empty { display: none; }
 .st-row .sb-meta { flex: none; color: var(--muted); font-size: 12px; }
+.st-line { display: flex; align-items: center; gap: 4px; }
+.st-line .st-row { flex: 1; min-width: 0; }
+div.st-row { cursor: default; }
+.st-del { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin: 0 4px 0 0; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; }
+.st-del:hover, .st-del:focus-visible { background: var(--hover); color: #d2483f; }
+.st-del svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.st-restore { flex: none; margin-right: 8px; }
 .start-list .sb-empty { padding: 22px 10px; text-align: center; }
 
 /* ---- Insert › Puppet / Art / Audio: choose an asset ---- */
