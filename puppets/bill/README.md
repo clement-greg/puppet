@@ -13,5 +13,5 @@ A stout man in an orange jumpsuit, cut from one 1024 x 1024 picture (WebP on whi
 ## Profiles
 
 - **Left** (`puppet.left.svg`) and **back** (`puppet.back.svg`) are drawn new, as vector shapes in the front's colours, at the same size on the same floor line. **Right** is the left mirrored, without the badge, which is on his left chest.
-- The hands are the front's own.
+- The back view's hands are the front's own. The side view's relaxed hand is drawn for it: the palm faces behind and the fingers curl back.
 - Each has a `walk` of its own (in `puppet.json`): from the side with bending knees, heel strike and toe off; from behind with the shins shortening and the soles showing. It is the only action those profiles have so far.
