@@ -5,10 +5,11 @@ import { $, uid } from './util.mjs';
 import { compositions, saveT, saving, setCompositions, setSaving } from './state.mjs';
 import { remember, settings } from './store.mjs';
 import { menuAt, ui } from './lightbox.mjs';
-import { OPEN_SHOW, PAGE_ID, blankShow, fetchShows, freeShowPath, joinPath, save, showBase, showFolder, showPaths, showSafe, showStamp } from './shows.mjs';
+import { OPEN_SHOW, PAGE_ID, blankShow, fetchShows, freeShowPath, joinPath, save, saveStatus, showBase, showFolder, showPaths, showSafe, showStamp } from './shows.mjs';
 import { writeShows } from './history.mjs';
 import { copyShowAssets } from './project-assets.mjs';
 import { toast } from './scenes-panel.mjs';
+import { drawThumbs, stopThumbs, thumbUrl } from './thumbs.mjs';
 import { adoptShow, newShow, openComposition } from './shows-menu.mjs';
 
 const MIME = 'application/x-puppetmaster-shows';
@@ -402,6 +403,23 @@ function fill(node, icon, name, sub, ...ends) {
   node.querySelectorAll('.sb-meta').forEach((m, i) => { m.textContent = ends[i]; });
   return node;
 }
+/** A show's picture in place of its icon, once there is one. */
+function picture(node, c) {
+  const src = thumbUrl(c), ico = $('.sb-ico', node);
+  if (!src) return node;
+  const img = Object.assign(document.createElement('img'), { src, alt: '', draggable: false, decoding: 'async' });
+  img.onerror = () => { ico.classList.remove('pic'); ico.textContent = '🎭'; };
+  ico.classList.add('pic'); ico.replaceChildren(img);
+  return node;
+}
+/** The pictures that are missing or out of date, drawn while the start screen is up; each shows as soon as it is ready. */
+function pictures() {
+  drawThumbs({ settle: async () => { if (saveStatus.textContent === 'Saving…') await settle(); }, order: (list) => [...list].sort((a, b) => when(b) - when(a)), onNew: () => {
+    if (!startEl) return;
+    const by = new Map(compositions.map((c) => ['s:' + c.id, c]));
+    for (const n of startEl.querySelectorAll('.st-row[data-key^="s:"], .fb-card')) { const c = by.get(n.dataset.key), u = c && thumbUrl(c); if (u && $('.sb-ico img', n)?.getAttribute('src') !== u) picture(n, c); }
+  } });
+}
 function renderRecent() {
   const box = $('.fb-recent', startEl), last = [...compositions].sort((a, b) => when(b) - when(a)).slice(0, 3);
   $('.fb-recent-head', startEl).hidden = box.hidden = !last.length;
@@ -409,6 +427,8 @@ function renderRecent() {
   for (const c of last) {
     const it = showItem(c), f = showFolder(it.path);
     const card = fill(Object.assign(document.createElement('button'), { type: 'button', className: 'fb-card', title: `Open "${it.name}"` }), '🎭', it.name, `${f ? showBase(f) + ' · ' : ''}${plural((c.scenes || []).length, 'scene')}`, fmtDate(when(c)));
+    card.dataset.key = it.key;
+    picture(card, c);
     card.onclick = () => openComposition(c);
     dragFrom(card, () => [it]);
     box.appendChild(card);
@@ -462,6 +482,7 @@ function render() {
   items.forEach((it, i) => {
     const n = size(it), row = fill(Object.assign(document.createElement('div'), { className: 'st-row', id: 'fb-row-' + i }), it.folder ? '📁' : '🎭', it.name, q ? showFolder(it.path).split('/').join(' › ') : '', plural(n, it.folder ? 'show' : 'scene'), fmtDate(newest(it)));
     row.dataset.key = it.key;
+    if (it.c) picture(row, it.c);
     row.setAttribute('role', 'option');
     const more = Object.assign(document.createElement('button'), { type: 'button', className: 'fb-more', title: 'More', tabIndex: -1, innerHTML: '⋯' });
     more.setAttribute('aria-label', `More for "${it.name}"`);
@@ -537,16 +558,19 @@ export function showStart() {
   setFolders(folders);
   render(); loadFolders();
   focusList();
+  pictures();
 }
 /** The start screen, if it is showing, lists the shows again (one was made, changed, moved or deleted elsewhere). list: the folders, if they were just fetched. */
 export function refreshStart(all = null) {
   if (!startEl) return;
   if (all) setFolders(all);
   if (trash) loadTrash(); else render();
+  pictures();
 }
 export function closeStart() {
   if (!startEl) return;
   $('.panel-menu')?.remove();
+  stopThumbs();
   startEl.remove(); startEl = null; renaming = null; dragged = null;
   for (const el of [$('.topbar'), $('#toolbar'), $('#dock')]) el.inert = false;
 }
