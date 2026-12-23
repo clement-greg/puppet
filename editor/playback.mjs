@@ -409,7 +409,7 @@ function exitPresent() {
   releaseShow();
   document.body.classList.remove('presenting', 'fake-fullscreen');
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  showArt(scene);
+  showArt(scene); syncOver(scene, { place: true }); // (the puppets too: back to their places and sizes in the selected scene)
   requestAnimationFrame(layoutActors);
 }
 
