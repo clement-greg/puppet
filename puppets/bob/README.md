@@ -11,6 +11,6 @@ A weary man in a tweed jacket, cut from one 1024 x 1024 picture (transparent Web
 ## Profiles
 
 - **Left** (`puppet.left.svg`) and **back** (`puppet.back.svg`) are drawn new, as outlined shapes filled with the front's own tweed, corduroy and shoes, at the same size on the same floor line. **Right** is the left mirrored, without the badge, which is on his left chest.
-- The side view's relaxed hand is drawn for it: the palm faces behind and the fingers curl back.
+- The side view's relaxed hand is drawn for it: the palm faces behind and the fingers curl back. From behind, the palms face us, with the thumbs towards the body.
 - The side view has all 12 mouths and the closed eye, drawn for it.
 - Each has a `walk` of its own (in `puppet.json`): from the side with bending knees, heel strike and toe off, its `stride` measured so the planted foot stays put; from behind with the shins shortening and the soles showing. It is the only action those profiles have so far.
