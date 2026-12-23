@@ -1,15 +1,15 @@
-// The Shows menu (rename, new, open, duplicate, export, import) and the start screen (which also deletes shows, and has the trash).
+// The Shows menu (rename, new, open, duplicate, export, import) ; the start screen is start-screen.mjs.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { syncCaptionsButton } from './captions.mjs';
 import { $, uid } from './util.mjs';
 import { clipComposition, migrateScenes, newScene, voiceFrom } from './composition.mjs';
 import { cleanComposition } from './animation.mjs';
-import { comp, compositions, saving, setComp, setCompositions, setSelectedTrack } from './state.mjs';
+import { comp, compositions, setComp, setCompositions, setSelectedTrack } from './state.mjs';
 import { remember, settings } from './store.mjs';
 import { menuAt, ui } from './lightbox.mjs';
 import { exportFrameMenu } from './frame-export.mjs';
-import { OPEN_SHOW, PAGE_ID, blankShow, fetchShows, freeShowPath, joinPath, overwriteOk, save, showBase, showFolder, showKey, showPaths, showSafe, showSaved, showStamp } from './shows.mjs';
+import { OPEN_SHOW, blankShow, fetchShows, freeShowPath, joinPath, overwriteOk, save, showBase, showFolder, showKey, showPaths, showSafe, showSaved, showStamp } from './shows.mjs';
 import { renderShowPath, resetHistory } from './history.mjs';
 import { resetStage, syncActors } from './stage.mjs';
 import { stopAll } from './playback.mjs';
@@ -18,7 +18,7 @@ import { selectScene } from './layers.mjs';
 import { renderPuppetRows } from './voices.mjs';
 import { convertBackgrounds, movedBackgrounds, renderSoundLib, renderTrackEdit } from './library.mjs';
 import { copyShowAssets } from './project-assets.mjs';
-import { toast } from './scenes-panel.mjs';
+import { closeStart, showStart, startFolder, startKey, startUp } from './start-screen.mjs';
 import {
   newPuppet,
 } from '../app.js';
@@ -218,130 +218,15 @@ function download(data, file) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
-const showHere = () => showFolder(showPaths.get(comp) || ''); // (new shows go in the folder of the one open)
+const showHere = () => (startUp() ? startFolder() : showFolder(showPaths.get(comp) || '')); // (new shows go in the folder of the one open, or the one looked at)
 /** A new show (Edgar and one scene), in the folder of the one open, opened with its name ready to type. */
-function newShow() {
+export function newShow() {
   const c = blankShow(structuredClone(comp.cast[0]?.voice || voiceFrom(settings)));
   showPaths.set(c, freeShowPath(showHere(), c.name));
   compositions.push(c); save(); openComposition(c); compName.focus(); compName.select();
 }
 
 
-// ---- the start screen: pick a show to open, or start a new one (a new tab or window, and after the open show is deleted) ----
-let startEl = null;
-export function showStart() {
-  // under it: an empty stand-in, so nothing there edits a show (the deleted one included)
-  openComposition(blankShow(), true);
-  try { sessionStorage.removeItem(OPEN_SHOW); } catch { /* private mode */ }
-  closeStart();
-  for (const el of [$('.topbar'), $('#toolbar'), $('#dock')]) el.inert = true;
-  startEl = document.createElement('div');
-  startEl.className = 'start-screen';
-  startEl.innerHTML = `<div class="start-card">
-      <h1><span class="brand">PuppetMaster</span></h1>
-      <div class="start-actions">
-        <button type="button" class="primary st-new">+ New show</button>
-        <button type="button" class="st-browse" title="The shows on the server, by folder">Browse folders…</button>
-        <button type="button" class="st-import" title="Open a show exported to a .json file">Import…</button>
-      </div>
-      <div class="start-head"><h2>Open a show</h2><button type="button" class="small st-trash" title="Deleted shows: put one back"></button><input class="st-find" type="search" placeholder="Find a show…" spellcheck="false" autocomplete="off"></div>
-      <div class="start-list"></div>
-    </div>`;
-  document.body.appendChild(startEl);
-  const list = $('.start-list', startEl), find = $('.st-find', startEl), trashBtn = $('.st-trash', startEl);
-  let trash = null; // the deleted shows, while they are what is listed
-  const when = (c) => c.updated || showStamp.get(c) || c.created || 0;
-  const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
-  /** A line of the list: the show itself, and a button beside it. */
-  function line(name, sub, meta, run, act) {
-    const box = Object.assign(document.createElement('div'), { className: 'st-line' });
-    const row = Object.assign(document.createElement(run ? 'button' : 'div'), { className: 'st-row' });
-    if (run) { row.type = 'button'; row.onclick = run; }
-    row.innerHTML = '<span class="sb-ico">🎭</span><span class="st-nm"><b></b><small></small></span><span class="sb-meta"></span>';
-    $('b', row).textContent = name; $('small', row).textContent = sub; $('.sb-meta', row).textContent = meta;
-    const b = Object.assign(document.createElement('button'), { type: 'button', className: act.className, title: act.title });
-    b.setAttribute('aria-label', act.title);
-    b.innerHTML = act.html;
-    b.onclick = async () => { b.disabled = true; try { await act.run(); } finally { b.disabled = false; } };
-    box.append(row, b);
-    list.appendChild(box);
-  }
-  const scenes = (n) => `${n} scene${n === 1 ? '' : 's'}`;
-  function renderTrash() {
-    list.innerHTML = '';
-    const q = find.value.trim().toLowerCase(), shown = trash.filter((x) => !q || x.name.toLowerCase().includes(q));
-    for (const x of shown) line(x.name, '', `${scenes(x.scenes)} · deleted ${fmtDate(x.deleted)}`, null, { className: 'small st-restore', title: `Put "${x.name}" back`, html: 'Restore', run: () => restoreShow(x.file) });
-    if (!shown.length) list.insertAdjacentHTML('beforeend', `<p class="hint sb-empty">${q ? 'No deleted show has that in its name.' : 'The trash is empty.'}</p>`);
-  }
-  async function loadTrash() {
-    try { trash = (await showsCall('/api/shows/trash')).shows; } catch (e) { trash = null; ui.alert('The trash could not be listed: ' + e.message, 'Trash'); }
-    render();
-  }
-  trashBtn.onclick = () => { if (trash) { trash = null; render(); } else loadTrash(); };
-  function render() {
-    $('.start-head h2', startEl).textContent = trash ? 'Trash' : 'Open a show';
-    trashBtn.textContent = trash ? '← Back to shows' : 'Trash';
-    if (trash) return renderTrash();
-    const all = [...compositions].sort((a, b) => when(b) - when(a)); // (again each time: a show made elsewhere joins it, refreshStart)
-    if (all.length >= 7) find.hidden = false;
-    const q = find.value.trim().toLowerCase();
-    const shown = all.filter((c) => !q || `${c.name} ${showPaths.get(c) || ''}`.toLowerCase().includes(q));
-    list.innerHTML = '';
-    for (const c of shown) {
-      const n = (c.scenes || []).length, f = showFolder(showPaths.get(c) || '');
-      const name = c.name || 'Untitled show';
-      line(name, f ? f.split('/').join(' / ') : '', `${scenes(n)} · ${fmtDate(when(c))}`, () => openComposition(c), { className: 'st-del', title: `Delete "${name}"`, html: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.75 6.5v4.5M9.25 6.5v4.5"/></svg>', run: () => deleteShow(c) });
-    }
-    if (!shown.length) list.insertAdjacentHTML('beforeend', `<p class="hint sb-empty">${q ? 'No show has that in its name.' : 'No shows yet. Start a new one.'}</p>`);
-  }
-  find.hidden = compositions.length < 7;
-  startEl.render = () => (trash ? loadTrash() : render());
-  find.oninput = render;
-  find.onkeydown = (e) => { if (e.key === 'Enter') $('.st-row', list)?.click(); };
-  $('.st-new', startEl).onclick = newShow;
-  $('.st-browse', startEl).onclick = openShow;
-  $('.st-import', startEl).onclick = () => $('#comp-import').click();
-  render();
-  (find.hidden ? $('.st-row', list) || $('.st-new', startEl) : find).focus();
-}
-/** The start screen, if it is showing, lists the shows again (one was made, changed or deleted elsewhere). */
-export function refreshStart() { startEl?.render?.(); }
-function closeStart() {
-  if (!startEl) return;
-  startEl.remove(); startEl = null;
-  for (const el of [$('.topbar'), $('#toolbar'), $('#dock')]) el.inert = false;
-}
-/** One of the server's show calls: its answer, or an error with what it said. */
-async function showsCall(url, opts = {}) {
-  const r = await fetch(url, { ...opts, headers: { 'X-Page': PAGE_ID, ...opts.headers } }), d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `the server said ${r.status}`);
-  return d;
-}
-/** Delete a show from the start screen: its file goes to the server's trash, where it can be put back from. */
-async function deleteShow(c) {
-  const name = c.name || 'Untitled show';
-  if (!(await ui.confirm(`Move "${name}" to the trash? You can put it back from Trash on the start screen.`, { title: 'Delete show', ok: 'Move to trash', danger: true }))) return;
-  let file = null;
-  try {
-    await saving; // (a save under way would write it again)
-    const p = showPaths.get(c);
-    if (p) file = (await showsCall(`/api/shows?path=${encodeURIComponent(p)}`, { method: 'DELETE' })).file;
-  } catch (e) { ui.alert(`"${name}" was not deleted: ${e.message}`, 'Delete show'); return; }
-  setCompositions(compositions.filter((x) => x !== c));
-  remember('recent', (settings.recent || []).filter((id) => id !== c.id));
-  save(); refreshStart();
-  toast(`"${name}" is in the trash.`, file ? { label: 'Undo', run: () => restoreShow(file) } : null);
-}
-/** Put a show in the trash back among the shows. */
-async function restoreShow(file) {
-  try {
-    const { path } = await showsCall('/api/shows/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file }) });
-    const x = (await fetchShows()).shows.find((y) => y.path === path);
-    if (x) adoptShow(x);
-    save(); refreshStart();
-    toast(`"${x?.comp.name || showBase(path)}" is back.`);
-  } catch (e) { ui.alert('It could not be put back: ' + e.message, 'Trash'); }
-}
 const importIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/json,.json', hidden: true, id: 'comp-import' });
 
 
@@ -379,8 +264,9 @@ export function setupShowsMenu1() {
 export function setupShowsMenu2() {
   // while it is up, the editor's keys (Delete, space, F5, copy and paste…) don't reach the empty show under it
   window.addEventListener('keydown', (e) => {
-    if (!startEl || e.target.closest?.('dialog') || (e.target instanceof HTMLInputElement && startEl.contains(e.target))) return; // (its own find box, and a dialog over it, keep theirs)
+    if (!startUp() || e.target.closest?.('dialog') || (e.target instanceof HTMLInputElement && e.target.closest('.start-screen'))) return; // (its own find box, and a dialog over it, keep theirs)
     e.stopPropagation();
+    startKey(e);
   }, true);
   document.body.appendChild(importIn);
   importIn.onchange = async () => {

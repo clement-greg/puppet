@@ -17,7 +17,8 @@
 // GET /api/shows/versions?id=  a show's earlier versions (data/shows/.versions); &at= gives one of them
 // PUT  /api/shows?path=Folder/Name[&overwrite=1][&base=<modified>] (a composition) saves it there (moving it if it was elsewhere; 409 { exists } if another show is;
 //      409 { stale, modified } if its file was saved since base, by another page)
-// DELETE /api/shows?path= moves one to data/shows/.trash    GET /api/shows/trash lists those; POST /api/shows/restore { file } puts one back    POST /api/shows/folder { path } makes a folder
+// DELETE /api/shows?path= moves one to data/shows/.trash    GET /api/shows/trash lists those; POST /api/shows/restore { file } puts one back
+// POST /api/shows/trash { shows, folders } deletes several, and folders with what is in them    POST /api/shows/move { items: [{ from, to, folder }] } moves or renames    GET /api/shows/folder lists the folders    POST /api/shows/folder { path } makes a folder
 //   Each of these also sends open pages `event: shows` { id, path, deleted?, from } on /api/livereload, so an editor shows a change made
 //   elsewhere (by Claude through the MCP tools, say) without a reload. from: the X-Page header of the page that made it (it ignores its own).
 //   Likewise a change to the art, audio, fonts or custom effects library (any POST / PUT / DELETE under /api/art, /api/audio, /api/fonts,
@@ -601,13 +602,25 @@ function trashedIds() {
   }
   return [...ids];
 }
+/** Where each show in the trash was (its file there → its path), kept beside them. patch: { file: path, or null to forget it }. */
+function trashWhere(patch = null) {
+  const file = path.join(SHOWS_TRASH, 'where.json');
+  let all = {};
+  try { all = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { /* none yet */ }
+  if (!patch) return all;
+  for (const [k, v] of Object.entries(patch)) if (v === null) delete all[k]; else all[k] = v;
+  try { writeSafe(file, JSON.stringify(all, null, 2)); blob.sync(file); } catch (e) { console.warn('[shows] where a deleted show was could not be kept:', e.message); }
+  return all;
+}
 const toTrash = (rel) => {
-  const to = path.join(SHOWS_TRASH, `${new Date().toISOString().replace(/[:.]/g, '-')} ${rel.replace(/\//g, ' - ')}.json`);
+  const to = path.join(SHOWS_TRASH, `${new Date().toISOString().replace(/[:.]/g, '-')} ${rel.replace(/\//g, ' - ').slice(-150)}.json`);
   try { fs.mkdirSync(SHOWS_TRASH, { recursive: true }); fs.renameSync(showFile(rel), to); blob.sync(to); } catch { /* already gone */ }
   if (fs.existsSync(showFile(rel))) throw new Error(`${rel} could not be moved to the trash`);
   blob.drop(showFile(rel));
   for (const [id, s] of lastSaved) if (s.rel === rel) lastSaved.delete(id);
-  return fs.existsSync(to) ? path.basename(to) : null;
+  if (!fs.existsSync(to)) return null;
+  trashWhere({ [path.basename(to)]: rel });
+  return path.basename(to);
 };
 /** The shows in the trash, last deleted first: [{ file, name, scenes, deleted }]. */
 function trashList() {
@@ -621,16 +634,91 @@ function trashList() {
   }
   return out.sort((a, b) => b.deleted - a.deleted);
 }
-/** Put a show in the trash back: in the folder it was in, if that is still there, under a name that is free. Returns { path, id }, or null if it isn't in the trash. */
+/** Put a show in the trash back: in the folder it was in (made again if it is gone), under a name that is free. Returns { path, id }, or null if it isn't in the trash. */
 function restoreTrashed(file) {
   if (!trashList().some((x) => x.file === file)) return null;
-  const from = path.join(SHOWS_TRASH, file), comp = JSON.parse(fs.readFileSync(from, 'utf8')), was = file.slice(25, -5); // (after the time: its path, / as ' - ')
-  const folder = scanShows().folders.filter((f) => was.startsWith(f.replace(/\//g, ' - ') + ' - ')).sort((a, b) => b.length - a.length)[0] || '';
+  const from = path.join(SHOWS_TRASH, file), comp = JSON.parse(fs.readFileSync(from, 'utf8')), folders = scanShows().folders;
+  let rel = showRel(trashWhere()[file]);
+  if (!rel) { // (deleted before that was kept: its name in the trash is the time, then its path with / as ' - ')
+    const was = file.slice(25, -5);
+    const folder = folders.filter((f) => was.startsWith(f.replace(/\//g, ' - ') + ' - ')).sort((a, b) => b.length - a.length)[0] || '';
+    rel = folder ? `${folder}/${was.slice(folder.replace(/\//g, ' - ').length + 3)}` : was;
+  }
   if (!comp.id || showsIndex.has(comp.id)) comp.id = crypto.randomBytes(8).toString('hex'); // (it is among the shows again already: this one is another)
-  const { path: rel } = writeShow(freeShow(folder, folder ? was.slice(folder.length + 2 * (folder.split('/').length - 1) + 3) : was), comp);
+  const { path: at } = writeShow(freeShow(relFolder(rel), relBase(rel)), comp);
   fs.unlinkSync(from);
   blob.drop(from);
-  return { path: rel, id: comp.id };
+  trashWhere({ [file]: null });
+  return { path: at, id: comp.id };
+}
+
+// ---- folders of shows: moving, renaming and deleting (the start screen's file browser) ----
+const relFolder = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
+const relBase = (rel) => rel.slice(rel.lastIndexOf('/') + 1);
+const showDir = (rel) => path.join(SHOWS_DIR, ...rel.split('/'));
+const isDir = (rel) => { try { return fs.statSync(showDir(rel)).isDirectory(); } catch { return false; } };
+/** Make a folder, or keep one that may be empty now. (Blob storage has no empty folders: a .keep file keeps it there.) */
+function keepFolder(rel) {
+  if (!rel) return;
+  fs.mkdirSync(showDir(rel), { recursive: true });
+  const keep = path.join(showDir(rel), '.keep');
+  if (!fs.existsSync(keep)) fs.writeFileSync(keep, '');
+  blob.sync(keep);
+}
+/** Every folder, by path (without reading the shows). */
+function listFolders(rel = '') {
+  let ents = [];
+  try { ents = fs.readdirSync(rel ? showDir(rel) : SHOWS_DIR, { withFileTypes: true }); } catch { return []; }
+  return ents.filter((e) => e.isDirectory() && !e.name.startsWith('.')).flatMap((e) => { const r = rel ? `${rel}/${e.name}` : e.name; return [r, ...listFolders(r)]; });
+}
+function filesUnder(dir) { return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => { const p = path.join(dir, e.name); return e.isDirectory() ? filesUnder(p) : [p]; }); }
+/** What the server knows of a show or folder's place, when it moves: at(path) is its new path, or null if it isn't one that moved. */
+function replaced(at) {
+  for (const [id, p] of showsIndex) { const n = at(p); if (n) showsIndex.set(id, n); }
+  for (const [id, s] of lastSaved) { const n = at(s.rel); if (n) lastSaved.set(id, { ...s, rel: n }); }
+}
+/** Move or rename a show's file (the file itself is untouched, so its time stays). A name taken there: "name (2)". Returns its new path. */
+function moveShowFile(from, to) {
+  if (!fs.existsSync(showFile(from))) throw new Error(`"${relBase(from)}" is not there any more`);
+  if (from === to) return to;
+  const dest = from.toLowerCase() === to.toLowerCase() ? to : freeShow(relFolder(to), relBase(to));
+  fs.mkdirSync(path.dirname(showFile(dest)), { recursive: true });
+  fs.renameSync(showFile(from), showFile(dest));
+  blob.sync(showFile(dest));
+  blob.drop(showFile(from));
+  replaced((p) => (p === from ? dest : null));
+  keepFolder(relFolder(from));
+  return dest;
+}
+/** Move or rename a folder, with all that is in it. A name taken there: "name (2)". Returns its new path. */
+function moveFolder(from, to) {
+  if (!isDir(from)) throw new Error(`The folder "${relBase(from)}" is not there any more`);
+  if (from === to) return to;
+  if (to.toLowerCase().startsWith(from.toLowerCase() + '/')) throw new Error(`The folder "${relBase(from)}" can't go inside itself`);
+  let dest = to;
+  if (from.toLowerCase() !== to.toLowerCase()) for (let i = 2; fs.existsSync(showDir(dest)); i++) dest = `${to} (${i})`;
+  const files = filesUnder(showDir(from)).map((f) => path.relative(showDir(from), f));
+  fs.mkdirSync(path.dirname(showDir(dest)), { recursive: true });
+  fs.renameSync(showDir(from), showDir(dest));
+  blob.sync(...files.map((f) => path.join(showDir(dest), f)));
+  blob.drop(...files.map((f) => path.join(showDir(from), f)));
+  replaced((p) => (p.startsWith(from + '/') ? dest + p.slice(from.length) : null));
+  keepFolder(dest);
+  keepFolder(relFolder(from));
+  return dest;
+}
+/** Delete a folder: its shows go to the trash, then it and the folders in it go. One holding some other file (put there by hand) stays. Returns { files, folders }: to put it all back with. */
+function trashFolder(rel) {
+  if (!isDir(rel)) throw new Error(`The folder "${relBase(rel)}" is not there any more`);
+  const under = (p) => p.startsWith(rel + '/');
+  const files = scanShows().shows.filter((x) => under(x.path)).map((x) => toTrash(x.path)).filter(Boolean);
+  const folders = [rel, ...listFolders(rel)];
+  for (const f of [...folders].reverse()) {
+    if (fs.readdirSync(showDir(f)).some((n) => n !== '.keep' && n !== '.DS_Store')) continue;
+    for (const n of ['.keep', '.DS_Store']) { const p = path.join(showDir(f), n); if (fs.existsSync(p)) { fs.unlinkSync(p); blob.drop(p); } }
+    fs.rmdirSync(showDir(f));
+  }
+  return { files, folders };
 }
 /** Write a show at a path. A show saved somewhere new (its id was elsewhere) moves there. Another show at that path: { conflict } unless overwrite (then that one goes to the trash).
  *  base: the time of the file the page loaded or last saved; if the file has been saved since (by another page), { stale, modified } and nothing is written. */
@@ -870,19 +958,50 @@ const appServer = http.createServer(async (req, res) => {
       return json(res, 200, { deleted: rel, file }); // (file: its name in the trash, to put it back with)
     }
     if (pathname === '/api/shows/trash' && req.method === 'GET') return json(res, 200, { shows: trashList() });
-    if (pathname === '/api/shows/restore' && req.method === 'POST') { // { file }: a show in the trash goes back among the shows
-      const back = restoreTrashed(String(JSON.parse((await readBody(req)) || '{}').file || ''));
-      if (!back) return json(res, 404, { error: 'That show is not in the trash' });
-      notifyShows(req, back);
-      return json(res, 200, back);
+    if (pathname === '/api/shows/trash' && req.method === 'POST') { // { shows, folders }: paths, all to the trash. Answers { files, folders, errors }: the first two put them back (restore)
+      const ask = JSON.parse((await readBody(req)) || '{}'), out = { files: [], folders: [], errors: [] };
+      scanShows();
+      for (const p of [ask.shows || []].flat()) try {
+        const rel = showRel(p);
+        if (!rel || !fs.existsSync(showFile(rel))) throw new Error(`"${relBase(String(p))}" is not there any more`);
+        out.files.push(toTrash(rel));
+        keepFolder(relFolder(rel));
+      } catch (e) { out.errors.push(e.message); }
+      for (const p of [ask.folders || []].flat()) try {
+        const rel = showRel(p);
+        if (!rel) throw new Error('That is not a folder');
+        const got = trashFolder(rel);
+        out.files.push(...got.files); out.folders.push(...got.folders);
+        keepFolder(relFolder(rel));
+      } catch (e) { out.errors.push(e.message); }
+      scanShows();
+      notifyShows(req, { id: null, deleted: true });
+      return json(res, 200, out);
     }
+    if (pathname === '/api/shows/restore' && req.method === 'POST') { // { file } or { files, folders }: shows in the trash go back among the shows (and empty folders are made again)
+      const ask = JSON.parse((await readBody(req)) || '{}'), files = [ask.files || ask.file || []].flat().map(String);
+      for (const f of [ask.folders || []].flat()) { const rel = showRel(f); if (rel) keepFolder(rel); }
+      const back = files.map(restoreTrashed).filter(Boolean);
+      if (files.length && !back.length) return json(res, 404, { error: 'That show is not in the trash' });
+      notifyShows(req, back[0] || { id: null, folder: true });
+      return json(res, 200, { ...back[0], shows: back });
+    }
+    if (pathname === '/api/shows/move' && req.method === 'POST') { // { items: [{ from, to, folder }] }: whole paths, old and new. Answers { moved: the same, as they ended up, errors }
+      const items = JSON.parse((await readBody(req)) || '{}').items, out = { moved: [], errors: [] };
+      scanShows();
+      for (const it of Array.isArray(items) ? items : []) try {
+        const from = showRel(it?.from), to = showRel(it?.to);
+        if (!from || !to) throw new Error('That is not a name it can have');
+        out.moved.push({ from, to: it.folder ? moveFolder(from, to) : moveShowFile(from, to), folder: !!it.folder });
+      } catch (e) { out.errors.push(e.message); }
+      if (out.moved.length) notifyShows(req, { id: null, moved: true });
+      return json(res, 200, out);
+    }
+    if (pathname === '/api/shows/folder' && req.method === 'GET') return json(res, 200, { folders: listFolders() });
     if (pathname === '/api/shows/folder' && req.method === 'POST') { // { path }: a new folder (and any folders on the way to it)
       const rel = showRel(JSON.parse((await readBody(req)) || '{}').path);
       if (!rel) return json(res, 400, { error: 'That is not a name a folder can have' });
-      fs.mkdirSync(path.join(SHOWS_DIR, ...rel.split('/')), { recursive: true });
-      const keep = path.join(SHOWS_DIR, ...rel.split('/'), '.keep'); // (blob storage has no empty folders: this file keeps it there)
-      fs.writeFileSync(keep, '');
-      blob.sync(keep);
+      keepFolder(rel);
       notifyShows(req, { id: null, path: rel, folder: true });
       return json(res, 200, { path: rel });
     }

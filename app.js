@@ -97,8 +97,9 @@ import {
   loadArt, renderArtProps, setupSvgImport,
 } from './editor/svg-import.mjs';
 import {
-  compName, openComposition, setupShowsMenu1, setupShowsMenu2, showStart,
+  compName, openComposition, setupShowsMenu1, setupShowsMenu2,
 } from './editor/shows-menu.mjs';
+import { showStart } from './editor/start-screen.mjs';
 import {
   STAGE_FX_GROUPS, STAGE_FX_HELP, applyLookAnim, applyLookTimes, applyStageFx, fxControl, renderStageFx, setupStageLooks, stageFxInto, stageFxOn, stageFxProps,
 } from './editor/stage-looks.mjs';
