@@ -77,12 +77,14 @@ export function createBlobStore({ root, dirs, seed = dirs }) {
   async function upload(name) {
     const file = fileOf(name);
     let st;
-    try { st = fs.statSync(file); } catch { return remove(name); } // gone since: remove it there too
+    try { st = fs.statSync(file); } catch { return missing(name); }
     if (!st.isFile()) return;
     const r = await request('PUT', blobPath(name), { headers: { 'x-ms-blob-type': 'BlockBlob', 'Content-Type': 'application/octet-stream' }, body: st.size ? fs.createReadStream(file) : Buffer.alloc(0), length: st.size });
     if (r.status !== 201) throw await fail(`upload ${name}`, r);
     r.res.resume();
   }
+  /** A file that should be here isn't, and nobody deleted it (drop()): the copy in the container may be the only one left, so it stays. */
+  function missing(name) { console.warn(`[blob] ${name} is not here any more, though nothing deleted it: its stored copy is kept`); }
   async function remove(name) {
     const r = await request('DELETE', blobPath(name));
     r.res.resume();
@@ -107,6 +109,7 @@ export function createBlobStore({ root, dirs, seed = dirs }) {
   // ---- copying changes up: one job per blob at a time, in order; a change that comes while one waits is already covered by it ----
   const running = new Map(); // name → the promise of its job (the one running, then the one queued after it)
   const queued = new Set();
+  const dropped = new Set(); // names deleted on purpose: only these are removed from the container
   function schedule(name) {
     if (queued.has(name)) return;
     queued.add(name);
@@ -114,7 +117,7 @@ export function createBlobStore({ root, dirs, seed = dirs }) {
     const job = after.then(async () => {
       queued.delete(name);
       for (let attempt = 1; ; attempt++) {
-        try { return await (fs.existsSync(fileOf(name)) ? upload(name) : remove(name)); } catch (e) {
+        try { return await (fs.existsSync(fileOf(name)) ? upload(name) : dropped.has(name) ? remove(name) : missing(name)); } catch (e) {
           if (attempt >= 4) return console.warn(`[blob] could not copy ${name}: ${e.message}`);
           await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
         }
@@ -152,10 +155,16 @@ export function createBlobStore({ root, dirs, seed = dirs }) {
       return { downloaded: want.length - failed, failed, blobs: blobs.length, uploading: missing.length, kept };
     },
 
-    /** Copy what is at these paths now (a file: upload it; gone: delete it there). Returns at once; the copy happens in the background. */
+    /** Copy the files at these paths up. Returns at once; the copy happens in the background. One that isn't there is left alone in the container: deleting is drop()'s. */
     sync(...files) {
       if (!enabled) return;
-      for (const f of files) { const name = f && nameOf(f); if (name) schedule(name); }
+      for (const f of files) { const name = f && nameOf(f); if (name) { dropped.delete(name); schedule(name); } }
+    },
+
+    /** These files were deleted (or moved away) on purpose: remove them from the container too. (One that is there again by then is copied instead.) */
+    drop(...files) {
+      if (!enabled) return;
+      for (const f of files) { const name = f && nameOf(f); if (name) { dropped.add(name); schedule(name); } }
     },
 
     /** sync() every file in a folder, and remove blobs under it that are no longer here (a puppet replaced or removed, the cache cleared). */
@@ -167,7 +176,7 @@ export function createBlobStore({ root, dirs, seed = dirs }) {
       const walk = (d) => { let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of ents) e.isDirectory() ? walk(path.join(d, e.name)) : here.push(path.join(d, e.name)); };
       walk(dir);
       this.sync(...here);
-      list(prefix + '/').then((blobs) => { for (const b of blobs) if (!fs.existsSync(fileOf(b.name))) schedule(b.name); })
+      list(prefix + '/').then((blobs) => { for (const b of blobs) if (!fs.existsSync(fileOf(b.name))) this.drop(fileOf(b.name)); })
         .catch((e) => console.warn(`[blob] could not list ${prefix}: ${e.message}`));
     },
 
