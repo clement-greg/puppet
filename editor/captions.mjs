@@ -121,7 +121,7 @@ export function captionLine(actor, raw, { cfg = captionsOf(), now = false } = {}
   if (!pages.length) return null; // (only actions: nothing said)
   for (const l of [...lines]) if (l.actor === actor) drop(l); // its line before, still up
   const L = getLayer();
-  const cc = cfg.style === 'cc' || !actor;
+  const cc = cfg.style === 'cc' || !actor || actor.voiceOnly; // (a narrator has no head for a bubble to point at)
   const l = { actor, style: cfg.style, cc, pages, page: -1, born: ++born, ended: false, key: '', shown: false };
   if (cc) {
     l.el = Object.assign(document.createElement('div'), { className: 'cap-cc-line' });

@@ -1,7 +1,7 @@
 // The timeline's rows and grid: property rows (stopwatch, readout, keyframes), clips, keyframe diamonds, and copying and pasting keyframes.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
-import { EASES, XPROPS, onType, propOn } from '../shared/catalog.mjs';
+import { EASES, XPROPS, isNarrator, onType, propOn } from '../shared/catalog.mjs';
 import { is3dKind } from './space3d.mjs';
 import { $, $$, uid } from './util.mjs';
 import { clipSecs } from './composition.mjs';
@@ -208,7 +208,9 @@ async function toggleScaleLink(L) {
 
 
 // ---- clips on the time grid: a puppet's lines and actions ----
-export const CLIP_ROWS = ['say', 'act'];
+const CLIP_ROWS = ['say', 'act'];
+/** The clip rows under a puppet's layer: a narrator only talks. */
+export const clipRows = (L) => (isNarrator(L.cast) ? ['say'] : CLIP_ROWS);
 /** The time under the pointer in a track. */
 export const timeAtX = (e, tr) => Math.max(0, Math.min(tl.cur.view, r1((e.clientX - tr.getBoundingClientRect().left) / tl.cur.pps)));
 /** What a clip shows on its bar: a line's words, or the actions. */
@@ -271,6 +273,7 @@ export function dropClip(c) {
 /** A new line or actions for a puppet at time t (text: what is in it), selected, with its text ready to type. */
 export function addClip(L, kind, t, text = '') {
   if (!canEdit(L)) return;
+  if (kind === 'act' && isNarrator(L.cast)) { toast(`${L.cast.name} is only a voice: add a line instead.`); return; }
   editorFlush();
   const c = { id: uid(), kind, t: Math.max(0, r1(t)), text: text ? text + ' ' : '' };
   tl.open.add(L.key);
@@ -487,7 +490,7 @@ function copyKeys({ cut = false } = {}) {
   return true;
 }
 /** Can a layer have this property keyframed? */
-const takesProp = (L, prop) => PROPS.includes(prop) || prop === 'scaleY' || (XPROPS[prop] && (XPROPS[prop].fx || (XPROPS[prop].l3 && props3d(L).includes(prop)) || (L.kind === 'art' && !XPROPS[prop].l3 && propOn(XPROPS[prop], L.art))));
+const takesProp = (L, prop) => !isNarrator(L.cast) && (PROPS.includes(prop) || prop === 'scaleY' || (XPROPS[prop] && (XPROPS[prop].fx || (XPROPS[prop].l3 && props3d(L).includes(prop)) || (L.kind === 'art' && !XPROPS[prop].l3 && propOn(XPROPS[prop], L.art)))));
 function pasteKeys() {
   if (!keyClip || !scene) return false;
   const one = keyClip.from.length === 1, target = one ? (tl.sel && layerOf(scene, tl.sel)) : null;

@@ -688,3 +688,7 @@ export const SPROPS = {
 
 /** The scene transitions that come in from a side (sc.transition.dir). */
 export const DIR_TRANSITIONS = ['push', 'wipe', 'reveal', 'cover', 'whip', 'brush', 'comic'];
+
+/** The cast kind of a narrator: a cast member that is only a voice. It has a layer in a scene (its in and out) and lines on it, but nothing on the stage. */
+export const NARRATOR = 'narrator';
+export const isNarrator = (c) => c?.kind === NARRATOR;

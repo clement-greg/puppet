@@ -19,6 +19,7 @@ import { renderDetail, selectLayer } from './timeline-select.mjs';
 import { save } from './shows.mjs';
 import { toast } from './scenes-panel.mjs';
 import { svgOf } from './frame-export.mjs';
+import { isNarrator } from '../shared/catalog.mjs';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const n = (v) => +(+v).toFixed(3);
@@ -26,6 +27,7 @@ const n = (v) => +(+v).toFixed(3);
 // ---- which layers mask which ----
 /** Why a layer can't be a mask, or '' if it can. */
 export function whyNotMask(L) {
+  if (isNarrator(L.cast)) return 'A narrator is only a voice.';
   if (L.kind === 'puppet') return actors.get(L.cast.id)?.body ? 'A 3D puppet can\'t be a mask.' : L.item.is3d ? 'A layer in 3D space can\'t be a mask: turn its 3D switch off.' : '';
   if (is3dKind(L.art)) return 'A 3D object, camera or light can\'t be a mask.';
   if (L.art.is3d) return 'A layer in 3D space can\'t be a mask: turn its 3D switch off.';
@@ -207,7 +209,7 @@ export function setMask(Ls, src) {
 /** Make clipping mask, as in Illustrator: the front one of these layers masks the others. */
 export function makeMask(Ls) {
   const order = sceneLayers(scene).map((L) => L.key), all = [...Ls].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)), top = all.pop();
-  const why = top && whyNotMask(top), rest = all.filter((L) => !(L.kind === 'art' && isRig3d(L.art)));
+  const why = top && whyNotMask(top), rest = all.filter((L) => !isNarrator(L.cast) && !(L.kind === 'art' && isRig3d(L.art)));
   if (!top || !rest.length) return;
   if (why) { toast(`The front layer is the mask. ${why}`); return; }
   setMask(rest, top);

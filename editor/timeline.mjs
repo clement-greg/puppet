@@ -2,7 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { createActionPalette } from '../script-editor.js';
-import { EASES, SPROPS, STAGE_EVENTS, STAGE_SPOTS, TRANSITIONS, XPROPS } from '../shared/catalog.mjs';
+import { EASES, SPROPS, STAGE_EVENTS, STAGE_SPOTS, TRANSITIONS, XPROPS, isNarrator } from '../shared/catalog.mjs';
 import { $, $$, colour, uid } from './util.mjs';
 import { clipSecs } from './composition.mjs';
 import { EASE_LABEL, LOOK_FADE, cleanLookAnim, cleanLookTimes, cleanStops, eventsEnd, hasAnim, lookAnimEnd, lookKeys, lookSpan, lookTimesEnd, rowProps, sampleKeys, sceneEvents, sceneStops, transEnd } from './animation.mjs';
@@ -27,7 +27,7 @@ import { puppetThumb } from './voices.mjs';
 import { focusConfig, renderComposer, renderTracks, toast } from './scenes-panel.mjs';
 import { applyPresence, removeLayer, renderSceneHead } from './layers.mjs';
 import { hideMany, isPicked, layerMarquee, lockMany, manyBarDrag, multiLayers, multiMenu, pickLayer, pruneMulti, renameLayer, renderDetail, selectLayer } from './timeline-select.mjs';
-import { CLIP_ROWS, addClip, clipDropZone, drawClips, drawKeys, marquee, propControl, propViews, refreshKeySel, selectClip, syncProps, timeAtX } from './timeline-grid.mjs';
+import { addClip, clipDropZone, clipRows, drawClips, drawKeys, marquee, propControl, propViews, refreshKeySel, selectClip, syncProps, timeAtX } from './timeline-grid.mjs';
 import { is3dKind } from './space3d.mjs';
 import { maskedBy, masksIn, releaseMask } from './masks.mjs';
 import { startAt, stopAt } from './track-time.mjs';
@@ -129,7 +129,7 @@ export const EYE_ON = '<svg viewBox="0 0 16 16" width="13" height="13" fill="non
 /** A layer's visibility switch (like After Effects' eye): off, it isn't drawn at all, in the editor or the show (item.off). Its keyframes, its place in
  *  the stack and its lines are kept; a puppet that is switched off still speaks. */
 function toggleOff(L) {
-  if (!L || running) return;
+  if (!L || running || isNarrator(L.cast)) return;
   if (L.item.off) delete L.item.off; else L.item.off = true;
   save(); showArt(scene); renderTimeline(); drawArtSel();
 }
@@ -139,12 +139,12 @@ export function layerMenu(L, at) {
   const art = L.kind === 'art' ? L.art : null, svg = art && /\.svg$/i.test(art.file || '');
   menuAt(at, [
     { note: layerName(L) },
-    { label: L.item.off ? 'Show layer' : 'Hide layer', run: () => toggleOff(L) },
+    ...(isNarrator(L.cast) ? [] : [{ label: L.item.off ? 'Show layer' : 'Hide layer', run: () => toggleOff(L) }]),
     { label: L.item.locked ? 'Unlock' : 'Lock', run: () => toggleLock(L) },
     ...(art && ['path', 'vector'].includes(art.type) ? [{ label: 'Edit points', run: () => editPoints(art.id) }] : []),
     ...(L.item.mask || maskedBy(L).length ? [{ label: 'Release clipping mask', run: () => releaseMask([L]) }] : []),
     ...(svg ? [null, { label: 'Create shapes from vector layer', run: () => shapesFromVector(art.id) }] : []),
-    ...(L.kind === 'puppet' && prevSceneLayer(L) ? [null, { label: 'Match end of previous scene', run: () => matchPrevScene(L) }] : []),
+    ...(L.kind === 'puppet' && !isNarrator(L.cast) && prevSceneLayer(L) ? [null, { label: 'Match end of previous scene', run: () => matchPrevScene(L) }] : []),
     null,
     { label: 'Take out of this scene', danger: true, run: () => removeLayer(L) },
   ]);
@@ -204,7 +204,7 @@ export function renderTimeline() {
   tl.cur = { end, view, pps };
   pruneMulti();
   const rows = tlRows();
-  const lines = rows.flatMap((L) => [{ L }, ...(L.kind === 'puppet' && tl.open.has(L.key) ? CLIP_ROWS.map((clip) => ({ L, clip })) : []), ...(tl.open.has(L.key) ? rowProps(L).map((prop) => ({ L, prop })) : [])]); // every row of the grid: a layer, then when it is unfolded a puppet's dialog and actions, and its properties
+  const lines = rows.flatMap((L) => [{ L }, ...(L.kind === 'puppet' && tl.open.has(L.key) ? clipRows(L).map((clip) => ({ L, clip })) : []), ...(tl.open.has(L.key) ? rowProps(L).map((prop) => ({ L, prop })) : [])]); // every row of the grid: a layer, then when it is unfolded a puppet's dialog and actions, and its properties
   const el = (cls, parent = grid, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
   const tracks = sceneTracks(sc), body = Math.max(lines.length, 1); // the show's audio tracks that play under this scene: rows under the layers
   const evs = sceneEvents(sc); // its stage events: a row each, under the layers
@@ -282,7 +282,7 @@ export function renderTimeline() {
       drawKeys(tr, L, prop);
       return;
     }
-    const nm = el('tl-name' + sel + (item.locked ? ' locked' : '') + (item.off ? ' off' : ''));
+    const nm = el('tl-name' + sel + (item.locked ? ' locked' : '') + (item.off ? ' off' : '') + (isNarrator(L.cast) ? ' voice-only' : ''));
     nm.style.gridArea = `${i + 2} / 1`;
     nm.dataset.key = L.key; nm.draggable = !item.locked;
     nm.title = art ? 'Click to select; click the name again (or double-click it) to rename it. Drag to change what is in front of what.' : 'Click to select. Drag to change what is in front of what. (A puppet goes by the name its lines use.)';

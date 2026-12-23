@@ -1,7 +1,7 @@
 // The cast and the voice picker: your voices and ElevenLabs' library, searched together.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
-import { STAGE_SPOTS } from '../shared/catalog.mjs';
+import { STAGE_SPOTS, isNarrator } from '../shared/catalog.mjs';
 import { $, $$ } from './util.mjs';
 import { slugName, voiceFrom } from './composition.mjs';
 import { comp, scene } from './state.mjs';
@@ -228,6 +228,7 @@ function modelPicture(k) {
 }
 /** A picture of a puppet kind's drawing (an <img>), or 🎭 when it has none. The blob URL for a drawing kept in the page is made once per kind. */
 export function kindThumb(k) {
+  if (k.voiceOnly) return '🎙';
   if (!k.url && !k.thumbSrc && k.svg) {
     const svg = k.svg instanceof Element ? new XMLSerializer().serializeToString(k.svg) : k.svg; // (Edgar's drawing is in the page)
     k.thumbSrc = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
@@ -238,6 +239,7 @@ export function kindThumb(k) {
 }
 /** A cast member's thumbnail: its drawing in its own colour, or a dot of its colour when its kind has no drawing. */
 export function puppetThumb(c) {
+  if (isNarrator(c)) return Object.assign(document.createElement('span'), { className: 'voice-thumb', textContent: '🎙' });
   const k = PUPPET_KINDS[kindId(c)], img = k && kindThumb(k);
   if (img instanceof Element) { if (c.hue) img.style.filter = `hue-rotate(${c.hue}deg)`; return img; }
   const dot = document.createElement('i'); dot.className = 'tile-dot'; dot.style.background = puppetColour(c); return dot;
@@ -250,7 +252,7 @@ export function renderPuppetRows() {
     const inScene = scene && laneOf(scene, c.id);
     ul.appendChild(assetRow({
       thumb: puppetThumb(c), name: c.name, meta: KIND_BLURB(c) + (inScene ? ' · in this scene' : ''),
-      title: `${c.name}: click to put it in this scene, or drag it onto the stage or the timeline (where it lands on the time line is when it comes in)`,
+      title: isNarrator(c) ? `${c.name}: a voice only. Click to put it in this scene, or drag it onto the timeline` : `${c.name}: click to put it in this scene, or drag it onto the stage or the timeline (where it lands on the time line is when it comes in)`,
       drag: [PUPPET_MIME, c.id], run: () => addPuppetToScene(c.id),
       acts: [{ text: '✎', title: `Edit ${c.name}: name, colour, voice, home…`, run: () => editPuppet(c) }],
     }));
@@ -314,7 +316,7 @@ function castCard(c, title) {
   const q = (s) => $(s, card);
   q('.cast-swatch').style.filter = `hue-rotate(${c.hue || 0}deg)`;
   q('.cast-name').value = c.name;
-  setOptions(q('.c-kind'), Object.entries(PUPPET_KINDS).filter(([, k]) => k.svg).map(([id, k]) => ({ value: id, label: `${k.label} (${k.about})` })), kindId(c));
+  setOptions(q('.c-kind'), Object.entries(PUPPET_KINDS).filter(([, k]) => k.svg && !k.voiceOnly).map(([id, k]) => ({ value: id, label: `${k.label} (${k.about})` })), kindId(c));
   q('.c-kind').onchange = () => { c.kind = q('.c-kind').value; save(); syncActors(); layoutActors(); actors.get(c.id)?.goHome(); renderPuppetRows(); };
   q('.cast-hue').value = c.hue || 0;
   q('.v-model').value = v.model || '';
@@ -337,7 +339,7 @@ function castCard(c, title) {
   q('.cast-test').onclick = (e) => {
     const a = actors.get(c.id);
     if (previews[v.elevenVoice]) return playSample(previews[v.elevenVoice], e.currentTarget);
-    if (a) speakAs(a, `[wave] Hi, I'm ${c.name}.`);
+    if (a) speakAs(a, isNarrator(c) ? 'Once upon a time, there was a puppet show.' : `[wave] Hi, I'm ${c.name}.`);
   };
   q('.cast-export').onclick = () => exportPuppet(c);
   q('.cast-rig').hidden = PUPPET_KINDS[kindId(c)]?.manifest?.rig !== 'cutout';
@@ -353,6 +355,10 @@ function castCard(c, title) {
     save(); syncActors(); palette.render(); renderTimeline(); renderDetail(); renderPuppetRows(); renderComposer();
     castBox?.dlg.close();
   };
+  if (isNarrator(c)) { // (no drawing and no place on the stage: its name, colour on the timeline and voice are all there is)
+    for (const s of ['.c-kind', '.h-spot', '.h-scale', '.h-hidden']) q(s).closest('label').remove();
+    q('.cast-rig').remove(); q('.cast-export').remove();
+  }
   return card;
 }
 function renamePuppet(c, input) {
@@ -371,6 +377,7 @@ function renamePuppet(c, input) {
 }
 /** A picture of a kind of puppet: its preview.png, else its drawing (an installed one as a picture, Edgar copied from the page). */
 function kindPreview(k) {
+  if (k.voiceOnly) return Object.assign(document.createElement('span'), { className: 'voice-pic', textContent: '🎙' });
   if (k.manifest?.rig === 'model') return modelPicture(k);
   if (k.manifest?.preview || k.url) return Object.assign(document.createElement('img'), { src: k.manifest?.preview || k.url, alt: '', loading: 'lazy', draggable: false });
   const svg = k.svg.cloneNode(true);

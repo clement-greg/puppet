@@ -1,7 +1,7 @@
 // How layers change over time: keyframes and eases, effects, layer and scene transitions, stage events and looks, and cleaning what a show file holds.
 // Moved out of app.js: plain functions and data, no DOM and no editor state, so they can be read and tested on their own.
 
-import { BLENDS, DIR_TRANSITIONS, EASES, LIMITS, SCENE_DIRS, SCENE_TRANS_DUR, STAGE_EVENTS, TRANS_DUR, XPROPS, onType, propOn } from '../shared/catalog.mjs';
+import { BLENDS, DIR_TRANSITIONS, EASES, LIMITS, SCENE_DIRS, SCENE_TRANS_DUR, STAGE_EVENTS, TRANS_DUR, XPROPS, isNarrator, onType, propOn } from '../shared/catalog.mjs';
 import { CUSTOM, addEffects, carriedEffects, customEventLook, customTransLook, isCustomId } from '../shared/custom-effects.mjs';
 import { is3dLayer, isObject3d } from './space3d.mjs';
 import { colour, seeded, uid } from './util.mjs';
@@ -101,7 +101,7 @@ export const transformProps = (L) => { const has = [...basicProps(L), ...props3d
 /** A camera's or light's options (as After Effects' Camera Options / Light Options): always rows of their own, after the transform. */
 export const optionProps = (L) => (L.kind === 'art' && (L.art.type === 'camera' || L.art.type === 'light') ? Object.keys(XPROPS).filter((k) => XPROPS[k].on && !TRANSFORM.includes(k) && propOn(XPROPS[k], L.art)) : []);
 /** Its rows in the timeline, unfolded: the four (and Scale Y), and any other property that has keys. */
-export const rowProps = (L) => propsFor(L).filter((k) => transformProps(L).includes(k) || optionProps(L).includes(k) || isAnimated(L.item, k));
+export const rowProps = (L) => (isNarrator(L.cast) ? [] : propsFor(L)).filter((k) => transformProps(L).includes(k) || optionProps(L).includes(k) || isAnimated(L.item, k));
 /** A scale value kept in range with its sign (negative flips). */
 export const cleanScale = (v, [lo, hi]) => { v = Number.isFinite(+v) ? +v : 1; return roundTo((v < 0 ? -1 : 1) * clampR(Math.abs(v), [lo, hi]), 4); };
 

@@ -11,7 +11,7 @@
 //   stage look    on the stage (it starts at the playhead) or the timeline (it starts where it is dropped)
 //   stage event   the same
 
-import { STAGE_EVENTS, TRANSITIONS, TRANS_DUR, XPROPS } from '../shared/catalog.mjs';
+import { STAGE_EVENTS, TRANSITIONS, TRANS_DUR, XPROPS, isNarrator } from '../shared/catalog.mjs';
 import { $, $$ } from './util.mjs';
 import { FX_GROUPS, FX_GROUP_HELP, LOOK_FADE, TRANS_HELP, cleanLookTimes, cleanTrans, fxOn, fxProps, lookSpan, sceneEvents, transEnd } from './animation.mjs';
 import { dock, scene } from './state.mjs';
@@ -123,10 +123,12 @@ function clearMarks() {
 // ---- putting an effect on ----
 const relayer = (L) => { showLayerNow(L); drawArtSel(); applyPresence(); saveSoon(); renderDetail(); renderTimeline(); };
 const noScene = () => { if (scene) return false; toast('Select a scene first.'); return true; };
+const heardOnly = (L) => { if (!isNarrator(L.cast)) return false; toast(`${layerName(L)} is only a voice: there is nothing to put an effect on.`); return true; };
 /** Layer effect g on layer L, with its default settings (if it isn't on it already); L selected, so its settings show. */
 function addLayerFx(L, g) {
   if (!L) { toast('Select a puppet or a piece of art first, or drag the effect onto one.'); return; }
   if (!canEdit(L)) { toast(`${layerName(L)} is locked.`); return; }
+  if (heardOnly(L)) return;
   const p = L.item, label = FX_GROUPS.find(([k]) => k === g)?.[1] || g;
   if (tl.sel !== L.key) selectLayer(L.key);
   if (fxOn(p, g)) toast(`${layerName(L)} has ${label} already: its settings are under Effects.`);
@@ -142,6 +144,7 @@ function addLayerFx(L, g) {
 function setTrans(L, type, dir) {
   if (!L) { toast('Select a puppet or a piece of art first, or drag the transition onto one.'); return; }
   if (!canEdit(L)) { toast(`${layerName(L)} is locked.`); return; }
+  if (heardOnly(L)) return;
   const p = L.item, was = p.trans?.[dir];
   (p.trans ||= {})[dir] = { type, dur: was?.type === type ? was.dur : TRANS_DUR[type] };
   cleanTrans(p);

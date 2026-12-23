@@ -97,7 +97,7 @@ export function createTools({ api, render = true, site = api.base }) {
         const inShows = (f) => (only ? {} : { shows: (f.shows || []).map((id) => paths.get(id)).filter(Boolean) });
         const [puppets, art, audio, fonts, effects] = await Promise.all([S.installedPuppets(), api('/api/art' + q), api('/api/audio' + q), api('/api/fonts'), api('/api/effects')]);
         return {
-          puppets: puppets.map((p) => ({ id: p.id, name: p.name, about: p.about || '', description: p.description || '', ...(p.rig === 'model' ? { is3d: true, actions: (p.model?.clips || []).map((c) => c.action) } : {}) })),
+          puppets: puppets.map((p) => ({ id: p.id, name: p.name, about: p.about || '', description: p.description || '', ...(p.voiceOnly ? { voiceOnly: true } : {}), ...(p.rig === 'model' ? { is3d: true, actions: (p.model?.clips || []).map((c) => c.action) } : {}) })),
           art: art.data.map((a) => ({ file: a.file, name: a.name, kind: a.kind, ...(a.w ? { size: `${a.w}×${a.h}` } : {}), ...inShows(a) })),
           audio: audio.data.map((a) => ({ file: a.file, name: a.name, ...inShows(a) })),
           fonts: fonts.data.map((f) => ({ family: f.family, from: f.source })),
@@ -187,6 +187,7 @@ export function createTools({ api, render = true, site = api.base }) {
       run: async ({ id, include_svg }) => {
         const p = (await S.installedPuppets()).find((x) => x.id === id);
         if (!p) throw new Error(`There is no puppet "${id}".`);
+        if (id === 'narrator') return { manifest: p, note: 'The narrator is a voice only: it is built in and has no drawing or package.' };
         if (id === 'edgar') return { manifest: p, note: 'Edgar is built into the page (rig "edgar") and has no package.' };
         const out = { manifest: p };
         if (include_svg && p.rig === 'model') out.note = 'A 3D puppet: a model (puppet.glb), not a drawing. render_puppet shows it.';
@@ -222,6 +223,7 @@ export function createTools({ api, render = true, site = api.base }) {
       inputSchema: obj({ id: str('The puppet\'s id.') }, ['id']),
       annotations: DESTROY,
       run: async ({ id }) => {
+        if (id === 'narrator') throw new Error('The narrator is built in and can\'t be uninstalled.');
         if (id === 'edgar') throw new Error('Edgar is built in and can\'t be uninstalled.');
         if (!(await S.installedPuppets()).some((p) => p.id === id)) throw new Error(`There is no puppet "${id}".`);
         const uses = await S.usesOf({ puppet: id });
@@ -244,6 +246,7 @@ export function createTools({ api, render = true, site = api.base }) {
       }),
       annotations: READ,
       run: async ({ puppet, svg, view = 'poses', cells, hue }) => {
+        if (puppet === 'narrator') throw new Error('The narrator is a voice only: there is nothing to draw.');
         if (!puppet && !svg) throw new Error('Give puppet (an installed puppet\'s id) or svg.');
         if (svg) { const why = svgProblem(svg); if (why) throw new Error(why); }
         if (puppet && !svg && !(await S.installedPuppets()).some((p) => p.id === puppet)) throw new Error(`There is no puppet "${puppet}". Pass svg to draw one that isn't installed.`);
@@ -321,7 +324,7 @@ export function createTools({ api, render = true, site = api.base }) {
       inputSchema: obj({
         path: str('Where to save it: "Name" or "Folder/Name" (folders are made as needed).'),
         cast: { type: 'array', description: 'The puppets in the show.', items: obj({
-          puppet: str('An installed puppet\'s id (list_library).'), name: str('Its name in this show (default: the puppet\'s own).'),
+          puppet: str('An installed puppet\'s id (list_library), or "narrator" for a voice only.'), name: str('Its name in this show (default: the puppet\'s own).'),
           spot: str('Where it stands at the start of a scene.'), scale: numb('Its size, 0.2-3.'), hue: numb('A colour turn in degrees.'), voice: str('An ElevenLabs voice id.'),
         }, ['puppet']) },
       }, ['path']),
@@ -358,8 +361,8 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'add_cast_member',
-      description: 'Add a puppet to a show\'s cast. It is in no scene until you place it (place_puppet or add_clips).',
-      inputSchema: obj({ show: SHOW, puppet: str('An installed puppet\'s id.'), name: str('Its name in this show.'), spot: str('Its home spot.'), scale: numb('0.2-3'), hue: numb('degrees'), voice: str('An ElevenLabs voice id.') }, ['show', 'puppet']),
+      description: 'Add a puppet to a show\'s cast. It is in no scene until you place it (place_puppet or add_clips). puppet "narrator" adds a narrator: a voice only, with nothing on the stage.',
+      inputSchema: obj({ show: SHOW, puppet: str('An installed puppet\'s id, or "narrator".'), name: str('Its name in this show.'), spot: str('Its home spot.'), scale: numb('0.2-3'), hue: numb('degrees'), voice: str('An ElevenLabs voice id.') }, ['show', 'puppet']),
       annotations: WRITE,
       run: async ({ show, ...c }) => {
         const puppets = await S.installedPuppets();

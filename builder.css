@@ -700,7 +700,10 @@ body.presenting .stage-frame:hover { cursor: default; }
 .tl-3d.fixed { cursor: default; opacity: .45; }
 .tl-name.off .tl-label, .tl-name.off .tl-thumb { opacity: .4; }
 /* a layer switched off (the eye) isn't drawn, in the editor or the show */
-.stage-art.layer-off, .actor.layer-off { display: none !important; }
+.stage-art.layer-off, .actor.layer-off, .actor.voice-only { display: none !important; }
+.tl-name.voice-only :is(.tl-eye, .tl-3d) { visibility: hidden; } /* (a narrator: nothing to hide or turn in space) */
+.voice-thumb { font-size: 15px; line-height: 1; }
+.puppet-picker .pp-card .pp-pic .voice-pic { font-size: 64px; line-height: 1; }
 .tl-twirl:hover { color: var(--ink); }
 .tl-hasanim { flex: none; color: var(--accent); font-size: 9px; font-style: normal; }
 .tl-hasanim[hidden] { display: none; }

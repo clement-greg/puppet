@@ -108,8 +108,10 @@ function checkAction(name, arg, artNames, own = []) {
   return `[${name}] is not an action. It would be spoken aloud as text. See get_catalog for the names.`;
 }
 
-/** Problems with a clip's text: [{ tag, problem }]. */
-export function checkClipText(text, { artNames = null, own = [] } = {}) {
+/** Can a narrator (a voice with no body) do this action? Pauses, art, stage events and [resetScene]. */
+const voiceCan = (name) => { const n = name.toLowerCase(); return ['pause', 'show', 'hide', 'resetscene', 'reset'].includes(n) || KNOWN.events.has(n); };
+/** Problems with a clip's text: [{ tag, problem }]. voiceOnly: it is a narrator's. */
+export function checkClipText(text, { artNames = null, own = [], voiceOnly = false } = {}) {
   const out = [];
   for (const m of String(text).matchAll(/\[[^\]]*\]?/g)) {
     const tag = m[0];
@@ -117,7 +119,7 @@ export function checkClipText(text, { artNames = null, own = [] } = {}) {
     const t = TAG_RE.exec(tag.replace(/\s+\]$/, ']'));
     if (!t) { out.push({ tag, problem: `${tag} is not an action (one name, maybe one word after it, or names joined with +). It would be spoken aloud.` }); continue; }
     const parts = t[3] ? tag.slice(1, -1).split('+').map((s) => s.trim().split(/[ :]+/)) : [[t[1], t[2]]];
-    for (const [name, arg] of parts) { const p = checkAction(name, arg || '', artNames, own); if (p) out.push({ tag, problem: p }); }
+    for (const [name, arg] of parts) { const p = checkAction(name, arg || '', artNames, own) || (voiceOnly && !voiceCan(name) ? `[${name}] needs a puppet on the stage, and a narrator is only a voice: its lines can have [pause], [show …] / [hide …] and stage events` : null); if (p) out.push({ tag, problem: p }); }
   }
   return out;
 }

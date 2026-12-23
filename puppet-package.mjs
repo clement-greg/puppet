@@ -18,7 +18,7 @@ export const FORMAT_VERSION = 1;
 export const RIGS = ['cutout', 'edgar', 'model'];
 export const LIMIT = { zip: 40 * 1024 * 1024, svg: 10 * 1024 * 1024, glb: 40 * 1024 * 1024, json: 64 * 1024, readme: 256 * 1024, preview: 2 * 1024 * 1024, files: 40 };
 const FILES = ['puppet.json', 'puppet.svg', 'puppet.glb', 'README.md', 'preview.png'];
-const RESERVED = new Set(['edgar', 'starter', 'export']); // edgar is built into the page; the others are API paths
+const RESERVED = new Set(['edgar', 'narrator', 'starter', 'export']); // edgar and the narrator (a voice only) are built into the page; the others are API paths
 // the mouth frames a puppet can have (see FRAMES in puppet.js): rest is required, the rest fall back to it
 const MOUTHS = ['rest', 'small', 'AH', 'OH', 'OO', 'EE', 'FV', 'laugh', 'frown', 'pout', 'grimace', 'grin'];
 
