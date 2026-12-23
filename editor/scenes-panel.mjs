@@ -115,6 +115,38 @@ const preview = (s) => {
   const many = new Set(lines.map((x) => x.who)).size > 1;
   return lines.map((x) => (many ? `${castOf(x.who)?.name || '?'}: ` : '') + x.text).join(' · ');
 };
+/** While a scene card is dragged, scroll the panel when the pointer is near (or past) its ends: faster the closer it gets. */
+function autoScrollCards() {
+  const box = $('#composer-scroll'), EDGE = 48, MAX = 900; // (px from the end where it starts, px a second at the end)
+  let at = null, seen = 0, last = 0, frame = 0, carry = 0;
+  const stop = () => { cancelAnimationFrame(frame); document.removeEventListener('dragover', over, true); at = null; frame = 0; };
+  const over = (e) => { at = { x: e.clientX, y: e.clientY }; seen = performance.now(); };
+  const tick = (now) => {
+    frame = requestAnimationFrame(tick);
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (!at || performance.now() - seen > 600) return; // (dragover repeats while the pointer is in the window, even held still)
+    const r = box.getBoundingClientRect();
+    const [p, lo, hi, q, qLo, qHi] = vert ? [at.y, r.top, r.bottom, at.x, r.left, r.right] : [at.x, r.left, r.right, at.y, r.top, r.bottom];
+    if (q < qLo || q > qHi) return;
+    const edge = Math.min(EDGE, (hi - lo) / 4);
+    const pull = p < lo + edge ? -(lo + edge - p) / edge : p > hi - edge ? (p - hi + edge) / edge : 0;
+    if (!pull) { carry = 0; return; }
+    carry += Math.max(-1, Math.min(1, pull)) * MAX * dt;
+    const px = Math.trunc(carry); // (whole pixels: scroll positions may round the rest away)
+    carry -= px;
+    box[vert ? 'scrollTop' : 'scrollLeft'] += px;
+  };
+  $('#scene-row').addEventListener('dragstart', (e) => {
+    if (!e.target.classList?.contains('scene-card')) return;
+    stop();
+    carry = 0; last = performance.now();
+    document.addEventListener('dragover', over, true);
+    frame = requestAnimationFrame(tick);
+  });
+  // (a drop redraws the cards, so the dragged one's dragend may never get here: the drop ends it too)
+  for (const type of ['dragend', 'drop']) document.addEventListener(type, stop, true);
+}
 let playingIndex = -1;
 export function markPlaying(i) { playingIndex = i; $$('.scene-card').forEach((c, k) => c.classList.toggle('playing', k === i)); }
 
@@ -402,6 +434,7 @@ export function setupScenesPanel3() {
 
 /** The wiring this part of the page needs (app.js calls it where this code used to be, so it runs in the same order). */
 export function setupScenesPanel4() {
+  autoScrollCards();
   new ResizeObserver(() => { const was = vert; detectOrientation(); if (vert !== was) renderComposer(); }).observe(composerEl);
 }
 
