@@ -201,14 +201,14 @@
             <h4>Transition into this scene</h4>
             <div class="row sc-trans-cur">
               <span class="sc-trans-now" id="sc-trans-now"></span>
-              <button type="button" class="small" id="sc-trans-explore" aria-haspopup="true" aria-expanded="false" title="See every transition and pick one">✨ Explore…</button>
+              <button type="button" class="small" id="sc-trans-explore" aria-haspopup="dialog" title="See every transition playing, try its settings and pick one">✨ Explore…</button>
             </div>
-            <div class="sc-trans-pick" id="sc-trans-pick" role="radiogroup" aria-label="Transition into this scene" hidden></div>
             <div class="row wrap sc-trans-opts" id="sc-trans-opts">
               <select id="sc-trans-dir" title="Where the new scene comes from"></select>
               <label title="How long the transition takes, in seconds">Duration <input type="number" id="sc-trans-dur" min="0.1" max="10" step="0.1"> s</label>
               <button type="button" class="small" id="sc-trans-play" title="See it on the stage, coming in from the scene before (from black for the first scene)">▶ Preview</button>
               <button type="button" class="small" id="sc-trans-all" title="Give every scene this transition">Apply to all</button>
+              <button type="button" class="small" id="sc-trans-none" title="No transition into this scene">✕ Remove</button>
             </div>
             <h4>Stage look</h4>
             <div class="sc-stagefx" id="sc-stagefx"></div>
