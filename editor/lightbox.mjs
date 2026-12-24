@@ -60,6 +60,7 @@ function openDialog({ title = '', message = '', fields = [], ok = 'OK', cancel =
 export const MENU_ICONS = Object.fromEntries(Object.entries({
   open: '<path d="M1.5 4.5v8h11l2-5.5H4.2L2.5 12.5"/><path d="M1.5 4.5V3h4l1.5 1.5h5V7"/>',
   saveAs: '<path d="M2.5 2.5h9l2 2v9h-11z"/><path d="M5 2.5v3.5h5V2.5"/><rect x="5" y="9" width="6" height="4.5"/>',
+  check: '<path d="M3 8.5l3.25 3.25L13 4.75"/>',
   close: '<path d="M4 4l8 8M12 4l-8 8"/>',
   recent: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>',
   new: '<path d="M3.5 1.5h6l3 3v10h-9z"/><path d="M9.5 1.5v3h3M8 7.5v4.5M5.75 9.75h4.5"/>',
