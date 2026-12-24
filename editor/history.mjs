@@ -119,17 +119,19 @@ function replaceShow(c, x) {
 }
 /** Back to this page (its tab or window shown or focused again): if the open show was saved somewhere else meanwhile and nothing here is waiting to
  *  be saved, quietly take that version, so the next change here doesn't run into it. (With changes here too, saving asks, as before.) */
-let freshening = false;
+let freshening = false, missed = false; // missed: it couldn't be looked at while a scene was playing, so it is when that stops (playbackStopped)
 /*  got: the shows, already fetched (syncShows); who: who changed it, if known ('Claude'). */
 export async function freshenShow(got = null, who = null) {
   const c = comp;
-  if (freshening || !c || running || pen || staleAsking || !store.online || showsUnloaded || document.hidden) return;
+  if (running) { missed = true; return; }
+  if (freshening || !c || pen || staleAsking || !store.online || showsUnloaded || document.hidden) return;
   if (showSaved.get(c) !== showKey(c) || saveFailed) return; // (changes here not saved yet)
   freshening = true;
   try {
     const x = (got || await fetchShows()).shows.find((y) => y.comp.id === c.id);
     const base = showStamp.get(c) || 0;
-    if (!x || !base || !(x.modified > base + 1) || comp !== c || showSaved.get(c) !== showKey(c) || running) return;
+    if (running) { missed = true; return; } // (played since)
+    if (!x || !base || !(x.modified > base + 1) || comp !== c || showSaved.get(c) !== showKey(c)) return;
     if (showKey(x.comp) === showKey(c)) { showStamp.set(c, x.modified); return; } // (the same show: just its time)
     const added = addedScenes(c, x.comp);
     replaceShow(c, x);
@@ -139,6 +141,11 @@ export async function freshenShow(got = null, who = null) {
     } else toast(who ? `${who} changed "${c.name}": this is now that version.` : `"${c.name}" was changed elsewhere (another window, or Claude): this is now that version.`);
   } catch { /* offline: saving will tell */ }
   finally { freshening = false; }
+}
+/** Nothing is playing any more (playback.mjs, event: pm-stopped): take what changed elsewhere meanwhile. A moment later, as playing something
+ *  stops what was playing first. */
+export function playbackStopped() {
+  setTimeout(() => { if (!missed || running) return; missed = false; freshenShow(); }, 0);
 }
 /** The scenes in n that o doesn't have (by id). */
 const addedScenes = (o, n) => { const had = new Set((o.scenes || []).map((s) => s.id)); return (n.scenes || []).filter((s) => !had.has(s.id)); };
