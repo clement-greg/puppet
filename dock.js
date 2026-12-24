@@ -178,7 +178,7 @@ export function initDock({ root, saved, save, menuAt, locked = () => false, chan
 
   function render() {
     groupEls = new Map(); slots = new Map(); slotRO.disconnect();
-    treeEl.replaceChildren(L.tree ? build(L.tree, null) : el('div', 'dock-empty', 'Every panel is hidden. Bring them back from the Layout menu.'));
+    treeEl.replaceChildren(L.tree ? build(L.tree, null) : el('div', 'dock-empty', 'Every panel is hidden. Bring them back from the View menu.'));
     sync();
   }
   function build(n, parent) {
@@ -245,7 +245,7 @@ export function initDock({ root, saved, save, menuAt, locked = () => false, chan
     const more = el('button', 'dock-btn', '⋯'); more.title = 'Dock, hide…';
     more.onclick = () => { if (!locked()) menuAt(more, panelMenu(g.active)); };
     head.appendChild(more);
-    const close = el('button', 'dock-btn dock-close', '×'); close.title = `Close ${TITLES[g.active]} (bring it back from the Layout menu)`;
+    const close = el('button', 'dock-btn dock-close', '×'); close.title = `Close ${TITLES[g.active]} (bring it back from the View menu)`;
     close.onclick = () => { if (!locked()) { hidePanel(L, g.active); commit(); } };
     head.appendChild(close);
     const sibs = parent ? parent.kids : [], last = parent && parent.kids[parent.kids.length - 1] === g;
@@ -271,9 +271,9 @@ export function initDock({ root, saved, save, menuAt, locked = () => false, chan
     { label: 'Dock top', run: () => dockTo(id, 'top') }, { label: 'Dock bottom', run: () => dockTo(id, 'bottom') },
     null, { label: `Hide ${TITLES[id]}`, run: () => { hidePanel(L, id); commit(); } },
   ];
-  const layoutMenu = () => [
+  const layoutItems = () => [ // the panels' part of the View menu
     { note: 'Panels: click to show or close' },
-    ...IDS.map((id) => ({ label: (L.hidden.includes(id) ? '  ' : '✓ ') + TITLES[id], run: () => api.toggle(id) })),
+    ...IDS.map((id) => ({ label: TITLES[id], icon: L.hidden.includes(id) ? '' : 'check', run: () => api.toggle(id) })),
     null, { label: 'Reset layout', run: () => api.reset() },
     null, { note: "Drag a panel's title onto the top or bottom half of another panel to stack them, onto its sides to put them side by side, or onto its middle (or its title) to make tabs." },
   ];
@@ -366,7 +366,7 @@ export function initDock({ root, saved, save, menuAt, locked = () => false, chan
     },
     toggle(id) { if (locked()) return; if (L.hidden.includes(id)) showPanel(L, id, root.clientWidth); else hidePanel(L, id); commit(); },
     reset() { if (locked()) return; L = defaultLayout(); commit(); },
-    menu: (anchor) => { if (!locked()) menuAt(anchor, layoutMenu()); },
+    menuItems: layoutItems,
   };
   new ResizeObserver(() => { sync(); changed(); }).observe(root);
   render();

@@ -5,7 +5,7 @@ import { $, esc, uid } from './util.mjs';
 import { NARRATOR } from '../shared/catalog.mjs';
 import { HUES, NAMES, clipComposition, slugName, voiceFrom } from './composition.mjs';
 import { coverWidth } from './draw.mjs';
-import { artFiles, artListed, comp, compositions, scene, selectedTrack, setSelectedTrack, setSoundFiles, soundFiles } from './state.mjs';
+import { artFiles, artListed, comp, compositions, dock, scene, selectedTrack, setSelectedTrack, setSoundFiles, soundFiles } from './state.mjs';
 import { settings } from './store.mjs';
 import { menuAt, setOptions, ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
@@ -537,6 +537,7 @@ export function setupLibrary3() {
 /** The wiring this part of the page needs (app.js calls it where this code used to be, so it runs in the same order). */
 export function setupLibrary4() {
   $('#btn-view-menu').onclick = (e) => menuAt(e.currentTarget, [
-    { label: 'Audio cache…', icon: 'audio', run: audioCacheDialog },
+    ...dock.menuItems(),
+    null, { label: 'Audio cache…', icon: 'audio', run: audioCacheDialog },
   ]);
 }

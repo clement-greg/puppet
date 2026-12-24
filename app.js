@@ -295,7 +295,6 @@ setDock(initDock({
   changed: () => { layoutActors(); drawArtSel(); }, // the stage may have a new size: puppets and the art selection follow it
 }));
 $('#dock').classList.add('ready');
-$('#btn-layout').onclick = (e) => dock.menu(e.currentTarget);
 /**
  * A light box to choose an asset from: a find box, then the sections' rows; clicking one runs its pick and closes it.
  * sections: [{ title, items: [{ thumb (text or an element), name, meta, pick }], empty }]; extra: [{ label, run }] buttons by Cancel (they close it too).
