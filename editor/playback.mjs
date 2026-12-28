@@ -17,6 +17,7 @@ import {
 import { drawStageEvents } from './stage-events.mjs';
 import { placeArt, setArtLive, showArt } from './svg-filters.mjs';
 import { artAt, artEls, sceneLayers } from './art.mjs';
+import { videosFollow, videosGo, videosHold } from './stage-video.mjs';
 import { markPlaying, toast } from './scenes-panel.mjs';
 import { has3d } from './space3d.mjs';
 import { captionLine, clearCaptions, clipCaptionCfg } from './captions.mjs';
@@ -74,8 +75,8 @@ function sleepUntil(tok, t) {
     check();
   });
 }
-/** Hold the scene's clock at `t` (a click stop): keyframes, art coming and going and clips timed after it wait; what is playing finishes. */
-function holdScene(tok, t) { tok.frozen = t; tok.frozeAt = performance.now(); tok.holds++; }
+/** Hold the scene's clock at `t` (a click stop): keyframes, art coming and going and clips timed after it wait, and videos stand still; what is being said or done finishes. */
+function holdScene(tok, t) { tok.frozen = t; tok.frozeAt = performance.now(); tok.holds++; videosHold(tok); }
 /** How long the scene has stood at click stops, this one too, and at its end once it is over (seconds): a 3D model's own animation runs on through them,
  *  as a puppet's breathing does. */
 export const heldTime = (tok = sceneTok) => (tok.heldFor || 0) + (tok.done ? (performance.now() - tok.overAt) / 1000 : tok.frozen != null ? (performance.now() - tok.frozeAt) / 1000 : 0);
@@ -90,6 +91,7 @@ function releaseScene(tok) {
   tok.heldFor += (performance.now() - tok.frozeAt) / 1000;
   tok.t0 = performance.now() - tok.frozen * 1000;
   tok.frozen = null;
+  videosGo(tok);
   for (const f of [...tok.held]) { tok.held.delete(f); f(); }
 }
 // a scene held at a click stop: what lets it go on. { key: '' (a click, or → / Space / Enter / PageDown) or one key, go }
@@ -102,6 +104,8 @@ function waitAtStop(tok, stop) {
     stopWaiter = { tok, key: stop.key || '', go: () => { stopWaiter = null; stopLeft = performance.now(); tok.sleepers.delete(wake); res(true); } };
   });
 }
+/** Is the scene held at a click stop that a click, → or Space lets go on? */
+export const atClickStop = () => !!stopWaiter && !stopWaiter.key && sceneTok === stopWaiter.tok;
 const stopHint = (key) => (key ? `press ${keyLabel(key)} to go on` : 'click or → to go on');
 export const keyLabel = (k) => (k === ' ' ? 'Space' : k.length === 1 ? k.toUpperCase() : k);
 /** A puppet comes on stage (from the timeline, or when the scene starts and it isn't there): home, neutral, fading in (or as its In transition brings it). */
@@ -118,11 +122,14 @@ function enterPuppet(a, show, lane, cut = false) { // cut: no fade (a scene tran
  * scene ends exactly then; on Auto, once everything has finished (and not before the last in / out).
  * Resolves true when the scene finished by itself, false when stopped or skipped.
  */
-export async function playScene(sc, { intro = null } = {}) { // intro: a scene transition playing; the scene waits at its start until it is over
+export async function playScene(sc, { intro = null, before = null } = {}) { // intro: a scene transition playing; the scene waits at its start until it is over; before: the scene that was on the stage
   const tok = (sceneTok = { alive: true, done: false, t0: performance.now() + (intro ? 1e9 : 0), sleepers: new Set(), held: new Set(), frozen: null, frozeAt: 0, heldFor: 0, holds: 0, sc, ahead: 0, early: 0, // ahead: click stops not reached yet; early: clicks that came before them
     now: () => (tok.frozen != null ? tok.frozen : Math.max(0, (performance.now() - tok.t0) / 1000)) });
   unfollowAll();
   const fixed = sc.duration > 0 ? +sc.duration : 0;
+  // click stops: at each the clock holds until a click or key (like a click in a PowerPoint slide)
+  const stops = sceneStops(sc).filter((x) => !fixed || x.t < fixed);
+  if (stops.length) videosFollow(tok, { waiting: !!intro, carried: new Set((sc.art || []).filter((p) => before?.art?.some((q) => q.id === p.id && q.file === p.file)).map((p) => p.id)) });
   const upto = (t) => sleepUntil(tok, t);
   const laneList = (sc.lanes || []).filter((l) => actors.get(l.who));
   const ctls = new Map(laneList.map((l) => [l, { cut: false }]));
@@ -164,9 +171,7 @@ export async function playScene(sc, { intro = null } = {}) { // intro: a scene t
     if (!seen) enterPuppet(a, false, lane, !!intro || rawIn(lane) < 0); // (in before 0: it is already there, no fade)
     else if (a.over && !(sameSpot(a.spot, homeOf(a).spot) && Math.abs(a.scale - homeOf(a).scale) < 0.01)) a.moveTo(homeOf(a).spot, intro ? 'instant' : 'walk', { scale: homeOf(a).scale }); // already on stage: it goes to the place this scene gives it (after a transition, it is there already)
   }
-  if (intro) { await intro; if (!tok.alive) return false; tok.t0 = performance.now(); } // (the clock starts once the scene is in)
-  // click stops: at each the clock holds until a click or key (like a click in a PowerPoint slide)
-  const stops = sceneStops(sc).filter((x) => !fixed || x.t < fixed);
+  if (intro) { await intro; if (!tok.alive) return false; tok.t0 = performance.now(); videosGo(tok); } // (the clock starts once the scene is in)
   tok.ahead = stops.filter((x) => !x.key).length;
   (async () => {
     for (const st of stops) {
@@ -291,6 +296,7 @@ export async function run(start, { present = false, only = false, loop = false }
     endSceneTrans();
     const tr = sceneTrans(sc), ghost = tr && sc !== last && (last || present) ? stageSnapshot(!last) : null; // (a still of the scene before, taken before anything changes)
     if (ghost) stageEl.appendChild(ghost);
+    const before = last === sc ? null : last; // (the same scene again starts over)
     last = sc;
     if (!present && scene !== sc) selectScene(sc); // the editor follows the run
     showArt(sc, ghost ? { live: true, jump: true } : { fade: 400, live: true });
@@ -300,7 +306,7 @@ export async function run(start, { present = false, only = false, loop = false }
     audio.enter(i);
     const input = nextInput(), began = performance.now();
     let begin = null;
-    const played = playScene(sc, { intro: ghost ? new Promise((r) => { begin = r; }) : null });
+    const played = playScene(sc, { intro: ghost ? new Promise((r) => { begin = r; }) : null, before });
     if (ghost) playSceneTrans(tr, ghost).then(begin);
     const how = await Promise.race([played.then((ok) => (ok ? 'done' : 'stopped')), input]);
     if (token !== runToken) return;
@@ -509,6 +515,7 @@ export function setupPlayback() {
     if (!running) return;
     if (e.key === 'Escape') { e.preventDefault(); running.present ? exitPresent() : stopAll(); return; }
     if (!running.present && typing(e)) return;
+    if (!running.present && timelineSpace(e) && atClickStop()) { e.preventDefault(); e.stopImmediatePropagation(); sendInput('next'); return; } // at a click stop Space goes on, as it does presenting
     if (!running.present && timelineSpace(e)) { e.preventDefault(); e.stopImmediatePropagation(); stopAll(); return; } // (the editor's keys, below, would start it again)
     if (stopWaiter?.key && sceneTok === stopWaiter.tok && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === stopWaiter.key) { e.preventDefault(); stopWaiter.go(); return; } // the key a click stop waits for
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n'].includes(e.key)) { e.preventDefault(); sendInput('next'); }
