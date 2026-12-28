@@ -4,7 +4,7 @@
 import { $, $$ } from './util.mjs';
 import { pen } from './state.mjs';
 import { stageFrame } from './stage.mjs';
-import { typing } from './playback.mjs';
+import { atClickStop, typing } from './playback.mjs';
 import { directOn, penShown, penTool, setDirect } from './pen.mjs';
 
 // ---- preview zoom and pan ----
@@ -83,8 +83,8 @@ export function setupPreviewZoom() {
     else if (k === 'a' && !e.shiftKey) { e.preventDefault(); setDirect(true); }
     else if (k === 'v' && (handOn() || directOn())) { e.preventDefault(); setHand(false); setDirect(false); }
   });
-  document.addEventListener('keydown', (e) => { // Space over the preview: the hand (before the timeline's Space, which would play)
-    if (e.key !== ' ' || !pv.over || !pvLive() || typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+  document.addEventListener('keydown', (e) => { // Space over the preview: the hand (before the timeline's Space, which would play), but at a click stop it lets the scene go on
+    if (e.key !== ' ' || atClickStop() || !pv.over || !pvLive() || typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (!e.repeat) pvReady(true);
   }, true);

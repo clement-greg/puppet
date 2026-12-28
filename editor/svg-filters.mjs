@@ -24,6 +24,7 @@ import { propChanged, setProp } from './property-edit.mjs';
 import { is3dKind, is3dLayer, isRig3d } from './space3d.mjs';
 import { masksSoon } from './masks.mjs';
 import { assetSrc } from './preload.mjs';
+import { videoPlays } from './stage-video.mjs';
 import { box3d, render3d, render3dSoon } from './world3d.mjs';
 
 // ---- SVG filters: effects that work on the pixels (a graph of filter primitives), for what the CSS filter functions can't do ----
@@ -1282,12 +1283,6 @@ export function artLook(el, p) {
   el.classList.toggle('ghost', live === undefined && (!!p.hidden || gone));
   el.title = live !== undefined ? '' : p.hidden ? `${artName(p)}: starts hidden; [show ${artName(p)}] brings it in` : gone ? `${artName(p)}: not in the scene at this time` : '';
   if (el.tagName === 'VIDEO') videoPlays(el, live !== undefined ? live : !(p.hidden || gone));
-}
-/** A video plays while it is shown, and stops (once it has faded out) when it is hidden. */
-function videoPlays(v, on) {
-  clearTimeout(v._stop);
-  if (on) v.play().catch(() => {});
-  else if (!v.paused) v._stop = setTimeout(() => v.pause(), 500);
 }
 /** [show name] / [hide name]: fade every piece of that art in the scene on stage in or out. */
 export function setArtVisible(name, on) {
