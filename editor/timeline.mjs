@@ -437,13 +437,13 @@ function drawEventRow(el, ev, row, tickCss) {
   $('.tl-eye', nm).onclick = (e) => { e.stopPropagation(); if (running) return; if (ev.off) delete ev.off; else ev.off = true; stageEventsChanged(); };
   $('.tl-x', nm).onclick = (e) => { e.stopPropagation(); scene.events = sceneEvents(scene).filter((x) => x !== ev); stageEventsChanged(); };
   tr.style.backgroundImage = tickCss.map((c) => `repeating-linear-gradient(90deg, ${c})`).join(', ');
-  const { pps } = tl.cur, bar = document.createElement('div');
+  const { pps, end } = tl.cur, bar = document.createElement('div'), len = d.loop ? Math.max(ev.dur, end - ev.t) : ev.dur; // (one that loops goes on to the end)
   bar.className = 'tl-bar ev' + (ev.off ? ' off' : '') + (tl.fx?.kind === 'event' && tl.fx.id === ev.id ? ' sel' : '');
   bar.dataset.ev = ev.id;
-  Object.assign(bar.style, { left: ev.t * pps + 'px', width: Math.max(16, ev.dur * pps) + 'px' });
+  Object.assign(bar.style, { left: ev.t * pps + 'px', width: Math.max(16, len * pps) + 'px' });
   bar.innerHTML = '<span class="tl-bar-label"></span>';
   $('.tl-bar-label', bar).textContent = `${d.icon} ${d.label}`;
-  bar.title = `${d.label} at ${fmtT(ev.t)} for ${ev.dur}s: ${d.help}. Drag to move it; click it for its settings in the Properties panel.`;
+  bar.title = `${d.label} at ${fmtT(ev.t)}${d.loop ? `, round every ${ev.dur}s until the next scene` : ` for ${ev.dur}s`}: ${d.help}. Drag to move it; click it for its settings in the Properties panel.`;
   bar.addEventListener('pointerdown', (e) => evDrag(e, bar, ev));
   tr.appendChild(bar);
 }

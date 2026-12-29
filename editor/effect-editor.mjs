@@ -98,7 +98,7 @@ export function effectForm(def, onDraft, { isNew = false, taken = () => false } 
     layer: 'fx: built-in effects driven by the settings, and/or filter: an SVG filter (sizes × k, t is time in seconds).',
     transition: 'dur: its usual length. in: the channels as it comes in (u goes 0 → 1, p is how much shows). out: as it goes (left out: the In backwards).',
     look: 'grade: a colour grade. layers: colour or gradient overlays. particles: streams of things drifting over the stage.',
-    event: 'dur: its usual length. look: channels over it (u goes 0 → 1). events: built-in stage events it sets off.',
+    event: 'dur: its usual length. look: channels over it (u goes 0 → 1). events: built-in stage events it sets off. loop: true: it goes round and round until the next scene.',
     scene: 'dur: its usual length. old / new: channels for the old scene and the new one (u goes 0 → 1; dirx, diry where it comes from, with dirs: true). order: "new" puts the new one on top. backdrop, cover: colours behind and over them.',
   }[def.kind] }), recipe);
   const status = el('p', { className: 'fxe-status' });

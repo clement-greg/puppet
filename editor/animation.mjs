@@ -361,8 +361,10 @@ export function papPops(ev) {
   const r = seeded('pap' + ev.id), n = Math.round(4 + 22 * (ev.amount / 100)), span = Math.max(0.2, ev.dur - 0.25);
   return Array.from({ length: n }, () => ({ t: r() * span, x: 0.04 + 0.92 * r(), y: 0.15 + 0.8 * r(), s: 0.6 + 0.8 * r() })).sort((a, b) => a.t - b.t);
 }
-/** A scene's events playing at time t (and any fired by actions: live, [{ ev, at0 }] against now in seconds). */
-export const eventsAt = (sc, t, live = [], now = 0) => [...sceneEvents(sc).filter((ev) => !ev.off).map((ev) => ({ ev, at: t - ev.t })), ...live.map((x) => ({ ev: x.ev, at: now - x.at0 }))];
+/** Does this event go round and round once it has started (a custom one made with loop: true), on after its scene is over? */
+export const eventLoops = (ev) => !ev.off && !!STAGE_EVENTS[ev.type]?.loop;
+/** A scene's events playing at time t (and any fired by actions: live, [{ ev, at0 }] against now in seconds). held: how long its clock has stood still, which those that loop don't. */
+export const eventsAt = (sc, t, live = [], now = 0, held = 0) => [...sceneEvents(sc).filter((ev) => !ev.off).map((ev) => ({ ev, at: eventLoops(ev) && t >= ev.t ? (t + held - ev.t) % ev.dur : t - ev.t })), ...live.map((x) => ({ ev: x.ev, at: now - x.at0 }))];
 /** Events fired by [actions] while a scene plays: [{ ev, at0 (performance.now in seconds when it fired) }]. */
 export const liveEvents = [];
 /** When a scene's last stage event is over. */
