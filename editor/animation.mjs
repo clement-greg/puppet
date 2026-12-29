@@ -855,6 +855,10 @@ export function cleanComposition(c) {
         p.labels = (Array.isArray(p.labels) ? p.labels : []).slice(0, 40).map((l) => String(l ?? '').slice(0, 60));
         p.series = (Array.isArray(p.series) ? p.series : []).filter((x) => x && typeof x === 'object').slice(0, 10).map((x) => ({ ...x, name: String(x.name ?? '').slice(0, 60), values: p.labels.map((_, j) => (Number.isFinite(+x.values?.[j]) ? +x.values[j] : 0)) }));
         if (!p.series.length) p.series = [{ name: 'Series 1', values: p.labels.map(() => 0) }];
+        if (p.chart === 'gauge') {
+          for (const k of ['min', 'max', 'value', 'step', 'decimals', 'swing']) if (p[k] !== undefined && (p[k] === null || p[k] === '' || !Number.isFinite(+p[k]))) delete p[k]; else if (p[k] !== undefined) p[k] = +p[k];
+          p.zones = (Array.isArray(p.zones) ? p.zones : []).filter((z) => z && typeof z === 'object').slice(0, 20).map((z) => ({ from: +z.from || 0, to: +z.to || 0, color: colour(z.color, '#888888'), ...(z.label ? { label: String(z.label).slice(0, 40) } : {}) }));
+        }
         if (!(Number.isInteger(p.callSeries) && p.callSeries > 0)) delete p.callSeries;
         for (const k of ['callPoint', 'callAmount', 'callPull', 'callSize', 'callDim']) if (p[k] !== undefined) p[k] = cleanVal({ kind: 'art', item: p }, k, p[k]);
       }

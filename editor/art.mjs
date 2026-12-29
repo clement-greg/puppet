@@ -2,6 +2,7 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { chartSvg, newChart } from '../charts.js';
+import { needleAt, turnGauge } from '../gauge.js';
 import { FONTS, SHAPES, VX_MAX, VX_PROPS, XPROPS, onType, vxKey } from '../shared/catalog.mjs';
 import { $, $$, colour, uid } from './util.mjs';
 import { isAnimated, transLook } from './animation.mjs';
@@ -53,7 +54,16 @@ export function drawMade(el, p) {
   if (el._sig === sig) return; // (unchanged: nothing to redraw, as most frames)
   el._sig = sig;
   if (p.type === 'shape') { el.innerHTML = shapeSvg(p); return; }
-  if (p.type === 'chart') { el.innerHTML = chartSvg(p, Math.max(0, Math.min(100, p.grow ?? 100)) / 100); return; }
+  if (p.type === 'chart') {
+    const g = Math.max(0, Math.min(100, p.grow ?? 100)) / 100;
+    if (p.chart === 'gauge') { // (only its needle moves from frame to frame: the dial stays as it is drawn)
+      const { value, needle, grow, _w, ...dial } = JSON.parse(sig), ds = JSON.stringify(dial);
+      if (el._dial === ds && el.querySelector('.gg-turn')) { turnGauge(el, p, g); return; }
+      el._dial = ds; el._ggDigits = null;
+    } else el._dial = null;
+    el.innerHTML = chartSvg(p, g);
+    return;
+  }
   let t = el.firstChild;
   if (!t || t.className !== 'st-text') { el.replaceChildren(); t = el.appendChild(Object.assign(document.createElement('div'), { className: 'st-text' })); }
   const words = p.text || ' ', chars = [...words], rev = p.reveal ?? 100;
@@ -71,7 +81,7 @@ export function drawMade(el, p) {
 /** Put a new text or shape in the scene, in front, and select it. */
 export function addMade(type, shape = 'round') {
   if (!scene) return;
-  const p = type === 'chart' ? { id: uid(), type, ...newChart(shape), bg: '#ffffff', build: 1.5, x: 0.5, y: 0.45, w: 0.45, rot: 0, flip: false }
+  const p = type === 'chart' ? { id: uid(), type, ...(shape === 'gauge' ? {} : { bg: '#ffffff', build: 1.5 }), ...newChart(shape), x: 0.5, y: 0.45, w: shape === 'gauge' ? 0.32 : 0.45, rot: 0, flip: false }
     : type === 'text'
     ? { id: uid(), type, text: 'Your text here', font: 'rounded', size: 12, color: '#ffffff', bold: true, align: 'center', outline: '#1d1a17', x: 0.5, y: 0.2, w: 0.5, rot: 0, flip: false }
     : { id: uid(), type, shape, aspect: SHAPES.find(([k]) => k === shape)?.[2] ?? 0.6, fill: shape === 'bubble' ? '#ffffff' : '#e8742f', stroke: '#1d1a17', strokeW: 2, x: 0.5, y: 0.5, w: 0.22, rot: 0, flip: false };
@@ -275,7 +285,12 @@ export function artAt(p, t) {
     });
     if (items) look.items = items;
   }
-  if (running && growsIn(p)) look.grow = Math.min(p.grow ?? 100, (100 * Math.max(0, t - spanIn(p))) / (p.build ?? 1.5)); // (in the editor it is drawn whole, to work on)
+  if (running && growsIn(p) && p.chart !== 'gauge') look.grow = Math.min(p.grow ?? 100, (100 * Math.max(0, t - spanIn(p))) / (p.build ?? 1.5)); // (in the editor it is drawn whole, to work on)
+  if (p.type === 'chart' && p.chart === 'gauge') { // (the needle has weight: it follows the value, and swings past it before it settles)
+    const lo = Math.min(+p.min || 0, +(p.max ?? 100)), rises = running && growsIn(p), from = spanIn(p), keyed = isAnimated(p, 'value'), grown = isAnimated(p, 'grow');
+    const target = (u) => lo + ((keyed ? valueAt(L, 'value', u) : p.value ?? lo) - lo) * (rises ? (u < from ? 0 : 1) : grown ? valueAt(L, 'grow', u) / 100 : (p.grow ?? 100) / 100);
+    if (rises || keyed || grown) look.needle = +needleAt(p, target, t).toFixed(4);
+  }
   const sc = scaleAt(L, t); // (w: the width it is laid out at; sx, sy: Scale X and Y apart, or flipped, drawn about its middle)
   return { x: pos.x, y: pos.y, w: sc.size, sx: sc.fx, sy: sc.fy, rot: valueAt(L, 'rot', t), opacity: valueAt(L, 'opacity', t), fx, look, tr: editorLook(transLook(transNow(p, t))) };
 }

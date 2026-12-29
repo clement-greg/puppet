@@ -638,7 +638,7 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'add_art',
-      description: 'Put art in a scene: a picture or video from the art library (file), a 3D object, camera or light (object3d), a text, a shape (rect, round, ellipse, triangle, star, heart, arrow, bubble), a drawn line or outline (path: points on the stage, straight or curved, that can draw itself on), or a chart (bar, stacked, line, pie, doughnut; flat or 3D) that grows in as it comes on. backdrop: true makes it fill the stage at the back. x, y: its middle (its anchor point, when anchor is set) as fractions of the stage; w: its width as a fraction of it. opacity: how solid it is, 0-100. in / out: when it is there (seconds). name: what [show name] / [hide name] call it; hidden: it waits for [show name]. Also takes any layer setting (rot, blend, effects, order…); update_layer changes it afterwards.',
+      description: 'Put art in a scene: a picture or video from the art library (file), a 3D object, camera or light (object3d), a text, a shape (rect, round, ellipse, triangle, star, heart, arrow, bubble), a drawn line or outline (path: points on the stage, straight or curved, that can draw itself on), or a chart (bar, stacked, line, pie, doughnut, gauge; flat or 3D) that grows in as it comes on. backdrop: true makes it fill the stage at the back. x, y: its middle (its anchor point, when anchor is set) as fractions of the stage; w: its width as a fraction of it. opacity: how solid it is, 0-100. in / out: when it is there (seconds). name: what [show name] / [hide name] call it; hidden: it waits for [show name]. Also takes any layer setting (rot, blend, effects, order…); update_layer changes it afterwards.',
       inputSchema: obj({
         show: SHOW, scene: SCENE, file: str('An art library file (list_library).'), text: str('A text to show instead of a file.'), name: str('Its name for [show] / [hide].'),
         backdrop: { type: 'boolean' }, x: numb('0-1'), y: numb('0-1'), w: numb('width, a fraction of the stage'), opacity: numb('How solid it is, 0-100 (default 100: solid).'), in: numb('seconds'), out: numb('seconds'),
@@ -657,21 +657,27 @@ export function createTools({ api, render = true, site = api.base }) {
         }, ['points'], { description: 'A drawn line or outline instead of a file.' }),
         ...LAYER_PROPS,
         chart: obj({
-          type: str('bar (default), stacked, line, pie or doughnut.', { enum: ['bar', 'stacked', 'line', 'pie', 'doughnut'] }),
+          type: str('bar (default), stacked, line, pie, doughnut or gauge (a round dial under glass, as in a car, with a needle; it takes min, max, value, zones... instead of labels and series).', { enum: ['bar', 'stacked', 'line', 'pie', 'doughnut', 'gauge'] }),
+          min: numb('Gauge: the dial\'s lower end (default 0).'), max: numb('Gauge: its upper end (default 100).'),
+          value: numb('Gauge: what the needle points to. Keyframe it (set_keyframes prop "value"): the needle follows with weight, overshooting and settling after each change; give a key ease "hold" and the next one is a jump the needle swings to.'),
+          unit: str('Gauge: written on the dial, e.g. "mph".'), step: numb('Gauge: between the numbers on the dial (default: a round step giving about 8).'),
+          zones: { type: 'array', items: obj({ from: numb('Where it starts.'), to: numb('Where it ends.'), color: str('#rrggbb'), label: str('Written along it.') }, ['from', 'to', 'color']), description: 'Gauge: coloured regions round the edge of the dial.' },
+          digital: { type: 'boolean', description: 'Gauge: a digital display of the number in the dial too (default false).' }, decimals: numb('Gauge: digits after the point on the display, 0-3 (default 0).'), digitalColor: str('Gauge: the display\'s colour, #rrggbb.'),
+          face: str('Gauge: the dial\'s colour, #rrggbb (default a near-black).'), needleColor: str('Gauge: the needle\'s colour, #rrggbb.'), swing: numb('Gauge: how far the needle overshoots before it settles, 0-100 (default 50).'),
           d3: { type: 'boolean', description: 'Draw it in 3D, with depth.' }, depth: numb('3D depth, % (100 = the usual, 0-400).'),
           title: str('Its title, above it.'),
           labels: { type: 'array', items: { type: 'string' }, description: 'One per bar, point or slice: ["Jan", "Feb", …].' },
           series: { type: 'array', items: obj({ name: str('The series\' name (in the legend).'), values: { type: 'array', items: { type: 'number' }, description: 'One number per label.' }, color: str('#rrggbb') }, ['values']), description: 'The data: one series for a simple chart; more make grouped (bar), stacked or several lines. Pie and doughnut use the first.' },
           colors: { type: 'array', items: { type: 'string' }, description: 'Pie and doughnut: a #rrggbb per slice.' },
           values: { type: 'boolean', description: 'Show the numbers on it (default true).' }, legend: { type: 'boolean', description: 'false hides the legend.' },
-          build: numb('Seconds it takes to grow in once it comes on (default 1.5; 0: there at once).'),
-          bg: { type: ['string', 'null'], description: 'The card behind it, #rrggbb (default white); null for none.' }, bgAlpha: numb('The card\'s opacity, 0-100.'),
+          build: numb('Seconds it takes to grow in once it comes on (default 1.5; 0: there at once). Gauge: how long the needle takes to settle, then and at every change of value (default 2.2).'),
+          bg: { type: ['string', 'null'], description: 'The card behind it, #rrggbb (default white; a gauge has none); null for none.' }, bgAlpha: numb('The card\'s opacity, 0-100.'),
           ink: str('Text colour, #rrggbb.'), border: str('A border colour, #rrggbb.'), borderW: numb('Border width, hundredths of the chart\'s width.'),
-          round: numb('How rounded the bar ends are, 0-100.'), aspect: numb('Height / width (default 0.62; pie 0.7).'),
+          round: numb('How rounded the bar ends are, 0-100.'), aspect: numb('Height / width (default 0.62; pie 0.7; gauge 1).'),
           callout: { ...obj({ point: { type: ['string', 'integer'], description: 'The label to call out ("Apples"), or its number (1 = the first).' }, series: { type: ['string', 'integer'], description: 'Bar and line with several series: only this series\' (its name or number; default all).' },
             amount: numb('How far called out it is, 0-100 (default 100). To call it out at a time, set_keyframes callAmount 0 → 100; for a click, put a click stop (update_scene click_stops) at the first key.'), pull: numb('Pie and doughnut: how far the slice pulls out, 0-100 (default 50).'),
             size: numb('How much it grows, 0-100 (default 50).'), dim: numb('How far the others fade back, 0-100 (default 50).') }), type: ['object', 'null'], description: 'Emphasize one data point: its slice pulls out, or its bar or point grows, and the others fade back. null for none. Keyframes: callAmount, callPoint (hold keys to jump from one to another).' },
-        }, ['labels', 'series'], { description: 'A chart instead of a file or text.' }),
+        }, [], { description: 'A chart instead of a file or text. All but a gauge need labels and series.' }),
         object3d: obj({
           kind: str('prim (a solid), text3d (extruded 3D text), model (a .glb/.gltf from the art library: give file too), camera, or light.', { enum: ['prim', 'text3d', 'model', 'camera', 'light'] }),
           shape: str('prim: cube, sphere, cylinder, cone, torus, pyramid, or plane (a floor or wall; lies flat as a floor by default).'),
@@ -709,7 +715,7 @@ export function createTools({ api, render = true, site = api.base }) {
         blink: { type: 'boolean', description: 'Puppet: blinks by itself (default true).' }, idle: { type: 'boolean', description: 'Puppet: breathes and sways when idle (default true).' }, follow: { type: 'boolean', description: 'Puppet: its eyes follow the mouse pointer (default false).' },
         w: numb('Art: its width, a fraction of the stage.'), flip: { type: 'boolean', description: 'Art: mirrored left to right.' }, hidden: { type: 'boolean', description: 'Art: starts hidden until [show name].' }, name: { type: ['string', 'null'], description: 'Art: its name for [show] / [hide].' },
         look: { type: 'object', description: 'Art: its own type\'s settings (see above). A 3D layer: its looks, e.g. a light { color, intensity, cone, feather, shadowDark, shadows, tx, ty, tz }, a camera { zoom, tx, ty, tz }, a solid { color, metal, rough }, a model { file, clip, clip_speed, metal, rough }, 3D text { text, font, bold, color, depth, bevel }.' },
-        chart: { type: 'object', description: 'A chart: any of add_art\'s chart settings (type, d3, depth, title, labels, series, colors, values, legend, build, bg, bgAlpha, ink, border, borderW, round, aspect, callout), merged with what it has.' },
+        chart: { type: 'object', description: 'A chart: any of add_art\'s chart settings (type, d3, depth, title, labels, series, colors, values, legend, build, bg, bgAlpha, ink, border, borderW, round, aspect, callout; a gauge\'s min, max, value, unit, step, zones, digital, decimals, digitalColor, face, needleColor, swing), merged with what it has.' },
       }, ['show', 'scene', 'layer']),
       annotations: WRITE,
       run: ({ show, scene, ...a }) => S.changeShow(show, (comp) => S.updateLayer(comp, scene, a)),
@@ -717,7 +723,7 @@ export function createTools({ api, render = true, site = api.base }) {
     {
       name: 'set_keyframes',
       description: 'Animate a layer\'s property over the scene with keyframes: it eases from each key to the next, holds the first value before the first key and the last after. '
-        + 'prop: pos (keys { t, x, y }), scale, scale_y as scaleY (%), rot (degrees), opacity (0-100) on any layer; any effect setting (e.g. glow, blur, shadowX; get_catalog looks.effects) on any layer; and on art its type\'s look props (get_catalog looks.keyframes: text color/size/spacing/reveal, shape fill/stroke, path trimStart/trimEnd/lineW, chart grow, callAmount…). '
+        + 'prop: pos (keys { t, x, y }), scale, scale_y as scaleY (%), rot (degrees), opacity (0-100) on any layer; any effect setting (e.g. glow, blur, shadowX; get_catalog looks.effects) on any layer; and on art its type\'s look props (get_catalog looks.keyframes: text color/size/spacing/reveal, shape fill/stroke, path trimStart/trimEnd/lineW, chart grow, callAmount, a gauge\'s value…). '
         + 'mode replace (default) sets these keys only; merge adds them to the keys there (a key within 0.04 s of another replaces it); clear removes them all (the property keeps its first key\'s value).',
       inputSchema: obj({
         show: SHOW, scene: SCENE, layer: str('A puppet\'s name, or a piece of art\'s id, name or file.'), prop: str('The property.'),
