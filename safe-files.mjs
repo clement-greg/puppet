@@ -55,6 +55,50 @@ export function writeSafe(file, text, { tries = 4, wait = 40 } = {}) {
   }
 }
 
+/** JSON files read so that a fault on the disk is never taken for "nothing saved": what is saved next is often what was read with a change made to it, so that
+ *  would lose the rest. A file that can't be read, or has vanished, is answered from what it last held here. Not read here before either: read() throws if the
+ *  file is there, and gives null if there is none. One that isn't JSON is put aside as <file>.broken. */
+export function createJsonFiles({ tries = 3, wait = 40 } = {}) {
+  const last = new Map(); // file → its text, as last read or written
+  const listed = (file) => { try { return fs.readdirSync(path.dirname(file)).includes(path.basename(file)); } catch (e) { return e.code !== 'ENOENT'; } };
+  return {
+    read(file) {
+      const name = path.basename(file);
+      let err;
+      for (let n = 1; n <= tries; n++) {
+        if (n > 1) pause(wait * 2 ** (n - 2));
+        try {
+          const text = fs.readFileSync(file, 'utf8'), value = JSON.parse(text);
+          last.set(file, text);
+          return value;
+        } catch (e) {
+          err = e;
+          if (e.code === 'ENOENT' && !last.has(file) && !listed(file)) return null; // (never saved)
+        }
+      }
+      if (last.has(file)) {
+        console.warn(`[save] ${name}: ${err.message}; using what it last held`);
+        return JSON.parse(last.get(file));
+      }
+      if (err instanceof SyntaxError) {
+        console.error(`[save] ${name} is not JSON (${err.message}): put aside as ${name}.broken`);
+        fs.renameSync(file, file + '.broken');
+        return null;
+      }
+      throw err;
+    },
+    write(file, value) {
+      const text = JSON.stringify(value, null, 2);
+      writeSafe(file, text);
+      last.set(file, text);
+    },
+    remove(file) {
+      last.delete(file);
+      try { fs.unlinkSync(file); } catch { /* already gone */ }
+    },
+  };
+}
+
 /** Earlier versions of shows: dir/<show id>/<when it was saved>.json. One is kept at most every `gap` ms of saving; the last `recent` stay, and the last of each day for `days`. */
 export function createVersions(dir, { gap = 10 * 60_000, recent = 20, days = 14 } = {}) {
   const idOk = (id) => /^[\w-]{1,80}$/.test(String(id ?? ''));
