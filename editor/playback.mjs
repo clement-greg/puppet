@@ -5,7 +5,7 @@ import { trackScenes } from './track-time.mjs';
 import { EASES } from '../shared/catalog.mjs';
 import { $, wait } from './util.mjs';
 import { clipHash } from './composition.mjs';
-import { GLIDE, hasLookAnim, hasLookTimes, liveEvents, moves, sceneEvents, sceneStops, sceneTrans } from './animation.mjs';
+import { GLIDE, eventLoops, hasLookAnim, hasLookTimes, liveEvents, moves, sceneEvents, sceneStops, sceneTrans } from './animation.mjs';
 import { growsIn } from './draw.mjs';
 import { bounceOf } from '../gauge.js';
 import { applyHabits } from './svg-paths.mjs';
@@ -157,18 +157,20 @@ export async function playScene(sc, { intro = null, before = null } = {}) { // i
   const is3 = has3d(sc), quivers = (p) => p?.chart === 'gauge' && !p.off && bounceOf(p) > 0; // (a gauge's needle is never quite still)
   const animated = is3 || lays.some((L) => moves(L.item) || growsIn(L.art) || quivers(L.art)) || sceneEvents(sc).length > 0 || hasLookTimes(sc) || hasLookAnim(sc);
   const lively = (sc.art || []).some((p) => p.type === 'model' && p.clip !== ''); // (3D models that play their own animation: they go on when the scene is over, until the next one)
-  const gauges = (sc.art || []).filter(quivers);
+  const gauges = (sc.art || []).filter(quivers), looping = sceneEvents(sc).some(eventLoops); // (these go on too)
   const tick = () => {
     if (!tok.alive) return;
     if (!tok.done) frame(fixed ? Math.min(tok.now(), fixed) : tok.now());
-    else if ((lively || gauges.length) && running && sceneTok === tok) {
+    else if ((lively || gauges.length || looping) && running && sceneTok === tok) {
       if (lively) render3dSoon();
       for (const p of gauges) { const el = artEls.get(p.id); if (el) placeArt(el, p, tok.end); }
+      if (looping) drawStageEvents(sc, tok.end);
     }
     else return;
     requestAnimationFrame(tick);
   };
   if (animated) requestAnimationFrame(tick);
+  else drawStageEvents(sc, 0); // (nothing will draw it: the last scene's camera move isn't left on)
   // who is on stage when it starts: no lane, gone; in at 0, stays as it is if it is there, or comes on; in later, gone until then
   for (const a of actors.values()) {
     const lane = laneOf(sc, a.cast.id), seen = a.here && !a.hidden;

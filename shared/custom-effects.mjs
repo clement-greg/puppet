@@ -362,7 +362,7 @@ export function checkEffect(def) {
   if ((kind === 'transition' || kind === 'scene') && def.params && Object.keys(def.params).length) fail('A transition has no params: put its numbers in its channels.');
   const params = cleanParams(def.params, reserved), pn = Object.keys(params);
   if (pn.length) out.params = params;
-  const extra = Object.keys(def).filter((k) => !['id', 'kind', 'name', 'help', 'icon', 'params', ...{ layer: ['fx', 'filter', 'dur', 'art'], transition: ['dur', 'in', 'out'], look: ['grade', 'layers', 'particles'], event: ['dur', 'look', 'events'], scene: ['dur', 'dirs', 'order', 'backdrop', 'old', 'new', 'cover'] }[kind]].includes(k));
+  const extra = Object.keys(def).filter((k) => !['id', 'kind', 'name', 'help', 'icon', 'params', ...{ layer: ['fx', 'filter', 'dur', 'art'], transition: ['dur', 'in', 'out'], look: ['grade', 'layers', 'particles'], event: ['dur', 'loop', 'look', 'events'], scene: ['dur', 'dirs', 'order', 'backdrop', 'old', 'new', 'cover'] }[kind]].includes(k));
   if (extra.length) fail(`A ${kind} effect has no ${extra.map((k) => `"${k}"`).join(', ')}.`);
 
   if (kind === 'layer') {
@@ -416,6 +416,7 @@ export function checkEffect(def) {
     }
   } else if (kind === 'event') {
     out.dur = numIn(def.dur ?? 1, 0.1, 10, 'dur');
+    if (def.loop !== undefined) { if (typeof def.loop !== 'boolean') fail('loop is true (once it starts it goes round and round, on after the scene is over) or false.'); if (def.loop) out.loop = true; }
     if (!def.look && !def.events) fail('A stage event needs look (what happens to the stage over time) or events (built-in events at moments in it), or both.');
     const names = [...pn, ...EVENT_VARS];
     if (def.look !== undefined) out.look = cleanChannels(def.look, 'look', names, EVENT_CHANNELS, EVENT_OBJ);
@@ -587,7 +588,7 @@ function addToTables(def) {
     if (!TRANSITIONS.some(([k]) => k === def.id)) TRANSITIONS.push([def.id, def.name]); else TRANSITIONS.find(([k]) => k === def.id)[1] = def.name;
     TRANS_DUR[def.id] = def.dur;
   } else if (def.kind === 'event') {
-    STAGE_EVENTS[def.id] = { label: def.name, icon: def.icon || '✦', dur: def.dur, help: def.help || def.name, custom: true,
+    STAGE_EVENTS[def.id] = { label: def.name, icon: def.icon || '✦', dur: def.dur, help: def.help || def.name, custom: true, ...(def.loop && { loop: true }),
       props: mapVals(ps, (q) => (q.type === 'color' ? { label: q.label, type: 'color', dflt: q.default, help: q.help || q.label } : { label: q.label, dflt: q.default, lim: lim(q), step: q.step, unit: q.unit ?? '', help: q.help || q.label })) };
     EVENT_TAGS[eventTag(def.id)] = def.id;
   } else if (def.kind === 'scene') {
@@ -849,5 +850,5 @@ export const FORMAT_GUIDE = {
   transition: { channels: TRANS_CHANNELS, note: 'dur: its usual length (seconds). in: the channels as it comes in. out (optional): as it goes; left out, the In is played backwards. Channels it doesn\'t set are left alone.' },
   look: { grade: mapVals(GRADES, ([, unit, d]) => `${unit}, ${d} as it is`), layers: '[{ color: "#rrggbb" | gradient: { type: linear|radial|conic, angle?, x?, y? (%), shape?: circle|ellipse, repeat?, stops: [{ color, at (%), alpha? (0-1) }] }, blend?, opacity? (0-1, may use t) }]', particles: { note: '[{ shape, from, color | colors, blend?, …numbers }]: a stream of things drifting over the stage, wrapping round its edges.', shapes: PARTICLE_SHAPES, from: PARTICLE_FROM, numbers: mapVals(PARTICLE_PROPS, ([d, lo, hi, h]) => `${h} (${lo}-${hi}, default ${d})`) } },
   scene: { channels: SCENE_CHANNELS, note: 'A scene transition: dur, its usual length (seconds). old: what happens to the old scene over it, new: to the new one (both are there all through it; the new one under the old, or over it with order: "new"). dirs: true if it comes from a side (the scene panel then asks which: dirx / diry). backdrop: a colour behind both. cover: { color, a } a colour over both (a fade through black: a: "1 - abs(u * 2 - 1)"). Channels it doesn\'t set are left as they are.' },
-  event: { channels: EVENT_CHANNELS, events: 'events: [{ at (seconds into this one), type (a built-in stage event), dur?, setting: value | expression of the params }]: built-in events it sets off, e.g. a flash and a shake at the moment of impact.', note: 'dur: its usual length (seconds). It fires from a clip as [<its id without "my-" and hyphens>], e.g. my-big-boom → [mybigboom].' },
+  event: { channels: EVENT_CHANNELS, events: 'events: [{ at (seconds into this one), type (a built-in stage event), dur?, setting: value | expression of the params }]: built-in events it sets off, e.g. a flash and a shake at the moment of impact.', note: 'dur: its usual length (seconds). loop: true: on the timeline, once it starts it goes round every dur seconds for the rest of the scene, through click stops and after the scene is over, until the next one (a car\'s vibration, a ship\'s roll): make it end as it starts (whole numbers of waves in dur). It fires from a clip as [<its id without "my-" and hyphens>], e.g. my-big-boom → [mybigboom].' },
 };

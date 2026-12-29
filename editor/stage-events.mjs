@@ -11,7 +11,7 @@ import { scene } from './state.mjs';
 import { menuAt } from './lightbox.mjs';
 import { save } from './shows.mjs';
 import { ac, actors, actorsEl, stageEl } from './stage.mjs';
-import { running, sceneTok } from './playback.mjs';
+import { heldTime, running, sceneTok } from './playback.mjs';
 import { fmtT, grab, r1, renderTimeline, setPlayhead, tl } from './timeline.mjs';
 import { applyPresence } from './layers.mjs';
 import { toast } from './scenes-panel.mjs';
@@ -156,7 +156,7 @@ export function drawStageEvents(sc, t = 0) {
   if (sc) { applyLookAnim(sc, t); applyLookTimes(sc, t); }
   evLast = { sc, t, at: performance.now() };
   let over = document.getElementById('stage-events');
-  const look = sc || liveEvents.length ? eventLook(eventsAt(sc, t, liveEvents, performance.now() / 1000)) : null;
+  const look = sc || liveEvents.length ? eventLook(eventsAt(sc, t, liveEvents, performance.now() / 1000, running && sc && sceneTok.sc === sc ? heldTime() : 0)) : null;
   if (!over && !look) { actorsEl.style.transform = ''; setTimeScale(1); return; }
   if (!over) { over = Object.assign(document.createElement('div'), { id: 'stage-events', className: 'stage-events' }); stageEl.appendChild(over); }
   applyEventLook(look, actorsEl, over, stageEl.clientWidth, stageEl.clientHeight);
