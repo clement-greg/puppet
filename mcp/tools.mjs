@@ -22,7 +22,7 @@ const numb = (description, extra = {}) => ({ type: 'number', description, ...ext
 const GRAD = (what) => ({ type: ['object', 'string', 'null'], description: `${what} as a gradient from its colour to another: { type: "linear" | "radial", to: "#rrggbb", stops (optional: more colours between the first and the last, [{ at: 0-100 percent of the way, color: "#rrggbb" }], up to 16), angle (linear: degrees, 0 left to right, 90 top to bottom) }; null or "solid" for one colour. The second colour and the angle keyframe as fill2 / fillAngle, stroke2 / strokeAngle.` });
 const obj = (properties, required = [], extra = {}) => ({ type: 'object', properties, required, additionalProperties: false, ...extra });
 const SHOW = str('The show: its path ("My show", "Folder/My show"), as list_shows gives it, or its name if no other show has it.');
-const SCENE = { type: ['string', 'integer'], description: 'The scene: its number (1 = the first), its name or its id.' };
+const SCENE = { type: ['string', 'integer'], description: 'The scene: its number (1 = the first), its name or its id. Use the id if anyone else may be editing the show: numbers shift when scenes are added, moved or deleted.' };
 const READ = { readOnlyHint: true, openWorldHint: false };
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const manifestArg = { type: ['object', 'string'], description: 'puppet.json: the manifest, as an object or JSON text.' };
@@ -835,7 +835,8 @@ export function createTools({ api, render = true, site = api.base }) {
 - Making a puppet: FIRST ask the user which profiles (front, left, right, back…) and which actions in each they want, and build only those. Then read get_guide "puppet-rig" and "starter-puppet" and write puppet.json and puppet.svg, check_puppet until it has no problems, render_puppet (with svg) and look at the pictures, fix what looks wrong, then install_puppet (chosen: what the user picked).
 - Changing a puppet later: set_puppet_profile adds a profile or an action to an installed puppet. Ask the user which first.
 - Writing a show: read get_guide "shows" first, list_library, then create_show / add_scene / place_puppet / add_clips, and validate_show at the end.
-- [actions] in clips must be names from get_catalog: anything else is spoken aloud.`
+- [actions] in clips must be names from get_catalog: anything else is spoken aloud.
+- Several sessions, and the user in the editor, can change one show at the same time: changes to different scenes never touch each other. Name scenes by id then, and leave scenes you weren't asked about alone.`
       + (render ? '\n- render_scene draws a scene at the times you give, as the editor does: use it only when the user asks you to look at or review a scene, not to check your own work (a person usually reviews it).' : '\n- render_puppet and render_scene are not available on this server (no browser to draw with): check_puppet still checks the rig.'),
     tools: offered,
     resources,
