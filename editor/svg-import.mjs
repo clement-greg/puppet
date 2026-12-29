@@ -266,7 +266,7 @@ function gaugeSettings(slot, p, redraw, can) {
     };
   };
   number('mk-gmin', 'min', { dflt: 0 }); number('mk-gmax', 'max', { dflt: 100 }); number('mk-gstep', 'step', { min: 0 });
-  number('mk-gdec', 'decimals', { min: 0, max: 3, dflt: 0 }); number('mk-gswing', 'swing', { min: 0, max: 100, dflt: 50 }); number('mk-build', 'build', { min: 0, max: 30, dflt: 1.5 });
+  number('mk-gdec', 'decimals', { min: 0, max: 3, dflt: 0 }); number('mk-gswing', 'swing', { min: 0, max: 100, dflt: 50 }); number('mk-gbounce', 'bounce', { min: 0, max: 100, dflt: 30 }); number('mk-build', 'build', { min: 0, max: 30, dflt: 1.5 });
   q('mk-gunit').value = p.unit || '';
   q('mk-gunit').oninput = (e) => { if (!can()) return; if (e.target.value.trim()) p.unit = e.target.value; else delete p.unit; redraw(); };
   q('mk-gdigital').onchange = (e) => { if (!can()) { e.target.checked = !e.target.checked; return; } if (e.target.checked) p.digital = true; else delete p.digital; redraw(); renderArtProps(); };
@@ -403,7 +403,8 @@ function madeProps(slot, p, L) {
       <label class="mk-col" title="The colour of the dial">Dial <input type="color" id="mk-gface"></label>
       <label class="mk-col" title="The colour of the needle">Needle <input type="color" id="mk-gneedle"></label></div>
     <div class="mk-row"><label title="How long the needle takes to come to rest, when the gauge comes on (it rises from the lower end) and whenever its value changes. 0: it goes there at once">Settles in <input type="number" id="mk-build" min="0" max="30" step="0.1"> s</label>
-      <label title="How far the needle swings past the value before it settles: 0 not at all, 100 a lot">Overshoot <input type="number" id="mk-gswing" min="0" max="100" step="5"> %</label></div>`
+      <label title="How far the needle swings past the value before it settles: 0 not at all, 100 a lot">Overshoot <input type="number" id="mk-gswing" min="0" max="100" step="5"> %</label></div>
+    <div class="mk-row"><label title="How much the needle quivers while the value stays the same, in small irregular jolts as on a road: 0 is perfectly still. You see it while the scene plays, and it goes on when the scene is over, as the puppets do">Bounce <input type="number" id="mk-gbounce" min="0" max="100" step="5"> %</label></div>`
   : p.type === 'chart' ? `
     <div class="mk-row"><select id="mk-chart" title="Kind of chart">${opt(CHART_TYPES, p.chart || 'bar')}</select>
       <span class="ch-seg" title="Flat, or with depth"><button type="button" data-d3="">2D</button><button type="button" data-d3="1">3D</button></span></div>

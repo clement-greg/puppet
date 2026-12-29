@@ -2,11 +2,12 @@
 // What it keeps, beside a chart's own title, ink, bg and border:
 //   { chart: 'gauge', min, max, value (keyframe it), unit?, step?: between the numbers (absent: a round one), zones: [{ from, to, color, label? }],
 //     digital?: true (the number on a display too), decimals?: on the display (0-3), digitalColor?, face?: dial colour, needleColor?,
-//     build: seconds the needle takes to settle (0: it goes there at once), swing?: how far it overshoots (0-100, default 50) }
+//     build: seconds the needle takes to settle (0: it goes there at once), swing?: how far it overshoots (0-100, default 50),
+//     bounce?: how much it quivers while the value stays put (0-100, default 30) }
 // The needle has weight: needleAt() follows the value like a damped spring, worked out from the timeline's clock alone, so scrubbing, playing and
 // exporting a frame all show the same thing.
 
-export const GAUGE_FIELDS = ['min', 'max', 'value', 'unit', 'step', 'zones', 'digital', 'decimals', 'digitalColor', 'face', 'needleColor', 'swing'];
+export const GAUGE_FIELDS = ['min', 'max', 'value', 'unit', 'step', 'zones', 'digital', 'decimals', 'digitalColor', 'face', 'needleColor', 'swing', 'bounce'];
 export const GAUGE_LOOK = { ink: '#f2f5f8', face: '#14181f', needleColor: '#ff4b2b', digitalColor: '#6fe3ff' };
 export const newGauge = () => ({
   chart: 'gauge', title: 'Speed', unit: 'mph', min: 0, max: 160, value: 95, digital: true, ink: GAUGE_LOOK.ink, aspect: 1, build: 2.2,
@@ -52,6 +53,29 @@ export function needleAt(c, target, t) {
   return x;
 }
 
+/** How much a gauge's needle quivers (0..1). */
+export const bounceOf = (c) => Math.max(0, Math.min(100, fin(c.bounce, 30))) / 100;
+/**
+ * How far the needle is knocked off its value at time t, as a value: small jolts at irregular moments, each ringing and dying away, over a
+ * faint tremble. The same t gives the same answer; seed (the gauge's id) keeps two gauges from moving together. x: where the needle is
+ * without it: at rest at the lower end it stays still.
+ */
+export function bounceAt(c, t, seed, x) {
+  const b = bounceOf(c), [lo, hi] = gaugeRange(c), awake = Math.max(0, Math.min(1, (x - lo) / (hi - lo) / 0.05));
+  if (!b || !awake) return 0;
+  let s = 2166136261;
+  for (const ch of String(seed)) s = Math.imul(s ^ ch.charCodeAt(0), 16777619);
+  const rnd = (k, n) => { let h = Math.imul(s ^ Math.imul(k + 7919 * n, 374761393), 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const CELL = 0.7, k1 = Math.floor(t / CELL), ph = rnd(0, 9) * 6.28;
+  let sum = 0.05 * Math.sin(t * 23 + ph) * (0.6 + 0.4 * Math.sin(t * 1.7 + ph));
+  for (let k = k1 - 3; k <= k1; k++) { // (a jolt a cell at most, somewhere in it; about a third have none, and only a few are big)
+    const u = t - (k + rnd(k, 1)) * CELL, r = rnd(k, 2);
+    if (u <= 0 || r < 0.33) continue;
+    sum += (rnd(k, 3) < 0.6 ? -1 : 1) * (0.25 + 0.75 * ((r - 0.33) / 0.67) ** 2) * Math.exp(-3.2 * u) * Math.sin(u * (13 + 5 * rnd(k, 4)));
+  }
+  return sum * b * awake * 0.055 * (hi - lo);
+}
+
 // ---- the number on the display: seven segments a digit, the unlit ones just showing ----
 const SEGS = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', '-': 'g', ' ': '' };
 const bar = (x0, y0, x1, y1, w = 0.085) => (y0 === y1
@@ -79,7 +103,7 @@ function digits(c, v) {
 /** What moves: { value, turn (degrees), digits (markup, or '') } of a gauge as it is (c.needle: where its needle is now; absent, its value, g of the way there). */
 function moving(c, g) {
   const [lo, hi] = gaugeRange(c), v = Number.isFinite(c.needle) ? c.needle : lo + (fin(c.value, lo) - lo) * g;
-  const u = Math.max(-PEG, Math.min(1 + PEG, (v - lo) / (hi - lo)));
+  const u = Math.max(-PEG, Math.min(1 + PEG, (v + (c.shake || 0) - lo) / (hi - lo))); // (the display doesn't quiver: only the needle does)
   return { turn: n2(START + SWEEP * u), digits: c.digital ? digits(c, v) : '' };
 }
 /** Move the needle (and the number) of a gauge already drawn in el, leaving the rest of it as it is. */
