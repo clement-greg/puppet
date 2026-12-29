@@ -93,14 +93,24 @@ export function createBlobStore({ root, dirs, seed = dirs }) {
     r.res.resume();
     if (r.status !== 202 && r.status !== 404) throw await fail(`delete ${name}`, r);
   }
+  /** Is the file here newer than the stored copy? Then it was saved a moment ago (by the server a deploy is replacing, which goes on answering until this one
+   *  does) and its copy is still on its way up: it must not be replaced by the older one. (Only in seed folders: the app's own puppets are as new as the deploy.) */
+  const newerHere = (name, modified) => {
+    if (!seed.some((d) => name.startsWith(d + '/'))) return false;
+    try { return fs.statSync(fileOf(name)).mtimeMs > modified; } catch { return false; } // (a file that came from the store has the stored time exactly)
+  };
+  /** Returns false if the file here turned out newer, and was left. */
   async function download({ name, modified }) {
     const file = fileOf(name), tmp = `${file}.${process.pid}.dl.tmp`;
     const r = await request('GET', blobPath(name));
     if (r.status !== 200) throw await fail(`download ${name}`, r);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     await new Promise((resolve, reject) => { const out = fs.createWriteStream(tmp); r.res.pipe(out); out.on('finish', resolve); out.on('error', reject); r.res.on('error', reject); });
+    const stored = Date.parse(r.headers['last-modified'] || '') || modified; // (it may have been saved again since the list was made)
+    if (newerHere(name, stored)) { fs.unlinkSync(tmp); return false; } // (saved here while this was coming)
     fs.renameSync(tmp, file);
-    const t = new Date(modified); fs.utimesSync(file, t, t); // so a later start sees it is current, and a show's "saved since" check has the saved time
+    const t = new Date(stored); fs.utimesSync(file, t, t); // so a later start sees it is current, and a show's "saved since" check has the saved time
+    return true;
   }
 
   /** Run fn over items, a few at a time. */
@@ -134,7 +144,7 @@ export function createBlobStore({ root, dirs, seed = dirs }) {
     where: enabled ? `${account}/${container}` : null,
 
     /**
-     * Fill the folders from the container. The container wins, except in folders newer(blobs, read) names (['puppets/bob/', …]): what is
+     * Fill the folders from the container. The container wins, except over a file saved here since its copy was stored (newerHere), and in folders newer(blobs, read) names (['puppets/bob/', …]): what is
      * here stays, and its blobs are left as they are. read(name) resolves to a blob's text. Otherwise a file that is missing here, a different size, or more than a minute older (an upload finishes a little after the write) is downloaded.
      */
     async restore({ newer } = {}) {
@@ -142,20 +152,23 @@ export function createBlobStore({ root, dirs, seed = dirs }) {
       const blobs = (await Promise.all(dirs.map((d) => list(d + '/')))).flat().filter((b) => !scratch(b.name));
       const read = async (name) => { const r = await request('GET', blobPath(name)); if (r.status !== 200) throw await fail(`read ${name}`, r); return text(r.res); };
       const kept = newer ? await newer(blobs.map((b) => b.name), read) : [];
+      const ahead = []; // files here that are newer than their stored copies: they go up instead
       const want = blobs.filter((b) => {
         if (kept.some((d) => b.name.startsWith(d))) return false;
+        if (newerHere(b.name, b.modified)) { ahead.push(fileOf(b.name)); return false; }
         try { const st = fs.statSync(fileOf(b.name)); return st.size !== b.size || st.mtimeMs < b.modified - 60_000; } catch { return true; }
       });
       let failed = 0;
-      await pool(want, 8, (b) => download(b).catch((e) => { failed++; console.warn(`[blob] ${e.message}`); }));
+      await pool(want, 8, (b) => download(b).then((ok) => { if (!ok) ahead.push(fileOf(b.name)); }).catch((e) => { failed++; console.warn(`[blob] ${e.message}`); }));
       // then the other way: files here that the container doesn't have yet (saved before it was set up) go up.
       // Only in seed folders: the app's own puppets come with each deploy, and only ones installed from the page belong there.
       const there = new Set(blobs.map((b) => b.name)), up = [];
       const walk = (d) => { let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of ents) e.isDirectory() ? walk(path.join(d, e.name)) : up.push(path.join(d, e.name)); };
       for (const d of seed) walk(fileOf(d));
       const missing = up.filter((f) => { const n = nameOf(f); return n && !there.has(n); });
-      this.sync(...missing);
-      return { downloaded: want.length - failed, failed, blobs: blobs.length, uploading: missing.length, kept };
+      this.sync(...missing, ...ahead);
+      if (ahead.length) console.log(`[blob] newer here than stored, kept: ${ahead.map(nameOf).join(', ')}`);
+      return { downloaded: want.length - failed, failed, blobs: blobs.length, uploading: missing.length + ahead.length, kept };
     },
 
     /** Copy the files at these paths up. Returns at once; the copy happens in the background. One that isn't there is left alone in the container: deleting is drop()'s. */
