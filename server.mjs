@@ -17,6 +17,8 @@
 // GET /api/shows/versions?id=  a show's earlier versions (data/shows/.versions); &at= gives one of them
 // PUT  /api/shows?path=Folder/Name[&overwrite=1][&base=<modified>] (a composition) saves it there (moving it if it was elsewhere; 409 { exists } if another show is;
 //      409 { stale, modified } if its file was saved since base, by another page)
+// PATCH /api/shows { id, patch[, path, base, force] } puts a change (shared/show-merge.mjs) into a show as its file is now, so changes to different scenes
+//      from different places all stay → { path, modified[, comp: the whole show, if it had been saved since base] }; 409 { conflicts: [the items someone else changed too] }
 // DELETE /api/shows?path= moves one to data/shows/.trash    GET /api/shows/trash lists those; POST /api/shows/restore { file } puts one back
 // POST /api/shows/trash { shows, folders } deletes several, and folders with what is in them    POST /api/shows/move { items: [{ from, to, folder }] } moves or renames    GET /api/shows/folder lists the folders    GET /api/shows/thumbs, GET / PUT /api/shows/thumb?id=&key= the shows' pictures    POST /api/shows/folder { path } makes a folder
 //   Each of these also sends open pages `event: shows` { id, path, deleted?, from } on /api/livereload, so an editor shows a change made
@@ -64,6 +66,7 @@ import { createOAuth } from './oauth.mjs';
 import { createMcpHttp } from './mcp/http.mjs';
 import { createUploadLinks } from './upload-links.mjs';
 import { createJsonFiles, createVersions, writeSafe } from './safe-files.mjs';
+import { applyShow } from './shared/show-merge.mjs';
 import { ASSET_KINDS, createAssetProjects } from './shared/asset-projects.mjs';
 import { checkEffect, MAX_EFFECTS } from './shared/custom-effects.mjs';
 
@@ -539,7 +542,7 @@ const SHOWS_DIR = path.join(DATA_DIR, 'shows');
 const SHOWS_TRASH = path.join(SHOWS_DIR, '.trash'); // deleted or replaced shows go here, not away
 const showsIndex = new Map(); // composition id → its path (kept by scanning and by writing)
 const versions = createVersions(path.join(SHOWS_DIR, '.versions')); // each show as it was earlier (safe-files.mjs)
-const lastSaved = new Map(); // composition id → { rel, text }: each show's file as last seen or saved, to put back one that vanishes (blob storage on)
+const lastSaved = new Map(); // composition id → { rel, text, modified }: each show's file as last seen or saved, to put back one that vanishes (blob storage on)
 /** A path from a page, cleaned: folders and a name, none empty, none starting with a dot, no characters a file name can't have. null if it won't do. */
 function showRel(p) {
   const parts = String(p ?? '').replace(/\\/g, '/').split('/').map((x) => x.trim()).filter(Boolean);
@@ -568,8 +571,9 @@ function scanShows() {
         const text = fs.readFileSync(path.join(dir, e.name), 'utf8'), comp = JSON.parse(text);
         if (!comp || typeof comp !== 'object' || !Array.isArray(comp.scenes)) continue;
         const p = r.slice(0, -5);
-        shows.push({ path: p, comp, modified: fs.statSync(path.join(dir, e.name)).mtimeMs });
-        if (comp.id) { showsIndex.set(comp.id, p); if (blob.enabled) lastSaved.set(comp.id, { rel: p, text }); if (!assetShows.has(comp.id)) assetShows.note(comp); } // (a show from before assets belonged to shows, or put there by hand: what it uses is its own)
+        const modified = fs.statSync(path.join(dir, e.name)).mtimeMs;
+        shows.push({ path: p, comp, modified });
+        if (comp.id) { showsIndex.set(comp.id, p); if (blob.enabled) lastSaved.set(comp.id, { rel: p, text, modified }); if (!assetShows.has(comp.id)) assetShows.note(comp); } // (a show from before assets belonged to shows, or put there by hand: what it uses is its own)
       } catch (err) { console.warn(`[shows] ${r} is not a show:`, err.message); }
     }
   };
@@ -577,18 +581,20 @@ function scanShows() {
   const trashed = trashedIds();
   // a show that was here and is gone, though nothing deleted or moved it: the disk lost it, so it is put back. (Only where the folder is the
   // server's alone, with blob storage: elsewhere someone may have taken the file out by hand.)
+  const placed = new Set(showsIndex.values());
   for (const [id, was] of lastSaved) {
     if (showsIndex.has(id)) continue;
     if (trashed.includes(id)) { lastSaved.delete(id); continue; }
+    if (placed.has(was.rel)) continue; // (another show is there now)
     const file = showFile(was.rel);
-    if (fs.existsSync(file)) continue; // (there, but it couldn't be read just now)
-    try {
+    if (!fs.existsSync(file)) try { // (else it is there, but couldn't be read just now)
       writeSafe(file, was.text);
+      was.modified = fs.statSync(file).mtimeMs;
       blob.sync(file);
-      showsIndex.set(id, was.rel);
-      shows.push({ path: was.rel, comp: JSON.parse(was.text), modified: fs.statSync(file).mtimeMs });
       console.warn(`[shows] ${was.rel} had vanished from the disk: put back as it was last saved`);
-    } catch (e) { console.error(`[shows] ${was.rel} vanished from the disk and could not be put back: ${e.message}`); }
+    } catch (e) { console.error(`[shows] ${was.rel} vanished from the disk and could not be put back yet: ${e.message}`); }
+    showsIndex.set(id, was.rel); // (in the list either way, from memory: nobody sees it gone, or saves something else in its place)
+    shows.push({ path: was.rel, comp: JSON.parse(was.text), modified: was.modified });
   }
   return { shows, folders, trashed };
 }
@@ -759,9 +765,38 @@ function writeShow(rel, comp, { overwrite = false, base = 0 } = {}) {
   blob.sync(file);
   if (was && was !== rel) blob.drop(showFile(was));
   showsIndex.set(comp.id, rel);
-  if (blob.enabled) lastSaved.set(comp.id, { rel, text });
+  const modified = fs.statSync(file).mtimeMs;
+  if (blob.enabled) lastSaved.set(comp.id, { rel, text, modified });
   assetShows.note(comp);
-  return { path: rel, modified: fs.statSync(file).mtimeMs };
+  return { path: rel, modified };
+}
+/** A show by its id, as its file is now: { rel, comp, modified }, or null if there is none. (Its file just can't be read: as it was last saved.) */
+function readShow(id) {
+  const read = () => {
+    const rel = showsIndex.get(id);
+    if (!rel) return null;
+    try {
+      const comp = JSON.parse(fs.readFileSync(showFile(rel), 'utf8'));
+      if (comp?.id === id && Array.isArray(comp.scenes)) return { rel, comp, modified: fs.statSync(showFile(rel)).mtimeMs };
+    } catch { /* moved by hand, vanished, or the disk is failing */ }
+    return null;
+  };
+  const got = read();
+  if (got) return got;
+  const x = scanShows().shows.find((s) => s.comp.id === id); // (looks everywhere, and puts back a vanished one)
+  return x ? { rel: x.path, comp: x.comp, modified: x.modified } : null;
+}
+/** Put a change into a show as its file is now (shared/show-merge.mjs). All of it in one go, nothing else runs in between: that is what keeps two savers
+ *  from losing each other's changes. to: a new path for it. base: the time of the file the sender knows; force: the items to save over someone else's change.
+ *  Returns { path, modified[, comp] }, { conflicts } (nothing saved), { conflict } (another show is at that path) or null (no such show). */
+function patchShow(id, patch, { to = null, base = null, force = false } = {}) {
+  const now = readShow(id);
+  if (!now) return null;
+  const { comp, conflicts } = applyShow(now.comp, patch, { force });
+  if (!comp) return { conflicts };
+  comp.id = id; comp.updated = Date.now();
+  const out = writeShow(to || now.rel, comp);
+  return out.conflict ? out : { ...out, ...(base == null || base === now.modified ? {} : { comp }) };
 }
 // once: the shows that were all in data/compositions.json become files (that file is kept, renamed, as a backup)
 (function moveToShows() {
@@ -970,6 +1005,18 @@ const appServer = http.createServer(async (req, res) => {
       const out = writeShow(rel, comp, { overwrite: searchParams.get('overwrite') === '1', base: +searchParams.get('base') || 0 });
       if (!out.conflict && !out.stale) notifyShows(req, { id: comp.id, path: out.path });
       return json(res, out.conflict || out.stale ? 409 : 200, out.conflict ? { exists: rel } : out);
+    }
+    if (pathname === '/api/shows' && req.method === 'PATCH') { // { id, patch[, path, base, force] }: a change put into the show as it is now (patchShow)
+      const ask = JSON.parse((await readBinary(req, 20 * 1024 * 1024)).toString('utf8') || 'null');
+      if (!ask || typeof ask.id !== 'string' || !ask.patch || typeof ask.patch !== 'object') return json(res, 400, { error: 'Not a change to a show' });
+      const to = ask.path ? showRel(ask.path) : null;
+      if (ask.path && !to) return json(res, 400, { error: 'That is not a name a show can have' });
+      const out = patchShow(ask.id, ask.patch, { to, base: ask.base ?? null, force: ask.force === true || (Array.isArray(ask.force) && ask.force) });
+      if (!out) return json(res, 404, { gone: true, error: 'That show is not there any more' });
+      if (out.conflicts) return json(res, 409, out);
+      if (out.conflict) return json(res, 409, { exists: to });
+      notifyShows(req, { id: ask.id, path: out.path });
+      return json(res, 200, out);
     }
     if (pathname === '/api/shows' && req.method === 'DELETE') { // ?path=: to data/shows/.trash
       const rel = showRel(searchParams.get('path'));

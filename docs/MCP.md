@@ -107,7 +107,7 @@ What you'll see in PuppetMaster: a new puppet appears in **+ Add puppet**. A sho
 | `list_effects`, `get_effect` | The custom effects in the library (layer effects, layer transitions, stage looks, stage events, scene transitions), and one effect's whole definition. |
 | `create_effect`, `delete_effect` | Save a custom effect to the library (`overwrite` to replace one): a recipe of the built-in pieces, and for layer effects and looks an SVG filter of its own, checked first. It is marked ★ in the editor, where the Effect explorer can also edit, duplicate and delete it (and make new ones by hand), and can be used in any show. Shows keep a copy of the effects they use, so deleting one from the library does not break them. |
 
-Everything goes through the server's HTTP API, never its files, so its checks, storage sync and the open editor pages all stay in step. A show is saved with the time it was read: if it changed in the editor meanwhile, the tool reads it again and redoes its change, rather than overwriting yours.
+Everything goes through the server's HTTP API, never its files, so its checks, storage sync and the open editor pages all stay in step. A tool sends only the items it changed (scenes, cast members, tracks), and the server puts them into the show as it is at that moment (`PATCH /api/shows`, `shared/show-merge.mjs`). So several AI sessions and the editor can work on different scenes of one show at the same time. If two change the same scene, the tool reads it again and redoes its change on the new version; the editor asks which version of that scene to keep. Name scenes by id when others are editing: numbers shift.
 
 ## How it is built
 

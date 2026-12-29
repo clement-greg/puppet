@@ -9,7 +9,7 @@ import { comp, compositions, setComp, setCompositions, setSelectedTrack } from '
 import { remember, settings } from './store.mjs';
 import { menuAt, ui } from './lightbox.mjs';
 import { exportFrameMenu } from './frame-export.mjs';
-import { OPEN_SHOW, blankShow, fetchShows, freeShowPath, joinPath, overwriteOk, save, showBase, showFolder, showKey, showPaths, showSafe, showSaved, showStamp } from './shows.mjs';
+import { OPEN_SHOW, blankShow, fetchShows, freeShowPath, joinPath, noteFile, overwriteOk, save, showAt, showBase, showFolder, showKey, showPaths, showSafe, showSaved } from './shows.mjs';
 import { renderShowPath, resetHistory } from './history.mjs';
 import { resetStage, syncActors } from './stage.mjs';
 import { stopAll } from './playback.mjs';
@@ -53,13 +53,13 @@ export function openComposition(c, standIn = false) {
 /** A show from the server, ready to open:the one already loaded if it is (it may be newer than its file), else cleaned and added. */
 export function adoptShow(x) {
   const have = compositions.find((c) => c.id === x.comp.id);
-  if (have) { showPaths.set(have, x.path); return have; }
+  if (have) { showPaths.set(have, x.path); showAt.set(have, x.path); return have; }
   const c = x.comp;
-  showStamp.set(c, x.modified);
+  noteFile(c, x);
   c.cast ||= []; c.scenes ||= []; c.tracks ||= [];
   migrateScenes(c); cleanComposition(c); clipComposition(c);
-  if (!c.cast.length) c.cast.push(newPuppet('Edgar'));
-  showPaths.set(c, x.path); showSaved.set(c, showKey(c));
+  showSaved.set(c, showKey(c));
+  if (!c.cast.length) c.cast.push(newPuppet('Edgar')); // (after that: its file doesn't have him, so the next save puts him there)
   compositions.push(c);
   return c;
 }

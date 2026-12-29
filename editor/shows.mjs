@@ -9,12 +9,17 @@ import { settings, store } from './store.mjs';
 import {
   newPuppet,
 } from '../app.js';
+import { hashesOf } from '../shared/show-merge.mjs';
 import { noteHistory, writeShows } from './history.mjs';
 
 // ---- shows: each composition is a file on the server, data/shows/<folders…>/<name>.json; a copy of them all stays in this browser for when the server is away ----
 export const showPaths = new WeakMap(); // composition → its path on the server: 'Folder/Sub/Name' (no .json)
 export const showSaved = new WeakMap(); // composition → the JSON its file holds, so only what changed is written
 export const showStamp = new WeakMap(); // composition → the time of its file when loaded or last saved here (a file saved since, by another page, isn't overwritten without asking)
+export const showHash = new WeakMap(); // composition → Map item → hash: what each scene, cast member, track… is in its file, as far as this page knows (shared/show-merge.mjs)
+export const showAt = new WeakMap(); // composition → the path its file is at, as far as this page knows (showPaths: where it should be)
+/** x (from the server: { path, comp, modified }) as its file has it. Call it before the show is migrated and cleaned. */
+export function noteFile(c, x) { showPaths.set(c, x.path); showAt.set(c, x.path); showStamp.set(c, x.modified); showHash.set(c, hashesOf(x.comp)); }
 export const LOCAL_SHOWS = 'edgar.compositions';
 export const showFolder = (p) => (p && p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 export const showBase = (p) => (p ? p.slice(p.lastIndexOf('/') + 1) : '');
@@ -66,7 +71,7 @@ export function save() {
 export async function setupShows() {
   if (store.online) {
     for (let i = 0; i < 12 && !compositions; i++) { // (a restart takes a second or two)
-      try { const got = await fetchShows(); trashedShows = new Set(got.trashed || []); setCompositions(got.shows.map((x) => { showPaths.set(x.comp, x.path); showStamp.set(x.comp, x.modified); return x.comp; })); }
+      try { const got = await fetchShows(); trashedShows = new Set(got.trashed || []); setCompositions(got.shows.map((x) => { noteFile(x.comp, x); return x.comp; })); }
       catch (e) { if (i === 11) { console.warn('[shows] not loaded from the server:', e.message); showsUnloaded = true; } else await new Promise((r) => setTimeout(r, 500)); }
     }
   }

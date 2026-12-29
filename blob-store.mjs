@@ -79,7 +79,10 @@ export function createBlobStore({ root, dirs, seed = dirs }) {
     let st;
     try { st = fs.statSync(file); } catch { return missing(name); }
     if (!st.isFile()) return;
-    const r = await request('PUT', blobPath(name), { headers: { 'x-ms-blob-type': 'BlockBlob', 'Content-Type': 'application/octet-stream' }, body: st.size ? fs.createReadStream(file) : Buffer.alloc(0), length: st.size });
+    // What is in data/ (shows, settings) is read whole, at once, and closed again: streamed, it would be open for as long as the copy takes, and a save putting
+    // a new file in its place meanwhile is what a network share answers with ENOENT, or by losing the file.
+    const whole = name.startsWith('data/') ? fs.readFileSync(file) : st.size ? null : Buffer.alloc(0), length = whole ? whole.length : st.size;
+    const r = await request('PUT', blobPath(name), { headers: { 'x-ms-blob-type': 'BlockBlob', 'Content-Type': 'application/octet-stream' }, body: whole || fs.createReadStream(file), length });
     if (r.status !== 201) throw await fail(`upload ${name}`, r);
     r.res.resume();
   }

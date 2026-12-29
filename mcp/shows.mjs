@@ -1,7 +1,8 @@
 // Shows (compositions) for the MCP tools: find, read, change and check them, through the server's /api/shows.
 // The format is app.js's (see the comments there: newScene, clips, scene art, transitions). Every change loads the show, changes it and
-// saves it with base = the time it was loaded, so it never silently overwrites an edit made in the editor meanwhile (it tries again once).
-// An open editor page takes the new version when it is next focused (freshenShow in app.js).
+// sends only the items it changed (scenes, cast members, tracks: shared/show-merge.mjs), which the server puts into the show as it is by then. So other
+// sessions and the editor can work on other scenes meanwhile. If the same item was changed meanwhile, the change is done again on the new version.
+// An open editor page takes in the change at once (showsChanged in editor/history.mjs).
 
 import { isNest, leftOut, reaches, splitOut } from '../shared/nested.mjs';
 import { actionsOf, ownActions, profilesOf } from '../shared/catalog.mjs';
@@ -11,6 +12,7 @@ import { PROFILE_NAMES, isBuiltInAction, SPOTS, SCENE_TRANSITIONS, SCENE_TRANSIT
 import { CUSTOM, registerCustomEffects, carriedEffects, embedEffects, usedEffectIds } from '../shared/custom-effects.mjs';
 import { NARRATOR, isNarrator } from '../shared/catalog.mjs';
 import { MAX_TEXT_FX, TEXT_BY, TEXT_FX, TEXT_LIM, TEXT_ORDER, cleanTextFx, newTextFx } from '../shared/text-effects.mjs';
+import { diffShow, isEmpty } from '../shared/show-merge.mjs';
 import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GROUPS, LOOK_GROUPS, STAGE_EVENTS, onType, KINDS_3D, PRIMS, LIGHT_TYPES, FONTS_3D, propOn, label3d } from './looks.mjs';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -52,13 +54,17 @@ export function createShows(api) {
     fail(`There is no show "${ref}". Shows: ${shows.map((s) => s.path).join(', ') || 'none'}`);
   }
 
+  const pins = new WeakMap(); // a show being changed → { scene as asked for: its id }: done again on a newer version (changeShow), "scene 5" is still the scene that was fifth
   /** A scene by its id, its number (1 = the first) or its name. */
   function sceneOf(comp, ref) {
     if (ref == null || ref === '') fail('Which scene? Give its number (1 = the first), its name or its id.');
+    const pinned = pins.get(comp), was = pinned?.get(String(ref));
+    if (was) return comp.scenes.find((x) => x.id === was) || fail(`Scene "${ref}" was deleted by someone else just now. Nothing was changed.`);
     const s = comp.scenes.find((x) => x.id === ref)
       || (/^\d+$/.test(String(ref)) ? comp.scenes[+ref - 1] : null)
       || comp.scenes.find((x) => String(x.name).toLowerCase() === String(ref).toLowerCase());
     if (!s) fail(`The show has no scene "${ref}". Scenes: ${comp.scenes.map((x, i) => `${i + 1}. ${x.name}`).join('; ')}`);
+    pinned?.set(String(ref), s.id);
     return s;
   }
 
@@ -71,11 +77,10 @@ export function createShows(api) {
 
   // ---- saving ----------------------------------------------------------------------------------------------------------
 
-  async function save(path, comp, base) {
+  /** Save a new show, whole. */
+  async function save(path, comp) {
     const q = new URLSearchParams({ path });
-    if (base) q.set('base', String(base));
     const { status, data } = await api(`/api/shows?${q}`, { method: 'PUT', body: comp });
-    if (status === 409 && data?.stale) return { stale: true };
     if (status === 409) fail(`Another show is already saved as "${path}".`);
     return data;
   }
@@ -126,19 +131,27 @@ export function createShows(api) {
   }
   const actsOf = (c) => modelActs.get(c?.kind) || [];
 
-  /** Load a show, let change(comp) edit it (its return value is passed back), save it. Retries once if the file changed meanwhile. */
-  async function changeShow(ref, change) {
+  /** Load a show, let change(comp) edit it (its return value is passed back), save what it changed. If someone else changed the same scene (or cast member,
+   *  or track) meanwhile, it is done again on that version, so neither change is lost. to: a new path for the show. */
+  async function changeShow(ref, change, { to = null } = {}) {
     let id = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const { path, comp, modified } = await findShow(id || ref); // (the second time, the very same show)
+    const pinned = new Map();
+    for (let attempt = 0; attempt < 8; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, Math.random() * 150 * attempt)); // (two doing this in step would go on meeting)
+      const { path, comp } = await findShow(id || ref); // (after the first time, the very same show)
       id = comp.id;
       await Promise.all([syncEffects(comp), loadActs()]);
+      pins.set(comp, pinned);
+      const before = structuredClone(comp);
       const out = await change(comp);
       embedEffects(comp); // (the show carries a copy of each custom effect it uses)
-      const saved = await save(path, comp, modified);
-      if (!saved.stale) return { path, ...out };
+      const patch = diffShow(before, JSON.parse(JSON.stringify(comp)));
+      if (isEmpty(patch) && !to) return { path, ...out };
+      const { status, data } = await api('/api/shows', { method: 'PATCH', body: { id, patch, ...(to ? { path: to } : {}) } });
+      if (status === 409 && data?.exists) fail(`Another show is already saved as "${to}".`);
+      if (status !== 409) return { path: data.path, ...out };
     }
-    fail('The show keeps changing (is someone editing it right now?). Try again.');
+    fail('What this changes (the same scene, cast member or track) keeps being changed by someone else at the same time. Nothing was saved. Look at it again with get_show, then try again.');
   }
 
   async function createShow({ path, cast = [] }) {
@@ -152,7 +165,7 @@ export function createShows(api) {
     for (const c of cast) warnings.push(...addCast(comp, c, puppets));
     const first = { id: uid(), name: 'Scene 1', lanes: comp.cast.map((c) => ({ id: uid(), who: c.id, clips: [] })), trigger: { type: 'click', delay: 2 }, tl: 1 };
     comp.scenes.push(first);
-    const saved = await save(rel, comp, 0);
+    const saved = await save(rel, comp);
     return { path: saved.path, id: comp.id, cast: comp.cast.map((c) => c.name), scenes: ['Scene 1'], warnings };
   }
 
@@ -1230,13 +1243,11 @@ export function createShows(api) {
   /** Rename or move a show: the same show (its id) saved at a new path; the server moves its file. */
   async function moveShow(ref, to) {
     const rel = showPath(to);
-    const { path, comp, modified } = await findShow(ref);
+    const { path, comp } = await findShow(ref);
     const { shows } = await listShows();
     if (shows.some((x) => x.path.toLowerCase() === rel.toLowerCase() && x.comp.id !== comp.id)) fail(`There is already a show at "${rel}".`);
-    comp.name = rel.split('/').pop();
-    const saved = await save(rel, comp, modified);
-    if (saved.stale) fail('The show changed while it was being moved (is someone editing it?). Try again.');
-    return { from: path, path: saved.path, name: comp.name };
+    const name = rel.split('/').pop(), saved = await changeShow(comp.id, (c) => { c.name = name; }, { to: rel });
+    return { from: path, path: saved.path, name };
   }
 
   /** A free path like rel: "Name (copy)", "Name (copy 2)", … */
@@ -1254,7 +1265,7 @@ export function createShows(api) {
     if (to) { rel = showPath(to); if (shows.some((x) => x.path.toLowerCase() === rel.toLowerCase())) fail(`There is already a show at "${rel}".`); }
     else rel = freePath(shows, `${path} (copy)`);
     const copy = { ...structuredClone(comp), id: uid(), name: rel.split('/').pop(), created: Date.now() };
-    const saved = await save(rel, copy, 0);
+    const saved = await save(rel, copy);
     await api('/api/assets/import', { method: 'POST', body: { to: copy.id, from: comp.id } }); // (the assets it has but doesn't use, too)
     return { from: path, path: saved.path, id: copy.id };
   }
