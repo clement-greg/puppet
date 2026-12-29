@@ -17,6 +17,7 @@ import { renderDetail } from './timeline-select.mjs';
 import { PUPPET_MIME, addPuppetToScene } from './layers.mjs';
 import { assetRow, filterAssets, renderComposer, toast } from './scenes-panel.mjs';
 import { addPuppet, exportPuppet, openEditor, puppetIn, uninstallMenu } from './library.mjs';
+import { puppetPreview } from './puppet-preview.mjs';
 
 // ---- cast ----
 export let elevenVoices = null, elevenNote = '', elevenDefault = ''; // [{ id, name, meta, find, preview }] | the .env voice
@@ -261,7 +262,7 @@ export function renderPuppetRows() {
   filterAssets();
 }
 /** The puppet's settings: a light box, changes apply as you make them. It also holds the ElevenLabs voice library. */
-let castBox = null; // { c, card, fill }: the open light box
+let castBox = null; // { c, card, dlg, preview }: the open light box (preview: the live puppet beside the settings; a narrator has none)
 function editPuppet(c) {
   if (castBox) return;
   const dlg = document.createElement('dialog');
@@ -271,14 +272,19 @@ function editPuppet(c) {
   const row = Object.assign(document.createElement('div'), { className: 'row lb-buttons' });
   const done = Object.assign(document.createElement('button'), { type: 'button', className: 'primary', textContent: 'Done' });
   row.appendChild(done);
-  dlg.append(head, card, $('#eleven-status'), row);
+  const preview = isNarrator(c) ? null : puppetPreview(c);
+  const main = Object.assign(document.createElement('div'), { className: 'pb-main' });
+  main.append(head, card, $('#eleven-status'), row);
+  if (preview) { dlg.classList.add('with-preview'); dlg.append(preview.el); }
+  dlg.append(main);
   document.body.appendChild(dlg);
-  castBox = { c, card, dlg };
+  castBox = { c, card, dlg, preview };
   const close = () => { if (dlg.open) dlg.close(); };
   done.onclick = close;
   dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) close(); });
   dlg.addEventListener('close', () => { // the voice library goes back to its shelf
     $('#voice-host').append($('#eleven-status'));
+    preview?.destroy();
     castBox = null; dlg.remove();
   });
   dlg.showModal();
@@ -319,7 +325,7 @@ function castCard(c, title) {
   q('.cast-swatch').style.filter = `hue-rotate(${c.hue || 0}deg)`;
   q('.cast-name').value = c.name;
   setOptions(q('.c-kind'), Object.entries(PUPPET_KINDS).filter(([, k]) => k.svg && !k.voiceOnly).map(([id, k]) => ({ value: id, label: `${k.label} (${k.about})` })), kindId(c));
-  q('.c-kind').onchange = () => { c.kind = q('.c-kind').value; facing(); save(); syncActors(); layoutActors(); actors.get(c.id)?.goHome(); renderPuppetRows(); };
+  q('.c-kind').onchange = () => { c.kind = q('.c-kind').value; facing(); save(); syncActors(); layoutActors(); actors.get(c.id)?.goHome(); renderPuppetRows(); castBox?.preview?.rebuild(); };
   q('.cast-hue').value = c.hue || 0;
   q('.v-model').value = v.model || '';
   setOptions(q('.h-spot'), STAGE_SPOTS.map((s) => ({ value: s, label: ACTION.label('', s) })), c.home?.spot || 'center');
@@ -332,7 +338,7 @@ function castCard(c, title) {
   q('.h-scale').value = c.home?.scale ?? 1;
   q('.h-hidden').checked = !!c.home?.hidden;
   q('.cast-del').disabled = comp.cast.length < 2;
-  q('.cast-hue').oninput = () => { c.hue = +q('.cast-hue').value; q('.cast-swatch').style.filter = `hue-rotate(${c.hue}deg)`; actors.get(c.id)?.applyLook(); save(); };
+  q('.cast-hue').oninput = () => { c.hue = +q('.cast-hue').value; q('.cast-swatch').style.filter = `hue-rotate(${c.hue}deg)`; actors.get(c.id)?.applyLook(); castBox?.preview?.look(); save(); };
   q('.cast-hue').onchange = () => { renderTimeline(); renderPuppetRows(); };
   q('.cast-name').onchange = () => { renamePuppet(c, q('.cast-name')); title.textContent = c.name; };
   q('.cast-name').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); q('.cast-name').blur(); } };
@@ -343,7 +349,8 @@ function castCard(c, title) {
   }));
   q('.v-model').onchange = () => { v.model = q('.v-model').value; save(); };
   const home = () => { c.home = { spot: q('.h-spot').value, scale: Math.min(3, Math.max(0.2, parseFloat(q('.h-scale').value) || 1)), hidden: q('.h-hidden').checked, ...(q('.h-profile').value !== 'front' ? { profile: q('.h-profile').value } : {}) }; save(); if (!running) actors.get(c.id)?.goHome(); renderTimeline(); };
-  q('.h-spot').onchange = home; q('.h-scale').onchange = home; q('.h-hidden').onchange = home; q('.h-profile').onchange = home;
+  q('.h-spot').onchange = home; q('.h-scale').onchange = home; q('.h-hidden').onchange = home;
+  q('.h-profile').onchange = () => { home(); castBox?.preview?.face(q('.h-profile').value); };
   q('.cast-test').onclick = (e) => {
     const a = actors.get(c.id);
     if (previews[v.elevenVoice]) return playSample(previews[v.elevenVoice], e.currentTarget);
