@@ -6,12 +6,12 @@ import { EDGAR } from '../shared/edgar.mjs';
 import { $, seeded, wait } from './util.mjs';
 import { STAGE_MOVES } from './composition.mjs';
 import { jumpy, ramp, sampleKeys, transClip, transEnd, transLook } from './animation.mjs';
-import { TRANS_ART, artLen, drawEffectArt, drawTransArt } from './trans-art.mjs';
+import { TRANS_ART, artLen, drawEffectArt, laserCharge, drawTransArt } from './trans-art.mjs';
 import { artShown, comp } from './state.mjs';
 import {
   transFilter,
 } from '../app.js';
-import { fireStageEvent, thunderSound } from './stage-events.mjs';
+import { fireStageEvent, laserSound, thunderSound } from './stage-events.mjs';
 import { fxFilter, fxReflect, fxUrl, pixelFilter, setArtVisible, showArt, svgUrl, tempFilter } from './svg-filters.mjs';
 import { MORE_BELOW, MORE_SCENE_TRANS, sceneTransMore } from './scene-trans-more.mjs';
 import { artEls, sceneLayers } from './art.mjs';
@@ -592,7 +592,7 @@ const transFx = new Map(); // layer + which transition → { sig, host, anims }
 export function drawTransFx(sc, t = 0) {
   const want = new Set();
   for (const L of sc ? sceneLayers(sc) : []) {
-    effectArtFx(L, t, want); // (a timed effect's lightning, smoke and sparks: whether or not the layer has transitions)
+    effectArtFx(L, t, want); // (a timed effect's lightning, smoke, sparks and laser: whether or not the layer has transitions)
     const tr = L.item.trans;
     if (!tr) continue;
     for (const dir of ['in', 'out']) {
@@ -626,7 +626,24 @@ export function drawTransFx(sc, t = 0) {
   for (const [k, o] of transFx) if (!want.has(k)) { o.host.remove(); transFx.delete(k); }
 }
 
-/** What a layer's timed custom effects draw round it (shared/custom-effects.mjs art: lightning, smoke, sparks), on a canvas of its own while they play. */
+/**
+ * Where a laser leaves a layer and which way it goes: { x, y, dx, dy, s (its size, 1 for a figure as tall as the stage) } in stage px. From a puppet it is
+ * the eye its drawing marks (data-laser="x y"; the last one, of the side it shows), else its near or right one, straight ahead from the side and
+ * out past the ear and down from the front; it turns with the head, as it is worked out from where the eye is drawn at this moment.
+ */
+function laserEye(L, r) {
+  const a = L.kind === 'puppet' && actors.get(L.cast.id), svg = a && a.wrap?.querySelector('svg');
+  const side = svg && ([...svg.querySelectorAll('[data-profile]')].find((g) => g.style.display !== 'none') || svg);
+  const el = side && ([...side.querySelectorAll('[data-laser]')].pop() || side.querySelector('[id$="eye-near"]') || side.querySelector('[id$="eye-r"]') || side.querySelector('[id$="eye-l"]'));
+  const m = el?.getScreenCTM(), c = (el?.getAttribute('data-laser') || el?.getAttribute('data-center') || '').split(/[\s,]+/).map(Number);
+  if (!m || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) return { x: r.cx, y: r.cy, dx: -1, dy: 0, s: Math.max(0.4, r.h / stageEl.clientHeight) };
+  const S = stageEl.getBoundingClientRect(), k = stageEl.clientWidth / (S.width || 1), front = !/^(left|right)/.test(side.getAttribute('data-profile') || '');
+  const p = new DOMPoint(c[0], c[1]).matrixTransform(m), v = front ? [1, 0.45] : [-1, 0]; // (side views are drawn facing left, and mirrored to the right)
+  const dx = m.a * v[0] + m.c * v[1], dy = m.b * v[0] + m.d * v[1], n = Math.hypot(dx, dy) || 1;
+  return { x: (p.x - S.left) * k, y: (p.y - S.top) * k, dx: dx / n, dy: dy / n, s: Math.max(0.4, r.h / stageEl.clientHeight) };
+}
+
+/** What a layer's timed custom effects draw round it (shared/custom-effects.mjs art: lightning, smoke, sparks, laser), on a canvas of its own while they play. */
 function effectArtFx(L, t, want) {
   const fx = L.item.fx;
   if (!fx) return;
@@ -649,12 +666,14 @@ function effectArtFx(L, t, want) {
       transFx.set(key, o);
     }
     const art = layerArt(c, paramsFrom(c, fx));
-    if (running || tl.previewing) art.forEach((a, i) => { // (thunder, once as each bolt of lightning starts)
-      if (a.type !== 'lightning' || tm.at < a.at || tm.at > a.at + 0.25) return;
+    if (running || tl.previewing) art.forEach((a, i) => { // (thunder, once as each bolt of lightning starts, or the laser's buzz)
+      if (!['lightning', 'laser'].includes(a.type) || tm.at < a.at || tm.at > a.at + 0.25) return;
       const heard = o.heard ||= {};
-      if (heard[i] !== start) { heard[i] = start; thunderSound(0.05 + a.dur * 0.08, Math.min(1, 0.4 + a.flash / 100)); }
+      if (heard[i] !== undefined && Math.abs(heard[i] - start) < 0.05) return;
+      heard[i] = start;
+      if (a.type === 'laser') laserSound(laserCharge(a.dur), a.dur); else thunderSound(0.05 + a.dur * 0.08, Math.min(1, 0.4 + a.flash / 100));
     });
-    drawEffectArt(o.cv, { art, at: tm.at, r, W: stageEl.clientWidth, H: stageEl.clientHeight, seed: key + start });
+    drawEffectArt(o.cv, { art, at: tm.at, r, eye: art.some((a) => a.type === 'laser') ? laserEye(L, r) : null, W: stageEl.clientWidth, H: stageEl.clientHeight, seed: key + start });
   }
 }
 

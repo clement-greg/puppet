@@ -8,10 +8,22 @@
   "description": "A blonde office worker with a sharp bob, a coral V-neck top with a name tag and an Elevate badge, cropped jeans and brown flats. One of her eyes is a red-glowing cyborg implant in a metal housing. Permanently unimpressed: brisk, sure of herself, and quick to ask for the manager.",
   "author": "",
   "license": "",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "profiles": {
     "left": {
       "actions": {
+        "laserSweep": {
+          "dur": 5000,
+          "frames": [
+            { "at": 0, "head": { "x": 0, "y": 0, "rot": 0 }, "armNear": { "a": 89, "b": 8, "h": 0 }, "armFar": { "a": 89, "b": 8, "h": 0 }, "root": { "rot": 0 }, "face": { "browY": 0, "browRot": 0 } },
+            { "at": 0.08, "head": { "x": 0, "y": 0, "rot": -1.5 }, "armNear": { "a": 84.4, "b": 24, "h": 0 }, "armFar": { "a": 82.5, "b": 24, "h": 0 }, "root": { "rot": -0.7 }, "face": { "browY": 0, "browRot": 0 } },
+            { "at": 0.2, "head": { "x": 0, "y": 0, "rot": 9 }, "armNear": { "a": 78.8, "b": 24, "h": 0 }, "armFar": { "a": 86, "b": 24, "h": 0 }, "root": { "rot": -1.4 }, "face": { "browY": 0, "browRot": 0 } },
+            { "at": 0.42, "head": { "x": 0, "y": 0, "rot": -15 }, "armNear": { "a": 86.8, "b": 24, "h": 0 }, "armFar": { "a": 81, "b": 24, "h": 0 }, "root": { "rot": 1.05 }, "face": { "browY": 0, "browRot": 0 } },
+            { "at": 0.62, "head": { "x": 0, "y": 0, "rot": 10 }, "armNear": { "a": 78.8, "b": 24, "h": 0 }, "armFar": { "a": 86, "b": 24, "h": 0 }, "root": { "rot": -1.4 }, "face": { "browY": 0, "browRot": 0 } },
+            { "at": 0.84, "head": { "x": 0, "y": 0, "rot": -13 }, "armNear": { "a": 86.8, "b": 24, "h": 0 }, "armFar": { "a": 81, "b": 24, "h": 0 }, "root": { "rot": 1.05 }, "face": { "browY": 0, "browRot": 0 } },
+            { "at": 1, "head": { "x": 0, "y": 0, "rot": 0 }, "armNear": { "a": 89, "b": 8, "h": 0 }, "armFar": { "a": 89, "b": 8, "h": 0 }, "root": { "rot": 0 }, "face": { "browY": 0, "browRot": 0 } }
+          ]
+        },
         "walk": {
           "dur": 1100,
           "loop": true,

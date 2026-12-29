@@ -203,6 +203,23 @@ function eventSound(ev, late = 0) {
   if (!f) return;
   try { f(ac(), ev, late); } catch (e) { console.warn('[stage] no sound:', e.message); }
 }
+/** A laser, made on the fly: a rising whine for charge seconds, a zap as it fires, then a humming buzz until dur. */
+export function laserSound(charge = 0.4, dur = 3) {
+  try {
+    const ctx = ac(), t0 = ctx.currentTime, fire = t0 + charge, end = t0 + dur, out = ctx.createGain(), lp = ctx.createBiquadFilter();
+    out.gain.value = 0.16; lp.type = 'lowpass'; lp.frequency.value = 3200;
+    lp.connect(out).connect(ctx.destination);
+    const tone = (type, from, to, freqs, vols) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(freqs[0], from); o.frequency.exponentialRampToValueAtTime(freqs[1], freqs[2] ?? to);
+      g.gain.setValueAtTime(0.0001, from); for (const [t, v] of vols) g.gain.linearRampToValueAtTime(v, t);
+      o.connect(g).connect(lp); o.start(from); o.stop(to + 0.02);
+    };
+    tone('sine', t0, fire, [220, 1400], [[fire - 0.03, 0.5], [fire, 0]]);
+    tone('sawtooth', fire, fire + 0.35, [2400, 180], [[fire + 0.01, 0.8], [fire + 0.35, 0]]);
+    for (const f of [110, 113.5, 221]) tone('sawtooth', fire, end, [f, f * 0.97], [[fire + 0.08, 0.32], [Math.max(fire + 0.1, end - 0.15), 0.28], [end, 0]]);
+  } catch (e) { console.warn('[stage] no laser sound:', e.message); }
+}
 /** Thunder, made on the fly: a crack, then low rumbling noise rolling away, after delay seconds. */
 export function thunderSound(delay = 0.4, strength = 0.8) {
   try {

@@ -201,6 +201,8 @@ export const LAYER_ART = {
     dur: [3, 0.2, 20, 'seconds it smokes'], amount: [6, 1, 30, 'how many wisps'], color: ['#7d7d7d', 'colour of the smoke'], rise: [180, 10, 800, 'how far they rise, px on a 1000 px stage'], spread: [60, 0, 100, '% of its width they come from'] },
   sparks: { help: 'A burst of hot sparks flying out of it and falling',
     dur: [0.9, 0.1, 10, 'seconds they fly'], amount: [24, 1, 120, 'how many sparks'], color: ['#ffe27a', 'colour of the sparks'], speed: [100, 10, 400, '% how fast they fly'] },
+  laser: { help: 'A laser beam shooting out of it: out of a puppet\'s eye, the way its head faces, so it sweeps as the head turns ([headNod], or an action of its own); the eye flares up first, then the beam fires with a buzz. From anything but a puppet it leaves its middle, to the left',
+    dur: [3, 0.3, 30, 'seconds from the eye lighting up to the beam going out'], color: ['#ff2418', 'colour of the beam\'s glow'], width: [100, 10, 500, '% thickness of the beam'], reach: [200, 5, 200, 'how far it goes, % of the stage\'s width (200: off the stage)'], angle: [0, -180, 180, 'degrees it is turned from straight ahead: + aims lower'] },
 };
 /** SVG filter primitives: type → { attributes: kind } (n: number(s), c: colour, e: [allowed words], r: a result name). Children for those that have them. */
 const R = 'r', N = 'n', C = 'c';

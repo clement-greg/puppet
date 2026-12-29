@@ -103,7 +103,7 @@ functions listed below, nothing else.
 - Start from an example below and change it. Keep params few and meaningful (what someone would want to tweak), with sensible ranges.
 - Layer effect sizes: a filter works in the px of the layer as drawn, so multiply sizes by k (px per px of a 1000 px wide stage).
 - Anything in a layer effect's filter that uses t animates by itself (t: seconds, always running). fx (built-in effects) can only use the params.
-- A moment that happens to a layer (struck, zapped, splatted) is a timed layer effect: give it dur, and its fx and filter may use at (seconds since it started) and u (0 → 1); art draws lightning, smoke or sparks round the layer. Make it go back to normal by its end (ramp, bump).
+- A moment that happens to a layer (struck, zapped, splatted) is a timed layer effect: give it dur, and its fx and filter may use at (seconds since it started) and u (0 → 1); art draws lightning, smoke or sparks round the layer, or a laser shooting out of a puppet's eye. Make it go back to normal by its end (ramp, bump).
 - Transitions: write the In with p going 0 → 1 (p is how much of the layer is there). Give out only if going should differ from the In played backwards.
 - Events: u goes 0 → 1 over dur; fade things in and out (ramp, bump) so they start and end at nothing. Add built-in events (events) for sound and spectacle: explosion and lightning bring their sound.
 - Scene transitions: the old scene is a still picture of how the last scene ended; the new one is live. Both are on the stage all through it, the old one over the new one

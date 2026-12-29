@@ -180,10 +180,10 @@ function boltStrikes(ctx, { u, r, W, H, z, seed, strikes, color = '#9cc4ff', fla
 }
 
 /**
- * Draw a timed layer effect's art (shared/custom-effects.mjs layerArt: [{ type: lightning | smoke | sparks, at, dur, … }]) on canvas cv (W × H css px),
- * at seconds into the effect, round r = { cx, cy, w, h } (where the layer is drawn). Drawn from the time alone, so the editor scrubs through it.
+ * Draw a timed layer effect's art (shared/custom-effects.mjs layerArt: [{ type: lightning | smoke | sparks | laser, at, dur, … }]) on canvas cv (W × H css px),
+ * at seconds into the effect, round r = { cx, cy, w, h } (where the layer is drawn); eye: { x, y, dx, dy, s }, where a laser leaves it, which way it faces and how big it is drawn. Drawn from the time alone, so the editor scrubs through it.
  */
-export function drawEffectArt(cv, { art, at, r, W, H, seed, k = W / 1000 }) {
+export function drawEffectArt(cv, { art, at, r, eye, W, H, seed, k = W / 1000 }) {
   const dpr = Math.min(2, window.devicePixelRatio || 1), cw = Math.round(W * dpr), ch = Math.round(H * dpr);
   if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
   const ctx = cv.getContext('2d');
@@ -201,6 +201,7 @@ export function drawEffectArt(cv, { art, at, r, W, H, seed, k = W / 1000 }) {
       boltStrikes(ctx, { u: t / a.dur, r, W, H, z, seed: sd, strikes, color: a.color, flash: a.flash, width: a.width });
     } else if (a.type === 'smoke') smokeWisps(ctx, a, t, r, k, sd);
     else if (a.type === 'sparks') sparkBurst(ctx, a, t, r, k, sd);
+    else if (a.type === 'laser') laserBeam(ctx, a, t, eye || { x: r.cx, y: r.cy, dx: -1, dy: 0, s: 1 }, k, W);
     ctx.restore();
   });
 }
@@ -231,6 +232,41 @@ function smokeWisps(ctx, a, t, r, k, seed) {
       ctx.stroke();
     }
   }
+}
+
+/** Seconds a laser's eye glows up before its beam fires. */
+export const laserCharge = (dur) => Math.min(0.45, dur * 0.2);
+/** A laser beam out of an eye: it flares up, the beam shoots out, flickers with energy running along it, and goes out again at the end of dur. */
+function laserBeam(ctx, a, t, eye, k, W) {
+  const [cr, cg, cb] = [1, 3, 5].map((j) => parseInt(a.color.slice(j, j + 2), 16)), rgba = (al) => `rgba(${cr}, ${cg}, ${cb}, ${al.toFixed(3)})`;
+  const charge = laserCharge(a.dur), fired = t - charge, end = Math.min(1, (a.dur - t) / 0.18);
+  const turn = (a.angle * Math.PI / 180) * (eye.dx < 0 ? -1 : 1), th = Math.atan2(eye.dy, eye.dx) + turn; // (+ aims lower, whichever way it faces)
+  const flick = 1 + 0.12 * Math.sin(t * 71) + 0.08 * Math.sin(t * 113 + 1), w = 5 * k * eye.s * (a.width / 100) * flick * end;
+  ctx.translate(eye.x, eye.y);
+  ctx.rotate(th);
+  ctx.lineCap = 'round';
+  if (fired > 0 && w > 0.05) {
+    const len = Math.min(1, fired / 0.12) * a.reach / 100 * W;
+    for (const [lw, al] of [[9, 0.1], [5.2, 0.2], [2.8, 0.5], [1.7, 0.95]]) { // (its glow, layer on layer)
+      ctx.strokeStyle = rgba(al); ctx.lineWidth = w * lw;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, 0); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255, 246, 238, 0.98)'; ctx.lineWidth = w * 0.8;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, 0); ctx.stroke();
+    ctx.lineWidth = w * 0.45; ctx.strokeStyle = rgba(0.8); // (rings of energy running out along it)
+    const gap = 90 * k;
+    for (let x = (t * 900 * k) % gap; x < len; x += gap) { ctx.beginPath(); ctx.ellipse(x, 0, w * 0.7, w * 1.9, 0, 0, Math.PI * 2); ctx.stroke(); }
+  }
+  // the eye: a hot spot in a glow, and a streak of lens flare across it
+  const lit = Math.min(1, t / charge) ** 2 * Math.max(0, end), R = (fired > 0 ? 34 : 12 + 30 * lit) * k * eye.s * Math.sqrt(a.width / 100) * flick;
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
+  g.addColorStop(0, `rgba(255, 250, 244, ${lit.toFixed(3)})`); g.addColorStop(0.16, `rgba(255, 236, 224, ${(0.9 * lit).toFixed(3)})`);
+  g.addColorStop(0.32, rgba(0.75 * lit)); g.addColorStop(1, rgba(0));
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
+  ctx.rotate(-th);
+  ctx.scale(1, 0.05);
+  ctx.beginPath(); ctx.arc(0, 0, R * 1.9, 0, Math.PI * 2); ctx.fill();
 }
 
 /** A burst of sparks thrown out of the middle of r, arcing down under gravity and dimming. */
