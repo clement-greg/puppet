@@ -548,6 +548,23 @@ dialog.import-assets { width: min(560px, 94vw); }
 .asset-empty { padding: 8px 10px; color: var(--muted); font-size: 12px; border: 1px dashed var(--line); border-radius: 8px; list-style: none; }
 /* the puppet light box: the old Cast card, plus the ElevenLabs voice library */
 dialog.puppet-box { width: min(520px, 94vw); max-height: 92vh; overflow-y: auto; }
+dialog.puppet-box.with-preview { width: min(900px, 94vw); }
+dialog.puppet-box.with-preview[open] { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px; }
+.pup-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pv-stage { flex: none; height: 300px; display: grid; place-items: center; overflow: hidden; container-type: size; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
+.pv-holder { position: relative; width: min(80cqh * var(--ar), 92cqw); aspect-ratio: var(--ar); margin-top: 8cqh; } /* (room above and beside it for raised arms and jumps) */
+.pv-holder > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pv-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+dialog.lightbox .pv-picks label { margin: 0; }
+dialog.lightbox .pv-picks select { padding: 5px 4px; font-size: 13px; }
+.pup-preview h3 { margin: 12px 0 6px; font-size: 13px; font-weight: 400; color: var(--muted); }
+.pv-actions { flex: 1 1 96px; min-height: 96px; height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 5px; }
+.pv-actions button.on { border-color: var(--accent); background: var(--accent-soft); }
+@media (max-width: 760px) {
+  dialog.puppet-box.with-preview[open] { grid-template-columns: minmax(0, 1fr); }
+  .pv-stage { height: 240px; }
+  .pv-actions { flex: none; height: 96px; }
+}
 dialog.puppet-box .cast-card { border: 0; padding: 0; background: none; }
 dialog.puppet-box .cast-head { margin-bottom: 8px; }
 dialog.puppet-box .cast-head input { flex: 1; margin: 0; }
