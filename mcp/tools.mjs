@@ -151,7 +151,7 @@ export function createTools({ api, render = true, site = api.base }) {
     },
     {
       name: 'create_effect',
-      description: 'Make a new effect and keep it in the library, for this show and every future one: a layer effect (an SVG filter and/or built-in effects driven by its own settings; or timed: one that plays once at a moment, like a lightning strike, with lightning, smoke or sparks drawn round the layer), a layer transition, a stage look (a colour grade, overlays, particles), a stage event (camera moves, flashes, built-in events) or a scene transition (what happens to the old scene and the new one as the show moves on). Read get_guide "effects" first: it has the format and examples. Every expression is checked and tried; the error says what to fix. Then use it like a built-in one (the result says how), and look at it in the editor (Effects panel, ★ Mine).',
+      description: 'Make a new effect and keep it in the library, for this show and every future one: a layer effect (an SVG filter and/or built-in effects driven by its own settings; or timed: one that plays once at a moment, like a lightning strike, with lightning, smoke or sparks drawn round the layer, or a laser out of a puppet\'s eye), a layer transition, a stage look (a colour grade, overlays, particles), a stage event (camera moves, flashes, built-in events) or a scene transition (what happens to the old scene and the new one as the show moves on). Read get_guide "effects" first: it has the format and examples. Every expression is checked and tried; the error says what to fix. Then use it like a built-in one (the result says how), and look at it in the editor (Effects panel, ★ Mine).',
       inputSchema: obj({
         effect: { type: 'object', description: '{ id? ("my-…"; made from the name if left out), kind: layer | transition | look | event | scene, name, help?, icon?, params?, and the parts of its kind } (get_guide "effects").' },
         overwrite: { type: 'boolean', description: 'Replace the effect with the same id (to change one). Shows that use it pick up the change when next saved.' },
@@ -341,7 +341,7 @@ export function createTools({ api, render = true, site = api.base }) {
       name: 'render_scene',
       description: 'Pictures of a scene at the times you give (seconds into it), to see how it looks: drawn by the editor itself, as File › Export frame makes them. '
         + 'Everything the editor shows at its playhead is there: backdrops and art, the puppets where they are and as their properties make them at that moment, layer effects, '
-        + 'custom effects (timed ones with their lightning, smoke, sparks... part-way through), transitions in and out, stage looks and stage events. '
+        + 'custom effects (timed ones with their lightning, smoke, sparks, laser... part-way through), transitions in and out, stage looks and stage events. '
         + 'Not drawn: the puppets\' gestures, mouths and expressions from clips (those play live with the voices; the puppets stand at rest), and captions. '
         + 'Use it only when the user asks you to look at or review a scene (a person usually reviews it), at the moments that matter (e.g. a timed effect\'s start + a fraction of its length).',
       inputSchema: obj({

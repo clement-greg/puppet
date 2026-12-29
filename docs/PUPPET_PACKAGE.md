@@ -158,6 +158,7 @@ Optional knee: `data-knee="x y"` on the leg and the lower leg in `#shin-?`, with
 
 - `#head`'s pivot is at the neck, where the head meets the body. Everything that moves with the head is inside it.
 - **Eyes:** `#eye-l` / `#eye-r` is the open eye (white, iris, pupil, glint), centred on `data-center`. It slides a little to look around and squashes vertically about its centre to blink. `#eye-?-closed` (a curved line where the eye is) is shown instead while it is shut, and should start hidden.
+- **Laser eye** (optional): `data-laser="x y"` on an eye, or on anything in the head, is where a laser effect leaves the puppet (in that element's own units; the last one in the drawing counts). Without it, it is the near or right eye.
 - **Brows:** `#brow-l` / `#brow-r`, a short stroke above each eye; `data-center` is its middle. They go up for surprise, down and turned in for anger, turned up in the middle for sadness.
 
 ### The mouth: twelve frames
