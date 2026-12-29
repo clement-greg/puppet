@@ -152,8 +152,12 @@ function autoScrollCards() {
 let playingIndex = -1;
 export function markPlaying(i) { playingIndex = i; $$('.scene-card').forEach((c, k) => c.classList.toggle('playing', k === i)); }
 
+let drawnShow = null; // (the id of the show whose cards are up)
 export function renderComposer() {
-  const row = $('#scene-row');
+  const row = $('#scene-row'), box = $('#composer-scroll');
+  // emptying the row sends the scroll back to the start: put it back once the cards are there (another show starts at its first scene)
+  const at = comp.id === drawnShow ? [box.scrollLeft, box.scrollTop] : [0, 0];
+  drawnShow = comp.id;
   row.innerHTML = '';
   detectOrientation();
   composerEl.classList.toggle('vert', vert);
@@ -221,6 +225,7 @@ export function renderComposer() {
   add.onclick = () => addScene(comp.scenes[comp.scenes.length - 1]);
   row.appendChild(add);
   renderTracks();
+  [box.scrollLeft, box.scrollTop] = at;
 }
 
 /** The audio tracks' bars beside (or under) the scene cards. Tracks that don't play at the same time share a lane, so the lanes only take
