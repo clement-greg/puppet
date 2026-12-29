@@ -17,7 +17,7 @@ import { colour } from './util.mjs';
 // name: what [show …] / [hide …] call it (without one: the first line of the text, or the shape's name).
 /** A text's box width, as a multiple of its scale: where its lines wrap, without changing how big the letters are (p.box, absent = 1). */
 export const boxOf = (p) => (p?.type === 'text' && p.box > 0 ? Math.min(20, Math.max(0.05, +p.box)) : 1);
-export const madeKind = (p) => (['text', 'shape', 'chart', 'path', 'vector'].includes(p?.type) ? p.type : null);
+export const madeKind = (p) => (['text', 'shape', 'chart', 'path', 'vector', 'scene'].includes(p?.type) ? p.type : null);
 /** Does a chart grow in by itself when it comes on (while the scene plays)? (Not when its Grow is keyframed: then the keys say.) */
 export const growsIn = (p) => p?.type === 'chart' && (p.build ?? 1.5) > 0 && !isAnimated(p, 'grow');
 export const madeLabel = (p) => (p.type === 'vector' ? 'Shapes' : p.type === 'path' ? (p.closed ? 'Drawn shape' : 'Line') : p.type === 'chart' ? p.title || `${CHART_TYPES.find(([k]) => k === p.chart)?.[1] || 'Bar'} chart` : p.type === 'text' ? String(p.text || '').split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 32) || 'Text' : SHAPES.find(([k]) => k === p.shape)?.[1] || 'Shape');

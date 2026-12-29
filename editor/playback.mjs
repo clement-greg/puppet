@@ -22,6 +22,7 @@ import { videosFollow, videosGo, videosHold } from './stage-video.mjs';
 import { markPlaying, toast } from './scenes-panel.mjs';
 import { has3d } from './space3d.mjs';
 import { captionLine, clearCaptions, clipCaptionCfg } from './captions.mjs';
+import { isNest } from '../shared/nested.mjs';
 import { assetSrc, preloadShow, releaseShow } from './preload.mjs';
 import { render3d, render3dSoon } from './world3d.mjs';
 import { applyPresence, selectScene } from './layers.mjs';
@@ -146,7 +147,7 @@ export async function playScene(sc, { intro = null, before = null } = {}) { // i
   for (const a of actors.values()) { const L = lays.find((x) => x.key === 'p:' + a.cast.id); a.setProps(L ? puppetProps(L, 0) : {}); applyHabits(a, L?.item); }
   const frame = (t) => {
     for (const L of lays) {
-      if (!moves(L.item) && !growsIn(L.art) && !quivers(L.art)) continue;
+      if (!moves(L.item) && !growsIn(L.art) && !quivers(L.art) && !isNest(L.art)) continue;
       if (L.kind === 'puppet') { actors.get(L.cast.id)?.setProps(puppetProps(L, t)); continue; }
       const el = artEls.get(L.art.id);
       if (!el) continue;
@@ -159,9 +160,9 @@ export async function playScene(sc, { intro = null, before = null } = {}) { // i
     if (is3) render3d(sc, t); // (the camera, lights, objects and cards, every frame: puppets walk, models play their animations)
   };
   const is3 = has3d(sc), quivers = (p) => p?.chart === 'gauge' && !p.off && bounceOf(p) > 0; // (a gauge's needle is never quite still)
-  const animated = is3 || lays.some((L) => moves(L.item) || growsIn(L.art) || quivers(L.art)) || sceneEvents(sc).length > 0 || hasLookTimes(sc) || hasLookAnim(sc);
+  const animated = is3 || lays.some((L) => moves(L.item) || growsIn(L.art) || quivers(L.art) || isNest(L.art)) || sceneEvents(sc).length > 0 || hasLookTimes(sc) || hasLookAnim(sc);
   const lively = (sc.art || []).some((p) => p.type === 'model' && p.clip !== ''); // (3D models that play their own animation: they go on when the scene is over, until the next one)
-  const gauges = (sc.art || []).filter(quivers), looping = sceneEvents(sc).some(eventLoops), looped = (sc.art || []).filter(loopsKeys); // (these go on too)
+  const gauges = (sc.art || []).filter(quivers), looping = sceneEvents(sc).some(eventLoops), looped = (sc.art || []).filter((p) => loopsKeys(p) || (isNest(p) && p.loop && !p.off)); // (these go on too)
   const tick = () => {
     if (!tok.alive) return;
     if (!tok.done) frame(fixed ? Math.min(tok.now(), fixed) : tok.now());

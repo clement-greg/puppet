@@ -891,6 +891,11 @@ body.pk-scrubbing, body.pk-scrubbing * { cursor: ew-resize !important; user-sele
 /* a drawn line is picked by its line (and its fill), not by the box round it */
 .stage-made[data-kind="path"] { pointer-events: none; }
 body.running .stage-art * { pointer-events: none !important; }
+.stage-made[data-kind="scene"] { overflow: hidden; } /* (a scene inside this one: nested.mjs) */
+.stage-made.nest-gone { outline: 1.5px dashed rgba(192, 57, 43, .7); outline-offset: -2px; }
+body.running .stage-made.nest-gone { outline: none; }
+.nest-box { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.nest-art { position: absolute; display: block; height: auto; max-width: none; transform-origin: 50% 50%; }
 /* the pen tool's overlay: the line being drawn, and the points of a line being edited */
 .pen-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 7; overflow: visible; touch-action: none; cursor: default; }
 .pen-layer[hidden], body.running .pen-layer { display: none; }

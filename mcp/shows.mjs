@@ -3,6 +3,7 @@
 // saves it with base = the time it was loaded, so it never silently overwrites an edit made in the editor meanwhile (it tries again once).
 // An open editor page takes the new version when it is next focused (freshenShow in app.js).
 
+import { isNest, leftOut, reaches, splitOut } from '../shared/nested.mjs';
 import { actionsOf, ownActions, profilesOf } from '../shared/catalog.mjs';
 import { EDGAR } from '../shared/edgar.mjs';
 import { GAUGE_FIELDS } from '../gauge.js';
@@ -506,6 +507,7 @@ export function createShows(api) {
       shape: ['shape', 'aspect', 'fill', 'stroke', 'fill_gradient', 'stroke_gradient', 'stroke_width', 'corner_radius', 'star_points', 'inner_radius', 'sides'], path: ['points', 'closed', 'stroke', 'fill', 'fill_gradient', 'stroke_gradient', 'line_width', 'dash', 'cap', 'join', 'arrow_start', 'arrow_end', 'trim_start', 'trim_end', 'trim_offset', 'dash_offset'],
       vector: ['trim_start', 'trim_end', 'trim_offset', 'dash_offset'], file: ['file'] };
     const type = p.type || 'file';
+    if (type === 'scene') fail('A scene inside a scene is changed with nested_scene: { … }, not look.');
     if (type === 'chart') fail('A chart\'s look is changed with chart: { … }, not look.');
     if (KINDS_3D.includes(type)) return look3d(p, look);
     const bad = Object.keys(look).filter((k) => look[k] !== undefined && !known[type]?.includes(k));
@@ -607,11 +609,12 @@ export function createShows(api) {
     }
   }
 
-  async function addArt(comp, sceneRef, { file, text, chart, shape, path, object3d, name, x, y, w, opacity, in: tin, out: tout, backdrop, enter, exit, style = {}, ...rest }) {
+  async function addArt(comp, sceneRef, { file, text, chart, shape, path, object3d, nested_scene, name, x, y, w, opacity, in: tin, out: tout, backdrop, enter, exit, style = {}, ...rest }) {
     const s = sceneOf(comp, sceneRef);
     let p;
-    if ([object3d ? null : file, text, chart, shape, path, object3d].filter(Boolean).length > 1) fail('Give one of file, text, shape, path, chart or object3d.');
-    if (object3d) p = await make3d(object3d, file);
+    if ([object3d ? null : file, text, chart, shape, path, object3d, nested_scene].filter(Boolean).length > 1) fail('Give one of file, text, shape, path, chart, object3d or nested_scene.');
+    if (nested_scene) { p = { id: uid(), type: 'scene', x: 0.5, y: 0.5, w: 1, rot: 0, flip: false }; lookNest(comp, s, p, nested_scene); }
+    else if (object3d) p = await make3d(object3d, file);
     else if (chart) p = makeChart(chart);
     else if (file) {
       const { data: lib } = await api('/api/art');
@@ -634,7 +637,7 @@ export function createShows(api) {
       await applyLook(p, look);
       if (!p.pts) fail('A path needs points: [{ x, y }, …] in fractions of the stage.');
       if (draw_on > 0) (p.anim ||= {}).trimEnd = [{ t: r2(+tin > 0 ? +tin : 0), v: 0, ease: 'inout' }, { t: r2((+tin > 0 ? +tin : 0) + +draw_on), v: 100, ease: 'inout' }];
-    } else fail('Give a file from the art library (list_library), a text, a shape, a path or a chart.');
+    } else fail('Give a file from the art library (list_library), a text, a shape, a path, a chart or a nested_scene.');
     if (name) p.name = String(name).slice(0, 40);
     if (path && (x !== undefined || y !== undefined || w !== undefined)) fail('A path is placed by its points; leave out x, y and w (move it afterwards with update_layer).');
     if (x !== undefined) p.x = r4(num(x, ...LIMITS.x));
@@ -655,6 +658,36 @@ export function createShows(api) {
     const L = { kind: 'art', item: p, key: 'a:' + p.id };
     applyCommon(comp, s, L, rest);
     return { scene: s.name, art: p.id, name: p.name || artNamesOf({ art: [p] })[0], at: { x: p.x, y: p.y, w: p.w } };
+  }
+
+  /** Which scene a layer shows, and how it loops. */
+  function lookNest(comp, s, p, { scene, loop, loop_from, ...rest }) {
+    const bad = Object.keys(rest).filter((k) => rest[k] !== undefined);
+    if (bad.length) fail(`A scene inside a scene has no ${bad.join(', ')}. It takes: scene, loop, loop_from.`);
+    if (scene !== undefined) {
+      const inner = sceneOf(comp, scene);
+      if (reaches(comp.scenes, inner.id, s.id)) fail(inner === s ? 'A scene can\'t be inside itself.' : `"${s.name}" is already inside "${inner.name}", so that one can't go inside it.`);
+      p.ref = inner.id;
+    }
+    if (!p.ref) fail('nested_scene needs scene: the scene to show (its number, name or id).');
+    if (loop !== undefined) { if (loop) p.loop = true; else { delete p.loop; delete p.loopFrom; } }
+    if (loop_from !== undefined) { const v = num(loop_from ?? 0, 0, 36000); if (v === undefined) fail('loop_from is seconds into the inner scene.'); if (v && !p.loop) fail('loop_from needs loop: true.'); if (v) p.loopFrom = r2(v); else delete p.loopFrom; }
+  }
+  /** Pre-compose: move art of a scene into a new hidden one, shown in its place. */
+  function moveIntoScene(comp, sceneRef, { layers, name, duration, loop, loop_from }) {
+    const s = sceneOf(comp, sceneRef), Ls = [...new Map((layers || []).map((l) => { const L = layerOf(comp, s, l); return [L.key, L]; })).values()];
+    if (!Ls.length) fail('Give layers: the art to move (ids or names).');
+    for (const L of Ls) {
+      if (L.kind !== 'art') fail(`${L.label} is a puppet: only art can go into a scene inside this one.`);
+      if (L.item.is3d || KINDS_3D.includes(L.item.type)) fail(`${L.label} is a 3D layer: it isn't drawn inside another scene.`);
+      if (L.item.locked) fail(`${L.label} is locked; unlock it first.`);
+      if (L.item.mask || [...(s.art || []), ...(s.lanes || [])].some((x) => x.mask?.by === L.key)) fail(`${L.label} is masked or is a mask: take the mask off first.`);
+    }
+    const items = Ls.map((L) => L.item), last = Math.max(0, ...(s.art || []).flatMap((a) => [+a.in || 0, +a.out || 0, ...Object.values(a.anim || {}).flatMap((ks) => ks.map((k) => k.t))]));
+    const { inner, layer } = splitOut(comp, s, layerKeys(comp, s), items, { name: name || `${s.name} part`, end: s.duration > 0 ? +s.duration : Math.max(5, last), uid });
+    if (duration !== undefined) { const v = num(duration, 0.1, 3600); if (v === undefined) fail('duration is seconds (0.1 or more).'); inner.duration = r2(v); }
+    lookNest(comp, s, layer, { loop, loop_from });
+    return { scene: s.name, art: layer.id, name: layer.name, in: layer.in || 0, nested: { scene: comp.scenes.indexOf(inner) + 1, id: inner.id, name: inner.name, duration: inner.duration, hidden: true, layers: items.length } };
   }
 
   function removeArt(comp, sceneRef, id) {
@@ -723,6 +756,7 @@ export function createShows(api) {
       if (src.key === L.key) fail('A layer can\'t mask itself.');
       if (isNarrator(src.cast)) fail(`${src.label} is a narrator, only a voice: it can't mask anything.`);
       if (KINDS_3D.includes(it.type) || it.is3d) fail('A 3D layer can\'t be a mask: use 2D art, a text, a shape or a puppet (is3d: false).');
+      if (isNest(it)) fail('A scene inside a scene can\'t be a mask (but it can be masked).');
       if (/\.(mp4|webm|mov|m4v|ogv)$/i.test(it.file || '')) fail('A video can\'t be a mask (but it can be masked).');
       const items = new Map([...s.lanes.map((l) => ['p:' + l.who, l]), ...(s.art || []).map((p) => ['a:' + p.id, p])]);
       for (let k = src.key, i = 0; k && i <= items.size; k = items.get(k)?.mask?.by, i++) if (k === L.key) fail('That layer is masked by this one: a layer can\'t mask what masks it.');
@@ -831,9 +865,10 @@ export function createShows(api) {
   }
 
   /** Change a layer after it is placed: everything the editor's layer panel can change. */
-  async function updateLayer(comp, sceneRef, { layer, look, chart, ...a }) {
+  async function updateLayer(comp, sceneRef, { layer, look, chart, nested_scene, ...a }) {
     const s = sceneOf(comp, sceneRef), L = layerOf(comp, s, layer), it = L.item;
-    const asked = Object.keys(a).filter((k) => a[k] !== undefined).concat(look ? ['look'] : [], chart ? ['chart'] : []);
+    const asked = Object.keys(a).filter((k) => a[k] !== undefined).concat(look ? ['look'] : [], chart ? ['chart'] : [], nested_scene ? ['nested_scene'] : []);
+    if (nested_scene && it.type !== 'scene') fail('nested_scene: only for a layer that shows a scene (add_art nested_scene).');
     if (!asked.length) fail('Nothing to change: give a setting (get_show shows the layer as it is).');
     if (it.locked && !(a.locked === false)) fail(`${L.label} is locked in "${s.name}". Pass locked: false (with your changes) to unlock it.`);
     if (look) { if (L.kind !== 'art') fail('look is for art.'); await applyLook(it, look); }
@@ -919,6 +954,7 @@ export function createShows(api) {
     const src = layerKeys(comp, s), at = src.indexOf(L.key);
     for (const t of targets) {
       if (t === s) continue;
+      if (isNest(L.item) && reaches(comp.scenes, L.item.ref, t.id)) { if (to === 'all' || to == null) continue; fail(`"${t.name}" can't show that scene: it would be inside itself.`); }
       if ((t.art || []).some((a) => a.id === L.item.id)) { skipped.push(t.name); continue; }
       const { in: _i, out: _o, locked: _l, ...copy } = structuredClone(L.item);
       if (copy.mask && !layerKeys(comp, t).includes(copy.mask.by)) delete copy.mask; // (what masks it here isn't in that scene)
@@ -1294,6 +1330,7 @@ export function createShows(api) {
       };
     }
     const look = {};
+    if (it.type === 'scene') { const x = comp.scenes.find((q) => q.id === it.ref); Object.assign(look, { scene: x ? x.name : '(deleted)', scene_id: it.ref, ...(it.loop ? { loop: true, ...opt('loop_from', it.loopFrom) } : {}) }); }
     if (it.type === 'text') for (const k of ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'bg', 'box', 'spacing', 'reveal']) Object.assign(look, opt(k));
     if (it.type === 'shape') for (const k of ['shape', 'aspect', 'fill', 'stroke', 'strokeW', 'corner', 'points', 'inner', 'sides']) Object.assign(look, opt(k));
     if (it.type === 'shape' || it.type === 'path') for (const k of ['fill', 'stroke']) if (it[k] && it[k + 'Grad']) look[k + '_gradient'] = { type: it[k + 'Grad'], to: it[k + '2'], ...(it[k + 'Stops']?.length ? { stops: it[k + 'Stops'] } : {}), ...(it[k + 'Grad'] === 'linear' ? { angle: it[k + 'Angle'] ?? XPROPS[k + 'Angle'].dflt } : {}) };
@@ -1387,6 +1424,11 @@ export function createShows(api) {
         if (facing && !profilesOf(manifests.get(c.kind || 'edgar')).includes(facing)) warnings.push(`${at}: ${c.name} is set to its ${facing} profile, which the puppet doesn't have (it is seen from the front).`);
         for (const w of profileWarnings(s, l, c)) warnings.push(`${at}, ${w}`);
       }
+      for (const a of (s.art || []).filter(isNest)) {
+        const x = comp.scenes.find((q) => q.id === a.ref), out = leftOut(x);
+        if (!x) problems.push(`${at}: the layer "${a.name || a.id}" shows a scene that was deleted.`);
+        else if (out.length) warnings.push(`${at}: "${x.name}" plays inside it, where its ${out.join(', ')} are not shown.`);
+      }
       for (const a of s.art || []) if (a.file && !art.some((f) => f.file === a.file)) problems.push(`${at}: art ${a.file} is not in the art library.`);
       for (const w of timingWarnings(comp, s)) warnings.push(`${at}: ${w}`);
       if (!(s.lanes || []).some((l) => l.clips?.length) && !(s.art || []).length) warnings.push(`${at} is empty.`);
@@ -1396,7 +1438,7 @@ export function createShows(api) {
 
   return {
     listShows, findShow, sceneOf, castOf, changeShow, createShow, installedPuppets, addCast, updateCast, removeCast,
-    addScene, updateScene, deleteScene, duplicateScene, placePuppet, removePuppet, addClips, editClips,
+    addScene, updateScene, deleteScene, duplicateScene, moveIntoScene, placePuppet, removePuppet, addClips, editClips,
     addArt, removeArt, copyArt, updateLayer, setKeyframes, addTrack, updateTrack, removeTrack,
     moveShow, duplicateShow, deleteShow, createFolder, usesOf, importAssets, deleteArtFile, deleteSound, getShow, validateShow, syncEffects,
   };

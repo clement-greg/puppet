@@ -6,6 +6,7 @@ import { EASES, SPROPS, STAGE_EVENTS, STAGE_SPOTS, TRANSITIONS, XPROPS, isNarrat
 import { $, $$, colour, uid } from './util.mjs';
 import { clipSecs } from './composition.mjs';
 import { EASE_LABEL, LOOK_FADE, cleanLookAnim, cleanLookTimes, cleanStops, eventsEnd, hasAnim, lookAnimEnd, lookKeys, lookSpan, lookTimesEnd, rowProps, sampleKeys, sceneEvents, sceneStops, transEnd } from './animation.mjs';
+import { nestLen, nestScene, openNested, precompose } from './nested.mjs';
 import { growsIn, madeKind, pathSvg, shapeSvg, vectorSvg } from './draw.mjs';
 import { activeLane, comp, laneEds, scene, selectedTrack, setActiveLane, setSelectedTrack, soundFiles } from './state.mjs';
 import { ACTION, SPOT_ARROWS } from './actions.mjs';
@@ -103,6 +104,7 @@ export function settleEnd(sc) {
     if (x.trans?.in?.dur > 0) t = Math.max(t, spanIn(x) + +x.trans.in.dur);
     for (const ks of Object.values(x.anim || {})) for (const k of ks || []) if (k.t > t) t = +k.t;
     if (growsIn(x)) t = Math.max(t, spanIn(x) + (x.build ?? 1.5));
+    if (x.type === 'scene' && nestScene(x)) t = Math.max(t, spanIn(x) + nestLen(nestScene(x))); // (a scene inside it plays through)
     if (x.chart === 'gauge') for (const k of [...(x.anim?.value || []), ...(x.anim?.grow || [])]) t = Math.max(t, k.t + (x.build ?? 1.5)); // (its needle settles after the last key)
   }
   return Math.max(t, eventsEnd(sc), lookTimesEnd(sc), lookAnimEnd(sc));
@@ -143,6 +145,8 @@ export function layerMenu(L, at) {
     ...(isNarrator(L.cast) ? [] : [{ label: L.item.off ? 'Show layer' : 'Hide layer', run: () => toggleOff(L) }]),
     { label: L.item.locked ? 'Unlock' : 'Lock', run: () => toggleLock(L) },
     ...(art && ['path', 'vector'].includes(art.type) ? [{ label: 'Edit points', run: () => editPoints(art.id) }] : []),
+    ...(art?.type === 'scene' ? [{ label: 'Open scene', run: () => openNested(art) }] : []),
+    ...(art ? [{ label: 'Move into a new scene…', run: () => precompose([L]) }] : []),
     ...(L.item.mask || maskedBy(L).length ? [{ label: 'Release clipping mask', run: () => releaseMask([L]) }] : []),
     ...(svg ? [null, { label: 'Create shapes from vector layer', run: () => shapesFromVector(art.id) }] : []),
     ...(L.kind === 'puppet' && !isNarrator(L.cast) && prevSceneLayer(L) ? [null, { label: 'Match end of previous scene', run: () => matchPrevScene(L) }] : []),
@@ -302,6 +306,7 @@ export function renderTimeline() {
     $('.tl-eye', nm).onclick = (e) => { e.stopPropagation(); if (tl.multi.has(L.key)) hideMany(multiLayers(), !L.item.off); else toggleOff(L); };
     const thumb = $('.tl-thumb', nm);
     if (art && L.art.type === 'text') { thumb.innerHTML = '<b class="tl-T">T</b>'; thumb.firstChild.style.color = colour(L.art.color, '#333'); }
+    else if (art && L.art.type === 'scene') thumb.innerHTML = '<b class="tl-T">🎬</b>';
     else if (art && L.art.type === 'chart') thumb.innerHTML = '<b class="tl-T">📊</b>';
     else if (art && is3dKind(L.art)) { thumb.innerHTML = `<b class="tl-T tl-3d">${{ prim: '◆', text3d: 'T', model: '🧊', camera: '🎥', light: '💡' }[L.art.type]}</b>`; if (L.art.type !== 'model' && L.art.color) thumb.firstChild.style.color = L.art.color; }
     else if (art && L.art.type === 'shape') thumb.innerHTML = shapeSvg({ ...L.art, strokeW: Math.max(4, L.art.strokeW || 0) });

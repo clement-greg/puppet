@@ -30,6 +30,7 @@ export function whyNotMask(L) {
   if (isNarrator(L.cast)) return 'A narrator is only a voice.';
   if (L.kind === 'puppet') return actors.get(L.cast.id)?.body ? 'A 3D puppet can\'t be a mask.' : L.item.is3d ? 'A layer in 3D space can\'t be a mask: turn its 3D switch off.' : '';
   if (is3dKind(L.art)) return 'A 3D object, camera or light can\'t be a mask.';
+  if (L.art.type === 'scene') return 'A scene inside this one can\'t be a mask (it can be masked).';
   if (L.art.is3d) return 'A layer in 3D space can\'t be a mask: turn its 3D switch off.';
   return !madeKind(L.art) && artFile(L.art.file)?.kind === 'video' ? 'A video can\'t be a mask.' : '';
 }

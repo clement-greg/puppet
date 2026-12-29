@@ -862,6 +862,7 @@ export function cleanComposition(c) {
       cleanAnim(p, 'art'); cleanLoop(p); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity; cleanAnchor(p);
       cleanFx(p);
       if (p.type === 'path') cleanPath(p);
+      if (p.type === 'scene') { p.ref = String(p.ref || ''); if (p.loop !== true) delete p.loop; if (p.loop && +p.loopFrom > 0) p.loopFrom = roundTo(+p.loopFrom, 2); else delete p.loopFrom; }
       if (p.type === 'vector') cleanVector(p);
       if (p.type === 'chart') { // (the data as the editor expects it)
         p.labels = (Array.isArray(p.labels) ? p.labels : []).slice(0, 40).map((l) => String(l ?? '').slice(0, 60));

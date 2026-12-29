@@ -1,6 +1,7 @@
 // Selecting in the timeline: the selected layer, and several layers at once.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
+import { precompose } from './nested.mjs';
 import { createScriptEditor } from '../script-editor.js';
 import { PROFILES, STAGE_SPOTS, isNarrator } from '../shared/catalog.mjs';
 import { kindProfiles } from './model-actions.mjs';
@@ -272,6 +273,7 @@ export function multiMenu(at) {
     { label: off ? 'Show layers' : 'Hide layers', run: () => hideMany(many, !off) },
     { label: locked ? 'Unlock' : 'Lock', run: () => lockMany(many, !locked) },
     null,
+    { label: 'Move into a new scene…', run: () => precompose(many) },
     { label: 'Make clipping mask (the front layer masks the others)', run: () => makeMask(many) },
     ...(many.some((L) => L.item.mask) ? [{ label: 'Release clipping mask', run: () => releaseMask(many) }] : []),
     null,

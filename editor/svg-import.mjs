@@ -8,6 +8,8 @@ import { is3dKind, isObject3d, isRig3d } from './space3d.mjs';
 import { modelClips, props3dOf } from './world3d.mjs';
 import { $, $$, colour, esc, uid } from './util.mjs';
 import { FX_GROUPS, TRANS_GROUPS, TRANS_HELP, cleanLoop, cleanTrans, cleanVector, fxOn, fxProps, hasAnim, isAnimated, isNested, keysOf, mixColour, ptCount, transEnd } from './animation.mjs';
+import { nestSettings } from './nested.mjs';
+import { reaches } from '../shared/nested.mjs';
 import { CAPS, DASHES, ENDS, JOINS, boxOf, gradStops, cornerOf, polyStarAspect, coverWidth, dashKind, madeKind, pathD, pathPoly, pathSegs, roundable, subsOf } from './draw.mjs';
 import { ART_MIME, HABITS, applyHabits, elementSubs, habitOn, unOutline } from './svg-paths.mjs';
 import { artFiles, artSel, artShown, comp, compositions, laneEds, pen, scene, setArtFiles, setArtListed, setPen } from './state.mjs';
@@ -380,6 +382,7 @@ function chartSettings(slot, p, L) {
   wrap.append(table);
 }
 function madeProps(slot, p, L) {
+  if (p.type === 'scene') { nestSettings(slot, p, L, () => { showLayerNow(L); drawArtSel(); save(); renderTimeline(); }); return; }
   const opt = (list, cur) => list.map(([k, label]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(label)}</option>`).join('');
   slot.innerHTML = p.type === 'text' ? `
     <textarea id="mk-text" rows="2" spellcheck="true" title="The words. Enter starts a new line."></textarea>
@@ -908,6 +911,7 @@ export function renderArtProps() {
     let n = 0;
     for (const sc of comp.scenes) {
       if (sc === scene || (sc.art || []).some((q) => q.id === p.id)) continue;
+      if (p.type === 'scene' && reaches(comp.scenes, p.ref, sc.id)) continue; // (it would be inside itself)
       const { in: _in, out: _out, ...rest } = p; // where it is in the scene's time belongs to this scene
       const copy = structuredClone(rest); // (its keyframes are its own in each scene)
       sc.art = [...(sc.art || []), copy]; // the same id: it stays put (or glides) from scene to scene

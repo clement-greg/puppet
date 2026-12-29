@@ -57,6 +57,12 @@ const effectSummary = (d) => ({ id: d.id, kind: d.kind, name: d.name, ...(d.help
   use: { layer: d.dur ? `update_layer effects: { "${d.id}": { start: <seconds into the scene>${d.params ? `, ${Object.keys(d.params).join(', ')}` : ''} } }` : `update_layer effects: { "${d.id}": true${d.params ? ` | { ${Object.keys(d.params).join(', ')} }` : ''} }`, transition: `update_layer enter / exit: "${d.id}" (about ${d.dur}s)`,
     look: `update_scene looks: { "${d.id}": true${d.params ? ` | { ${Object.keys(d.params).join(', ')} }` : ''} }`, event: `update_scene events: [{ t, type: "${d.id}" }], or [${eventTag(d.id)}] in a clip`,
     scene: `update_scene transition: ${d.dirs ? `{ type: "${d.id}", dir: right | left | bottom | top }` : `"${d.id}"`} (about ${d.dur}s)` }[d.kind] });
+/** A scene inside a scene. */
+const NESTED = obj({
+  scene: { type: ['string', 'integer'], description: 'The scene to show: its number, name or id.' },
+  loop: { type: 'boolean', description: 'At its end it starts again, on through click stops and after the end of the scene it is in. Default false: it plays once with this scene\'s clock and stays at its last moment.' },
+  loop_from: { type: 'number', description: 'Seconds into it where each new round starts (default 0): what comes before plays once.' },
+}, [], { description: 'It starts when the layer comes in, has a clear background, and fills the stage unless w, x, y say otherwise. Its art is drawn; its puppets, voices, 3D layers, masks, stage looks, events and click stops are not. Hide it (update_scene hidden: true) so it isn\'t presented by itself too.' });
 /** Settings any layer has (update_layer; add_art takes them too). */
 const LAYER_PROPS = {
   rot: numb('Rotation, degrees.'), opacity: numb('0-100 (100: solid).'), scale_y: { type: ['number', 'null'], description: 'Height apart from width, % (-300 to 300; negative flips it upside down); null links it to the width again.' },
@@ -511,6 +517,17 @@ export function createTools({ api, render = true, site = api.base }) {
       run: ({ show, scene, name }) => S.changeShow(show, (comp) => S.duplicateScene(comp, scene, { name })),
     },
     {
+      name: 'move_into_scene',
+      description: 'Pre-compose, as in After Effects: move art of a scene into a new hidden scene of its own, which the scene then shows in its place (a nested_scene layer), looking the same and at the same time. Then give it loop: true to play it over and over, on through click stops, or loop_from to play its start once and loop the rest. Move or time it as one layer (update_layer); change what is in it by editing the new scene. Art only: not puppets, 3D layers or masked ones.',
+      inputSchema: obj({
+        show: SHOW, scene: SCENE, layers: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The art to move: ids, names or files.' }, name: str('The new scene\'s name.'),
+        duration: numb('How long the new scene runs, seconds (default: from when the first of them comes in to the end of this scene). When it loops, one round ends here.'),
+        loop: { type: 'boolean', description: 'Play it over and over.' }, loop_from: numb('Seconds into the new scene where each new round starts (default 0): what comes before plays once.'),
+      }, ['show', 'scene', 'layers']),
+      annotations: WRITE,
+      run: ({ show, scene, ...a }) => S.changeShow(show, (comp) => S.moveIntoScene(comp, scene, a)),
+    },
+    {
       name: 'place_puppet',
       description: 'Put a cast member in a scene, or change when and where it is there: in / out (seconds; default the whole scene; in may be below 0 and out past the scene\'s end: that part is cut off), a spot or x / y (fractions of the stage, y = the middle of the figure), scale, and how it comes in and goes (enter / exit: a layer transition like fade, pop, smoke, fly-left). null clears a setting.',
       inputSchema: obj({
@@ -645,6 +662,7 @@ export function createTools({ api, render = true, site = api.base }) {
         backdrop: { type: 'boolean' }, x: numb('0-1'), y: numb('0-1'), w: numb('width, a fraction of the stage'), opacity: numb('How solid it is, 0-100 (default 100: solid).'), in: numb('seconds'), out: numb('seconds'),
         enter: { type: ['string', 'object'], description: 'A layer transition as it comes in.' }, exit: { type: ['string', 'object'], description: 'A layer transition as it goes.' },
         flip: { type: 'boolean', description: 'Mirror it left to right.' }, hidden: { type: 'boolean', description: 'It starts hidden: [show name] in a clip brings it in.' },
+        nested_scene: { ...NESTED, description: 'Another scene of the show, playing inside this one as a layer (After Effects\' precomp): { scene, loop?, loop_from? }. ' + NESTED.description },
         shape: obj({
           shape: str('Which shape.', { enum: Object.keys(SHAPES) }), aspect: numb('Height ÷ width (default: the shape\'s own).'),
           fill: { type: ['string', 'null'], description: '#rrggbb, or null for none.' }, stroke: { type: ['string', 'null'], description: 'The outline, #rrggbb, or null for none.' }, fill_gradient: GRAD('The fill'), stroke_gradient: GRAD('The line'), stroke_width: numb('Outline width, hundredths of the shape\'s width (0-20, default 2).'), corner_radius: numb('A rectangle\'s corner radius, hundredths of its width (0-50, default 0).'), star_points: numb('A star\'s points (3-100, default 5).'), inner_radius: numb('A star\'s inner radius, % of its outer one (1-100, default 40; 100 is a polygon).'), sides: numb('A polygon\'s sides (3-100, default 6).'),
@@ -710,7 +728,7 @@ export function createTools({ api, render = true, site = api.base }) {
       inputSchema: obj({
         show: SHOW, scene: SCENE, layer: str('A puppet\'s name, or a piece of art\'s id, name or file.'),
         x: numb('Its middle, 0-1 across the stage.'), y: numb('Its middle, 0-1 down the stage.'), in: { type: ['number', 'null'], description: 'When it comes in (seconds).' }, out: { type: ['number', 'null'], description: 'When it goes (seconds); null: the end of the scene.' },
-        enter: TRANS, exit: TRANS, ...LAYER_PROPS,
+        enter: TRANS, exit: TRANS, ...LAYER_PROPS, nested_scene: { ...NESTED, description: 'A layer that shows a scene: which one, and how it loops: { scene?, loop?, loop_from? }.' },
         spot: { type: ['string', 'null'], description: 'Puppet: one of the nine spots.' }, scale: { type: ['number', 'null'], description: 'Puppet: its size, 0.2-3; null: its home size.' },
         reset_home: { type: 'boolean', description: 'Puppet: back to its home spot and size (clears its place, size and their keyframes).' },
         blink: { type: 'boolean', description: 'Puppet: blinks by itself (default true).' }, idle: { type: 'boolean', description: 'Puppet: breathes and sways when idle (default true).' }, follow: { type: 'boolean', description: 'Puppet: its eyes follow the mouse pointer (default false).' },

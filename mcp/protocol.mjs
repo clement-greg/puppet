@@ -14,6 +14,18 @@ export const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 
 export const log = (...a) => console.error('[puppet-mcp]', ...a);
 
+/** A client whose list of tools is older than the server (a session open since before a deploy) sends a setting it doesn't know as text:
+ *  an object or list that came as JSON text, where the tool takes no text, is read as what it says. */
+export function untext(args, schema) {
+  const out = { ...args };
+  for (const [k, v] of Object.entries(out)) {
+    const types = [schema?.properties?.[k]?.type].flat();
+    if (typeof v !== 'string' || types.includes('string')) continue;
+    const want = (x) => (x === null ? 'null' : Array.isArray(x) ? 'array' : typeof x);
+    try { const x = JSON.parse(v); if (types.includes(want(x))) out[k] = x; } catch { /* not JSON: the tool says what is wrong */ }
+  }
+  return out;
+}
 /** A tool result's content from what a tool returned. */
 function asContent(out) {
   if (out && typeof out === 'object' && Array.isArray(out.content)) return out;
@@ -36,7 +48,7 @@ export function createHandler({ name, version, instructions, tools = [], resourc
       const tool = byName.get(p?.name);
       if (!tool) throw Object.assign(new Error(`Unknown tool: ${p?.name}`), { code: -32602 });
       try {
-        return asContent(await tool.run(p.arguments || {}));
+        return asContent(await tool.run(untext(p.arguments || {}, tool.inputSchema)));
       } catch (e) {
         log(`${p.name} failed:`, e.message);
         return { content: [{ type: 'text', text: e.message }], isError: true };

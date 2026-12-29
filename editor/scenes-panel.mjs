@@ -1,6 +1,7 @@
 // The Scenes panel: the scene cards and audio tracks (the composer), adding and reordering scenes, and the selected scene's trigger, transition and settings.
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
+import { nestedIn } from './nested.mjs';
 import { SCENE_DIRS, SCENE_TRANS } from '../shared/catalog.mjs';
 import { $, $$, uid } from './util.mjs';
 import { newScene } from './composition.mjs';
@@ -91,7 +92,8 @@ function toggleSceneHidden(s = scene) {
 }
 async function deleteScene(s = scene) {
   if (!s) return;
-  if (!(await ui.confirm(`Delete the scene "${s.name}"?`, { title: 'Delete scene', ok: 'Delete', danger: true }))) return;
+  const users = nestedIn(s).map((x) => `"${x.name}"`);
+  if (!(await ui.confirm(`Delete the scene "${s.name}"?${users.length ? ` It plays inside ${users.join(', ')}, where it will be gone.` : ''}`, { title: 'Delete scene', ok: 'Delete', danger: true }))) return;
   const k = comp.scenes.indexOf(s);
   // tracks that started or ended on it move to its neighbour
   const nb = comp.scenes[k + 1] || comp.scenes[k - 1];

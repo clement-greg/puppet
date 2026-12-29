@@ -7,6 +7,7 @@ import { STAGE_MOVES } from './composition.mjs';
 import { kindProfiles } from './model-actions.mjs';
 import { $ } from './util.mjs';
 import { PROP_LABEL, anchorOf, cleanVal, isAnimated, keysOf, propsFor, roundTo, scaleSplit, transformProps } from './animation.mjs';
+import { openNested } from './nested.mjs';
 import { boxOf, cornerFs, cornerOf, madeKind, polyStar, polyStarAspect, roundable } from './draw.mjs';
 import { artShown, comp, scene } from './state.mjs';
 import { ui } from './lightbox.mjs';
@@ -428,6 +429,7 @@ export function setupPropertyEdit() {
     if (running) return;
     const id = stageHit(e)?.art, p = id && artShown?.art?.find((q) => q.id === id);
     if (p?.type === 'text') { if (tl.sel !== 'a:' + id) selectLayer('a:' + id); setTimeout(() => $('#mk-text')?.focus(), 30); }
+    if (p?.type === 'scene') openNested(p);
     if (p?.type === 'path' || p?.type === 'vector') editPoints(id);
   });
   artSizeEl.addEventListener('pointerdown', (e) => (selectedShape() ? shapeResize(e, 'se') : artDrag(e, 'size'))); // (a shape: its width and height apart)
