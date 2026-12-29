@@ -1318,4 +1318,6 @@ appServer.listen(PORT, () => {
   console.log(`PuppetMaster on http://localhost:${PORT}  ·  ElevenLabs ${API_KEY && v.voiceId ? `ready (voice ${v.voiceId})` : 'not configured (see .env.example)'}`);
 });
 // the loopback listener for the MCP tools' own calls (see internalPort above): the same handler, on 127.0.0.1 only
-http.createServer((req, res) => appServer.emit('request', req, res)).listen(0, '127.0.0.1', function () { internalPort = this.address().port; });
+// (keepAliveTimeout 0: it never closes an idle connection, the calls' side does. Otherwise, when a slow disk holds the server up past the usual 5 s, it
+// closes one just as a call is sent on it, and the call fails with ECONNRESET)
+http.createServer({ keepAliveTimeout: 0 }, (req, res) => appServer.emit('request', req, res)).listen(0, '127.0.0.1', function () { internalPort = this.address().port; });
