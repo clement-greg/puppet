@@ -63,7 +63,7 @@ import { createAuth } from './auth.mjs';
 import { createOAuth } from './oauth.mjs';
 import { createMcpHttp } from './mcp/http.mjs';
 import { createUploadLinks } from './upload-links.mjs';
-import { createVersions, writeSafe } from './safe-files.mjs';
+import { createJsonFiles, createVersions, writeSafe } from './safe-files.mjs';
 import { ASSET_KINDS, createAssetProjects } from './shared/asset-projects.mjs';
 import { checkEffect, MAX_EFFECTS } from './shared/custom-effects.mjs';
 
@@ -510,16 +510,17 @@ function sniffAudio(buf) {
 const DATA_DIR = path.join(ROOT, 'data');
 const STORE_KEYS = new Set(['settings', 'scripts', 'customVoices']); // (compositions are files of their own: see shows, below)
 const storeFile = (key) => path.join(DATA_DIR, key + '.json');
-function storeRead(key) {
-  try { return JSON.parse(fs.readFileSync(storeFile(key), 'utf8')); } catch { return null; }
-}
+const jsonFiles = createJsonFiles(); // (safe-files.mjs)
+/** What is saved under a key; null: nothing. Throws if it is there but can't be read, so that nobody saves over it. */
+const storeRead = (key) => jsonFiles.read(storeFile(key));
 function storeWrite(key, value) {
-  writeSafe(storeFile(key), JSON.stringify(value, null, 2));
+  jsonFiles.write(storeFile(key), value);
   blob.sync(storeFile(key));
 }
 
 // which show each art and sound file belongs to: data/assets.json (shared/asset-projects.mjs)
-const assetShows = createAssetProjects({ read: () => storeRead('assets'), write: (v) => storeWrite('assets', v) });
+const assetShows = createAssetProjects({ read: () => { try { return storeRead('assets'); } catch (e) { console.error(`[save] assets.json: ${e.message}`); return null; } }, // (read once, as the server starts: it starts all the same)
+  write: (v) => storeWrite('assets', v) });
 /** The art or sound list with the shows each file is in; show: only that show's. */
 const withShows = (kind, list, show = null) => list.map((f) => ({ ...f, shows: assetShows.showsOf(kind, f.file) })).filter((f) => !show || f.shows.includes(show));
 /** DELETE of an art or sound file from one show: takes it out of it. Returns the other shows that have it (then the file stays). */
@@ -1069,7 +1070,7 @@ const appServer = http.createServer(async (req, res) => {
         return json(res, 200, { saved: key });
       }
       if (req.method === 'DELETE') {
-        try { fs.unlinkSync(storeFile(key)); } catch { /* already gone */ }
+        jsonFiles.remove(storeFile(key));
         blob.drop(storeFile(key));
         return json(res, 200, { deleted: key });
       }
