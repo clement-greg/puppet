@@ -537,5 +537,5 @@ export function setupPlayback() {
     else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p'].includes(e.key)) { e.preventDefault(); sendInput('prev'); }
   });
   stageFrame.addEventListener('click', () => { if (running && !running.only) sendInput('next'); });
-  stageFrame.addEventListener('contextmenu', (e) => { if (running?.present) { e.preventDefault(); sendInput('prev'); } });
+  stageFrame.addEventListener('contextmenu', (e) => { if (running?.present) e.preventDefault(); }); // a right click neither moves the show nor opens the browser's menu over it
 }
