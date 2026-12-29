@@ -32,6 +32,7 @@ export const XPROPS = {
   color: { label: 'Colour', type: 'color', field: 'color', dflt: '#ffffff', on: 'text', help: 'The colour of the letters' },
   size: { label: 'Size', type: 'num', field: 'size', dflt: 12, lim: [1, 80], step: 0.5, unit: '', on: 'text', help: 'How tall the letters are, as a percent of the box\'s width (Scale makes the whole box bigger or smaller)' },
   outline: { label: 'Outline', type: 'color', field: 'outline', dflt: '#1d1a17', on: 'text', optional: true, help: 'A border round the letters, so they read on any picture' },
+  outlineW: { label: 'Outline size', type: 'num', field: 'outlineW', dflt: 5, lim: [0, 20], step: 0.5, unit: '%', on: 'text', outline: true, help: 'How thick the outline is, as a percent of the letters\' size' },
   bg: { label: 'Box', type: 'color', field: 'bg', dflt: '#ffffff', on: 'text', optional: true, help: 'A coloured box behind the words' },
   spacing: { label: 'Spacing', type: 'num', field: 'spacing', dflt: 0, lim: [-20, 150], step: 1, unit: '%', on: 'text', help: 'Room between the letters, as a percent of their size. Animate it to spread a title out' },
   value: { label: 'Value', type: 'num', field: 'value', dflt: 0, lim: [-1000000, 1000000], step: 1, unit: '', on: 'chart', gauge: true, help: 'What the gauge reads. Keyframe it and the needle follows, swinging past each new value and settling, as it does when it comes on. Keys with Hold make it jump' },

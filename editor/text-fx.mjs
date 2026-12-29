@@ -225,7 +225,7 @@ export function textFxBox(L) {
 export function sampleText(L) {
   const p = L?.art?.type === 'text' ? L.art : null, own = (p?.text || '').trim();
   const text = !own ? 'Make your\nwords move' : own.length > 48 ? own.slice(0, 48).replace(/\s+\S*$/, '') + '…' : own;
-  return { type: 'text', font: 'rounded', bold: true, align: 'center', color: '#ffffff', outline: '#1d1a17', ...(p ? { font: p.font, bold: p.bold, italic: p.italic, align: p.align, color: p.color, outline: p.outline, bg: p.bg, spacing: p.spacing } : {}), text, size: own.length > 24 ? 9 : 13 };
+  return { type: 'text', font: 'rounded', bold: true, align: 'center', color: '#ffffff', outline: '#1d1a17', ...(p ? { font: p.font, bold: p.bold, italic: p.italic, align: p.align, color: p.color, outline: p.outline, outlineW: p.outlineW, bg: p.bg, spacing: p.spacing } : {}), text, size: own.length > 24 ? 9 : 13 };
 }
 /** Draw it at a moment: round and round while it is looked at, else a still from partway through. */
 export function paintSample(el, p, x, now) {

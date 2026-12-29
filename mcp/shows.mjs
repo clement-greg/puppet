@@ -394,7 +394,7 @@ export function createShows(api) {
     return p;
   }
   /** A chart (the format charts.js draws) from add_art's chart settings: { type, d3, depth, title, labels, series, colors, values,
-   *  legend, ink, bg, bgAlpha, round, border, borderW, aspect, build, callout: { point, series, amount, pull, size, dim } | null }. */
+   *  legend, axis, grid, ink, bg, bgAlpha, round, border, borderW, aspect, build, callout: { point, series, amount, pull, size, dim } | null }. */
   function makeChart(c) {
     const kind = c.type ?? c.chart ?? 'bar';
     if (!CHART_TYPES.includes(kind)) fail(`chart.type must be one of ${CHART_TYPES.join(', ')}`);
@@ -403,6 +403,7 @@ export function createShows(api) {
     if (!labels.length) fail('A chart needs labels: one per bar, point or slice (["Jan", "Feb", …]).');
     const series = (Array.isArray(c.series) ? c.series : []).filter((s) => s && Array.isArray(s.values));
     if (!series.length) fail('A chart needs series: [{ name, values: [one number per label] }].');
+    if (labels.length > 40 || series.length > 40) fail('A chart takes at most 40 labels and 40 series.'); // (the editor keeps no more)
     const colour = (v, what) => { if (v == null) return undefined; if (!/^#[0-9a-f]{3,8}$/i.test(v)) fail(`${what} must be a #rrggbb colour.`); return v; };
     const round = kind === 'pie' || kind === 'doughnut';
     const p = {
@@ -413,7 +414,7 @@ export function createShows(api) {
     };
     if (c.bg !== null) p.bg = colour(c.bg, 'chart.bg') ?? '#ffffff';
     if (Array.isArray(c.colors)) p.colors = c.colors.map((v) => colour(v, 'A slice colour'));
-    if (c.legend === false) p.legend = false;
+    for (const k of ['legend', 'axis', 'grid']) if (c[k] === false) p[k] = false;
     if (c.d3 && c.depth != null) p.depth = num(c.depth, 0, 400);
     for (const [k, lo, hi] of [['bgAlpha', 0, 100], ['round', 0, 100], ['borderW', 0, 20]]) if (c[k] != null) p[k] = num(c[k], lo, hi);
     if (c.ink) p.ink = colour(c.ink, 'chart.ink');
@@ -525,7 +526,7 @@ export function createShows(api) {
       }
       if (v.angle !== undefined) { const a = num(v.angle, ...XPROPS[k + 'Angle'].lim); if (a === undefined) fail(`${name}.angle is a number of degrees.`); p[k + 'Angle'] = r2(a); }
     };
-    const known = { text: ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'bg', 'box', 'spacing', 'reveal'],
+    const known = { text: ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'outline_width', 'bg', 'box', 'spacing', 'reveal'],
       shape: ['shape', 'aspect', 'fill', 'stroke', 'fill_gradient', 'stroke_gradient', 'stroke_width', 'corner_radius', 'star_points', 'inner_radius', 'sides'], path: ['points', 'closed', 'stroke', 'fill', 'fill_gradient', 'stroke_gradient', 'line_width', 'dash', 'cap', 'join', 'arrow_start', 'arrow_end', 'trim_start', 'trim_end', 'trim_offset', 'dash_offset'],
       vector: ['trim_start', 'trim_end', 'trim_offset', 'dash_offset'], file: ['file'] };
     const type = p.type || 'file';
@@ -537,7 +538,7 @@ export function createShows(api) {
     if (type === 'text') {
       if (look.text !== undefined) { if (!String(look.text).trim()) fail('A text needs some words.'); p.text = String(look.text); }
       if (look.font !== undefined) p.font = (await fontKey(look.font)) ?? 'rounded';
-      n('size', look.size); colourReq('color', look.color); colourOrNone('outline', look.outline); colourOrNone('bg', look.bg); n('spacing', look.spacing); n('reveal', look.reveal);
+      n('size', look.size); colourReq('color', look.color); colourOrNone('outline', look.outline); n('outlineW', look.outline_width); colourOrNone('bg', look.bg); n('spacing', look.spacing); n('reveal', look.reveal);
       if (look.spacing === 0) delete p.spacing;
       if (look.reveal >= 100) delete p.reveal;
       for (const k of ['bold', 'italic']) if (look[k] !== undefined) { if (look[k]) p[k] = true; else if (k === 'italic') delete p[k]; else p[k] = false; }
@@ -927,13 +928,13 @@ export function createShows(api) {
     if (look) { if (L.kind !== 'art') fail('look is for art.'); await applyLook(it, look); }
     if (chart) {
       if (it.type !== 'chart') fail('chart is for a chart.');
-      const was = { type: it.chart, d3: it.d3, depth: it.depth, title: it.title, labels: it.labels, series: it.series, colors: it.colors, values: it.values, legend: it.legend, build: it.build, bg: it.bg ?? null, bgAlpha: it.bgAlpha, ink: it.ink, border: it.border, borderW: it.borderW, round: it.round, aspect: it.aspect, ...Object.fromEntries(GAUGE_FIELDS.map((k) => [k, it[k]])) };
+      const was = { type: it.chart, d3: it.d3, depth: it.depth, title: it.title, labels: it.labels, series: it.series, colors: it.colors, values: it.values, legend: it.legend, axis: it.axis, grid: it.grid, build: it.build, bg: it.bg ?? null, bgAlpha: it.bgAlpha, ink: it.ink, border: it.border, borderW: it.borderW, round: it.round, aspect: it.aspect, ...Object.fromEntries(GAUGE_FIELDS.map((k) => [k, it[k]])) };
       if (chart.type && (chart.type === 'gauge') !== (it.chart === 'gauge')) for (const k of ['aspect', 'ink', 'bg', 'build']) delete was[k]; // (a dial and a card have their own shape and colours)
       const o = chart.callout, had = { point: it.callPoint <= it.labels?.length ? it.callPoint : undefined, series: it.callSeries <= it.series?.length ? it.callSeries : undefined, amount: it.callAmount, pull: it.callPull, size: it.callSize, dim: it.callDim };
       if (o && typeof o !== 'object') fail('chart.callout is { point, series, amount, pull, size, dim }, or null for none.');
       if (o) chart = { ...chart, callout: { ...had, ...o } };
       const next = makeChart({ ...was, ...chart });
-      for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect', ...GAUGE_FIELDS, ...(chart.callout !== undefined ? ['callPoint', 'callSeries', 'callAmount', 'callPull', 'callSize', 'callDim'] : [])]) { if (next[k] === undefined) delete it[k]; else it[k] = next[k]; }
+      for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'axis', 'grid', 'build', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect', ...GAUGE_FIELDS, ...(chart.callout !== undefined ? ['callPoint', 'callSeries', 'callAmount', 'callPull', 'callSize', 'callDim'] : [])]) { if (next[k] === undefined) delete it[k]; else it[k] = next[k]; }
     }
     applyCommon(comp, s, L, a);
     const label = L.kind === 'art' ? artNamesOf({ art: [it] })[0] || it.id : L.label; // as it now is (a new file, text or name)
@@ -1382,13 +1383,13 @@ export function createShows(api) {
     }
     const look = {};
     if (it.type === 'scene') { const x = comp.scenes.find((q) => q.id === it.ref); Object.assign(look, { scene: x ? x.name : '(deleted)', scene_id: it.ref, ...(it.loop ? { loop: true, ...opt('loop_from', it.loopFrom) } : {}) }); }
-    if (it.type === 'text') for (const k of ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'bg', 'box', 'spacing', 'reveal']) Object.assign(look, opt(k));
+    if (it.type === 'text') for (const k of ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'outlineW', 'bg', 'box', 'spacing', 'reveal']) Object.assign(look, opt(k));
     if (it.type === 'text' && it.tfx?.length) look.text_effects = it.tfx.map(textFxOut);
     if (it.type === 'shape') for (const k of ['shape', 'aspect', 'fill', 'stroke', 'strokeW', 'corner', 'points', 'inner', 'sides']) Object.assign(look, opt(k));
     if (it.type === 'shape' || it.type === 'path') for (const k of ['fill', 'stroke']) if (it[k] && it[k + 'Grad']) look[k + '_gradient'] = { type: it[k + 'Grad'], to: it[k + '2'], ...(it[k + 'Stops']?.length ? { stops: it[k + 'Stops'] } : {}), ...(it[k + 'Grad'] === 'linear' ? { angle: it[k + 'Angle'] ?? XPROPS[k + 'Angle'].dflt } : {}) };
     if (it.type === 'path') { for (const k of ['closed', 'stroke', 'fill', 'strokeW', 'dash', 'cap', 'join', 'arrowS', 'arrowE', 'trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); look.points = (it.pts || []).length; }
     if (it.type === 'vector') { look.shapes = (it.items || []).length; for (const k of ['trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); }
-    if (it.type === 'chart') for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'grow', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect', 'callPoint', 'callSeries', 'callAmount', 'callPull', 'callSize', 'callDim', ...GAUGE_FIELDS]) if (it.chart !== 'gauge' || !Array.isArray(it[k]) || it[k].length) Object.assign(look, opt(k));
+    if (it.type === 'chart') for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'axis', 'grid', 'build', 'grow', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect', 'callPoint', 'callSeries', 'callAmount', 'callPull', 'callSize', 'callDim', ...GAUGE_FIELDS]) if (it.chart !== 'gauge' || !Array.isArray(it[k]) || it[k].length) Object.assign(look, opt(k));
     if (KINDS_3D.includes(it.type)) for (const k of ['shape', 'text', 'font', 'bold', 'file', 'clip', 'clipSpeed', 'aim', 'light', 'shadows', 'color', 'metal', 'rough', 'depth', 'bevel', 'zoom', 'tx', 'ty', 'tz', 'intensity', 'cone', 'feather', 'shadowDark', 'castShadow', 'acceptShadow', 'unlit']) Object.assign(look, opt(k));
     return {
       id: it.id, layer: L.key, ...(it.type ? { type: it.type } : { file: it.file }), ...opt('name'),
