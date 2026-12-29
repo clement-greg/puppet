@@ -326,6 +326,7 @@ function chartSettings(slot, p, L) {
   for (const b of $$('.ch-seg button', slot)) { b.classList.toggle('on', !!b.dataset.d3 === !!p.d3); b.onclick = () => { if (!can()) return; if (b.dataset.d3) p.d3 = true; else delete p.d3; redraw(); renderArtProps(); }; }
   q('mk-values').onchange = (e) => { if (!can()) return; if (e.target.checked) p.values = true; else delete p.values; redraw(); };
   q('mk-legend').onchange = (e) => { if (!can()) return; if (e.target.checked) delete p.legend; else p.legend = false; redraw(); };
+  for (const k of ['axis', 'grid']) if (q('mk-' + k)) q('mk-' + k).onchange = (e) => { if (!can()) return; if (e.target.checked) delete p[k]; else p[k] = false; redraw(); };
   q('mk-ink').value = colour(p.ink, '#1d1a17'); q('mk-ink').oninput = (e) => { if (!can()) return; p.ink = e.target.value; redraw(); };
   q('mk-aspect').value = Math.round((p.aspect || 0.62) * 100);
   q('mk-build').value = p.build ?? 1.5;
@@ -349,7 +350,7 @@ function chartSettings(slot, p, L) {
     if (!round) th.append(swatch(s.color || PALETTE[i % PALETTE.length], (v) => (s.color = v)));
     if (!round && p.series.length > 1) th.append(btn('✕', 'Take this series out', () => { p.series.splice(i, 1); callOutWithout(p, 'callSeries', i + 1); }, 'x'));
   });
-  if (!round && p.series.length < 10) head.insertCell().append(btn('+', 'Add a series (a column)', () => p.series.push({ name: `Series ${p.series.length + 1}`, values: p.labels.map(() => 0) })));
+  if (!round && p.series.length < 40) head.insertCell().append(btn('+', 'Add a series (a column)', () => p.series.push({ name: `Series ${p.series.length + 1}`, values: p.labels.map(() => 0) })));
   const body = table.createTBody();
   p.labels.forEach((l, j) => {
     const tr = body.insertRow(), td = tr.insertCell();
@@ -372,7 +373,7 @@ function chartSettings(slot, p, L) {
     let r0 = inHead ? -1 : [...body.rows].indexOf(tr), c0 = [...tr.cells].indexOf(td) - 1; // c0: -1 is the label column
     grid.forEach((row, i) => row.forEach((v, k) => {
       const r = r0 + i, c = c0 + k;
-      if (c >= (round ? 1 : 10) || r >= 40) return;
+      if (c >= (round ? 1 : 40) || r >= 40) return;
       while (c >= p.series.length) p.series.push({ name: `Series ${p.series.length + 1}`, values: p.labels.map(() => 0) });
       if (r < 0) { if (c >= 0) p.series[c].name = v.trim(); return; }
       while (r >= p.labels.length) { p.labels.push(''); for (const s of p.series) (s.values ||= []).push(0); }
@@ -415,7 +416,9 @@ function madeProps(slot, p, L) {
     <label class="mk-name">Title <input id="mk-title" spellcheck="true" placeholder="(none)"></label>
     <div class="ch-data"></div>
     <div class="mk-row"><label class="check"><input type="checkbox" id="mk-values"${p.values ? ' checked' : ''}> Show values</label>
-      <label class="check"><input type="checkbox" id="mk-legend"${p.legend !== false ? ' checked' : ''}> Legend</label></div>
+      <label class="check"><input type="checkbox" id="mk-legend"${p.legend !== false ? ' checked' : ''}> Legend</label></div>${p.chart === 'pie' || p.chart === 'doughnut' ? '' : `
+    <div class="mk-row"><label class="check" title="The numbers up the side and the labels along the bottom. Without them the chart fills their room"><input type="checkbox" id="mk-axis"${p.axis !== false ? ' checked' : ''}> Axis labels</label>
+      <label class="check" title="The lines behind the chart. The line at zero stays"><input type="checkbox" id="mk-grid"${p.grid !== false ? ' checked' : ''}> Grid lines</label></div>`}
     <div class="mk-row"><label title="Emphasize one data point: its slice pulls out, its bar or point grows, and the others fade back. Set how much under Call-out amount, below: keyframe that from 0 to 100 to call it out at a time, or on a click (just after a click stop)">Call out <select id="mk-call"></select></label>
       <select id="mk-call-series" title="Call out this label in every series, or in only one"></select></div>
     <div class="mk-row"><label class="mk-col" title="The colour of the title, labels and numbers">Text <input type="color" id="mk-ink"></label>

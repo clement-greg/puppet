@@ -5,7 +5,7 @@
 // A chart (a piece of scene art with type 'chart'):
 //   { chart: 'pie' | 'doughnut' | 'line' | 'bar' | 'stacked', d3?: true, depth?: percent (3D only, 100 = the usual), title?, labels: ['Q1', …],
 //     series: [{ name, values: [12, …], color? }], colors?: [per label, for pie and doughnut], values?: true (show the numbers),
-//     legend?: false, ink?: text colour, bg?: background colour (absent: none, transparent), bgAlpha?: its opacity (0–100, default 100),
+//     legend?: false, axis?: false (bar, stacked, line: no numbers up the side and no labels along the bottom; the chart takes their room), grid?: false (no lines behind it, but for the one at zero), ink?: text colour, bg?: background colour (absent: none, transparent), bgAlpha?: its opacity (0–100, default 100),
 //     round?: how rounded the ends of the bars are, and the rims of a 3D pie or doughnut (0–100), border?: border colour (absent: none), borderW?: its width in hundredths of the chart's width (default 1), aspect: height / width,
 //     callPoint?: the data point called out (1 = the first label; absent or 0: none; between two, it passes from one to the next), callSeries?: only this
 //     series' bar or point (1 = the first; absent: all of them), callAmount?: how far called out it is (0–100, default 100: keyframe it),
@@ -111,7 +111,7 @@ export function chartSvg(c, g = 1) {
     bottom -= rows.length * lh + 2;
   }
   if (round) out.push(...roundChart(c, kind, d3, deep, labels, series[0]?.values || [], keys, g, { left, right, top, bottom }, text, call, clamp01(num(c.round) / 100)));
-  else out.push(...axisChart(kind, d3, deep, labels, series, g, { left, right, top, bottom }, text, ink, !!c.values, clamp01(num(c.round) / 100), call));
+  else out.push(...axisChart(kind, d3, deep, labels, series, g, { left, right, top, bottom }, text, ink, !!c.values, clamp01(num(c.round) / 100), call, { axis: c.axis !== false, grid: c.grid !== false }));
   return `<svg viewBox="0 0 ${W} ${+H.toFixed(2)}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">${out.join('')}</svg>`;
 }
 
@@ -270,7 +270,7 @@ function roundBar(x, w, t, b, dx, dy, deep, round, r, end, color) {
   if (K && end === 'top') for (let i = 1; i <= K; i++) band([i - 1, i].flatMap((j) => level(top - r * Math.sin(turn(j)), 1 - Math.cos(turn(j)))), light, flat * Math.sin(turn(i - 0.5)) ** 2);
   return s + `<polygon points="${pts(hull(K && end === 'top' ? level(t, 1) : level(top, 0)))}" fill="${light}"/>`;
 }
-function axisChart(kind, d3, deep, labels, series, g, box, text, ink, showValues, round, call) {
+function axisChart(kind, d3, deep, labels, series, g, box, text, ink, showValues, round, call, { axis = true, grid = true } = {}) {
   const out = [], n = Math.max(1, labels.length), stacked = kind === 'stacked';
   const dx = 5 * deep, dy = 4 * deep; // (deep: Depth, 1 = the usual, 0 flat)
   // the range of the values
@@ -281,23 +281,24 @@ function axisChart(kind, d3, deep, labels, series, g, box, text, ink, showValues
   const ax = niceAxis(lo, hi);
   const ticks = [];
   for (let v = ax.lo; v <= ax.hi + ax.step / 2; v += ax.step) ticks.push(+v.toFixed(10));
-  const labW = Math.max(...ticks.map((v) => fmt(v).length)) * 2.3 + 3;
-  const x0 = box.left + labW, x1 = box.right - dx, y1 = box.bottom - 7, y0 = box.top + dy + (showValues ? 5 : 1 + 4 * Math.min(1, call.at)) + 3 * call.any * call.size; // (room for the numbers over the bars, bigger over the one called out)
+  const labW = axis ? Math.max(...ticks.map((v) => fmt(v).length)) * 2.3 + 3 : 0;
+  const x0 = box.left + labW, x1 = box.right - dx, y1 = box.bottom - (axis ? 7 : 0), y0 = box.top + dy + (showValues ? 5 : 1 + 4 * Math.min(1, call.at)) + 3 * call.any * call.size; // (room for the numbers over the bars, bigger over the one called out)
   const Y = (v) => y1 - ((v - ax.lo) / (ax.hi - ax.lo)) * (y1 - y0);
   const fade = easeOut(g * 3);
   // the grid (on the back wall, in 3D) and the axis numbers
   for (const v of ticks) {
     const y = Y(v);
+    if (axis) out.push(text(x0 - 2, y, fmt(v), { size: 4.2, anchor: 'end', op: fade * 0.8 }));
+    if (!grid && v !== 0) continue; // (the line at zero stays: the bars stand on it)
     out.push(`<line x1="${x0 + dx}" y1="${+(y - dy).toFixed(2)}" x2="${x1 + dx}" y2="${+(y - dy).toFixed(2)}" stroke="${ink}" stroke-opacity="${(v === 0 ? 0.45 : 0.14) * fade}" stroke-width="${v === 0 ? 0.5 : 0.35}"/>`);
     if (d3) out.push(`<line x1="${x0}" y1="${+y.toFixed(2)}" x2="${x0 + dx}" y2="${+(y - dy).toFixed(2)}" stroke="${ink}" stroke-opacity="${0.14 * fade}" stroke-width="0.35"/>`);
-    out.push(text(x0 - 2, y, fmt(v), { size: 4.2, anchor: 'end', op: fade * 0.8 }));
   }
   if (d3) { // the floor
     const yb = Y(Math.max(ax.lo, 0));
     out.push(`<polygon points="${pts([[x0, yb], [x1, yb], [x1 + dx, yb - dy], [x0 + dx, yb - dy]])}" fill="${ink}" fill-opacity="${0.06 * fade}"/>`);
   }
   const cw = (x1 - x0) / n;
-  labels.forEach((l, j) => out.push(text(x0 + cw * (j + 0.5), y1 + 4, l.length > 14 ? l.slice(0, 13) + '…' : l, { size: Math.min(4.6, (cw / Math.max(1, l.length)) * 1.9) * (1 + 0.3 * call.on(j) * call.size), weight: call.on(j) > 0.5 ? 700 : 400, op: fade * (1 - 0.6 * call.back(j)) })));
+  if (axis) labels.forEach((l, j) => out.push(text(x0 + cw * (j + 0.5), y1 + 4, l.length > 14 ? l.slice(0, 13) + '…' : l, { size: Math.min(4.6, (cw / Math.max(1, l.length)) * 1.9) * (1 + 0.3 * call.on(j) * call.size), weight: call.on(j) > 0.5 ? 700 : 400, op: fade * (1 - 0.6 * call.back(j)) })));
   const zero = Y(Math.min(Math.max(0, ax.lo), ax.hi));
   // a box with depth: front, then the right side and the top
   // (round: the end away from the axis, 'top' or 'bottom', is rounded by the chart's roundness; with depth, so are the upright edges)
