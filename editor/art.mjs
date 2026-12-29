@@ -9,6 +9,7 @@ import { $, $$, colour, uid } from './util.mjs';
 import { isAnimated, loopTime, loopsKeys, transLook } from './animation.mjs';
 import { FONT_FALLBACK, boxOf, growsIn, madeKind, madeLabel, pathSvg, shapeSvg, vectorSvg } from './draw.mjs';
 import { artFiles, comp, compositions, scene } from './state.mjs';
+import { drawNested, nestAt, nestScene } from './nested.mjs';
 import { ui } from './lightbox.mjs';
 import { save } from './shows.mjs';
 import { stageEl } from './stage.mjs';
@@ -35,12 +36,13 @@ export const artSelEl = $('#art-sel'), artSizeEl = $('#art-size'), artRotEl = $(
 export const artFile = (file) => artFiles.find((f) => f.file === file);
 export const artName = (p) => p.name || artDefaultName(p);
 /** What a piece of art is called when it has no name of its own: a text's words, the kind of shape or chart, a picture's file. */
-export const artDefaultName = (p) => (madeKind(p) ? madeLabel(p) : is3dKind(p) && p.type !== 'model' ? label3d(p) : artFile(p.file)?.name || String(p.file || 'art').replace(/\.[^.]+$/, ''));
+export const artDefaultName = (p) => (p.type === 'scene' ? nestScene(p)?.name || 'Deleted scene' : madeKind(p) ? madeLabel(p) : is3dKind(p) && p.type !== 'model' ? label3d(p) : artFile(p.file)?.name || String(p.file || 'art').replace(/\.[^.]+$/, ''));
 
 
 // ---- shapes made from a vector layer (an SVG drawing): one layer, many shapes, like an After Effects shape layer made from an Illustrator file ----
 /** Draw a text or a shape into its element on the stage (again, after a change). */
 export function drawMade(el, p) {
+  if (p.type === 'scene') { drawNested(el, p); return; }
   const sig = p.type === 'chart' ? JSON.stringify({ ...p, anim: 0, x: 0, y: 0, w: 0, rot: 0, fx: 0, trans: 0, blend: 0, in: 0, out: 0, name: 0, locked: 0, hidden: 0 }) : JSON.stringify([p.type, p.text, p.font, p.align, p.bold, p.italic, p.shape, p.aspect, p.cornerF, p.box, p.fillGrad, p.strokeGrad, p.fillStops, p.strokeStops, ...Object.values(XPROPS).filter((d) => onType(d, p.type)).map((d) => p[d.field])]);
   if (p.type === 'vector') {
     const ps = JSON.stringify([p.pts, p.cl, p.items, p.aspect, p.trimStart, p.trimEnd, p.trimOffset, p.dashOffset, +(p._w ?? p.w).toFixed(4)]);
@@ -275,9 +277,10 @@ export function sceneLayers(sc) {
   for (const k of known.keys()) if (!order.includes(k)) order.push(k);
   return order.map((key) => ({ key, ...known.get(key) }));
 }
-/** What a piece of art is like at time t: { x, y, w, rot, opacity } (see valueAt). k: the time its keyframes are at (they can loop: loopKeys). */
-export function artAt(p, t) {
-  const L = { kind: 'art', art: p, item: p }, k = loopsKeys(p) ? loopTime(p, t, running ? heldSince(p.loopKeys.at) : 0) : t, pos = valueAt(L, 'pos', k), fx = fxAt(L, k), look = {};
+/** What a piece of art is like at time t: { x, y, w, rot, opacity } (see valueAt). k: the time its keyframes are at (they can loop: loopKeys).
+ *  inner: the scene it is in, when that one plays inside another (nested.mjs): t is then that scene's own time, which waits for nothing. */
+export function artAt(p, t, inner = null) {
+  const L = { kind: 'art', art: p, item: p }, k = loopsKeys(p) ? loopTime(p, t, running && !inner ? heldSince(p.loopKeys.at) : 0) : t, pos = valueAt(L, 'pos', k), fx = fxAt(L, k), look = {};
   for (const [n, d] of Object.entries(XPROPS)) if (onType(d, p.type) && d.item === undefined) look[d.field] = isAnimated(p, n) ? valueAt(L, n, k) : p[d.field]; // (an optional colour that is off stays off)
   if (p.type === 'vector' && p.anim) { // (a shape's own fill, line and line width, where keyed)
     let items = null;
@@ -286,15 +289,16 @@ export function artAt(p, t) {
     });
     if (items) look.items = items;
   }
-  if (running && growsIn(p) && p.chart !== 'gauge') look.grow = Math.min(p.grow ?? 100, (100 * Math.max(0, t - spanIn(p))) / (p.build ?? 1.5)); // (in the editor it is drawn whole, to work on)
+  if (p.type === 'scene') look.at = nestAt(p, t, !!inner);
+  if ((running || inner) && growsIn(p) && p.chart !== 'gauge') look.grow = Math.min(p.grow ?? 100, (100 * Math.max(0, t - spanIn(p))) / (p.build ?? 1.5)); // (in the editor it is drawn whole, to work on)
   if (p.type === 'chart' && p.chart === 'gauge') { // (the needle has weight: it follows the value, and swings past it before it settles)
-    const lo = Math.min(+p.min || 0, +(p.max ?? 100)), rises = running && growsIn(p), from = spanIn(p), keyed = isAnimated(p, 'value'), grown = isAnimated(p, 'grow');
+    const lo = Math.min(+p.min || 0, +(p.max ?? 100)), rises = (running || inner) && growsIn(p), from = spanIn(p), keyed = isAnimated(p, 'value'), grown = isAnimated(p, 'grow');
     const target = (u) => lo + ((keyed ? valueAt(L, 'value', u) : p.value ?? lo) - lo) * (rises ? (u < from ? 0 : 1) : grown ? valueAt(L, 'grow', u) / 100 : (p.grow ?? 100) / 100);
-    if (rises || keyed || grown) look.needle = +needleAt(p, (u) => target(Math.min(u, t)), t + (running ? overTime() : 0)).toFixed(4); // (still settling when the scene is over: it goes on to its value)
-    if (running && bounceOf(p)) look.shake = +bounceAt(p, t + heldTime(), p.id, look.needle ?? target(t)).toFixed(4); // (it goes on while the scene waits at a click stop, and when it is over)
+    if (rises || keyed || grown) look.needle = +needleAt(p, (u) => target(Math.min(u, t)), t + (running && !inner ? overTime() : 0)).toFixed(4); // (still settling when the scene is over: it goes on to its value)
+    if (running && bounceOf(p)) look.shake = +bounceAt(p, t + (inner ? 0 : heldTime()), p.id, look.needle ?? target(t)).toFixed(4); // (it goes on while the scene waits at a click stop, and when it is over)
   }
   const sc = scaleAt(L, k); // (w: the width it is laid out at; sx, sy: Scale X and Y apart, or flipped, drawn about its middle)
-  return { x: pos.x, y: pos.y, w: sc.size, sx: sc.fx, sy: sc.fy, rot: valueAt(L, 'rot', k), opacity: valueAt(L, 'opacity', k), fx, look, tr: editorLook(transLook(transNow(p, t))) };
+  return { x: pos.x, y: pos.y, w: sc.size, sx: sc.fx, sy: sc.fy, rot: valueAt(L, 'rot', k), opacity: valueAt(L, 'opacity', k), fx, look, tr: editorLook(transLook(transNow(p, t, inner || undefined))) };
 }
 /** The CSS filter for a piece's effects and opacity (drop-shadow and glow follow its outline: a picture's, a shape's, the letters'). */
 

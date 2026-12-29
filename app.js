@@ -8,6 +8,7 @@
 //   track        = a sound file that plays under a run of scenes (from one scene to another)
 //
 // The page is a builder (preview, timeline, script, actions, scenes) in dockable panels (dock.js). Present puts the same stage full screen.
+import { nestItems } from './editor/nested.mjs';
 import { setupCaptions } from './editor/captions.mjs';
 import { createScriptEditor, createActionPalette } from './script-editor.js';
 import { renderEffectsPanel, setupEffectsPanel } from './editor/effects-panel.mjs';
@@ -410,6 +411,7 @@ $('#btn-insert-menu').onclick = inScene((e) => menuAt(e.currentTarget, [
   { label: 'Chart', icon: 'chart', sub: chartItems() },
   { label: 'Shape', icon: 'shape', sub: shapeItems() },
   { label: '3D', icon: 'cube', sub: items3d() },
+  { label: 'Scene', icon: 'scene', sub: nestItems() },
 ]));
 // ---- the toolbar: its icons, the tools, insert ----
 for (const b of $$('#toolbar [data-icon]')) b.innerHTML = MENU_ICONS[b.dataset.icon] || '';

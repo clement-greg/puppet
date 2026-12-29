@@ -81,6 +81,7 @@ export const MENU_ICONS = Object.fromEntries(Object.entries({
   audio: '<path d="M6 12.5V3l7.5-1.5V11"/><circle cx="4.25" cy="12.5" r="1.75"/><circle cx="11.75" cy="11" r="1.75"/>',
   text: '<path d="M3 3.5V2.5h10v1M8 2.5v11M6 13.5h4"/>',
   chart: '<path d="M2 13.5h12M4 13.5V8M7 13.5V4M10 13.5V9.5M13 13.5V6"/>',
+  scene: '<rect x="1.75" y="3" width="12.5" height="10" rx="1.2"/><rect x="7" y="7" width="5" height="4" rx=".6"/>',
   cube: '<path d="M8 1.75l5.75 3v6.5L8 14.25l-5.75-3v-6.5z"/><path d="M2.25 4.75L8 7.75l5.75-3M8 7.75v6.5"/>',
   camera: '<rect x="1.5" y="4.5" width="9" height="7" rx="1"/><path d="M10.5 7l4-2v6l-4-2"/>',
   light: '<path d="M5.75 10.5a4 4 0 1 1 4.5 0V12h-4.5z"/><path d="M6 14h4"/>',

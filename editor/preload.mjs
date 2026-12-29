@@ -6,6 +6,7 @@ import { artFile, loadTextFont } from './art.mjs';
 import { actors } from './stage.mjs';
 import { comp, soundFiles } from './state.mjs';
 import { warm3d } from './world3d.mjs';
+import { insideOf } from '../shared/nested.mjs';
 
 const blobs = new Map(); // url → its blob: address
 let pictures = []; // the show's pictures, held (decoded) while it is presented
@@ -33,13 +34,15 @@ async function keepPicture(url, signal) {
 function jobsFor(from, speech, signal) {
   const files = new Map(), lines = new Map(); // (by what they get, so each thing is fetched once)
   const add = (key, job) => { if (!files.has(key)) files.set(key, job); };
-  for (const sc of [...comp.scenes.slice(from), ...comp.scenes.slice(0, from)]) {
-    if (sc.hidden) continue; // (skipped in the show)
-    for (const p of sc.art || []) {
-      const f = p.file && artFile(p.file);
-      if (f && f.kind !== 'model') add(f.url, () => (f.kind === 'video' ? keep(f.url, signal) : keepPicture(f.url, signal)));
-      if (p.type === 'text') add(`font ${p.font} ${!!p.bold} ${!!p.italic} ${p.text}`, () => loadTextFont(p));
-    }
+  const needs = (p) => {
+    const f = p.file && artFile(p.file);
+    if (f && f.kind !== 'model') add(f.url, () => (f.kind === 'video' ? keep(f.url, signal) : keepPicture(f.url, signal)));
+    if (p.type === 'text') add(`font ${p.font} ${!!p.bold} ${!!p.italic} ${p.text}`, () => loadTextFont(p));
+  };
+  const shown = [...comp.scenes.slice(from), ...comp.scenes.slice(0, from)].filter((sc) => !sc.hidden); // (hidden ones are skipped in the show)
+  for (const sc of shown) for (const inner of insideOf(comp.scenes, sc)) for (const p of inner.art || []) needs(p); // (but one that plays inside another is seen)
+  for (const sc of shown) {
+    for (const p of sc.art || []) needs(p);
     for (const [key, job] of warm3d(sc)) add(key, job);
     for (const l of sc.lanes || []) { const body = actors.get(l.who)?.body; if (body) add('body ' + l.who, () => body.ready); } // (a 3D puppet's model: it has been loading since the puppet was put on the stage)
     for (const s of speech(sc)) lines.set(JSON.stringify(s), () => window.EdgarPuppet.prepareSpeech(s.text, s));
