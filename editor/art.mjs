@@ -3,10 +3,10 @@
 
 import { chartSvg, newChart } from '../charts.js';
 import { bounceAt, bounceOf, needleAt, turnGauge } from '../gauge.js';
-import { heldTime, overTime } from './playback.mjs';
+import { heldSince, heldTime, overTime } from './playback.mjs';
 import { FONTS, SHAPES, VX_MAX, VX_PROPS, XPROPS, onType, vxKey } from '../shared/catalog.mjs';
 import { $, $$, colour, uid } from './util.mjs';
-import { isAnimated, transLook } from './animation.mjs';
+import { isAnimated, loopTime, loopsKeys, transLook } from './animation.mjs';
 import { FONT_FALLBACK, boxOf, growsIn, madeKind, madeLabel, pathSvg, shapeSvg, vectorSvg } from './draw.mjs';
 import { artFiles, comp, compositions, scene } from './state.mjs';
 import { ui } from './lightbox.mjs';
@@ -275,14 +275,14 @@ export function sceneLayers(sc) {
   for (const k of known.keys()) if (!order.includes(k)) order.push(k);
   return order.map((key) => ({ key, ...known.get(key) }));
 }
-/** What a piece of art is like at time t: { x, y, w, rot, opacity } (see valueAt). */
+/** What a piece of art is like at time t: { x, y, w, rot, opacity } (see valueAt). k: the time its keyframes are at (they can loop: loopKeys). */
 export function artAt(p, t) {
-  const L = { kind: 'art', art: p, item: p }, pos = valueAt(L, 'pos', t), fx = fxAt(L, t), look = {};
-  for (const [k, d] of Object.entries(XPROPS)) if (onType(d, p.type) && d.item === undefined) look[d.field] = isAnimated(p, k) ? valueAt(L, k, t) : p[d.field]; // (an optional colour that is off stays off)
+  const L = { kind: 'art', art: p, item: p }, k = loopsKeys(p) ? loopTime(p, t, running ? heldSince(p.loopKeys.at) : 0) : t, pos = valueAt(L, 'pos', k), fx = fxAt(L, k), look = {};
+  for (const [n, d] of Object.entries(XPROPS)) if (onType(d, p.type) && d.item === undefined) look[d.field] = isAnimated(p, n) ? valueAt(L, n, k) : p[d.field]; // (an optional colour that is off stays off)
   if (p.type === 'vector' && p.anim) { // (a shape's own fill, line and line width, where keyed)
     let items = null;
     (p.items || []).slice(0, VX_MAX).forEach((it, n) => {
-      for (const k of VX_PROPS) if (isAnimated(p, vxKey(k, n))) { items ||= p.items.slice(); items[n] = { ...items[n], [k]: valueAt(L, vxKey(k, n), t) }; }
+      for (const v of VX_PROPS) if (isAnimated(p, vxKey(v, n))) { items ||= p.items.slice(); items[n] = { ...items[n], [v]: valueAt(L, vxKey(v, n), k) }; }
     });
     if (items) look.items = items;
   }
@@ -293,8 +293,8 @@ export function artAt(p, t) {
     if (rises || keyed || grown) look.needle = +needleAt(p, (u) => target(Math.min(u, t)), t + (running ? overTime() : 0)).toFixed(4); // (still settling when the scene is over: it goes on to its value)
     if (running && bounceOf(p)) look.shake = +bounceAt(p, t + heldTime(), p.id, look.needle ?? target(t)).toFixed(4); // (it goes on while the scene waits at a click stop, and when it is over)
   }
-  const sc = scaleAt(L, t); // (w: the width it is laid out at; sx, sy: Scale X and Y apart, or flipped, drawn about its middle)
-  return { x: pos.x, y: pos.y, w: sc.size, sx: sc.fx, sy: sc.fy, rot: valueAt(L, 'rot', t), opacity: valueAt(L, 'opacity', t), fx, look, tr: editorLook(transLook(transNow(p, t))) };
+  const sc = scaleAt(L, k); // (w: the width it is laid out at; sx, sy: Scale X and Y apart, or flipped, drawn about its middle)
+  return { x: pos.x, y: pos.y, w: sc.size, sx: sc.fx, sy: sc.fy, rot: valueAt(L, 'rot', k), opacity: valueAt(L, 'opacity', k), fx, look, tr: editorLook(transLook(transNow(p, t))) };
 }
 /** The CSS filter for a piece's effects and opacity (drop-shadow and glow follow its outline: a picture's, a shape's, the letters'). */
 

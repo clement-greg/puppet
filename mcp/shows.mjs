@@ -785,7 +785,7 @@ export function createShows(api) {
     voiceCheck(L.cast, a, ['in', 'out', 'order', 'locked']);
     const only = (what, keys) => { const bad = keys.filter((k) => a[k] !== undefined); if (bad.length) fail(`${bad.join(', ')}: only for ${what}.`); };
     if (art) only('puppets (art uses w, hidden and look)', ['spot', 'scale', 'reset_home', 'blink', 'idle', 'follow']);
-    else only('art', ['w', 'flip', 'hidden', 'name', 'look', 'chart']);
+    else only('art', ['w', 'flip', 'hidden', 'name', 'look', 'chart', 'loop_keys']);
     if (a.reset_home) { for (const k of ['x', 'y', 'spot', 'scale']) delete it[k]; delete it.anim?.pos; delete it.anim?.scale; }
     if (a.spot !== undefined) { if (a.spot && !SPOTS.includes(a.spot)) fail(`spot must be one of ${SPOTS.join(', ')}`); delete it.x; delete it.y; if (a.spot) it.spot = a.spot; else delete it.spot; }
     if (a.x !== undefined || a.y !== undefined) {
@@ -814,6 +814,14 @@ export function createShows(api) {
     setEffects(it, a.effects);
     apply3d(L, a);
     setMask(comp, s, L, a.mask);
+    if (a.loop_keys !== undefined) {
+      if (a.loop_keys === null || a.loop_keys === false) delete it.loopKeys;
+      else {
+        const at = num(a.loop_keys.from ?? 0, 0, 36000), dur = num(a.loop_keys.every, 0.1, 3600);
+        if (at === undefined || dur === undefined) fail('loop_keys is { from, every }: seconds into the scene, and how long one round takes (0.1 or more).');
+        it.loopKeys = { at: r2(at), dur: r2(dur) };
+      }
+    }
     if (a.hidden !== undefined) { if (a.hidden) it.hidden = true; else delete it.hidden; }
     if (a.visible !== undefined) { if (a.visible) delete it.off; else it.off = true; }
     if (a.name !== undefined) { if (a.name) it.name = String(a.name).slice(0, 40); else delete it.name; }
@@ -1274,7 +1282,7 @@ export function createShows(api) {
       ...(it.trans?.in ? { enter: it.trans.in } : {}), ...(it.trans?.out ? { exit: it.trans.out } : {}),
       ...(it.mask ? { mask: { layer: it.mask.by, ...(({ by, ...m }) => m)(it.mask) } } : {}),
       ...opt('blend'), ...(it.fx ? { effects: it.fx } : {}), ...(it.off ? { visible: false } : {}), ...(it.locked ? { locked: true } : {}),
-      ...(it.anim ? { keyframes: it.anim } : {}),
+      ...(it.anim ? { keyframes: it.anim } : {}), ...(it.loopKeys ? { loop_keys: { from: it.loopKeys.at, every: it.loopKeys.dur } } : {}),
     };
     if (it.is3d || KINDS_3D.includes(it.type)) for (const k of ['is3d', 'z', 'scaleZ', 'rotX', 'rotY']) Object.assign(common, opt(k)); // (3D: where it is in depth)
     if (L.kind === 'puppet') {

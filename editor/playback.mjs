@@ -5,7 +5,7 @@ import { trackScenes } from './track-time.mjs';
 import { EASES } from '../shared/catalog.mjs';
 import { $, wait } from './util.mjs';
 import { clipHash } from './composition.mjs';
-import { GLIDE, eventLoops, hasLookAnim, hasLookTimes, liveEvents, moves, sceneEvents, sceneStops, sceneTrans } from './animation.mjs';
+import { GLIDE, eventLoops, hasLookAnim, hasLookTimes, liveEvents, loopsKeys, moves, sceneEvents, sceneStops, sceneTrans } from './animation.mjs';
 import { growsIn } from './draw.mjs';
 import { bounceOf } from '../gauge.js';
 import { applyHabits } from './svg-paths.mjs';
@@ -83,6 +83,8 @@ export const overTime = (tok = sceneTok) => (tok.done ? (performance.now() - tok
 /** How long the scene has stood at click stops, this one too, and at its end once it is over (seconds): a 3D model's own animation runs on through them,
  *  as a puppet's breathing does. */
 export const heldTime = (tok = sceneTok) => (tok.heldFor || 0) + (tok.done ? (performance.now() - tok.overAt) / 1000 : tok.frozen != null ? (performance.now() - tok.frozeAt) / 1000 : 0);
+/** How long the scene has stood still since its clock reached t (seconds): what a layer whose keyframes loop from t has to add. */
+export const heldSince = (t, tok = sceneTok) => heldTime(tok) - (tok.waits || []).reduce((sum, w) => sum + (w.t < t - 1e-6 ? w.dur : 0), 0);
 /** The scene is over: its clock stands at its last moment. */
 function endScene(tok) {
   if (!tok.done) { tok.heldFor = heldTime(tok); tok.end ??= tok.now(); tok.overAt = performance.now(); tok.done = true; } // (it can end at a click stop: that wait counts too)
@@ -91,7 +93,9 @@ function endScene(tok) {
 /** The clock goes on from where it was held. */
 function releaseScene(tok) {
   if (tok.frozen == null) return;
-  tok.heldFor += (performance.now() - tok.frozeAt) / 1000;
+  const dur = (performance.now() - tok.frozeAt) / 1000;
+  tok.heldFor += dur;
+  tok.waits.push({ t: tok.frozen, dur });
   tok.t0 = performance.now() - tok.frozen * 1000;
   tok.frozen = null;
   videosGo(tok);
@@ -126,7 +130,7 @@ function enterPuppet(a, show, lane, cut = false) { // cut: no fade (a scene tran
  * Resolves true when the scene finished by itself, false when stopped or skipped.
  */
 export async function playScene(sc, { intro = null, before = null } = {}) { // intro: a scene transition playing; the scene waits at its start until it is over; before: the scene that was on the stage
-  const tok = (sceneTok = { alive: true, done: false, t0: performance.now() + (intro ? 1e9 : 0), sleepers: new Set(), held: new Set(), frozen: null, frozeAt: 0, heldFor: 0, holds: 0, sc, ahead: 0, early: 0, // ahead: click stops not reached yet; early: clicks that came before them
+  const tok = (sceneTok = { alive: true, done: false, t0: performance.now() + (intro ? 1e9 : 0), sleepers: new Set(), held: new Set(), frozen: null, frozeAt: 0, heldFor: 0, waits: [], holds: 0, sc, ahead: 0, early: 0, // ahead: click stops not reached yet; early: clicks that came before them
     now: () => (tok.frozen != null ? tok.frozen : Math.max(0, (performance.now() - tok.t0) / 1000)) });
   unfollowAll();
   const fixed = sc.duration > 0 ? +sc.duration : 0;
@@ -157,13 +161,13 @@ export async function playScene(sc, { intro = null, before = null } = {}) { // i
   const is3 = has3d(sc), quivers = (p) => p?.chart === 'gauge' && !p.off && bounceOf(p) > 0; // (a gauge's needle is never quite still)
   const animated = is3 || lays.some((L) => moves(L.item) || growsIn(L.art) || quivers(L.art)) || sceneEvents(sc).length > 0 || hasLookTimes(sc) || hasLookAnim(sc);
   const lively = (sc.art || []).some((p) => p.type === 'model' && p.clip !== ''); // (3D models that play their own animation: they go on when the scene is over, until the next one)
-  const gauges = (sc.art || []).filter(quivers), looping = sceneEvents(sc).some(eventLoops); // (these go on too)
+  const gauges = (sc.art || []).filter(quivers), looping = sceneEvents(sc).some(eventLoops), looped = (sc.art || []).filter(loopsKeys); // (these go on too)
   const tick = () => {
     if (!tok.alive) return;
     if (!tok.done) frame(fixed ? Math.min(tok.now(), fixed) : tok.now());
-    else if ((lively || gauges.length || looping) && running && sceneTok === tok) {
+    else if ((lively || gauges.length || looping || looped.length) && running && sceneTok === tok) {
       if (lively) render3dSoon();
-      for (const p of gauges) { const el = artEls.get(p.id); if (el) placeArt(el, p, tok.end); }
+      for (const p of new Set([...gauges, ...looped])) { const el = artEls.get(p.id); if (el) placeArt(el, p, tok.end); }
       if (looping) drawStageEvents(sc, tok.end);
     }
     else return;
