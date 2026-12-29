@@ -867,7 +867,7 @@ export function cleanComposition(c) {
       if (p.type === 'vector') cleanVector(p);
       if (p.type === 'chart') { // (the data as the editor expects it)
         p.labels = (Array.isArray(p.labels) ? p.labels : []).slice(0, 40).map((l) => String(l ?? '').slice(0, 60));
-        p.series = (Array.isArray(p.series) ? p.series : []).filter((x) => x && typeof x === 'object').slice(0, 10).map((x) => ({ ...x, name: String(x.name ?? '').slice(0, 60), values: p.labels.map((_, j) => (Number.isFinite(+x.values?.[j]) ? +x.values[j] : 0)) }));
+        p.series = (Array.isArray(p.series) ? p.series : []).filter((x) => x && typeof x === 'object').slice(0, 40).map((x) => ({ ...x, name: String(x.name ?? '').slice(0, 60), values: p.labels.map((_, j) => (Number.isFinite(+x.values?.[j]) ? +x.values[j] : 0)) }));
         if (!p.series.length) p.series = [{ name: 'Series 1', values: p.labels.map(() => 0) }];
         if (p.chart === 'gauge') {
           for (const k of ['min', 'max', 'value', 'step', 'decimals', 'swing', 'bounce']) if (p[k] !== undefined && (p[k] === null || p[k] === '' || !Number.isFinite(+p[k]))) delete p[k]; else if (p[k] !== undefined) p[k] = +p[k];
