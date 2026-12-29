@@ -776,6 +776,16 @@ export function sampleKeys(prop, keys, t) {
   if (Array.isArray(a.v)) return morphPts(a.v, b.v, e);
   return prop === 'pos' ? { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e } : a.v + (b.v - a.v) * e;
 }
+/** Art whose keyframes go round and round: item.loopKeys = { at, dur } (seconds). Once the scene reaches `at`, the keyframes from there to `at + dur` play
+ *  over and over. held: how long the scene's clock has stood still since then (at click stops, or at its end), which the loop doesn't. */
+export const loopsKeys = (item) => item?.loopKeys?.dur > 0 && !item.off && hasAnim(item);
+export const loopTime = (item, t, held = 0) => (loopsKeys(item) && t >= item.loopKeys.at ? item.loopKeys.at + ((t + held - item.loopKeys.at) % item.loopKeys.dur) : t);
+export function cleanLoop(item) {
+  const o = item.loopKeys;
+  if (o === undefined) return;
+  const at = roundTo(clampR(+o?.at || 0, [0, 36000]), 2), dur = roundTo(clampR(+o?.dur || 0, [0, 3600]), 2);
+  if (dur >= 0.1) item.loopKeys = { at, dur }; else delete item.loopKeys;
+}
 /** Does this layer change over time by itself (keys, a transition)? */
 export const moves = (item) => hasAnim(item) || !!item?.trans;
 export const limitsOf = (L, prop) => (prop === 'scale' ? (L.kind === 'art' ? [0.02, 3] : [0.2, 3]) : LIMITS[prop]);
@@ -849,7 +859,7 @@ export function cleanComposition(c) {
     for (const p of s.art || []) cleanMask(p, s, 'a:' + p.id);
     for (const p of s.art || []) {
       if (p.off !== true) delete p.off;
-      cleanAnim(p, 'art'); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity; cleanAnchor(p);
+      cleanAnim(p, 'art'); cleanLoop(p); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity; cleanAnchor(p);
       cleanFx(p);
       if (p.type === 'path') cleanPath(p);
       if (p.type === 'vector') cleanVector(p);

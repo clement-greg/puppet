@@ -7,7 +7,7 @@ import { BLENDS, FONTS_3D, GRADS, LIGHT_TYPES, PRIMS, SHAPES, TRANSITIONS, TRANS
 import { is3dKind, isObject3d, isRig3d } from './space3d.mjs';
 import { modelClips, props3dOf } from './world3d.mjs';
 import { $, $$, colour, esc, uid } from './util.mjs';
-import { FX_GROUPS, TRANS_GROUPS, TRANS_HELP, cleanTrans, cleanVector, fxOn, fxProps, isAnimated, isNested, keysOf, mixColour, ptCount, transEnd } from './animation.mjs';
+import { FX_GROUPS, TRANS_GROUPS, TRANS_HELP, cleanLoop, cleanTrans, cleanVector, fxOn, fxProps, hasAnim, isAnimated, isNested, keysOf, mixColour, ptCount, transEnd } from './animation.mjs';
 import { CAPS, DASHES, ENDS, JOINS, boxOf, gradStops, cornerOf, polyStarAspect, coverWidth, dashKind, madeKind, pathD, pathPoly, pathSegs, roundable, subsOf } from './draw.mjs';
 import { ART_MIME, HABITS, applyHabits, elementSubs, habitOn, unOutline } from './svg-paths.mjs';
 import { artFiles, artSel, artShown, comp, compositions, laneEds, pen, scene, setArtFiles, setArtListed, setPen } from './state.mjs';
@@ -794,10 +794,26 @@ export function effectsBox(L) {
   const fxChanged = () => { showLayerNow(L); drawArtSel(); saveSoon(); if (L.kind === 'art') renderArtProps(); else renderDetail(); renderTimeline(); };
   transRows($('.fx-trans', det), L);
   $('.fx-explore', det).onclick = () => openEffectExplorer({ L });
+  if (L.kind === 'art' && (hasAnim(p) || p.loopKeys)) loopRow(det, L);
   fxDropTarget(det, L); // a layer effect dragged from the Effects panel can be dropped anywhere on this box
   $('.fx-blend', det).onchange = (e) => { if (!canEdit(L)) return; if (e.target.value) p.blend = e.target.value; else delete p.blend; showLayerNow(L); saveSoon(); };
   det.ontoggle = () => { if (det.open !== (settings.fxOpen !== false)) remember('fxOpen', det.open); };
   return det;
+}
+/** Loop its keyframes: from when, and how long one round is. They go on at click stops and after the end of the scene. */
+function loopRow(det, L) {
+  const p = L.item, row = document.createElement('div'), last = Math.max(0, ...Object.values(p.anim || {}).map((ks) => ks[ks.length - 1]?.t || 0)), first = Math.min(...Object.values(p.anim || {}).map((ks) => ks[0]?.t ?? Infinity));
+  row.className = 'fx-foot loop-row';
+  row.innerHTML = `<label title="Play its keyframes over and over. They go on while the scene waits at a click stop, and after its end"><input type="checkbox" class="loop-on"> Loop keyframes</label>
+    <label title="Where the loop starts, in seconds from the start of the scene">from <input type="number" class="loop-at" min="0" step="0.1"> s</label>
+    <label title="How long one round takes. Keyframes after it don't play">every <input type="number" class="loop-dur" min="0.1" step="0.1"> s</label>`;
+  const on = $('.loop-on', row), at = $('.loop-at', row), dur = $('.loop-dur', row);
+  const show = () => { on.checked = !!p.loopKeys; at.value = p.loopKeys?.at ?? ''; dur.value = p.loopKeys?.dur ?? ''; at.disabled = dur.disabled = !p.loopKeys; };
+  const set = (v) => { if (canEdit(L)) { if (v) p.loopKeys = v; else delete p.loopKeys; cleanLoop(p); showLayerNow(L); saveSoon(); } show(); };
+  on.onchange = () => { const a = Number.isFinite(first) ? first : 0; set(on.checked ? { at: a, dur: Math.max(0.1, last - a) || 1 } : null); };
+  at.onchange = dur.onchange = () => set({ at: parseFloat(at.value) || 0, dur: Math.max(0.1, parseFloat(dur.value) || p.loopKeys.dur) });
+  show();
+  det.appendChild(row);
 }
 /** A layer's In and Out transitions, as two wells: drop a transition from the Effects panel on one; click one that is set for its settings. */
 function transRows(box, L) {
