@@ -476,7 +476,7 @@ function madeProps(slot, p, L) {
   const look = document.createElement('div');
   look.className = 'props look';
   for (const [k, d] of Object.entries(XPROPS)) {
-    if (!onType(d, p.type) || d.item !== undefined || (d.d3 && !p.d3) || (d.rect && !roundable(p)) || (d.star && p.shape !== 'star') || (d.poly && p.shape !== 'polygon') || !gradOn(d, p) || !callOn(d, p)) continue; // (Depth: 3D charts only; Corner radius: rectangles; Points: stars; Sides: polygons; a gradient's colour and angle: while there is one)
+    if (!onType(d, p.type) || d.item !== undefined || (d.d3 && !p.d3) || (d.rect && !roundable(p)) || (d.star && p.shape !== 'star') || (d.poly && p.shape !== 'polygon') || !gradOn(d, p) || !callOn(d, p) || (d.outline && !colour(p.outline) && !isAnimated(p, 'outline') && !isAnimated(p, k))) continue; // (Outline size: while there is an outline; Depth: 3D charts only; Corner radius: rectangles; Points: stars; Sides: polygons; a gradient's colour and angle: while there is one)
     const row = document.createElement('div');
     row.className = 'prop-row' + (d.grad ? ' grad-sub' : '');
     const els = propControl(L, k, { reset: true });

@@ -43,6 +43,16 @@ export const artDefaultName = (p) => (p.type === 'scene' ? nestScene(p)?.name ||
 
 
 // ---- shapes made from a vector layer (an SVG drawing): one layer, many shapes, like an After Effects shape layer made from an Illustrator file ----
+/** A text's outline, size percent of its letters' size thick: copies of the letters in its colour under them, in a ring. A thick one is several rings,
+ *  one inside the other and with more copies, so that no gap shows between it and thin letters and its edge stays round. */
+function outlineShadow(col, size) {
+  const r = Math.max(0, Math.min(XPROPS.outlineW.lim[1], +size || 0)) / 100, rings = Math.ceil(r / 0.05 - 1e-9), out = [];
+  for (let i = 1; i <= rings; i++) {
+    const at = (r * i) / rings, n = at <= 0.0501 ? 8 : at <= 0.1501 ? 16 : 24;
+    for (let j = 0; j < n; j++) { const a = (j / n) * 2 * Math.PI; out.push(`${+(at * Math.cos(a)).toFixed(4)}em ${+(at * Math.sin(a)).toFixed(4)}em 0 ${col}`); }
+  }
+  return out.join(', ');
+}
 /** Draw a text or a shape into its element on the stage (again, after a change). */
 export function drawMade(el, p) {
   if (p.type === 'scene') { drawNested(el, p); return; }
@@ -82,7 +92,7 @@ export function drawMade(el, p) {
   Object.assign(t.style, {
     fontFamily: fontStack(p.font), fontSize: (p.size > 0 ? p.size : 12) / boxOf(p) + 'cqw', color: colour(p.color, '#ffffff'),
     fontWeight: p.bold ? '700' : '400', fontStyle: p.italic ? 'italic' : 'normal', textAlign: ['left', 'right'].includes(p.align) ? p.align : 'center',
-    textShadow: o ? [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]].map(([x, y]) => `${x * 0.05}em ${y * 0.05}em 0 ${o}`).join(', ') : '',
+    textShadow: o ? outlineShadow(o, p.outlineW ?? XPROPS.outlineW.dflt) : '',
     background: bg, padding: bg ? '0.25em 0.45em' : '0', borderRadius: bg ? '0.35em' : '0',
   });
   if (moving) frameTextFx(el, p); else { el._tfx = null; t.style.opacity = t.style.direction = ''; }
