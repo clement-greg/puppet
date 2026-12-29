@@ -34,14 +34,15 @@ export const XPROPS = {
   outline: { label: 'Outline', type: 'color', field: 'outline', dflt: '#1d1a17', on: 'text', optional: true, help: 'A border round the letters, so they read on any picture' },
   bg: { label: 'Box', type: 'color', field: 'bg', dflt: '#ffffff', on: 'text', optional: true, help: 'A coloured box behind the words' },
   spacing: { label: 'Spacing', type: 'num', field: 'spacing', dflt: 0, lim: [-20, 150], step: 1, unit: '%', on: 'text', help: 'Room between the letters, as a percent of their size. Animate it to spread a title out' },
-  grow: { label: 'Grow', type: 'num', field: 'grow', dflt: 100, lim: [0, 100], step: 1, unit: '%', on: 'chart', help: 'How much of the chart is there: bars rise, a line draws itself, a pie sweeps round. Keyframe it from 0 to 100 to time it yourself (it then takes the place of Grow in)' },
-  round: { label: 'Roundness', type: 'num', field: 'round', dflt: 0, lim: [0, 100], step: 1, unit: '%', on: 'chart', help: 'How rounded the ends of the bars are (bar and stacked bar charts, flat or 3D): 0 is square, 100 is fully round' },
-  depth: { label: 'Depth', type: 'num', field: 'depth', dflt: 100, lim: [0, 400], step: 5, unit: '%', on: 'chart', d3: true, help: 'How deep the 3D chart is: 100 is the usual depth, 0 flat, 200 twice as deep. Only for 3D charts' },
-  callPoint: { label: 'Call out', type: 'num', field: 'callPoint', dflt: 0, lim: [0, 40], step: 1, unit: '', on: 'chart', help: 'The data point to call out: 1 is the first label, 2 the second… 0 none. Keyframe it to go from one to another (make the keys Hold to jump)' },
-  callAmount: { label: 'Call-out amount', type: 'num', field: 'callAmount', dflt: 100, lim: [0, 100], step: 5, unit: '%', on: 'chart', call: true, help: 'How far called out the data point is. Keyframe it from 0 to 100, just after a click stop, to call it out on a click' },
-  callPull: { label: 'Pull out', type: 'num', field: 'callPull', dflt: 50, lim: [0, 100], step: 5, unit: '%', on: 'chart', call: true, pie: true, help: 'How far its slice pulls out of the pie or doughnut' },
-  callSize: { label: 'Enlarge', type: 'num', field: 'callSize', dflt: 50, lim: [0, 100], step: 5, unit: '%', on: 'chart', call: true, help: 'How much it grows: a slice reaches further out (and stands taller in 3D), a bar gets wider, a point bigger, and its number with it' },
-  callDim: { label: 'Fade the others', type: 'num', field: 'callDim', dflt: 50, lim: [0, 100], step: 5, unit: '%', on: 'chart', call: true, help: 'How far the other data points fade back to grey' },
+  value: { label: 'Value', type: 'num', field: 'value', dflt: 0, lim: [-1000000, 1000000], step: 1, unit: '', on: 'chart', gauge: true, help: 'What the gauge reads. Keyframe it and the needle follows, swinging past each new value and settling, as it does when it comes on. Keys with Hold make it jump' },
+  grow: { label: 'Grow', type: 'num', field: 'grow', dflt: 100, lim: [0, 100], step: 1, unit: '%', on: 'chart', help: 'How much of the chart is there: bars rise, a line draws itself, a pie sweeps round, a gauge\'s needle rises from its lower end. Keyframe it from 0 to 100 to time it yourself (it then takes the place of Grow in)' },
+  round: { label: 'Roundness', type: 'num', field: 'round', dflt: 0, lim: [0, 100], step: 1, unit: '%', on: 'chart', gauge: false, help: 'How rounded the ends of the bars are (bar and stacked bar charts, flat or 3D): 0 is square, 100 is fully round' },
+  depth: { label: 'Depth', type: 'num', field: 'depth', dflt: 100, lim: [0, 400], step: 5, unit: '%', on: 'chart', gauge: false, d3: true, help: 'How deep the 3D chart is: 100 is the usual depth, 0 flat, 200 twice as deep. Only for 3D charts' },
+  callPoint: { label: 'Call out', type: 'num', field: 'callPoint', dflt: 0, lim: [0, 40], step: 1, unit: '', on: 'chart', gauge: false, help: 'The data point to call out: 1 is the first label, 2 the second… 0 none. Keyframe it to go from one to another (make the keys Hold to jump)' },
+  callAmount: { label: 'Call-out amount', type: 'num', field: 'callAmount', dflt: 100, lim: [0, 100], step: 5, unit: '%', on: 'chart', gauge: false, call: true, help: 'How far called out the data point is. Keyframe it from 0 to 100, just after a click stop, to call it out on a click' },
+  callPull: { label: 'Pull out', type: 'num', field: 'callPull', dflt: 50, lim: [0, 100], step: 5, unit: '%', on: 'chart', gauge: false, call: true, pie: true, help: 'How far its slice pulls out of the pie or doughnut' },
+  callSize: { label: 'Enlarge', type: 'num', field: 'callSize', dflt: 50, lim: [0, 100], step: 5, unit: '%', on: 'chart', gauge: false, call: true, help: 'How much it grows: a slice reaches further out (and stands taller in 3D), a bar gets wider, a point bigger, and its number with it' },
+  callDim: { label: 'Fade the others', type: 'num', field: 'callDim', dflt: 50, lim: [0, 100], step: 5, unit: '%', on: 'chart', gauge: false, call: true, help: 'How far the other data points fade back to grey' },
   cardBg: { label: 'Background', type: 'color', field: 'bg', dflt: '#ffffff', on: 'chart', optional: true, help: 'The card behind the chart. Untick for none: the chart sits straight on the stage' },
   cardAlpha: { label: 'Background opacity', type: 'num', field: 'bgAlpha', dflt: 100, lim: [0, 100], step: 1, unit: '%', on: 'chart', help: 'How solid the background is: 100 is solid, less lets the stage show through' },
   cardBorder: { label: 'Border', type: 'color', field: 'border', dflt: '#1d1a17', on: 'chart', optional: true, help: 'A line round the card. Untick for none' },
@@ -266,8 +267,9 @@ export const GRADS = [['', 'Solid'], ['linear', 'Linear'], ['radial', 'Radial']]
 export const gradOf = (p, k) => (['linear', 'radial'].includes(p?.[k + 'Grad']) ? p[k + 'Grad'] : '');
 /** Is a gradient's own property (its second colour, its angle) in use: only while its fill or line is a gradient (the angle: a linear one). */
 export const gradOn = (d, p) => !d.grad || (d.linear ? gradOf(p, d.grad) === 'linear' : !!gradOf(p, d.grad));
-/** Is a chart's call-out setting in use: while a data point is called out (Pull out: on a pie or doughnut). */
-export const callOn = (d, p) => (!d.call || p?.callPoint > 0 || !!p?.anim?.callPoint?.length) && (!d.pie || p?.chart === 'pie' || p?.chart === 'doughnut');
+/** Is a chart's own setting in use: a gauge's (gauge: true) on a gauge only, what a gauge has no use for (gauge: false) on the others, and a call-out's
+ *  while a data point is called out (Pull out: on a pie or doughnut). */
+export const callOn = (d, p) => (d.gauge === undefined || d.gauge === (p?.chart === 'gauge')) && (!d.call || p?.callPoint > 0 || !!p?.anim?.callPoint?.length) && (!d.pie || p?.chart === 'pie' || p?.chart === 'doughnut');
 /** Does a look property belong to this kind of art? (on: a kind, or a list of kinds) */
 export const onType = (d, type) => (Array.isArray(d.on) ? d.on.includes(type) : d.on === type);
 

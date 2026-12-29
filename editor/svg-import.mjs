@@ -1,7 +1,8 @@
 // Reading an SVG drawing into shapes (Create shapes from vector layer).
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
-import { CHART_TYPES, PALETTE } from '../charts.js';
+import { CHART_TYPES, PALETTE, newChart } from '../charts.js';
+import { GAUGE_LOOK, gaugeRange } from '../gauge.js';
 import { BLENDS, FONTS_3D, GRADS, LIGHT_TYPES, PRIMS, SHAPES, TRANSITIONS, TRANS_DUR, VX_MAX, VX_PROPS, XPROPS, callOn, gradOf, gradOn, onType, vxKey } from '../shared/catalog.mjs';
 import { is3dKind, isObject3d, isRig3d } from './space3d.mjs';
 import { modelClips, props3dOf } from './world3d.mjs';
@@ -251,6 +252,49 @@ function callOutWithout(p, key, n) {
   if (p[key]) { p[key] = fix(p[key]); if (!p[key]) delete p[key]; }
   for (const k of p.anim?.[key] || []) k.v = fix(k.v);
 }
+/** A gauge's own settings: its ends, its coloured regions (a row each), the display, the colours, and how the needle moves. */
+function gaugeSettings(slot, p, redraw, can) {
+  const q = (id) => $('#' + id, slot);
+  const number = (id, k, { min = -1e6, max = 1e6, dflt } = {}) => {
+    const inp = q(id);
+    inp.value = p[k] ?? dflt ?? '';
+    inp.onchange = () => {
+      if (!can()) { inp.value = p[k] ?? dflt ?? ''; return; }
+      if (inp.value.trim() === '' || !Number.isFinite(+inp.value)) { if (dflt === undefined) delete p[k]; } else p[k] = Math.min(max, Math.max(min, +inp.value));
+      inp.value = p[k] ?? dflt ?? '';
+      redraw();
+    };
+  };
+  number('mk-gmin', 'min', { dflt: 0 }); number('mk-gmax', 'max', { dflt: 100 }); number('mk-gstep', 'step', { min: 0 });
+  number('mk-gdec', 'decimals', { min: 0, max: 3, dflt: 0 }); number('mk-gswing', 'swing', { min: 0, max: 100, dflt: 50 }); number('mk-build', 'build', { min: 0, max: 30, dflt: 1.5 });
+  q('mk-gunit').value = p.unit || '';
+  q('mk-gunit').oninput = (e) => { if (!can()) return; if (e.target.value.trim()) p.unit = e.target.value; else delete p.unit; redraw(); };
+  q('mk-gdigital').onchange = (e) => { if (!can()) { e.target.checked = !e.target.checked; return; } if (e.target.checked) p.digital = true; else delete p.digital; redraw(); renderArtProps(); };
+  for (const [id, k] of [['mk-ink', 'ink'], ['mk-gface', 'face'], ['mk-gneedle', 'needleColor'], ['mk-gdcol', 'digitalColor']]) {
+    q(id).value = colour(p[k], GAUGE_LOOK[k]);
+    q(id).oninput = (e) => { if (!can()) return; p[k] = e.target.value; redraw(); };
+  }
+  // the regions
+  p.zones ||= [];
+  const table = document.createElement('table'), head = table.createTHead().insertRow(), body = table.createTBody();
+  for (const h of ['', 'From', 'To', 'Label', '']) head.insertCell().textContent = h;
+  const box = (value, cls, title, onInput, type = 'text') => { const i = Object.assign(document.createElement('input'), { type, value, className: cls, title, spellcheck: false }); i.oninput = () => { if (can()) { onInput(i.value); redraw(); } }; return i; };
+  const btn = (text, title, run, cls = '') => Object.assign(document.createElement('button'), { type: 'button', className: 'ch-btn ' + cls, textContent: text, title, onclick: () => { if (can()) { run(); redraw(); renderArtProps(); } } });
+  p.zones.forEach((z, i) => {
+    const tr = body.insertRow();
+    tr.insertCell().append(box(colour(z.color, '#888888'), 'ch-sw', 'Its colour', (v) => (z.color = v), 'color'));
+    for (const k of ['from', 'to']) tr.insertCell().append(box(z[k] ?? 0, 'ch-num', `Where it ${k === 'from' ? 'starts' : 'ends'}`, (v) => { if (v.trim() !== '' && Number.isFinite(+v)) z[k] = +v; }));
+    tr.insertCell().append(box(z.label || '', 'ch-label', 'Written along it (empty: none)', (v) => { if (v.trim()) z.label = v; else delete z.label; }));
+    tr.insertCell().append(btn('✕', 'Take this region out', () => p.zones.splice(i, 1), 'x'));
+  });
+  const foot = body.insertRow().insertCell();
+  foot.colSpan = 5;
+  if (p.zones.length < 20) foot.append(btn('+ Region', 'Add a coloured region, from where the last one ends', () => {
+    const [lo, hi] = gaugeRange(p), from = Math.min(hi, Math.max(lo, ...p.zones.map((z) => +z.to || 0)));
+    p.zones.push({ from: from < hi ? from : lo, to: hi, color: PALETTE[p.zones.length % PALETTE.length] });
+  }));
+  $('.ch-data', slot).append(table);
+}
 /** A chart's own settings, and its data: a small table (labels down the side, a column per series; pie and doughnut use the first). Paste
  *  cells from a spreadsheet into it. Every change redraws the chart at once. */
 function chartSettings(slot, p, L) {
@@ -260,7 +304,22 @@ function chartSettings(slot, p, L) {
   q('mk-title').value = p.title || '';
   q('mk-title').oninput = (e) => { if (!can()) return; const v = e.target.value; if (v.trim()) p.title = v; else delete p.title; redraw(); };
   q('mk-title').onchange = () => { $('.art-name b', slot.closest('.art-props')).textContent = artName(p); renderTimeline(); };
-  q('mk-chart').onchange = (e) => { if (!can()) return; p.chart = e.target.value; redraw(); renderArtProps(); renderTimeline(); };
+  q('mk-chart').onchange = (e) => {
+    if (!can()) return;
+    const was = p.chart, kind = e.target.value;
+    p.chart = kind;
+    if (kind === 'gauge' && was !== 'gauge') { // (a dial is round and has its own card and colours; what the chart had is kept for changing back)
+      const { title, ...fresh } = newChart('gauge');
+      for (const [k, v] of Object.entries(fresh)) if (k === 'aspect' || k === 'ink' || p[k] === undefined) p[k] = v;
+      delete p.bg;
+    } else if (kind !== 'gauge' && was === 'gauge') {
+      const fresh = newChart(kind);
+      p.aspect = fresh.aspect; p.bg ||= '#ffffff'; delete p.ink;
+      if (!p.labels?.length) { p.labels = fresh.labels; p.series = fresh.series; }
+    }
+    redraw(); renderArtProps(); renderTimeline();
+  };
+  if (p.chart === 'gauge') { gaugeSettings(slot, p, redraw, can); return; }
   for (const b of $$('.ch-seg button', slot)) { b.classList.toggle('on', !!b.dataset.d3 === !!p.d3); b.onclick = () => { if (!can()) return; if (b.dataset.d3) p.d3 = true; else delete p.d3; redraw(); renderArtProps(); }; }
   q('mk-values').onchange = (e) => { if (!can()) return; if (e.target.checked) p.values = true; else delete p.values; redraw(); };
   q('mk-legend').onchange = (e) => { if (!can()) return; if (e.target.checked) delete p.legend; else p.legend = false; redraw(); };
@@ -329,6 +388,22 @@ function madeProps(slot, p, L) {
       <label class="check"><input type="checkbox" id="mk-bold"${p.bold ? ' checked' : ''}> Bold</label><label class="check"><input type="checkbox" id="mk-italic"${p.italic ? ' checked' : ''}> Italic</label></div>
     <div class="mk-row"><label title="How wide the box is (where the lines wrap), as a percent of its normal width; the letters stay the same size. On the stage, drag the handle on its right edge">Box width <input type="number" id="mk-box" min="5" max="2000" step="1"> %</label>
       <button type="button" class="small" id="mk-fit" title="Make the box just wide enough for the longest line, so nothing wraps">Fit to text</button></div>`
+  : p.type === 'chart' && p.chart === 'gauge' ? `
+    <div class="mk-row"><select id="mk-chart" title="Kind of chart">${opt(CHART_TYPES, 'gauge')}</select></div>
+    <label class="mk-name">Title <input id="mk-title" spellcheck="true" placeholder="(none)"></label>
+    <div class="mk-row"><label title="The lower end of the dial">From <input type="number" id="mk-gmin" step="any"></label>
+      <label title="The upper end of the dial">to <input type="number" id="mk-gmax" step="any"></label>
+      <label title="Written on the dial under the needle, e.g. mph">Unit <input type="text" id="mk-gunit" size="6" placeholder="(none)"></label></div>
+    <div class="mk-row"><label title="How far apart the numbers on the dial are (empty: worked out for you)">Numbers every <input type="number" id="mk-gstep" min="0" step="any" placeholder="auto"></label></div>
+    <div class="ch-data"></div>
+    <div class="mk-row"><label class="check" title="Shows the number on a digital display in the dial as well"><input type="checkbox" id="mk-gdigital"${p.digital ? ' checked' : ''}> Digital display</label>
+      <span class="mk-gdig"${p.digital ? '' : ' hidden'}><label title="Digits after the decimal point">Decimals <input type="number" id="mk-gdec" min="0" max="3" step="1"></label>
+      <label class="mk-col" title="The colour of the display's digits"><input type="color" id="mk-gdcol"></label></span></div>
+    <div class="mk-row"><label class="mk-col" title="The colour of the numbers, marks and words">Text <input type="color" id="mk-ink"></label>
+      <label class="mk-col" title="The colour of the dial">Dial <input type="color" id="mk-gface"></label>
+      <label class="mk-col" title="The colour of the needle">Needle <input type="color" id="mk-gneedle"></label></div>
+    <div class="mk-row"><label title="How long the needle takes to come to rest, when the gauge comes on (it rises from the lower end) and whenever its value changes. 0: it goes there at once">Settles in <input type="number" id="mk-build" min="0" max="30" step="0.1"> s</label>
+      <label title="How far the needle swings past the value before it settles: 0 not at all, 100 a lot">Overshoot <input type="number" id="mk-gswing" min="0" max="100" step="5"> %</label></div>`
   : p.type === 'chart' ? `
     <div class="mk-row"><select id="mk-chart" title="Kind of chart">${opt(CHART_TYPES, p.chart || 'bar')}</select>
       <span class="ch-seg" title="Flat, or with depth"><button type="button" data-d3="">2D</button><button type="button" data-d3="1">3D</button></span></div>

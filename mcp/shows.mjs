@@ -5,6 +5,7 @@
 
 import { actionsOf, ownActions, profilesOf } from '../shared/catalog.mjs';
 import { EDGAR } from '../shared/edgar.mjs';
+import { GAUGE_FIELDS } from '../gauge.js';
 import { PROFILE_NAMES, isBuiltInAction, SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, DIR_TRANSITIONS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
 import { CUSTOM, registerCustomEffects, carriedEffects, embedEffects, usedEffectIds } from '../shared/custom-effects.mjs';
 import { NARRATOR, isNarrator } from '../shared/catalog.mjs';
@@ -344,11 +345,36 @@ export function createShows(api) {
 
   // ---- art -----------------------------------------------------------------------------------------------------------------
 
+  /** A gauge from the same settings: { type: 'gauge', title, min, max, value, unit, step, zones, digital, decimals, digitalColor, face, needleColor, ink, swing, build… }. */
+  function makeGauge(c) {
+    const colour = (v, what) => { if (v == null) return undefined; if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v)) fail(`${what} must be a #rrggbb colour.`); return v; };
+    const number = (v, what, d) => { if (v == null) return d; if (v === '' || !Number.isFinite(+v)) fail(`${what} must be a number.`); return +v; };
+    const min = number(c.min, 'chart.min', 0), max = number(c.max, 'chart.max', 100);
+    if (!(max > min)) fail(`A gauge's max must be more than its min (they are ${max} and ${min}).`);
+    if (c.zones != null && !Array.isArray(c.zones)) fail('chart.zones is a list: [{ from, to, color, label }].');
+    const zones = (c.zones || []).slice(0, 20).map((z, i) => {
+      const from = number(z?.from, `Region ${i + 1}: from`), to = number(z?.to, `Region ${i + 1}: to`);
+      if (!(to > from)) fail(`Region ${i + 1} needs from and to, with to more than from.`);
+      return { from, to, color: colour(z.color, `Region ${i + 1}: color`) ?? '#888888', ...(z.label ? { label: String(z.label).slice(0, 40) } : {}) };
+    });
+    const p = {
+      id: uid(), type: 'chart', chart: 'gauge', title: String(c.title ?? ''), min, max, value: number(c.value, 'chart.value', min), zones,
+      ...(c.unit ? { unit: String(c.unit).slice(0, 20) } : {}), ...(c.digital ? { digital: true } : {}), aspect: num(c.aspect, 0.25, 2) ?? 1, build: num(c.build, 0, 30) ?? 2.2,
+      labels: Array.isArray(c.labels) ? c.labels : [], series: Array.isArray(c.series) ? c.series : [], x: 0.5, y: 0.45, w: 0.32, rot: 0, flip: false,
+    };
+    if (number(c.step, 'chart.step', 0) > 0) p.step = +c.step;
+    if (c.decimals != null) p.decimals = Math.round(num(c.decimals, 0, 3) ?? 0);
+    if (c.swing != null) p.swing = num(c.swing, 0, 100) ?? 50;
+    for (const k of ['ink', 'face', 'needleColor', 'digitalColor', 'border', 'bg']) if (c[k]) p[k] = colour(c[k], `chart.${k}`);
+    for (const [k, hi] of [['bgAlpha', 100], ['borderW', 20]]) if (c[k] != null) p[k] = num(c[k], 0, hi);
+    return p;
+  }
   /** A chart (the format charts.js draws) from add_art's chart settings: { type, d3, depth, title, labels, series, colors, values,
    *  legend, ink, bg, bgAlpha, round, border, borderW, aspect, build, callout: { point, series, amount, pull, size, dim } | null }. */
   function makeChart(c) {
     const kind = c.type ?? c.chart ?? 'bar';
     if (!CHART_TYPES.includes(kind)) fail(`chart.type must be one of ${CHART_TYPES.join(', ')}`);
+    if (kind === 'gauge') return makeGauge(c);
     const labels = Array.isArray(c.labels) ? c.labels.map((l) => String(l ?? '')) : [];
     if (!labels.length) fail('A chart needs labels: one per bar, point or slice (["Jan", "Feb", …]).');
     const series = (Array.isArray(c.series) ? c.series : []).filter((s) => s && Array.isArray(s.values));
@@ -804,12 +830,13 @@ export function createShows(api) {
     if (look) { if (L.kind !== 'art') fail('look is for art.'); await applyLook(it, look); }
     if (chart) {
       if (it.type !== 'chart') fail('chart is for a chart.');
-      const was = { type: it.chart, d3: it.d3, depth: it.depth, title: it.title, labels: it.labels, series: it.series, colors: it.colors, values: it.values, legend: it.legend, build: it.build, bg: it.bg ?? null, bgAlpha: it.bgAlpha, ink: it.ink, border: it.border, borderW: it.borderW, round: it.round, aspect: it.aspect };
+      const was = { type: it.chart, d3: it.d3, depth: it.depth, title: it.title, labels: it.labels, series: it.series, colors: it.colors, values: it.values, legend: it.legend, build: it.build, bg: it.bg ?? null, bgAlpha: it.bgAlpha, ink: it.ink, border: it.border, borderW: it.borderW, round: it.round, aspect: it.aspect, ...Object.fromEntries(GAUGE_FIELDS.map((k) => [k, it[k]])) };
+      if (chart.type && (chart.type === 'gauge') !== (it.chart === 'gauge')) for (const k of ['aspect', 'ink', 'bg', 'build']) delete was[k]; // (a dial and a card have their own shape and colours)
       const o = chart.callout, had = { point: it.callPoint <= it.labels?.length ? it.callPoint : undefined, series: it.callSeries <= it.series?.length ? it.callSeries : undefined, amount: it.callAmount, pull: it.callPull, size: it.callSize, dim: it.callDim };
       if (o && typeof o !== 'object') fail('chart.callout is { point, series, amount, pull, size, dim }, or null for none.');
       if (o) chart = { ...chart, callout: { ...had, ...o } };
       const next = makeChart({ ...was, ...chart });
-      for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect', ...(chart.callout !== undefined ? ['callPoint', 'callSeries', 'callAmount', 'callPull', 'callSize', 'callDim'] : [])]) { if (next[k] === undefined) delete it[k]; else it[k] = next[k]; }
+      for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect', ...GAUGE_FIELDS, ...(chart.callout !== undefined ? ['callPoint', 'callSeries', 'callAmount', 'callPull', 'callSize', 'callDim'] : [])]) { if (next[k] === undefined) delete it[k]; else it[k] = next[k]; }
     }
     applyCommon(comp, s, L, a);
     const label = L.kind === 'art' ? artNamesOf({ art: [it] })[0] || it.id : L.label; // as it now is (a new file, text or name)
@@ -1263,7 +1290,7 @@ export function createShows(api) {
     if (it.type === 'shape' || it.type === 'path') for (const k of ['fill', 'stroke']) if (it[k] && it[k + 'Grad']) look[k + '_gradient'] = { type: it[k + 'Grad'], to: it[k + '2'], ...(it[k + 'Stops']?.length ? { stops: it[k + 'Stops'] } : {}), ...(it[k + 'Grad'] === 'linear' ? { angle: it[k + 'Angle'] ?? XPROPS[k + 'Angle'].dflt } : {}) };
     if (it.type === 'path') { for (const k of ['closed', 'stroke', 'fill', 'strokeW', 'dash', 'cap', 'join', 'arrowS', 'arrowE', 'trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); look.points = (it.pts || []).length; }
     if (it.type === 'vector') { look.shapes = (it.items || []).length; for (const k of ['trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); }
-    if (it.type === 'chart') for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'grow', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect', 'callPoint', 'callSeries', 'callAmount', 'callPull', 'callSize', 'callDim']) Object.assign(look, opt(k));
+    if (it.type === 'chart') for (const k of ['chart', 'd3', 'depth', 'title', 'labels', 'series', 'colors', 'values', 'legend', 'build', 'grow', 'bg', 'bgAlpha', 'ink', 'border', 'borderW', 'round', 'aspect', 'callPoint', 'callSeries', 'callAmount', 'callPull', 'callSize', 'callDim', ...GAUGE_FIELDS]) if (it.chart !== 'gauge' || !Array.isArray(it[k]) || it[k].length) Object.assign(look, opt(k));
     if (KINDS_3D.includes(it.type)) for (const k of ['shape', 'text', 'font', 'bold', 'file', 'clip', 'clipSpeed', 'aim', 'light', 'shadows', 'color', 'metal', 'rough', 'depth', 'bevel', 'zoom', 'tx', 'ty', 'tz', 'intensity', 'cone', 'feather', 'shadowDark', 'castShadow', 'acceptShadow', 'unlit']) Object.assign(look, opt(k));
     return {
       id: it.id, layer: L.key, ...(it.type ? { type: it.type } : { file: it.file }), ...opt('name'),

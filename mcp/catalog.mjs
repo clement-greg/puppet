@@ -40,7 +40,7 @@ export const SCENE_TRANSITION_DIRS = SCENE_DIRS.map(([k]) => k); // push, wipe, 
 export const DIR_TRANSITIONS = [...DIRS];
 const TAKES_ARG = new Set(['pause', 'after', 'as', ...TURN]);
 export const TRIGGERS = ['click', 'auto', 'delay'];
-export const CHART_TYPES = ['bar', 'stacked', 'line', 'pie', 'doughnut']; // (charts.js's CHART_TYPES)
+export const CHART_TYPES = ['bar', 'stacked', 'line', 'pie', 'doughnut', 'gauge']; // (charts.js's CHART_TYPES)
 export const FRAMES = P.FRAMES;
 
 export const catalog = {

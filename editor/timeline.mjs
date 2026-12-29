@@ -103,6 +103,7 @@ export function settleEnd(sc) {
     if (x.trans?.in?.dur > 0) t = Math.max(t, spanIn(x) + +x.trans.in.dur);
     for (const ks of Object.values(x.anim || {})) for (const k of ks || []) if (k.t > t) t = +k.t;
     if (growsIn(x)) t = Math.max(t, spanIn(x) + (x.build ?? 1.5));
+    if (x.chart === 'gauge') for (const k of [...(x.anim?.value || []), ...(x.anim?.grow || [])]) t = Math.max(t, k.t + (x.build ?? 1.5)); // (its needle settles after the last key)
   }
   return Math.max(t, eventsEnd(sc), lookTimesEnd(sc), lookAnimEnd(sc));
 }

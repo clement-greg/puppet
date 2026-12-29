@@ -1,4 +1,4 @@
-// Charts on the stage: pie, doughnut, line, bar and stacked bar, flat (2D) or with depth (3D), drawn as SVG.
+// Charts on the stage: pie, doughnut, line, bar, stacked bar and gauge (gauge.js), flat (2D) or with depth (3D), drawn as SVG.
 // The chart is drawn at a point of its growth, g from 0 (nothing yet) to 1 (all there), so the timeline's clock animates it:
 // bars rise one after another, a line draws itself from left to right, a pie sweeps round from the top.
 //
@@ -12,11 +12,14 @@
 //     callPull?: how far its slice pulls out, callSize?: how much it grows, callDim?: how far the others fade back (each 0–100, default 50) }
 // Pie and doughnut use the first series. Missing or unreadable values count as 0.
 
-export const CHART_TYPES = [['bar', 'Bar'], ['stacked', 'Stacked bar'], ['line', 'Line'], ['pie', 'Pie'], ['doughnut', 'Doughnut']];
+import { gaugeSvg, newGauge } from './gauge.js';
+
+export const CHART_TYPES = [['bar', 'Bar'], ['stacked', 'Stacked bar'], ['line', 'Line'], ['pie', 'Pie'], ['doughnut', 'Doughnut'], ['gauge', 'Gauge']];
 export const PALETTE = ['#e8742f', '#3b82c4', '#58a55c', '#e0b43a', '#9b5fc0', '#d9534f', '#3fb5a8', '#8c6d4f', '#e86fa8', '#6b7a8f'];
 
 /** A new chart's settings and data, of a kind. */
 export function newChart(kind = 'bar') {
+  if (kind === 'gauge') return newGauge();
   const round = kind === 'pie' || kind === 'doughnut';
   return round
     ? { chart: kind, title: 'Favourite fruit', labels: ['Apples', 'Bananas', 'Cherries', 'Grapes'], series: [{ name: 'Votes', values: [42, 27, 18, 13] }], values: true, aspect: 0.7 }
@@ -82,6 +85,7 @@ export function chartSvg(c, g = 1) {
     op > 0 ? `<text x="${+x.toFixed(2)}" y="${+y.toFixed(2)}" font-size="${size}" font-weight="${weight}" text-anchor="${anchor}" dominant-baseline="${base}" fill="${fill}"${op < 1 ? ` opacity="${+op.toFixed(3)}"` : ''}>${esc(s)}</text>` : '';
   const border = okColour(c.border), bw = border ? Math.max(0, Math.min(20, num(c.borderW ?? 1))) * 1.6 : 0, alpha = Math.max(0, Math.min(100, c.bgAlpha ?? 100)) / 100;
   if ((bg && alpha > 0) || bw > 0) out.push(`<rect x="${bw / 2}" y="${bw / 2}" width="${W - bw}" height="${+(H - bw).toFixed(2)}" rx="6" fill="${bg && alpha > 0 ? bg : 'none'}"${bg && alpha < 1 ? ` fill-opacity="${+alpha.toFixed(3)}"` : ''}${bw > 0 ? ` stroke="${border}" stroke-width="${+bw.toFixed(2)}"` : ''}/>`);
+  if (kind === 'gauge') return `<svg viewBox="0 0 ${W} ${+H.toFixed(2)}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">${out.join('')}${gaugeSvg(c, g, W, H)}</svg>`;
   let top = 6, bottom = H - 5;
   const left = 6, right = W - 6;
   if (c.title) { out.push(text(W / 2, top + 4, c.title, { size: 7, weight: 700, op: easeOut(g * 4) })); top += 11; }
