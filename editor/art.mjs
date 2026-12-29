@@ -2,7 +2,8 @@
 // Moved out of app.js. It shares the editor's state through editor/state.mjs and uses app.js's own functions (imported from it).
 
 import { chartSvg, newChart } from '../charts.js';
-import { needleAt, turnGauge } from '../gauge.js';
+import { bounceAt, bounceOf, needleAt, turnGauge } from '../gauge.js';
+import { heldTime, overTime } from './playback.mjs';
 import { FONTS, SHAPES, VX_MAX, VX_PROPS, XPROPS, onType, vxKey } from '../shared/catalog.mjs';
 import { $, $$, colour, uid } from './util.mjs';
 import { isAnimated, transLook } from './animation.mjs';
@@ -57,7 +58,7 @@ export function drawMade(el, p) {
   if (p.type === 'chart') {
     const g = Math.max(0, Math.min(100, p.grow ?? 100)) / 100;
     if (p.chart === 'gauge') { // (only its needle moves from frame to frame: the dial stays as it is drawn)
-      const { value, needle, grow, _w, ...dial } = JSON.parse(sig), ds = JSON.stringify(dial);
+      const { value, needle, shake, grow, _w, ...dial } = JSON.parse(sig), ds = JSON.stringify(dial);
       if (el._dial === ds && el.querySelector('.gg-turn')) { turnGauge(el, p, g); return; }
       el._dial = ds; el._ggDigits = null;
     } else el._dial = null;
@@ -289,7 +290,8 @@ export function artAt(p, t) {
   if (p.type === 'chart' && p.chart === 'gauge') { // (the needle has weight: it follows the value, and swings past it before it settles)
     const lo = Math.min(+p.min || 0, +(p.max ?? 100)), rises = running && growsIn(p), from = spanIn(p), keyed = isAnimated(p, 'value'), grown = isAnimated(p, 'grow');
     const target = (u) => lo + ((keyed ? valueAt(L, 'value', u) : p.value ?? lo) - lo) * (rises ? (u < from ? 0 : 1) : grown ? valueAt(L, 'grow', u) / 100 : (p.grow ?? 100) / 100);
-    if (rises || keyed || grown) look.needle = +needleAt(p, target, t).toFixed(4);
+    if (rises || keyed || grown) look.needle = +needleAt(p, (u) => target(Math.min(u, t)), t + (running ? overTime() : 0)).toFixed(4); // (still settling when the scene is over: it goes on to its value)
+    if (running && bounceOf(p)) look.shake = +bounceAt(p, t + heldTime(), p.id, look.needle ?? target(t)).toFixed(4); // (it goes on while the scene waits at a click stop, and when it is over)
   }
   const sc = scaleAt(L, t); // (w: the width it is laid out at; sx, sy: Scale X and Y apart, or flipped, drawn about its middle)
   return { x: pos.x, y: pos.y, w: sc.size, sx: sc.fx, sy: sc.fy, rot: valueAt(L, 'rot', t), opacity: valueAt(L, 'opacity', t), fx, look, tr: editorLook(transLook(transNow(p, t))) };

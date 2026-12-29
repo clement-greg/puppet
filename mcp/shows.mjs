@@ -345,7 +345,7 @@ export function createShows(api) {
 
   // ---- art -----------------------------------------------------------------------------------------------------------------
 
-  /** A gauge from the same settings: { type: 'gauge', title, min, max, value, unit, step, zones, digital, decimals, digitalColor, face, needleColor, ink, swing, build… }. */
+  /** A gauge from the same settings: { type: 'gauge', title, min, max, value, unit, step, zones, digital, decimals, digitalColor, face, needleColor, ink, swing, bounce, build… }. */
   function makeGauge(c) {
     const colour = (v, what) => { if (v == null) return undefined; if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v)) fail(`${what} must be a #rrggbb colour.`); return v; };
     const number = (v, what, d) => { if (v == null) return d; if (v === '' || !Number.isFinite(+v)) fail(`${what} must be a number.`); return +v; };
@@ -365,6 +365,7 @@ export function createShows(api) {
     if (number(c.step, 'chart.step', 0) > 0) p.step = +c.step;
     if (c.decimals != null) p.decimals = Math.round(num(c.decimals, 0, 3) ?? 0);
     if (c.swing != null) p.swing = num(c.swing, 0, 100) ?? 50;
+    if (c.bounce != null) p.bounce = num(c.bounce, 0, 100) ?? 30;
     for (const k of ['ink', 'face', 'needleColor', 'digitalColor', 'border', 'bg']) if (c[k]) p[k] = colour(c[k], `chart.${k}`);
     for (const [k, hi] of [['bgAlpha', 100], ['borderW', 20]]) if (c[k] != null) p[k] = num(c[k], 0, hi);
     return p;

@@ -7,6 +7,7 @@ import { $, wait } from './util.mjs';
 import { clipHash } from './composition.mjs';
 import { GLIDE, hasLookAnim, hasLookTimes, liveEvents, moves, sceneEvents, sceneStops, sceneTrans } from './animation.mjs';
 import { growsIn } from './draw.mjs';
+import { bounceOf } from '../gauge.js';
 import { applyHabits } from './svg-paths.mjs';
 import { artShown, comp, laneEds, scene, soundFiles } from './state.mjs';
 import { save } from './shows.mjs';
@@ -77,6 +78,8 @@ function sleepUntil(tok, t) {
 }
 /** Hold the scene's clock at `t` (a click stop): keyframes, art coming and going and clips timed after it wait, and videos stand still; what is being said or done finishes. */
 function holdScene(tok, t) { tok.frozen = t; tok.frozeAt = performance.now(); tok.holds++; videosHold(tok); }
+/** Seconds since a scene was over (0 while it goes on). */
+export const overTime = (tok = sceneTok) => (tok.done ? (performance.now() - tok.overAt) / 1000 : 0);
 /** How long the scene has stood at click stops, this one too, and at its end once it is over (seconds): a 3D model's own animation runs on through them,
  *  as a puppet's breathing does. */
 export const heldTime = (tok = sceneTok) => (tok.heldFor || 0) + (tok.done ? (performance.now() - tok.overAt) / 1000 : tok.frozen != null ? (performance.now() - tok.frozeAt) / 1000 : 0);
@@ -139,7 +142,7 @@ export async function playScene(sc, { intro = null, before = null } = {}) { // i
   for (const a of actors.values()) { const L = lays.find((x) => x.key === 'p:' + a.cast.id); a.setProps(L ? puppetProps(L, 0) : {}); applyHabits(a, L?.item); }
   const frame = (t) => {
     for (const L of lays) {
-      if (!moves(L.item) && !growsIn(L.art)) continue;
+      if (!moves(L.item) && !growsIn(L.art) && !quivers(L.art)) continue;
       if (L.kind === 'puppet') { actors.get(L.cast.id)?.setProps(puppetProps(L, t)); continue; }
       const el = artEls.get(L.art.id);
       if (!el) continue;
@@ -151,13 +154,17 @@ export async function playScene(sc, { intro = null, before = null } = {}) { // i
     drawStageEvents(sc, t);
     if (is3) render3d(sc, t); // (the camera, lights, objects and cards, every frame: puppets walk, models play their animations)
   };
-  const is3 = has3d(sc);
-  const animated = is3 || lays.some((L) => moves(L.item) || growsIn(L.art)) || sceneEvents(sc).length > 0 || hasLookTimes(sc) || hasLookAnim(sc);
+  const is3 = has3d(sc), quivers = (p) => p?.chart === 'gauge' && !p.off && bounceOf(p) > 0; // (a gauge's needle is never quite still)
+  const animated = is3 || lays.some((L) => moves(L.item) || growsIn(L.art) || quivers(L.art)) || sceneEvents(sc).length > 0 || hasLookTimes(sc) || hasLookAnim(sc);
   const lively = (sc.art || []).some((p) => p.type === 'model' && p.clip !== ''); // (3D models that play their own animation: they go on when the scene is over, until the next one)
+  const gauges = (sc.art || []).filter(quivers);
   const tick = () => {
     if (!tok.alive) return;
     if (!tok.done) frame(fixed ? Math.min(tok.now(), fixed) : tok.now());
-    else if (lively && running && sceneTok === tok) render3dSoon();
+    else if ((lively || gauges.length) && running && sceneTok === tok) {
+      if (lively) render3dSoon();
+      for (const p of gauges) { const el = artEls.get(p.id); if (el) placeArt(el, p, tok.end); }
+    }
     else return;
     requestAnimationFrame(tick);
   };
