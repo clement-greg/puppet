@@ -525,7 +525,7 @@ export function createShows(api) {
       }
       if (v.angle !== undefined) { const a = num(v.angle, ...XPROPS[k + 'Angle'].lim); if (a === undefined) fail(`${name}.angle is a number of degrees.`); p[k + 'Angle'] = r2(a); }
     };
-    const known = { text: ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'bg', 'box', 'spacing', 'reveal'],
+    const known = { text: ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'outline_width', 'bg', 'box', 'spacing', 'reveal'],
       shape: ['shape', 'aspect', 'fill', 'stroke', 'fill_gradient', 'stroke_gradient', 'stroke_width', 'corner_radius', 'star_points', 'inner_radius', 'sides'], path: ['points', 'closed', 'stroke', 'fill', 'fill_gradient', 'stroke_gradient', 'line_width', 'dash', 'cap', 'join', 'arrow_start', 'arrow_end', 'trim_start', 'trim_end', 'trim_offset', 'dash_offset'],
       vector: ['trim_start', 'trim_end', 'trim_offset', 'dash_offset'], file: ['file'] };
     const type = p.type || 'file';
@@ -537,7 +537,7 @@ export function createShows(api) {
     if (type === 'text') {
       if (look.text !== undefined) { if (!String(look.text).trim()) fail('A text needs some words.'); p.text = String(look.text); }
       if (look.font !== undefined) p.font = (await fontKey(look.font)) ?? 'rounded';
-      n('size', look.size); colourReq('color', look.color); colourOrNone('outline', look.outline); colourOrNone('bg', look.bg); n('spacing', look.spacing); n('reveal', look.reveal);
+      n('size', look.size); colourReq('color', look.color); colourOrNone('outline', look.outline); n('outlineW', look.outline_width); colourOrNone('bg', look.bg); n('spacing', look.spacing); n('reveal', look.reveal);
       if (look.spacing === 0) delete p.spacing;
       if (look.reveal >= 100) delete p.reveal;
       for (const k of ['bold', 'italic']) if (look[k] !== undefined) { if (look[k]) p[k] = true; else if (k === 'italic') delete p[k]; else p[k] = false; }
@@ -1382,7 +1382,7 @@ export function createShows(api) {
     }
     const look = {};
     if (it.type === 'scene') { const x = comp.scenes.find((q) => q.id === it.ref); Object.assign(look, { scene: x ? x.name : '(deleted)', scene_id: it.ref, ...(it.loop ? { loop: true, ...opt('loop_from', it.loopFrom) } : {}) }); }
-    if (it.type === 'text') for (const k of ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'bg', 'box', 'spacing', 'reveal']) Object.assign(look, opt(k));
+    if (it.type === 'text') for (const k of ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'outlineW', 'bg', 'box', 'spacing', 'reveal']) Object.assign(look, opt(k));
     if (it.type === 'text' && it.tfx?.length) look.text_effects = it.tfx.map(textFxOut);
     if (it.type === 'shape') for (const k of ['shape', 'aspect', 'fill', 'stroke', 'strokeW', 'corner', 'points', 'inner', 'sides']) Object.assign(look, opt(k));
     if (it.type === 'shape' || it.type === 'path') for (const k of ['fill', 'stroke']) if (it[k] && it[k + 'Grad']) look[k + '_gradient'] = { type: it[k + 'Grad'], to: it[k + '2'], ...(it[k + 'Stops']?.length ? { stops: it[k + 'Stops'] } : {}), ...(it[k + 'Grad'] === 'linear' ? { angle: it[k + 'Angle'] ?? XPROPS[k + 'Angle'].dflt } : {}) };
