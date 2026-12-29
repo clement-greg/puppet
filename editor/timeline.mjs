@@ -32,6 +32,7 @@ import { addClip, clipDropZone, clipRows, drawClips, drawKeys, marquee, propCont
 import { is3dKind } from './space3d.mjs';
 import { maskedBy, masksIn, releaseMask } from './masks.mjs';
 import { startAt, stopAt } from './track-time.mjs';
+import { hasTextFx, textFxEnd } from '../shared/text-effects.mjs';
 
 // ---- scene editor: a timeline (the scene explorer, one bar per layer) and the details of the selected layer ----
 export const sceneIndex = () => Math.max(0, comp.scenes.indexOf(scene));
@@ -104,6 +105,7 @@ export function settleEnd(sc) {
     if (x.trans?.in?.dur > 0) t = Math.max(t, spanIn(x) + +x.trans.in.dur);
     for (const ks of Object.values(x.anim || {})) for (const k of ks || []) if (k.t > t) t = +k.t;
     if (growsIn(x)) t = Math.max(t, spanIn(x) + (x.build ?? 1.5));
+    if (hasTextFx(x) && !x.hidden) t = Math.max(t, spanIn(x) + Math.max(...x.tfx.map(textFxEnd)));
     if (x.type === 'scene' && nestScene(x)) t = Math.max(t, spanIn(x) + nestLen(nestScene(x))); // (a scene inside it plays through)
     if (x.chart === 'gauge') for (const k of [...(x.anim?.value || []), ...(x.anim?.grow || [])]) t = Math.max(t, k.t + (x.build ?? 1.5)); // (its needle settles after the last key)
   }

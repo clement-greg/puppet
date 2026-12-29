@@ -3,6 +3,7 @@
 
 import { BLENDS, DIR_TRANSITIONS, EASES, LIMITS, SCENE_DIRS, SCENE_TRANS_DUR, STAGE_EVENTS, TRANS_DUR, XPROPS, isNarrator, onType, propOn } from '../shared/catalog.mjs';
 import { CUSTOM, addEffects, carriedEffects, customEventLook, customTransLook, isCustomId } from '../shared/custom-effects.mjs';
+import { cleanTextFx } from '../shared/text-effects.mjs';
 import { is3dLayer, isObject3d } from './space3d.mjs';
 import { colour, seeded, uid } from './util.mjs';
 
@@ -860,7 +861,7 @@ export function cleanComposition(c) {
     for (const p of s.art || []) {
       if (p.off !== true) delete p.off;
       cleanAnim(p, 'art'); cleanLoop(p); if (!(p.opacity >= 0 && p.opacity < 100)) delete p.opacity; cleanAnchor(p);
-      cleanFx(p);
+      cleanFx(p); cleanTextFx(p);
       if (p.type === 'path') cleanPath(p);
       if (p.type === 'scene') { p.ref = String(p.ref || ''); if (p.loop !== true) delete p.loop; if (p.loop && +p.loopFrom > 0) p.loopFrom = roundTo(+p.loopFrom, 2); else delete p.loopFrom; }
       if (p.type === 'vector') cleanVector(p);
