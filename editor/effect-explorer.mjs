@@ -26,6 +26,8 @@ import { CUSTOM, layerArt, paramsFrom, usedEffectIds } from '../shared/custom-ef
 import { deleteEffect, libraryEffect, previewEffect, restoreEffects, saveEffect } from './custom-fx.mjs';
 import { copyEffect, effectForm, newEffect } from './effect-editor.mjs';
 import { ui } from './lightbox.mjs';
+import { newTextFx } from '../shared/text-effects.mjs';
+import { addTextFx, paintSample, sampleText, textFxControls, textFxItems } from './text-fx.mjs';
 import { comp } from './state.mjs';
 import {
   transFilter,
@@ -68,7 +70,7 @@ function layerSample(L) {
   if (!kind) return null;
   const v = artAt(p, tl.t), d = Object.assign(document.createElement('div'), { className: 'stage-made' });
   d.dataset.kind = kind;
-  drawMade(d, { ...p, ...(v.look || {}), _w: v.w });
+  drawMade(d, { ...p, ...(v.look || {}), tfxAt: undefined, _w: v.w });
   const fit = Object.assign(document.createElement('div'), { className: 'fxx-fit' }); // (its own shape, as large as fits: see builder.css)
   fit.style.setProperty('--ar', String(Math.max(0.02, el.offsetHeight / (el.offsetWidth || 1)) || 0.6));
   fit.appendChild(d);
@@ -81,11 +83,11 @@ export function openEffectExplorer({ L = null, tab = 'layer', pick } = {}) {
   $('dialog.fxx')?.remove();
   const dlg = Object.assign(document.createElement('dialog'), { className: 'lightbox fxx' });
   dlg.innerHTML = `<div class="fxx-head"><h2>Effect explorer</h2>
-      <div class="fxx-tabs" role="tablist"><button type="button" data-tab="layer">Layer effects</button><button type="button" data-tab="trans">Transitions</button><button type="button" data-tab="stage">Stage looks</button><button type="button" data-tab="events">Stage events</button><button type="button" data-tab="scene">Scene transitions</button></div>
+      <div class="fxx-tabs" role="tablist"><button type="button" data-tab="layer">Layer effects</button><button type="button" data-tab="trans">Transitions</button><button type="button" data-tab="text">Text effects</button><button type="button" data-tab="stage">Stage looks</button><button type="button" data-tab="events">Stage events</button><button type="button" data-tab="scene">Scene transitions</button></div>
       <span class="spacer"></span><button type="button" class="fxx-new" title="Make an effect of your own, starting from a small working recipe">＋ New</button><span class="fxx-for"></span><button type="button" class="fxx-close" title="Close (Esc)">✕</button></div>
     <div class="fxx-body"><div class="fxx-grid"></div><aside class="fxx-detail"></aside></div>`;
   document.body.appendChild(dlg);
-  const name = L ? layerName(L) : null, sample = explorerSample(L), grid = $('.fxx-grid', dlg), detail = $('.fxx-detail', dlg);
+  const name = L ? layerName(L) : null, sample = explorerSample(L), words = sampleText(L), grid = $('.fxx-grid', dlg), detail = $('.fxx-detail', dlg);
   $('.fxx-for', dlg).textContent = L ? `For: ${name}` : scene ? `Stage looks go on: ${scene.name || 'this scene'}` : '';
   let views = [], raf = 0, cur = null;
   let editing = null; // the custom effect being edited: { form, it, pane }
@@ -108,6 +110,12 @@ export function openEffectExplorer({ L = null, tab = 'layer', pick } = {}) {
         return h;
       };
       return { view, nw: pane('new', 'fxx-new-sc'), old: pane('old', 'scene-ghost') };
+    }
+    if (kind === 'text') {
+      const item = Object.assign(document.createElement('div'), { className: 'fxx-item fxx-words' }), made = Object.assign(document.createElement('div'), { className: 'stage-made' });
+      made.dataset.kind = 'text';
+      item.appendChild(made); view.appendChild(item);
+      return { view, item, made };
     }
     const item = Object.assign(document.createElement('div'), { className: 'fxx-item' });
     item.appendChild(sample.cloneNode(true));
@@ -163,6 +171,7 @@ export function openEffectExplorer({ L = null, tab = 'layer', pick } = {}) {
       if (it.key === 'reflect') Object.assign(v.item.style, { top: '3%', bottom: '40%' }); // (room under it for the reflection)
       return;
     }
+    if (it.kind === 'text') { v.t0 = v.live ? v.t0 ?? now : null; paintSample(v.made, words, vals, v.live ? now - v.t0 : null); return; }
     if (it.kind === 'scene') { paintScene(v, it, vals, now); return; }
     if (it.kind === 'stage') { const key = JSON.stringify(vals) + v.view.clientWidth; if (v.key !== key) { v.key = key; stageFxInto(v.over, vals, v.view.clientWidth, v.view.clientHeight); } return; }
     if (it.kind === 'event') { // (round and round while looked at; else a still of its strongest moment)
@@ -191,25 +200,30 @@ export function openEffectExplorer({ L = null, tab = 'layer', pick } = {}) {
   }
   const loop = (now) => { for (const x of views) if (x.v.live || x.it.kind === 'trans') paint(x.v, x.it, x.vals, now); raf = requestAnimationFrame(loop); };
   const defaults = (it) => (it.kind === 'layer' ? Object.fromEntries(fxProps(it.key).map((k) => [k, XPROPS[k].dflt]))
+    : it.kind === 'text' ? newTextFx(it.key)
     : it.kind === 'stage' ? Object.fromEntries(stageFxProps(it.key).map((k) => [k, SPROPS[k].dflt])) : it.kind === 'event' ? newStageEvent(it.key, 0)
     : it.kind === 'scene' ? { dur: (scene?.transition?.type === it.key && scene.transition.dur) || SCENE_TRANS_DUR[it.key], dir: (scene?.transition?.type === it.key && scene.transition.dir) || 'right' } : { dur: TRANS_DUR[it.key] });
   const itemsOf = () => ({ // (again each time: custom effects come and go)
     layer: FX_GROUPS.map(([key, label]) => ({ kind: 'layer', key, label, help: FX_GROUP_HELP[key] })),
     trans: TRANSITIONS.map(([key, label]) => ({ kind: 'trans', key, label, help: TRANS_HELP[key] })),
+    text: textFxItems(),
     stage: STAGE_FX_GROUPS.map(([key, label]) => ({ kind: 'stage', key, label, help: STAGE_FX_HELP[key] })),
     events: Object.entries(STAGE_EVENTS).map(([key, d]) => ({ kind: 'event', key, label: `${d.icon} ${d.label}`, help: d.help })),
     scene: SCENE_TRANS.filter(([key]) => key !== 'none').map(([key, label]) => ({ kind: 'scene', key, label, help: SCENE_TRANS_HELP[key] })),
   });
   let items = itemsOf();
-  const KIND_NAME = { layer: 'layer effect', trans: 'transition', stage: 'stage look', events: 'stage event', scene: 'scene transition' }; // (by tab)
+  const KIND_NAME = { layer: 'layer effect', trans: 'transition', text: 'text effect', stage: 'stage look', events: 'stage event', scene: 'scene transition' }; // (by tab)
   function showTab(t, pick) {
     tab = t;
     $('.fxx-new', dlg).title = `Make a new ${KIND_NAME[t]} of your own, starting from a small working recipe`;
+    $('.fxx-new', dlg).hidden = t === 'text'; // (these can't be made: only used)
     items = itemsOf();
     for (const b of $$('.fxx-tabs button', dlg)) b.classList.toggle('on', b.dataset.tab === t);
     dropViews();
     grid.replaceChildren();
+    let group = null;
     for (const it of items[t]) {
+      if (it.group && it.group !== group) grid.appendChild(Object.assign(document.createElement('h4'), { className: 'fxx-group', textContent: group = it.group }));
       const card = Object.assign(document.createElement('button'), { type: 'button', className: 'fxx-card', title: it.help || '' });
       const v = makeView(false, it.kind), vals = defaults(it);
       card.append(v.view, Object.assign(document.createElement('span'), { textContent: it.label }));
@@ -221,8 +235,9 @@ export function openEffectExplorer({ L = null, tab = 'layer', pick } = {}) {
     }
     requestAnimationFrame(() => { for (const x of views) paint(x.v, x.it, x.vals, 0); });
     const i = Math.max(0, items[t].findIndex((it) => it.key === pick));
-    select(items[t][i], grid.children[i]);
-    grid.children[i]?.scrollIntoView({ block: 'nearest' });
+    const card = grid.querySelectorAll('.fxx-card')[i];
+    select(items[t][i], card);
+    card?.scrollIntoView({ block: 'nearest' });
   }
   function select(it, card, edit = false) {
     for (const c of grid.children) c.classList.toggle('on', c === card);
@@ -237,6 +252,7 @@ export function openEffectExplorer({ L = null, tab = 'layer', pick } = {}) {
     const repaint = () => paint(v, it, vals, performance.now());
     if (it.kind === 'layer') for (const k of fxProps(it.key)) ctls.appendChild(fxControl(XPROPS[k], vals[k], (x) => { vals[k] = x; repaint(); }));
     else if (it.kind === 'stage') for (const k of stageFxProps(it.key)) ctls.appendChild(fxControl(SPROPS[k], vals[k], (x) => { vals[k] = x; repaint(); }));
+    else if (it.kind === 'text') textFxControls(ctls, vals, () => { v.t0 = null; repaint(); }, { delay: false });
     else if (it.kind === 'event') {
       ctls.appendChild(fxControl({ label: 'Length', lim: [0.1, 10], step: 0.05, unit: 's', help: 'How long it lasts' }, vals.dur, (x) => { vals.dur = x; }));
       for (const [k, p] of Object.entries(STAGE_EVENTS[it.key].props)) ctls.appendChild(evControl(p, vals[k], (x) => { vals[k] = x; }));
@@ -269,6 +285,8 @@ export function openEffectExplorer({ L = null, tab = 'layer', pick } = {}) {
         (L.item.trans ||= {})[dir] = { type: it.key, dur: vals.dur };
         cleanTrans(L.item); relayer(); toast(`${name} ${dir === 'in' ? 'comes in' : 'goes'} with ${it.label}`);
       }, dir === 'in');
+    } else if (it.kind === 'text') {
+      if (L?.art?.type === 'text') btn(`Add to ${name}`, () => { const { delay, ...rest } = vals; if (addTextFx(L, it.key, rest)) close(); }, true);
     } else if (it.kind === 'event') {
       if (scene) btn(`Add at ${fmtT(tl.t)} in ${scene.name || 'this scene'}`, () => {
         const { id, t, type, ...rest } = vals;
@@ -294,7 +312,7 @@ export function openEffectExplorer({ L = null, tab = 'layer', pick } = {}) {
       else b('Save to my library', async () => { try { await saveEffect(c.def); toast(`${it.label}: in your library`); showTab(tab, it.key); } catch (e) { ui.alert(e.message); } });
       detail.append(Object.assign(document.createElement('p'), { className: 'hint', textContent: libraryEffect(it.key) ? 'One of your own effects, in your library.' : 'One of your own effects, not in your library: a show that uses it keeps a copy of it.' }), mine);
     }
-    if (!acts.children.length) acts.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: it.kind === 'stage' || it.kind === 'event' ? 'Select a scene to use it.' : 'Select a puppet or a piece of art, then open the explorer from its Effects, to add this to it.' }));
+    if (!acts.children.length) acts.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: it.kind === 'stage' || it.kind === 'event' ? 'Select a scene to use it.' : it.kind === 'text' ? 'Select a text, then open the explorer from its Text effects, to add this to it.' : 'Select a puppet or a piece of art, then open the explorer from its Effects, to add this to it.' }));
     detail.appendChild(acts);
     views.push({ v, it, vals, detail: true });
     requestAnimationFrame(repaint);

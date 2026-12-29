@@ -10,6 +10,7 @@ import { GAUGE_FIELDS } from '../gauge.js';
 import { PROFILE_NAMES, isBuiltInAction, SPOTS, SCENE_TRANSITIONS, SCENE_TRANSITION_DIRS, DIR_TRANSITIONS, LAYER_TRANSITIONS, TRIGGERS, CHART_TYPES, checkClipText, hasWords, clipEstimate } from './catalog.mjs';
 import { CUSTOM, registerCustomEffects, carriedEffects, embedEffects, usedEffectIds } from '../shared/custom-effects.mjs';
 import { NARRATOR, isNarrator } from '../shared/catalog.mjs';
+import { MAX_TEXT_FX, TEXT_BY, TEXT_FX, TEXT_LIM, TEXT_ORDER, cleanTextFx, newTextFx } from '../shared/text-effects.mjs';
 import { XPROPS, SPROPS, BLENDS, SHAPES, FONTS, TRANS_DUR, LIMITS, EASES, FX_GROUPS, LOOK_GROUPS, STAGE_EVENTS, onType, KINDS_3D, PRIMS, LIGHT_TYPES, FONTS_3D, propOn, label3d } from './looks.mjs';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -22,6 +23,8 @@ const isColour = (v) => /^#[0-9a-f]{3,8}$/i.test(v || '');
 
 /** The show functions, working through api (see api.mjs). */
 const LOOK_TIME_KEYS = ['from', 'until', 'fade_in', 'fade_out'];
+/** A text effect's settings, as the tools name them → as they are saved (shared/text-effects.mjs). */
+const TEXT_FX_KEYS = { by: 'by', order: 'order', duration: 'dur', delay: 'delay', one_by_one: 'spread', repeat: 'repeat', intermission: 'gap', reverse: 'back', strength: 'amount', color: 'color' };
 export function createShows(api) {
   const r2 = (v) => Math.round(v * 100) / 100;
   const r4 = (v) => Math.round(v * 1e4) / 1e4; // places and sizes that are fractions of the stage, as fine as their keyframes (0.01 would be 19 px on a 1920 px stage)
@@ -795,6 +798,36 @@ export function createShows(api) {
     if (item.anim && !Object.keys(item.anim).length) delete item.anim;
   }
 
+  /** text_effects: [{ type, by, order, duration, delay, one_by_one, repeat, intermission, reverse, strength, color }]: a text's effects, replacing them all; null or [] takes them off. */
+  function setTextFx(p, list) {
+    if (list === undefined) return;
+    if (p.type !== 'text') fail('text_effects: only for a text.');
+    if (list === null || (Array.isArray(list) && !list.length)) { delete p.tfx; return; }
+    if (!Array.isArray(list) || list.length > MAX_TEXT_FX) fail(`text_effects is a list of 1 to ${MAX_TEXT_FX} effects, e.g. [{ type: "typeIn", repeat: "forever", intermission: 2 }].`);
+    p.tfx = list.map((o) => {
+      const def = Object.hasOwn(TEXT_FX, o?.type ?? '') ? TEXT_FX[o.type] : fail(`There is no text effect "${o?.type}". Text effects: ${Object.keys(TEXT_FX).join(', ')}.`);
+      const x = newTextFx(o.type), bad = Object.keys(o).filter((k) => k !== 'type' && !TEXT_FX_KEYS[k]);
+      if (bad.length) fail(`A text effect has no ${bad.join(', ')}. It takes: type, ${Object.keys(TEXT_FX_KEYS).join(', ')}.`);
+      for (const [k, f] of Object.entries(TEXT_FX_KEYS)) {
+        const v = o[k];
+        if (v === undefined || v === null) continue;
+        if (f === 'by' || f === 'order') { const all = (f === 'by' ? TEXT_BY : TEXT_ORDER).map(([q]) => q); if (!all.includes(v)) fail(`${k} is one of ${all.join(', ')}.`); x[f] = v; }
+        else if (f === 'back') { if (v && def.group === 'loop') fail(`reverse: only for effects that bring a text in or take it out, not ${o.type}.`); if (v) x.back = true; }
+        else if (f === 'color') { if (!def.color) fail(`${o.type} has no color.`); if (!/^#[0-9a-f]{6}$/i.test(v)) fail('color must be a #rrggbb colour.'); x.color = v; }
+        else if (f === 'repeat' && v === 'forever') x.repeat = 0;
+        else {
+          if (f === 'amount' && !def.amount) fail(`${o.type} has no strength.`);
+          const [lo, hi] = TEXT_LIM[f];
+          if (typeof v !== 'number' || !(v >= lo && v <= hi)) fail(`${k} is a number from ${lo} to ${hi}${f === 'repeat' ? ', or "forever"' : ''}.`);
+          x[f] = v;
+        }
+      }
+      return x;
+    });
+    cleanTextFx(p);
+  }
+  const textFxOut = (x) => ({ type: x.type, ...Object.fromEntries(Object.entries(TEXT_FX_KEYS).filter(([, f]) => x[f] !== undefined).map(([k, f]) => [k, f === 'repeat' && x[f] === 0 ? 'forever' : x[f]])) });
+
   /** A value for an XPROPS property, checked: a colour, or a number in its range. */
   function propValue(k, v) {
     const d = XPROPS[k];
@@ -852,6 +885,7 @@ export function createShows(api) {
     setTrans(it, a.enter, a.exit);
     if (a.blend !== undefined) { if (!a.blend || a.blend === 'normal') delete it.blend; else { if (!BLENDS.includes(a.blend)) fail(`blend is normal or one of ${BLENDS.join(', ')}.`); it.blend = a.blend; } }
     setEffects(it, a.effects);
+    setTextFx(it, a.text_effects);
     apply3d(L, a);
     setMask(comp, s, L, a.mask);
     if (a.loop_keys !== undefined) {
@@ -1338,6 +1372,7 @@ export function createShows(api) {
     const look = {};
     if (it.type === 'scene') { const x = comp.scenes.find((q) => q.id === it.ref); Object.assign(look, { scene: x ? x.name : '(deleted)', scene_id: it.ref, ...(it.loop ? { loop: true, ...opt('loop_from', it.loopFrom) } : {}) }); }
     if (it.type === 'text') for (const k of ['text', 'font', 'size', 'color', 'bold', 'italic', 'align', 'outline', 'bg', 'box', 'spacing', 'reveal']) Object.assign(look, opt(k));
+    if (it.type === 'text' && it.tfx?.length) look.text_effects = it.tfx.map(textFxOut);
     if (it.type === 'shape') for (const k of ['shape', 'aspect', 'fill', 'stroke', 'strokeW', 'corner', 'points', 'inner', 'sides']) Object.assign(look, opt(k));
     if (it.type === 'shape' || it.type === 'path') for (const k of ['fill', 'stroke']) if (it[k] && it[k + 'Grad']) look[k + '_gradient'] = { type: it[k + 'Grad'], to: it[k + '2'], ...(it[k + 'Stops']?.length ? { stops: it[k + 'Stops'] } : {}), ...(it[k + 'Grad'] === 'linear' ? { angle: it[k + 'Angle'] ?? XPROPS[k + 'Angle'].dflt } : {}) };
     if (it.type === 'path') { for (const k of ['closed', 'stroke', 'fill', 'strokeW', 'dash', 'cap', 'join', 'arrowS', 'arrowE', 'trimStart', 'trimEnd', 'trimOffset', 'dashOffset']) Object.assign(look, opt(k)); look.points = (it.pts || []).length; }

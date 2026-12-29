@@ -3,6 +3,7 @@
 // the layer transitions' usual lengths (TRANS_DUR), the position limits (LIMITS), the eases and the stage events. Here they lose their labels and help.
 
 import * as shared from '../shared/catalog.mjs';
+import { TEXT_FX, TEXT_GROUPS } from '../shared/text-effects.mjs';
 import { onCustomEffects } from '../shared/custom-effects.mjs';
 
 const strip = (o) => Object.fromEntries(Object.entries(o).map(([k, { help, label, sub, step, ...d }]) => [k, d]));
@@ -52,6 +53,10 @@ export const looksCatalog = {
   effects: {
     note: 'update_layer / add_art effects: { group: true (its defaults) | false (off) | { setting: value } }. Any puppet or art layer. Settings can be keyframed (set_keyframes with the setting\'s name as prop).',
     groups: Object.fromEntries(Object.entries(FX_GROUPS).map(([g, keys]) => [g, Object.fromEntries(keys.map((k) => [k, XPROPS[k].type === 'color' ? XPROPS[k].dflt : { default: XPROPS[k].dflt, range: XPROPS[k].lim }]))])),
+  },
+  textEffects: {
+    note: 'add_art / update_layer text_effects, on a text: [{ type, by, order, duration, delay, one_by_one, repeat, intermission, reverse, strength, color }], all but type optional. They move its letters, words or lines one after another. Below: what each does, its usual settings, and whether it takes a strength (%) or a color.',
+    ...Object.fromEntries(TEXT_GROUPS.map(([g]) => [{ in: 'comeIn', loop: 'whileThere', out: 'goOut' }[g], Object.fromEntries(Object.entries(TEXT_FX).filter(([, d]) => d.group === g).map(([k, { help, d, amount, color }]) => [k, { help, by: d.by, duration: d.dur, repeat: d.repeat || 'forever', intermission: d.gap, ...(amount ? { strength: 100 } : {}), ...(color ? { color } : {}) }]))])),
   },
   blends: BLENDS,
   stageEvents: {

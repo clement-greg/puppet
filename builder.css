@@ -938,6 +938,16 @@ body.pen-on .pen-layer[data-hover=remove] { cursor: url("data:image/svg+xml,%3Cs
 .fx-box .loop-row input[type=number] { width: 62px; margin: 0; }
 .fx-box .fx-none { margin: 4px 0; }
 .stage-made .st-rest { visibility: hidden; }
+/* a text with text effects, in pieces that move on their own (editor/text-fx.mjs) */
+.stage-made .tf-word, .stage-made .tf-char { display: inline-block; position: relative; max-width: 100%; }
+.stage-made .tf-word { border-radius: .15em; }
+.stage-made .tf-glyph { position: absolute; left: 50%; top: 0; width: 1.4em; margin-left: -.7em; text-align: center; font-style: inherit; }
+.stage-made .tf-caret { position: absolute; left: 100%; top: .08em; bottom: .08em; width: .07em; background: currentColor; }
+.tfx-box .fx-head { justify-content: flex-start; gap: 4px; margin-top: 10px; }
+.tfx-box .fx-head .spacer { flex: 1; }
+.tfx-box .tfx-list > .fxx-ctls { padding: 4px 0 8px; border-bottom: 1px solid var(--line); }
+label.fxx-ctl select.tfx-pick { grid-column: 2 / -1; width: 100%; margin: 0; padding: 3px 6px; }
+label.tfx-back { font-size: 12px; margin: 0; }
 /* the font browser */
 dialog.font-box { width: min(560px, 92vw); }
 .font-box .fb-sec { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #8a7a6c); margin: 12px 0 4px; }
@@ -989,7 +999,7 @@ dialog.font-box { width: min(560px, 92vw); }
 .fx-well-name:hover { border-color: #8b6ad8; }
 .fx-well-dur { font-size: 12px; color: var(--muted); }
 .fx-well .hint { flex-basis: 100%; margin: 0; }
-body.fx-dragging-trans .fx-well, body.fx-dragging-layer .fx-box { border-color: var(--accent); }
+body.fx-dragging-trans .fx-well, body.fx-dragging-layer .fx-box:not(.tfx-box), body.fx-dragging-text .tfx-box { border-color: var(--accent); }
 .fx-well.fx-over, .fx-box.fx-over { border-color: var(--accent); background: var(--accent-faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 
 /* the Effects panel: tiles to drag onto the stage, the timeline or a layer */
@@ -1004,6 +1014,7 @@ body.fx-dragging-trans .fx-well, body.fx-dragging-layer .fx-box { border-color: 
 .fx-tile-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fx-tile.fx-trans .fx-tile-ic { color: #6a4bc4; }
 .fx-tile.fx-layer .fx-tile-ic { color: #c85f1d; }
+.fx-tile.fx-text .fx-tile-ic { color: #2f8a5b; font-weight: 700; }
 .fx-tile.fx-look .fx-tile-ic { color: #3a78b5; }
 .fx-lib-foot { padding: 4px 0; }
 
@@ -1156,6 +1167,9 @@ dialog.lightbox.fxx:not([open]) { display: none; }
 .fxx-item:has(> .fxx-fit) { container-type: size; display: flex; align-items: center; justify-content: center; } /* (a text, shape, chart or line: its own shape, as large as fits) */
 .fxx-fit { width: min(100cqw, 100cqh / var(--ar, 0.6)); flex: none; }
 .fxx-fit > .stage-made { width: 100%; }
+.fxx-item.fxx-words { left: 6%; right: 6%; display: flex; align-items: center; }
+.fxx-words > .stage-made { width: 100%; }
+.fxx-group { grid-column: 1 / -1; margin: 4px 0 -4px; font-size: 13px; color: var(--muted); }
 .fxx-over { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .fxx-detail { border-left: 1px solid var(--line); padding: 14px 16px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
 .fxx-detail h3 { margin: 0; font-size: 16px; }

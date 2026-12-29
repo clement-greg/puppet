@@ -8,6 +8,7 @@
 //   transition    on a layer: on the stage (the half of it it is dropped on: In or Out), on its bar in the timeline (its In or Out half),
 //                 or on the In or Out well in its Effects
 //   layer effect  on a layer: on the stage, on its row in the timeline, or anywhere on its Effects
+//   text effect   on a text: on the stage, on its row in the timeline, or on its Text effects
 //   stage look    on the stage (it starts at the playhead) or the timeline (it starts where it is dropped)
 //   stage event   the same
 
@@ -29,6 +30,7 @@ import { previewTrans } from './svg-import.mjs';
 import { STAGE_FX_GROUPS, STAGE_FX_HELP, fxControl, stageFxOn, stageFxProps } from './stage-looks.mjs';
 import { addStageEvent, evControl, previewStageEvent, stageEventsChanged } from './stage-events.mjs';
 import { openEffectExplorer } from './effect-explorer.mjs';
+import { addTextFx, textFxItems } from './text-fx.mjs';
 
 export const FX_MIME = 'application/x-edgar-fx';
 var dragging = null; // the tile being dragged: { kind, key, label } (var: other files call in here before the end of this one is read)
@@ -38,18 +40,21 @@ var folded = new Set();
 const SECTIONS = [
   ['trans', 'Transitions', 'drop on a layer\'s In or Out'],
   ['layer', 'Layer effects', 'drop on a puppet or a piece of art'],
+  ['text', 'Text effects', 'drop on a text'],
   ['look', 'Stage looks', 'drop on the stage or the timeline'],
   ['event', 'Stage events', 'drop on the stage or the timeline'],
 ];
 function itemsOf(kind) {
   if (kind === 'trans') return TRANSITIONS.map(([key, label]) => ({ kind, key, label, icon: '⇄', help: TRANS_HELP[key] }));
   if (kind === 'layer') return FX_GROUPS.map(([key, label]) => ({ kind, key, label, icon: '✦', help: FX_GROUP_HELP[key] }));
+  if (kind === 'text') return textFxItems().map((it) => ({ ...it, icon: 'T', help: `${it.help} (${it.group.toLowerCase()})` }));
   if (kind === 'look') return STAGE_FX_GROUPS.map(([key, label]) => ({ kind, key, label, icon: '☁', help: STAGE_FX_HELP[key] }));
   return Object.entries(STAGE_EVENTS).map(([key, d]) => ({ kind, key, label: d.label, icon: d.icon, help: d.help }));
 }
 const HOW = {
   trans: 'Drag onto a layer: on the stage, its bar in the timeline (the In or the Out half) or the In / Out well in its Effects. Or click it to use it on the selected layer.',
   layer: 'Drag onto a puppet or a piece of art: on the stage, its row in the timeline, or its Effects in the Properties panel. Or click it to put it on the selected layer.',
+  text: 'Drag onto a text: on the stage, its row in the timeline, or its Text effects in the Properties panel. Or click it to put it on the selected text.',
   look: 'Drag onto the stage (it starts at the playhead) or the timeline (it starts where you drop it). Or click it to start it at the playhead.',
   event: 'Drag onto the stage (it happens at the playhead) or the timeline (it happens where you drop it). Or click it to add it at the playhead.',
 };
@@ -164,6 +169,7 @@ function addEventAt(type, t) { if (noScene() || running) return; addStageEvent(t
 /** A drop target d ({ L } / { L, dir } / { t }) for tile it. */
 function apply(it, d) {
   if (it.kind === 'layer') addLayerFx(d.L, it.key);
+  else if (it.kind === 'text') { if (addTextFx(d.L, it.key)) dock?.reveal('properties'); }
   else if (it.kind === 'trans') setTrans(d.L, it.key, d.dir);
   else if (it.kind === 'look') addLookAt(it.key, d.t);
   else addEventAt(it.key, d.t);
@@ -173,7 +179,7 @@ function clickTile(it, anchor) {
   if (noScene() || running) return;
   if (it.kind === 'look' || it.kind === 'event') { apply(it, { t: tl.t }); return; }
   const L = tl.sel ? layerOf(scene, tl.sel) : null;
-  if (it.kind === 'layer' || !L) { apply(it, { L, dir: 'in' }); return; }
+  if (it.kind === 'layer' || it.kind === 'text' || !L) { apply(it, { L, dir: 'in' }); return; }
   menuAt(anchor, [
     { note: `${it.label} on ${layerName(L)}` },
     { label: 'Use as its In (how it comes in)', run: () => setTrans(L, it.key, 'in') },
@@ -189,6 +195,8 @@ function target(node, ok, run) {
 }
 /** A layer's Effects box: a layer effect dropped on it goes on L. */
 export function fxDropTarget(node, L) { target(node, (it) => it.kind === 'layer' && canEdit(L), (it) => addLayerFx(L, it.key)); }
+/** A text's Text effects box: a text effect dropped on it goes on L. */
+export function textFxDropTarget(node, L) { target(node, (it) => it.kind === 'text' && canEdit(L), (it) => addTextFx(L, it.key)); }
 /** A layer's In or Out well: a transition dropped on it is L's In or Out. */
 export function transDropTarget(node, L, dir) { target(node, (it) => it.kind === 'trans' && canEdit(L), (it) => setTrans(L, it.key, dir)); }
 
@@ -201,8 +209,8 @@ function tlTarget(e) {
   const it = dragging;
   if (it.kind === 'look' || it.kind === 'event') return { t: tlTime(e) };
   const cell = e.target.closest?.('#tl-grid [data-key]'), L = cell && layerOf(scene, cell.dataset.key);
-  if (!L || !canEdit(L)) return null;
-  if (it.kind === 'layer') return { L };
+  if (!L || !canEdit(L) || (it.kind === 'text' && L.art?.type !== 'text')) return null;
+  if (it.kind === 'layer' || it.kind === 'text') return { L };
   const z = e.target.closest('.tl-dropzone');
   if (z) return { L, dir: z.dataset.dir, z };
   const bar = $(`#tl-grid .tl-bar[data-key="${CSS.escape(L.key)}"]`);
@@ -240,9 +248,9 @@ function stageTarget(e) {
   const it = dragging;
   if (it.kind === 'look' || it.kind === 'event') return { t: tl.t };
   const L = stageLayer(e);
-  if (!L || !canEdit(L)) return null;
+  if (!L || !canEdit(L) || (it.kind === 'text' && L.art?.type !== 'text')) return null;
   const b = layerBox(L);
-  if (it.kind === 'layer') return { L, b };
+  if (it.kind === 'layer' || it.kind === 'text') return { L, b };
   return { L, b, dir: b && inBox(b, stagePt(e)).u > 0 ? 'out' : 'in' };
 }
 function markStage(d) {

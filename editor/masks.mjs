@@ -171,7 +171,7 @@ function pictureOf(L) {
 function wordsOf(el, m) {
   const t = el.querySelector('.st-text');
   if (!t) return '';
-  const sig = `${el._sig}|${el.offsetWidth}|${el.offsetHeight}|${document.fonts.size}|${document.fonts.status}`;
+  const sig = `${el._sig}|${el._tfx?.frame || ''}|${el.offsetWidth}|${el.offsetHeight}|${document.fonts.size}|${document.fonts.status}`;
   if (el._words?.sig !== sig) {
     const was = el._words?.html || '', w = (el._words = { sig, html: was });
     const r = stageEl.getBoundingClientRect(), k = r.width / (stageEl.offsetWidth || 1);

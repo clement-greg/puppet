@@ -35,6 +35,7 @@ import {
 } from '../app.js';
 import { openEffectExplorer } from './effect-explorer.mjs';
 import { maskBox } from './masks.mjs';
+import { textFxBox } from './text-fx.mjs';
 import { fxDropTarget, selectFx, transDropTarget } from './effects-panel.mjs';
 
 // ---- reading an SVG drawing into shapes (Create shapes from vector layer) ----
@@ -884,6 +885,7 @@ export function renderArtProps() {
   $('.art-name b', box).textContent = artName(p);
   $('.lock-note', box).hidden = !lock;
   $('.art-props-slot', box).appendChild(propsBox(L));
+  if (p.type === 'text') $('.art-props-slot', box).appendChild(textFxBox(L));
   $('.art-props-slot', box).appendChild(effectsBox(L));
   if (!isRig3d(p)) $('.art-props-slot', box).appendChild(maskBox(L));
   if (madeKind(p)) madeProps($('.made-slot', box), p, L); else if (is3dKind(p)) props3dPanel($('.made-slot', box), p, L); else $('.made-slot', box).remove();

@@ -24,6 +24,8 @@ import { renderArtProps } from './svg-import.mjs';
 import { drawArtSel, selectArt, showArt } from './svg-filters.mjs';
 import { DEFAULT_ZOOM, is3dKind } from './space3d.mjs';
 import { label3d } from './world3d.mjs';
+import { hasTextFx } from '../shared/text-effects.mjs';
+import { buildTextFx, frameTextFx } from './text-fx.mjs';
 
 // ---- scene art: drawings, photos and videos placed on the stage, layered with the puppets -----------------------
 // scene.art    = [{ id, file, x, y, w, rot, flip, hidden?, in?, out? }]  x, y: centre as a fraction of the stage; w: width as a fraction of it
@@ -31,6 +33,7 @@ import { label3d } from './world3d.mjs';
 // scene.layers = ['p:<cast id>' | 'a:<art id>', …] back to front. Puppets or art missing from it go in front.
 //                A puppet is a layer only when the scene has a lane for it.
 export const penEl = $('#pen-layer'); // its overlay on the stage
+export const artShownAt = new Map(); // art id → when [show …] brought it in, on the scene's clock with its waits (while scenes play; for text effects)
 export const artEls = new Map();     // art id → <img> (or <video>) on the stage
 export const artSelEl = $('#art-sel'), artSizeEl = $('#art-size'), artRotEl = $('#art-rot'), artWrapEl = $('#art-wrap'), artAnchorEl = $('#art-anchor'), artCornerEl = $('#art-corner'), artCornerEls = $$('.art-corner.each'), artEdgeEls = $$('.art-edge'); // the outline, and its two handles (laid over the stage, kept inside it)
 export const artFile = (file) => artFiles.find((f) => f.file === file);
@@ -43,7 +46,7 @@ export const artDefaultName = (p) => (p.type === 'scene' ? nestScene(p)?.name ||
 /** Draw a text or a shape into its element on the stage (again, after a change). */
 export function drawMade(el, p) {
   if (p.type === 'scene') { drawNested(el, p); return; }
-  const sig = p.type === 'chart' ? JSON.stringify({ ...p, anim: 0, x: 0, y: 0, w: 0, rot: 0, fx: 0, trans: 0, blend: 0, in: 0, out: 0, name: 0, locked: 0, hidden: 0 }) : JSON.stringify([p.type, p.text, p.font, p.align, p.bold, p.italic, p.shape, p.aspect, p.cornerF, p.box, p.fillGrad, p.strokeGrad, p.fillStops, p.strokeStops, ...Object.values(XPROPS).filter((d) => onType(d, p.type)).map((d) => p[d.field])]);
+  const sig = p.type === 'chart' ? JSON.stringify({ ...p, anim: 0, x: 0, y: 0, w: 0, rot: 0, fx: 0, trans: 0, blend: 0, in: 0, out: 0, name: 0, locked: 0, hidden: 0 }) : JSON.stringify([p.type, p.text, p.font, p.align, p.bold, p.italic, p.shape, p.aspect, p.cornerF, p.box, p.fillGrad, p.strokeGrad, p.fillStops, p.strokeStops, p.tfxAt && p.tfx, ...Object.values(XPROPS).filter((d) => onType(d, p.type)).map((d) => p[d.field])]);
   if (p.type === 'vector') {
     const ps = JSON.stringify([p.pts, p.cl, p.items, p.aspect, p.trimStart, p.trimEnd, p.trimOffset, p.dashOffset, +(p._w ?? p.w).toFixed(4)]);
     if (el._sig !== ps) { el._sig = ps; el.innerHTML = vectorSvg(p, { w: p._w ?? p.w }); }
@@ -54,7 +57,8 @@ export function drawMade(el, p) {
     if (el._sig !== ps) { el._sig = ps; el.innerHTML = pathSvg(p, { w: p._w ?? p.w }); }
     return;
   }
-  if (el._sig === sig) return; // (unchanged: nothing to redraw, as most frames)
+  const moving = !!p.tfxAt && hasTextFx(p); // (a text with text effects: its letters move from frame to frame)
+  if (el._sig === sig) { if (moving) frameTextFx(el, p); return; } // (unchanged: nothing to redraw, as most frames)
   el._sig = sig;
   if (p.type === 'shape') { el.innerHTML = shapeSvg(p); return; }
   if (p.type === 'chart') {
@@ -70,7 +74,8 @@ export function drawMade(el, p) {
   let t = el.firstChild;
   if (!t || t.className !== 'st-text') { el.replaceChildren(); t = el.appendChild(Object.assign(document.createElement('div'), { className: 'st-text' })); }
   const words = p.text || ' ', chars = [...words], rev = p.reveal ?? 100;
-  if (rev >= 100) t.textContent = words;
+  if (moving) buildTextFx(el, t, p, rev >= 100 ? Infinity : Math.round((chars.length * Math.max(0, rev)) / 100));
+  else if (rev >= 100) t.textContent = words;
   else { const n = Math.round((chars.length * Math.max(0, rev)) / 100); t.replaceChildren(chars.slice(0, n).join(''), Object.assign(document.createElement('span'), { className: 'st-rest', textContent: chars.slice(n).join('') })); } // (the rest is there, unseen, so the box keeps its size)
   t.style.letterSpacing = p.spacing ? p.spacing / 100 + 'em' : '';
   const o = colour(p.outline), bg = colour(p.bg);
@@ -80,6 +85,7 @@ export function drawMade(el, p) {
     textShadow: o ? [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]].map(([x, y]) => `${x * 0.05}em ${y * 0.05}em 0 ${o}`).join(', ') : '',
     background: bg, padding: bg ? '0.25em 0.45em' : '0', borderRadius: bg ? '0.35em' : '0',
   });
+  if (moving) frameTextFx(el, p); else { el._tfx = null; t.style.opacity = t.style.direction = ''; }
 }
 /** Put a new text or shape in the scene, in front, and select it. */
 export function addMade(type, shape = 'round') {
@@ -290,6 +296,10 @@ export function artAt(p, t, inner = null) {
     if (items) look.items = items;
   }
   if (p.type === 'scene') look.at = nestAt(p, t, !!inner);
+  if (hasTextFx(p)) { // (its text effects count from when it comes in; one shown by [show …], from then)
+    const shown = running && !inner && p.hidden ? artShownAt.get(p.id) : undefined, from = spanIn(p);
+    look.tfxAt = shown !== undefined ? { t: t + heldTime() - shown, held: 0, live: true } : { t: t - from, held: running && !inner && t >= from ? heldSince(from) : 0, live: running || !!inner };
+  }
   if ((running || inner) && growsIn(p) && p.chart !== 'gauge') look.grow = Math.min(p.grow ?? 100, (100 * Math.max(0, t - spanIn(p))) / (p.build ?? 1.5)); // (in the editor it is drawn whole, to work on)
   if (p.type === 'chart' && p.chart === 'gauge') { // (the needle has weight: it follows the value, and swings past it before it settles)
     const lo = Math.min(+p.min || 0, +(p.max ?? 100)), rises = (running || inner) && growsIn(p), from = spanIn(p), keyed = isAnimated(p, 'value'), grown = isAnimated(p, 'grow');

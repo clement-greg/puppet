@@ -9,12 +9,12 @@ import { boxOf, cornerFs, cornerOf, coverWidth, madeKind, roundable } from './dr
 import { artSel, artShown, pen, scene, setArtSel, setArtShown } from './state.mjs';
 import { save } from './shows.mjs';
 import { actors, actorsEl, stageEl, syncOver } from './stage.mjs';
-import { artLive, running, sceneTok } from './playback.mjs';
+import { artLive, heldTime, running, sceneTok } from './playback.mjs';
 import { applyOff, canEdit, isLocked, laneOf, layerOf, playT, r1, renderTimeline, spanIn, tl } from './timeline.mjs';
 import { syncProps } from './timeline-grid.mjs';
 import { drawMultiSel, renderDetail, selectLayer } from './timeline-select.mjs';
 import { applyPresence, placeLayer } from './layers.mjs';
-import { add3d, artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artSize, artSizeEl, artWrapEl, artCornerEl, artCornerEls, artEdgeEls, defaultArtW, drawMade, sceneLayers } from './art.mjs';
+import { add3d, artAnchorEl, artAt, artEls, artFile, artName, artRotEl, artSelEl, artShownAt, artSize, artSizeEl, artWrapEl, artCornerEl, artCornerEls, artEdgeEls, defaultArtW, drawMade, sceneLayers } from './art.mjs';
 import {
   transFilter, valueAt,
 } from '../app.js';
@@ -1219,7 +1219,7 @@ export function showArt(sc, { fade = 0, live = false, jump = false } = {}) { // 
   applyStageFx(sc);
   syncOver(sc);
   applyOff(sc);
-  if (live) { artLive.clear(); for (const p of sc?.art || []) artLive.set(p.id, !p.hidden && !(spanIn(p) > 0)); } // a scene starts: as it's set (art that comes in later waits)
+  if (live) { artShownAt.clear(); artLive.clear(); for (const p of sc?.art || []) artLive.set(p.id, !p.hidden && !(spanIn(p) > 0)); } // a scene starts: as it's set (art that comes in later waits)
   const keep = new Set();
   sceneLayers(sc).forEach((L, i) => {
     const z = String(i + 1);
@@ -1292,6 +1292,7 @@ export function setArtVisible(name, on) {
   for (const p of hits) setArtLive(p, on);
 }
 export function setArtLive(p, on) {
+  if (on && !artLive.get(p.id)) artShownAt.set(p.id, stageT() + heldTime());
   artLive.set(p.id, on);
   const el = artEls.get(p.id);
   if (!el) return;
