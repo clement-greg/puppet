@@ -35,14 +35,18 @@ export function createShows(api) {
     return data;
   }
 
-  /** A show by its path ("Folder/Name"), its name or its id: { path, comp, modified }. */
+  /** A show by its path ("Folder/Name"), its id or its name: { path, comp, modified }. A name must leave no doubt: it fails if several shows have it, or if it
+   *  is also the file name of the show that has it (then it was probably meant as a path, of a show that isn't there now: another one must not be changed instead). */
   async function findShow(ref) {
     const { shows } = await listShows();
     const k = String(ref || '').trim().replace(/\.json$/i, '').toLowerCase();
-    const hit = shows.find((s) => s.path.toLowerCase() === k) || shows.find((s) => s.comp.id === ref)
-      || shows.filter((s) => String(s.comp.name).toLowerCase() === k).sort((a, b) => b.modified - a.modified)[0];
-    if (!hit) fail(`There is no show "${ref}". Shows: ${shows.map((s) => s.path).join(', ') || 'none'}`);
-    return hit;
+    const hit = shows.find((s) => s.path.toLowerCase() === k) || shows.find((s) => s.comp.id === ref);
+    if (hit) return hit;
+    const named = shows.filter((s) => String(s.comp.name).toLowerCase() === k);
+    const fileName = (s) => s.path.split('/').pop().replace(/ \(\d+\)$/, '').toLowerCase(); // (without the " (2)" a taken name gets)
+    if (named.length === 1 && fileName(named[0]) !== k) return named[0];
+    if (named.length) fail(`There is no show at "${ref}" right now. ${named.length > 1 ? 'Others have that name' : 'Another has that name'}: ${named.map((s) => `"${s.path}"`).join(', ')}. If you mean ${named.length > 1 ? 'one of those' : 'that one'}, give its whole path. If "${ref}" was there a moment ago, look again with list_shows before changing anything.`);
+    fail(`There is no show "${ref}". Shows: ${shows.map((s) => s.path).join(', ') || 'none'}`);
   }
 
   /** A scene by its id, its number (1 = the first) or its name. */
@@ -121,8 +125,10 @@ export function createShows(api) {
 
   /** Load a show, let change(comp) edit it (its return value is passed back), save it. Retries once if the file changed meanwhile. */
   async function changeShow(ref, change) {
+    let id = null;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const { path, comp, modified } = await findShow(ref);
+      const { path, comp, modified } = await findShow(id || ref); // (the second time, the very same show)
+      id = comp.id;
       await Promise.all([syncEffects(comp), loadActs()]);
       const out = await change(comp);
       embedEffects(comp); // (the show carries a copy of each custom effect it uses)

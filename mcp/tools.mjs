@@ -21,7 +21,7 @@ const numb = (description, extra = {}) => ({ type: 'number', description, ...ext
 /** A fill's or a line's gradient, in a shape's or a path's look. */
 const GRAD = (what) => ({ type: ['object', 'string', 'null'], description: `${what} as a gradient from its colour to another: { type: "linear" | "radial", to: "#rrggbb", stops (optional: more colours between the first and the last, [{ at: 0-100 percent of the way, color: "#rrggbb" }], up to 16), angle (linear: degrees, 0 left to right, 90 top to bottom) }; null or "solid" for one colour. The second colour and the angle keyframe as fill2 / fillAngle, stroke2 / strokeAngle.` });
 const obj = (properties, required = [], extra = {}) => ({ type: 'object', properties, required, additionalProperties: false, ...extra });
-const SHOW = str('The show: its path ("My show", "Folder/My show"), as list_shows gives it, or its name.');
+const SHOW = str('The show: its path ("My show", "Folder/My show"), as list_shows gives it, or its name if no other show has it.');
 const SCENE = { type: ['string', 'integer'], description: 'The scene: its number (1 = the first), its name or its id.' };
 const READ = { readOnlyHint: true, openWorldHint: false };
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
