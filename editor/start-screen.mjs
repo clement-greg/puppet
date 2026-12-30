@@ -5,7 +5,7 @@ import { $, uid } from './util.mjs';
 import { compositions, saveT, saving, setCompositions, setSaving } from './state.mjs';
 import { remember, settings } from './store.mjs';
 import { menuAt, ui } from './lightbox.mjs';
-import { OPEN_SHOW, PAGE_ID, blankShow, fetchShows, freeShowPath, joinPath, save, saveStatus, showBase, showFolder, showPaths, showSafe, showStamp } from './shows.mjs';
+import { OPEN_SHOW, PAGE_ID, blankShow, fetchShows, freeShowPath, joinPath, save, saveStatus, showAt, showBase, showFolder, showPaths, showStamp, showTitle } from './shows.mjs';
 import { writeShows } from './history.mjs';
 import { copyShowAssets } from './project-assets.mjs';
 import { toast } from './scenes-panel.mjs';
@@ -19,8 +19,6 @@ const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle
 const when = (c) => c.updated || showStamp.get(c) || c.created || 0;
 const inside = (p, folder) => p.startsWith(folder + '/');
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-/** A show's name as a file: its own, or the file's where they differ ("Untitled show (2)"). */
-const fileName = (c) => { const b = showBase(showPaths.get(c) || ''); return !b || b === showSafe(c.name) ? c.name || 'Untitled show' : b; };
 
 let startEl = null;
 let folder = ''; // the one listed
@@ -56,7 +54,7 @@ function setFolders(list) {
 }
 async function loadFolders() { try { setFolders((await call('/folder')).folders); } catch { setFolders(folders); } render(); }
 const folderItem = (path) => ({ key: 'f:' + path, folder: true, path, name: showBase(path) });
-const showItem = (c) => ({ key: 's:' + c.id, folder: false, path: showPaths.get(c) || '', name: fileName(c), c });
+const showItem = (c) => ({ key: 's:' + c.id, folder: false, path: showPaths.get(c) || '', name: showTitle(c), c });
 const showsIn = (f) => compositions.filter((c) => inside(showPaths.get(c) || '', f));
 const newest = (it) => (it.folder ? Math.max(0, ...showsIn(it.path).map(when)) : when(it.c));
 const size = (it) => (it.folder ? showsIn(it.path).length : (it.c.scenes || []).length);
@@ -86,7 +84,7 @@ async function moveOnServer(moves) {
   const { moved, errors } = await call('/move', { items: moves });
   for (const m of moved) {
     const at = (p) => (m.folder ? (p === m.from ? m.to : inside(p, m.from) ? m.to + p.slice(m.from.length) : p) : p);
-    for (const c of compositions) { const p = showPaths.get(c) || ''; if (m.folder ? inside(p, m.from) : p === m.from) showPaths.set(c, m.folder ? at(p) : m.to); }
+    for (const c of compositions) { const p = showPaths.get(c) || ''; if (m.folder ? inside(p, m.from) : p === m.from) { showPaths.set(c, m.folder ? at(p) : m.to); showAt.set(c, showPaths.get(c)); } }
     folders = folders.map(at);
     folder = at(folder);
     if (m.folder) selected = new Set([...selected].map((k) => (k === 'f:' + m.from ? 'f:' + m.to : k)));

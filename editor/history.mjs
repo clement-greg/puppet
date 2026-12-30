@@ -10,7 +10,7 @@ import { applyShow, diffShow, hashOf, hashesOf, isEmpty, keysOf } from '../share
 import { nestsOf } from '../shared/nested.mjs';
 import { store } from './store.mjs';
 import { ui } from './lightbox.mjs';
-import { LOCAL_SHOWS, PAGE_ID, fetchShows, freeShowPath, markSeen, overwriteOk, save, saveStatus, showAt, showBase, showFolder, showHash, showKey, showPaths, showSaved, showStamp, showsUnloaded } from './shows.mjs';
+import { LOCAL_SHOWS, PAGE_ID, fetchShows, freeShowPath, markSeen, noteAt, overwriteOk, save, saveStatus, showAt, showBase, showFolder, showHash, showKey, showPaths, showSaved, showStamp, showsUnloaded, toMove } from './shows.mjs';
 import { adoptShow, compName, openComposition } from './shows-menu.mjs';
 import { refreshStart } from './start-screen.mjs';
 import { renderSoundLib, renderTrackEdit } from './library.mjs';
@@ -116,7 +116,7 @@ export async function writeShows(keepalive = false) {
     for (const c of [...compositions]) {
       embedEffects(c); // (it carries a copy of each custom effect it uses: shared/custom-effects.mjs)
       const key = showKey(c);
-      if (showSaved.get(c) === key) continue;
+      if (showSaved.get(c) === key && !toMove(c)) continue; // (a new name was saved as it was typed, but its file takes it only once it is all typed)
       if (!showPaths.get(c)) showPaths.set(c, freeShowPath('', c.name, c));
       const p = showPaths.get(c), known = showHash.get(c), mine = JSON.parse(key);
       try {
@@ -244,7 +244,7 @@ async function syncShows() {
     for (const x of got.shows) {
       const c = compositions.find((y) => y.id === x.comp.id);
       if (!c) { made.push(adoptShow(x)); markSeen([x.comp.id]); changed = true; continue; }
-      if (showPaths.get(c) !== x.path && (x.comp.name === c.name || showSaved.get(c) === showKey(c))) { showPaths.set(c, x.path); showAt.set(c, x.path); changed = true; } // (moved, by itself or with its folder: the next save goes to it there. Not over a new name typed here)
+      if (showAt.get(c) !== x.path) { noteAt(c, x); changed = true; } // (moved, by itself or with its folder: the next save goes to it there. Not over a new name typed here)
       if (c === comp) continue; // (freshenShow, below)
       if (!isNewer(c, x)) continue;
       const took = takeIn(c, x);
