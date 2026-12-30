@@ -49,6 +49,8 @@
 // POST /mcp            the MCP endpoint, for Claude (mcp/http.mjs; the tools are mcp/tools.mjs). With sign-in on it needs an OAuth token:
 //                      /.well-known/oauth-*, /oauth/register, /oauth/authorize, /oauth/token (oauth.mjs). See docs/MCP.md.
 //
+// The folders named here (data/, art/, audio/, fonts/, .tts-cache/, puppets/) are in Azure Blob Storage on the deployed site, not in the app (blob-store.mjs).
+//
 // Uses ElevenLabs' /with-timestamps endpoint: along with the mp3 it returns the
 // start/end time of every character, which drives frame-accurate lip sync.
 // Defaults: model eleven_turbo_v2_5, mp3_44100_128, a per-request character cap,
@@ -60,7 +62,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { unzip, checkPackage, createLibrary, newerPuppets, packFiles, profileFile, LIMIT as PUPPET_LIMIT } from './puppet-package.mjs';
-import { createBlobStore } from './blob-store.mjs';
+import { createBlobStore, mtimeOf } from './blob-store.mjs';
 import { createAuth } from './auth.mjs';
 import { createOAuth } from './oauth.mjs';
 import { createMcpHttp } from './mcp/http.mjs';
@@ -81,16 +83,22 @@ if (fs.existsSync(envFile)) {
   }
 }
 
-// ---- the lasting copy in Azure Blob Storage (when STORAGE_* are set): fill the folders from it before anything reads them ----
-// Every write below calls blob.sync(file) after it, which copies the change up in the background; every delete, blob.drop(file).
-const blob = createBlobStore({ root: ROOT, dirs: ['data', 'art', 'audio', 'fonts', '.tts-cache', 'puppets'], seed: ['data', 'art', 'audio', 'fonts', '.tts-cache'] });
+// ---- where what people make and upload is kept: Azure Blob Storage (when STORAGE_* are set), never the app's folder (blob-store.mjs) ----
+// Everything below reads and writes files under blob.root. Every change is made in blob.change(() => …), which names the files it wrote (blob.sync) and
+// deleted (blob.drop), and is answered only when it has resolved: then it is stored. If it throws, nothing was changed.
+const KEPT_DIRS = ['data', 'art', 'audio', 'fonts', '.tts-cache', 'puppets'];
+const blob = createBlobStore({ app: ROOT, dirs: KEPT_DIRS, shipped: 'puppets', newer: (names, read) => newerPuppets(ROOT, names, read) }); // (a puppet updated by a deploy beats an older stored copy)
 if (blob.enabled) {
-  const t = Date.now();
-  try {
-    const r = await blob.restore({ newer: (names, read) => newerPuppets(ROOT, names, read) }); // (a puppet updated by a deploy beats an older stored copy)
-    console.log(`[blob] ${blob.where}: ${r.blobs} files, ${r.downloaded} downloaded, ${r.uploading} to upload${r.failed ? `, ${r.failed} failed` : ''}${r.kept.length ? `; newer here, kept: ${r.kept.join(' ')}` : ''} (${Date.now() - t} ms)`);
-  } catch (e) { console.error(`[blob] could not restore from ${blob.where}: ${e.message}`); }
-  for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => blob.flush().finally(() => process.exit(0)));
+  try { await blob.open(); } catch (e) { // (started without it, everything would look deleted, and be saved over)
+    console.error(`[blob] not starting: ${blob.where} can't be used: ${e.message}`);
+    await blob.close();
+    process.exit(1);
+  }
+  let stopping = false;
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { if (stopping) return; stopping = true; blob.close().finally(() => setTimeout(() => process.exit(0), 100)); }); // (100 ms: for the last answers to leave)
+} else if (process.env.WEBSITE_SITE_NAME) { // on Azure App Service
+  console.error('[blob] not starting: STORAGE_ACCOUNT_NAME, STORAGE_ACCOUNT_KEY and STORAGE_CONTAINER_NAME must be set, or what people save would be kept in the app\'s own folder');
+  process.exit(1);
 }
 
 // ---- sign-in with Google (when GOOGLE_CLIENT_ID is set): every page, file and call but the login page needs a session ----
@@ -145,7 +153,7 @@ const cache = new Map();
 // ---- disk cache: a line is paid for once, then replayed from .tts-cache/ forever ----
 // Keyed by voice + model + settings + exact text, so a different voice or model is a new line.
 // The folder starts with a dot, so the static server never serves it.
-const CACHE_DIR = process.env.TTS_CACHE_DIR || path.join(ROOT, '.tts-cache');
+const CACHE_DIR = process.env.TTS_CACHE_DIR || path.join(blob.root, '.tts-cache');
 const stats = { hits: 0, misses: 0, charsSaved: 0 };
 const cacheFile = (key) => path.join(CACHE_DIR, key + '.json');
 function diskGet(key) {
@@ -251,8 +259,8 @@ const TYPES = { '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.html'
 function serveStatic(req, res) {
   const { pathname, searchParams } = new URL(req.url, 'http://x');
   const url = decodeURIComponent(pathname);
-  const file = path.normalize(path.join(ROOT, url === '/' ? 'index.html' : url));
-  const rel = path.relative(ROOT, file);
+  const rel = path.relative(ROOT, path.normalize(path.join(ROOT, url === '/' ? 'index.html' : url)));
+  const file = path.join(KEPT_DIRS.includes(rel.split(path.sep)[0]) ? blob.root : ROOT, rel);
   if (rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep).some((p) => p.startsWith('.')) || rel.split(path.sep)[0] === 'data') { // data/ only via /api/store
     res.writeHead(404).end('Not found');
     return;
@@ -301,12 +309,14 @@ async function readBody(req) {
 // A font from Google Fonts is downloaded here once (its latin and latin-ext files, regular / bold / italic where it has them), so
 // shows work offline and the page never asks Google for anything. Uploaded font files (TTF, OTF, WOFF, WOFF2) go in the same list.
 // fonts.json = [{ family, source: 'google' | 'upload', category?, faces: [{ file, weight, style, range? }] }]
-const FONT_DIR = path.join(ROOT, 'fonts'), FONT_LIST = path.join(FONT_DIR, 'fonts.json');
+const FONT_DIR = path.join(blob.root, 'fonts'), FONT_LIST = path.join(FONT_DIR, 'fonts.json');
 const FONT_MAX = 15 * 1024 * 1024;
 const GOOGLE_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'; // (Google sends woff2 to a modern browser)
 const fontFamilyOk = (f) => typeof f === 'string' && /^[A-Za-z0-9][A-Za-z0-9 \-]{0,60}$/.test(f);
-const listFonts = () => { try { const l = JSON.parse(fs.readFileSync(FONT_LIST, 'utf8')); return Array.isArray(l) ? l : []; } catch { return []; } };
-const saveFonts = (l) => { fs.mkdirSync(FONT_DIR, { recursive: true }); fs.writeFileSync(FONT_LIST, JSON.stringify(l, null, 2)); blob.sync(FONT_LIST); };
+/** The list as saved. Throws if it is there but can't be read, so that nobody saves over it. */
+const readFonts = () => { let t; try { t = fs.readFileSync(FONT_LIST, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } const l = JSON.parse(t); return Array.isArray(l) ? l : []; };
+const listFonts = () => { try { return readFonts(); } catch (e) { console.error(`[fonts] ${e.message}`); return []; } };
+const saveFonts = (l) => { writeSafe(FONT_LIST, JSON.stringify(l, null, 2)); blob.sync(FONT_LIST); };
 /** What kind of font file this is, by its first bytes (null: not a font). */
 function sniffFont(b) {
   const tag = b.subarray(0, 4).toString('latin1');
@@ -348,24 +358,24 @@ async function addGoogleFont(family) {
   if (!want.length) want.push(f.styles.includes('400') ? '400' : f.styles[0]);
   const spec = want.map((s) => `${s.endsWith('i') ? 1 : 0},${parseInt(s, 10)}`).sort().join(';');
   const css = await googleCss(`family=${encodeURIComponent(family).replace(/%20/g, '+')}:ital,wght@${spec}&display=swap`);
-  const faces = [], slug = fileSlug(family);
+  const faces = [], data = new Map(), slug = fileSlug(family);
   for (const m of css.matchAll(/\/\*\s*([\w-]+)\s*\*\/\s*@font-face\s*{([^}]*)}/g)) {
     if (!['latin', 'latin-ext'].includes(m[1])) continue;
     const body = m[2], url = /url\((https:[^)]+)\)/.exec(body)?.[1];
     if (!url) continue;
     const weight = +(/font-weight:\s*(\d+)/.exec(body)?.[1] || 400), style = /font-style:\s*italic/.test(body) ? 'italic' : 'normal';
     const file = `${slug}-${weight}${style === 'italic' ? 'i' : ''}-${m[1]}.woff2`;
-    fs.mkdirSync(FONT_DIR, { recursive: true });
-    fs.writeFileSync(path.join(FONT_DIR, file), await fromGstatic(url));
-    blob.sync(path.join(FONT_DIR, file));
+    data.set(path.join(FONT_DIR, file), await fromGstatic(url));
     faces.push({ file, weight, style, range: /unicode-range:\s*([^;]+);/.exec(body)?.[1].trim() });
   }
   if (!faces.length) throw Object.assign(new Error(`Google Fonts has no files for "${family}"`), { status: 502 });
-  const list = listFonts().filter((x) => x.family !== family);
-  list.push({ family, source: 'google', category: f.category, faces });
-  saveFonts(list);
+  const entry = { family, source: 'google', category: f.category, faces };
+  await blob.change(() => {
+    for (const [file, buf] of data) { writeSafe(file, buf); blob.sync(file); }
+    saveFonts([...readFonts().filter((x) => x.family !== family), entry]);
+  });
   console.log(`[fonts] added ${family} from Google Fonts (${faces.length} files)`);
-  return list.at(-1);
+  return entry;
 }
 const previews = new Map(); // family → woff2 bytes of just its own name, for the font browser
 async function fontPreview(family) {
@@ -381,7 +391,7 @@ async function fontPreview(family) {
 }
 
 // ---- scene art: drawings, photos and videos placed on the stage, kept in art/ ----
-const ART_DIR = path.join(ROOT, 'art');
+const ART_DIR = path.join(blob.root, 'art');
 const ART_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' };
 const ART_VIDEO_EXT = new Set(['.mp4', '.webm', '.mov']);
 const ART_MODEL_EXT = new Set(['.glb', '.gltf']); // 3D models (glTF): drawn by three.js in the editor
@@ -431,35 +441,53 @@ function freeArtName(base) {
   return name;
 }
 
+const naming = new Set(); // names being given to uploads right now
+/** Keep an uploaded file (tmp) in dir, under a name that is free there: base, or base-2, base-3… taken(): the names in use. Returns its file name. */
+async function keepUpload(dir, taken, base, ext, tmp) {
+  for (let n = 0; n < 20; n++) {
+    const used = taken(), at = (name) => path.join(dir, name);
+    let name = base;
+    for (let i = 2; used.has(name) || naming.has(at(name)); i++) name = `${base}-${i}`;
+    naming.add(at(name));
+    try { if (await blob.create(at(name + ext), tmp)) return name + ext; } finally { naming.delete(at(name)); } // (false: another server has just used it)
+  }
+  throw Object.assign(new Error('That was not saved: no free name was found for it. Try another name.'), { status: 409 });
+}
+
 // ---- backgrounds used to have a library of their own (backgrounds/): they are art now, and move into art/ ----
 // Copied first and checked, and only then is the original removed. art/.bg-moved.json remembers { old name: { name, file } },
 // which is how the page turns the [bg old-name] actions in a show into art.
 const BG_DIR = path.join(ROOT, 'backgrounds');
 const BG_MOVED = path.join(ART_DIR, '.bg-moved.json');
-function migrateBackgrounds() {
-  let moved = {};
-  try { moved = JSON.parse(fs.readFileSync(BG_MOVED, 'utf8')) || {}; } catch { /* none yet */ }
-  let files = [];
-  try { files = fs.readdirSync(BG_DIR); } catch { return moved; }
-  files = files.filter((f) => ART_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'));
-  if (!files.length) return moved;
-  fs.mkdirSync(ART_DIR, { recursive: true });
-  for (const f of files) {
-    try {
-      const src = path.join(BG_DIR, f), ext = path.extname(f).toLowerCase();
-      const old = fileSlug(f), name = freeArtName(old), dest = path.join(ART_DIR, name + ext);
-      fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
-      if (fs.statSync(dest).size !== fs.statSync(src).size) { fs.unlinkSync(dest); throw new Error('the copy is not the same size'); }
-      moved[old] = { name, file: name + ext };
-      fs.writeFileSync(BG_MOVED, JSON.stringify(moved, null, 1)); // before the original goes, so a crash can't lose the name
-      blob.sync(dest, BG_MOVED);
-      fs.unlinkSync(src);
-      console.log(`[art] moved background ${f} into art/${name + ext}`);
-    } catch (e) { console.warn(`[art] could not move background ${f}: ${e.message}`); }
-  }
+async function migrateBackgrounds() {
+  let gone = [];
+  const moved = await blob.change(() => {
+    let moved = {};
+    gone = [];
+    try { moved = JSON.parse(fs.readFileSync(BG_MOVED, 'utf8')) || {}; } catch { /* none yet */ }
+    let files = [];
+    try { files = fs.readdirSync(BG_DIR); } catch { return moved; }
+    files = files.filter((f) => ART_EXT.has(path.extname(f).toLowerCase()) && !f.startsWith('.'));
+    if (!files.length) return moved;
+    fs.mkdirSync(ART_DIR, { recursive: true });
+    for (const f of files) {
+      try {
+        const src = path.join(BG_DIR, f), ext = path.extname(f).toLowerCase();
+        const old = fileSlug(f), name = freeArtName(old), dest = path.join(ART_DIR, name + ext);
+        fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
+        if (fs.statSync(dest).size !== fs.statSync(src).size) { fs.unlinkSync(dest); throw new Error('the copy is not the same size'); }
+        moved[old] = { name, file: name + ext };
+        writeSafe(BG_MOVED, JSON.stringify(moved, null, 1));
+        blob.sync(dest, BG_MOVED);
+        gone.push({ src, to: name + ext });
+      } catch (e) { console.warn(`[art] could not move background ${f}: ${e.message}`); }
+    }
+    return moved;
+  });
+  for (const { src, to } of gone) try { fs.unlinkSync(src); console.log(`[art] moved background ${path.basename(src)} into art/${to}`); } catch (e) { console.warn(`[art] ${src} was moved, but is still there: ${e.message}`); } // (only now: the copy is stored)
   return moved;
 }
-migrateBackgrounds();
+await migrateBackgrounds().catch((e) => console.warn(`[art] backgrounds not moved: ${e.message}`));
 async function readBinary(req, max) {
   const chunks = [];
   let n = 0;
@@ -485,7 +513,7 @@ function sniffImage(buf) {
 }
 
 // ---- audio for composition tracks: uploaded sound files live in audio/ (served as static files) ----
-const AUDIO_DIR = path.join(ROOT, 'audio');
+const AUDIO_DIR = path.join(blob.root, 'audio');
 const AUDIO_EXT = new Set(['.mp3', '.wav', '.ogg', '.m4a', '.aac']);
 const AUDIO_MAX = 100 * 1024 * 1024;
 function listAudio() {
@@ -510,7 +538,7 @@ function sniffAudio(buf) {
 }
 
 // ---- saved configuration (settings, scripts, pasted voice IDs) in data/*.json, shared by every browser ----
-const DATA_DIR = path.join(ROOT, 'data');
+const DATA_DIR = path.join(blob.root, 'data');
 const STORE_KEYS = new Set(['settings', 'scripts', 'customVoices']); // (compositions are files of their own: see shows, below)
 const storeFile = (key) => path.join(DATA_DIR, key + '.json');
 const jsonFiles = createJsonFiles(); // (safe-files.mjs)
@@ -542,7 +570,6 @@ const SHOWS_DIR = path.join(DATA_DIR, 'shows');
 const SHOWS_TRASH = path.join(SHOWS_DIR, '.trash'); // deleted or replaced shows go here, not away
 const showsIndex = new Map(); // composition id → its path (kept by scanning and by writing)
 const versions = createVersions(path.join(SHOWS_DIR, '.versions')); // each show as it was earlier (safe-files.mjs)
-const lastSaved = new Map(); // composition id → { rel, text, modified }: each show's file as last seen or saved, to put back one that vanishes (blob storage on)
 /** A path from a page, cleaned: folders and a name, none empty, none starting with a dot, no characters a file name can't have. null if it won't do. */
 function showRel(p) {
   const parts = String(p ?? '').replace(/\\/g, '/').split('/').map((x) => x.trim()).filter(Boolean);
@@ -568,35 +595,17 @@ function scanShows() {
       if (e.isDirectory()) { folders.push(r); walk(path.join(dir, e.name), r); continue; }
       if (!e.isFile() || !e.name.toLowerCase().endsWith('.json')) continue;
       try {
-        const text = fs.readFileSync(path.join(dir, e.name), 'utf8'), comp = JSON.parse(text);
+        const comp = JSON.parse(fs.readFileSync(path.join(dir, e.name), 'utf8'));
         if (!comp || typeof comp !== 'object' || !Array.isArray(comp.scenes)) continue;
         const p = r.slice(0, -5);
-        const modified = fs.statSync(path.join(dir, e.name)).mtimeMs;
+        const modified = mtimeOf(path.join(dir, e.name));
         shows.push({ path: p, comp, modified });
-        if (comp.id) { showsIndex.set(comp.id, p); if (blob.enabled) lastSaved.set(comp.id, { rel: p, text, modified }); if (!assetShows.has(comp.id)) assetShows.note(comp); } // (a show from before assets belonged to shows, or put there by hand: what it uses is its own)
+        if (comp.id) { showsIndex.set(comp.id, p); if (!assetShows.has(comp.id)) assetShows.note(comp); } // (a show from before assets belonged to shows, or put there by hand: what it uses is its own)
       } catch (err) { console.warn(`[shows] ${r} is not a show:`, err.message); }
     }
   };
   walk(SHOWS_DIR, '');
-  const trashed = trashedIds();
-  // a show that was here and is gone, though nothing deleted or moved it: the disk lost it, so it is put back. (Only where the folder is the
-  // server's alone, with blob storage: elsewhere someone may have taken the file out by hand.)
-  const placed = new Set(showsIndex.values());
-  for (const [id, was] of lastSaved) {
-    if (showsIndex.has(id)) continue;
-    if (trashed.includes(id)) { lastSaved.delete(id); continue; }
-    if (placed.has(was.rel)) continue; // (another show is there now)
-    const file = showFile(was.rel);
-    if (!fs.existsSync(file)) try { // (else it is there, but couldn't be read just now)
-      writeSafe(file, was.text);
-      was.modified = fs.statSync(file).mtimeMs;
-      blob.sync(file);
-      console.warn(`[shows] ${was.rel} had vanished from the disk: put back as it was last saved`);
-    } catch (e) { console.error(`[shows] ${was.rel} vanished from the disk and could not be put back yet: ${e.message}`); }
-    showsIndex.set(id, was.rel); // (in the list either way, from memory: nobody sees it gone, or saves something else in its place)
-    shows.push({ path: was.rel, comp: JSON.parse(was.text), modified: was.modified });
-  }
-  return { shows, folders, trashed };
+  return { shows, folders, trashed: trashedIds() };
 }
 /** The ids of the shows in the trash: a page doesn't bring one of those back from its browser's copy. */
 const trashSeen = new Map(); // file name → id (the files never change once there)
@@ -625,7 +634,6 @@ const toTrash = (rel) => {
   try { fs.mkdirSync(SHOWS_TRASH, { recursive: true }); fs.renameSync(showFile(rel), to); blob.sync(to); } catch { /* already gone */ }
   if (fs.existsSync(showFile(rel))) throw new Error(`${rel} could not be moved to the trash`);
   blob.drop(showFile(rel));
-  for (const [id, s] of lastSaved) if (s.rel === rel) lastSaved.delete(id);
   if (!fs.existsSync(to)) return null;
   trashWhere({ [path.basename(to)]: rel });
   return path.basename(to);
@@ -693,7 +701,6 @@ function filesUnder(dir) { return fs.readdirSync(dir, { withFileTypes: true }).f
 /** What the server knows of a show or folder's place, when it moves: at(path) is its new path, or null if it isn't one that moved. */
 function replaced(at) {
   for (const [id, p] of showsIndex) { const n = at(p); if (n) showsIndex.set(id, n); }
-  for (const [id, s] of lastSaved) { const n = at(s.rel); if (n) lastSaved.set(id, { ...s, rel: n }); }
 }
 /** Move or rename a show's file (the file itself is untouched, so its time stays). A name taken there: "name (2)". Returns its new path. */
 function moveShowFile(from, to) {
@@ -744,7 +751,7 @@ function writeShow(rel, comp, { overwrite = false, base = 0 } = {}) {
   const file = showFile(rel);
   if (base > 0) { // (the file it was loaded from: where it is now, if it moved)
     const was = showsIndex.get(comp.id), cur = was && fs.existsSync(showFile(was)) ? showFile(was) : fs.existsSync(file) ? file : null;
-    const m = cur ? fs.statSync(cur).mtimeMs : 0;
+    const m = cur ? mtimeOf(cur) : 0;
     if (m > base + 1) return { stale: true, modified: m };
   }
   let there = null;
@@ -760,30 +767,27 @@ function writeShow(rel, comp, { overwrite = false, base = 0 } = {}) {
   if (fs.existsSync(file)) { // (its last version is kept, now and then)
     try { const v = versions.keep(comp.id, file); blob.sync(...v.made); blob.drop(...v.dropped); } catch (e) { console.warn(`[shows] no earlier version of ${rel} kept: ${e.message}`); }
   }
-  const text = JSON.stringify(comp, null, 2);
-  writeSafe(file, text);
+  writeSafe(file, JSON.stringify(comp, null, 2));
   blob.sync(file);
   if (was && was !== rel) blob.drop(showFile(was));
   showsIndex.set(comp.id, rel);
-  const modified = fs.statSync(file).mtimeMs;
-  if (blob.enabled) lastSaved.set(comp.id, { rel, text, modified });
   assetShows.note(comp);
-  return { path: rel, modified };
+  return { path: rel, modified: mtimeOf(file) };
 }
-/** A show by its id, as its file is now: { rel, comp, modified }, or null if there is none. (Its file just can't be read: as it was last saved.) */
+/** A show by its id, as its file is now: { rel, comp, modified }, or null if there is none. */
 function readShow(id) {
   const read = () => {
     const rel = showsIndex.get(id);
     if (!rel) return null;
     try {
       const comp = JSON.parse(fs.readFileSync(showFile(rel), 'utf8'));
-      if (comp?.id === id && Array.isArray(comp.scenes)) return { rel, comp, modified: fs.statSync(showFile(rel)).mtimeMs };
-    } catch { /* moved by hand, vanished, or the disk is failing */ }
+      if (comp?.id === id && Array.isArray(comp.scenes)) return { rel, comp, modified: mtimeOf(showFile(rel)) };
+    } catch { /* moved by hand */ }
     return null;
   };
   const got = read();
   if (got) return got;
-  const x = scanShows().shows.find((s) => s.comp.id === id); // (looks everywhere, and puts back a vanished one)
+  const x = scanShows().shows.find((s) => s.comp.id === id); // (looks everywhere)
   return x ? { rel: x.path, comp: x.comp, modified: x.modified } : null;
 }
 /** Put a change into a show as its file is now (shared/show-merge.mjs). All of it in one go, nothing else runs in between: that is what keeps two savers
@@ -799,7 +803,7 @@ function patchShow(id, patch, { to = null, base = null, force = false } = {}) {
   return out.conflict ? out : { ...out, ...(base == null || base === now.modified ? {} : { comp }) };
 }
 // once: the shows that were all in data/compositions.json become files (that file is kept, renamed, as a backup)
-(function moveToShows() {
+await blob.change(function moveToShows() {
   const old = storeFile('compositions');
   if (!fs.existsSync(old)) return;
   let list = null;
@@ -811,9 +815,21 @@ function patchShow(id, patch, { to = null, base = null, force = false } = {}) {
   blob.sync(old + '.moved-to-shows');
   blob.drop(old);
   console.log(`[shows] ${n} composition(s) moved from data/compositions.json to data/shows/ (the old file is data/compositions.json.moved-to-shows)`);
-})();
+}).catch((e) => console.error(`[shows] data/compositions.json was not moved: ${e.message}`));
 
 scanShows(); // (so every show's files are known to be its own before any is deleted)
+
+// files changed under us: another server stored newer ones (outside), or a change was taken back because it could not be stored
+blob.onChange = (names, outside) => {
+  jsonFiles.forget();
+  assetShows.reload();
+  scanShows();
+  if (!outside) return;
+  const at = (re) => names.some((n) => re.test(n));
+  if (at(/^data\/shows\/(?!\.)/)) tellPages('shows', { id: null, from: null });
+  for (const [kind, re] of [['art', /^art\//], ['audio', /^audio\//], ['fonts', /^fonts\//], ['effects', /^data\/effects\.json$/]]) if (at(re)) tellPages('library', { kind, from: null });
+};
+const tellPages = (event, data) => { for (const c of liveClients) c.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
 
 // ---- hot reload: watch the page's files and tell open pages ----
 let puppetsQuiet = 0; // until then, changes in puppets/ are the server's own (an import), not edits to reload for
@@ -856,7 +872,7 @@ function notifyLibrary(req, kind) {
 const json = (res, status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 
 // ---- puppet packages ----
-const PUPPETS_DIR = path.join(ROOT, 'puppets');
+const PUPPETS_DIR = path.join(blob.root, 'puppets');
 const puppetLib = createLibrary(PUPPETS_DIR);
 async function readRaw(req, max) {
   const parts = [];
@@ -975,18 +991,25 @@ const appServer = http.createServer(async (req, res) => {
     if (pathname === '/api/effects' && req.method === 'PUT') { // ?overwrite=1, a custom effect's definition as the body
       let def;
       try { def = checkEffect(JSON.parse((await readBinary(req, 512 * 1024)).toString('utf8') || 'null')); } catch (e) { return json(res, 422, { error: e.message }); }
-      const list = readEffects(), i = list.findIndex((x) => x.id === def.id);
-      if (i >= 0 && searchParams.get('overwrite') !== '1') return json(res, 409, { exists: def.id, error: `There is already an effect "${def.id}" (${list[i].kind}, "${list[i].name}"). Save it with overwrite to replace it, or give another id.` });
-      if (i < 0 && list.length >= MAX_EFFECTS) return json(res, 422, { error: `The library holds at most ${MAX_EFFECTS} custom effects: delete some first.` });
-      if (i >= 0) list[i] = def; else list.push(def);
-      storeWrite('effects', { effects: list });
-      return json(res, 200, { effect: def, replaced: i >= 0 });
+      const [status, out] = await blob.change(() => {
+        const list = readEffects(), i = list.findIndex((x) => x.id === def.id);
+        if (i >= 0 && searchParams.get('overwrite') !== '1') return [409, { exists: def.id, error: `There is already an effect "${def.id}" (${list[i].kind}, "${list[i].name}"). Save it with overwrite to replace it, or give another id.` }];
+        if (i < 0 && list.length >= MAX_EFFECTS) return [422, { error: `The library holds at most ${MAX_EFFECTS} custom effects: delete some first.` }];
+        if (i >= 0) list[i] = def; else list.push(def);
+        storeWrite('effects', { effects: list });
+        return [200, { effect: def, replaced: i >= 0 }];
+      });
+      return json(res, status, out);
     }
     if (pathname.startsWith('/api/effects/') && req.method === 'DELETE') {
-      const id = decodeURIComponent(pathname.slice('/api/effects/'.length)), list = readEffects(), next = list.filter((x) => x.id !== id);
-      if (next.length === list.length) return json(res, 404, { error: `There is no custom effect "${id}".` });
-      storeWrite('effects', { effects: next });
-      return json(res, 200, { deleted: id });
+      const id = decodeURIComponent(pathname.slice('/api/effects/'.length));
+      const found = await blob.change(() => {
+        const list = readEffects(), next = list.filter((x) => x.id !== id);
+        if (next.length === list.length) return false;
+        storeWrite('effects', { effects: next });
+        return true;
+      });
+      return found ? json(res, 200, { deleted: id }) : json(res, 404, { error: `There is no custom effect "${id}".` });
     }
     if (pathname === '/api/shows' && req.method === 'GET') return json(res, 200, scanShows());
     if (pathname === '/api/shows/versions' && req.method === 'GET') { // ?id=: a show's earlier versions, newest first; &at=: that one, whole
@@ -1001,8 +1024,10 @@ const appServer = http.createServer(async (req, res) => {
       if (!rel) return json(res, 400, { error: 'That is not a name a show can have' });
       const comp = JSON.parse((await readBinary(req, 20 * 1024 * 1024)).toString('utf8') || 'null');
       if (!comp || typeof comp !== 'object' || !comp.id || !Array.isArray(comp.scenes)) return json(res, 400, { error: 'Not a composition' });
-      if (!showsIndex.has(comp.id)) scanShows(); // (a file put there by hand since: know where it is)
-      const out = writeShow(rel, comp, { overwrite: searchParams.get('overwrite') === '1', base: +searchParams.get('base') || 0 });
+      const out = await blob.change(() => {
+        if (!showsIndex.has(comp.id)) scanShows(); // (a file put there by hand since: know where it is)
+        return writeShow(rel, comp, { overwrite: searchParams.get('overwrite') === '1', base: +searchParams.get('base') || 0 });
+      });
       if (!out.conflict && !out.stale) notifyShows(req, { id: comp.id, path: out.path });
       return json(res, out.conflict || out.stale ? 409 : 200, out.conflict ? { exists: rel } : out);
     }
@@ -1011,7 +1036,7 @@ const appServer = http.createServer(async (req, res) => {
       if (!ask || typeof ask.id !== 'string' || !ask.patch || typeof ask.patch !== 'object') return json(res, 400, { error: 'Not a change to a show' });
       const to = ask.path ? showRel(ask.path) : null;
       if (ask.path && !to) return json(res, 400, { error: 'That is not a name a show can have' });
-      const out = patchShow(ask.id, ask.patch, { to, base: ask.base ?? null, force: ask.force === true || (Array.isArray(ask.force) && ask.force) });
+      const out = await blob.change(() => patchShow(ask.id, ask.patch, { to, base: ask.base ?? null, force: ask.force === true || (Array.isArray(ask.force) && ask.force) }));
       if (!out) return json(res, 404, { gone: true, error: 'That show is not there any more' });
       if (out.conflicts) return json(res, 409, out);
       if (out.conflict) return json(res, 409, { exists: to });
@@ -1021,9 +1046,12 @@ const appServer = http.createServer(async (req, res) => {
     if (pathname === '/api/shows' && req.method === 'DELETE') { // ?path=: to data/shows/.trash
       const rel = showRel(searchParams.get('path'));
       if (!rel) return json(res, 400, { error: 'No such show' });
-      const file = toTrash(rel);
-      let gone = null;
-      for (const [id, p] of showsIndex) if (p === rel) { showsIndex.delete(id); gone = id; }
+      const { file, gone } = await blob.change(() => {
+        const file = toTrash(rel);
+        let gone = null;
+        for (const [id, p] of showsIndex) if (p === rel) { showsIndex.delete(id); gone = id; }
+        return { file, gone };
+      });
       notifyShows(req, { id: gone, path: rel, deleted: true });
       return json(res, 200, { deleted: rel, file }); // (file: its name in the trash, to put it back with)
     }
@@ -1040,49 +1068,61 @@ const appServer = http.createServer(async (req, res) => {
       const pic = await readBinary(req, 512 * 1024);
       if (!(pic[0] === 0xff && pic[1] === 0xd8 && pic[2] === 0xff)) return json(res, 415, { error: 'Not a JPEG' });
       if (!showsIndex.has(id)) return json(res, 404, { error: 'No such show' });
-      const old = thumbs()[id];
-      writeSafe(file, pic);
-      blob.sync(file);
-      if (old && old !== key) { const was = path.join(THUMBS_DIR, `${id}.${old}.jpg`); try { fs.unlinkSync(was); } catch { /* already gone */ } blob.drop(was); }
+      await blob.change(() => {
+        const old = thumbs()[id];
+        writeSafe(file, pic);
+        blob.sync(file);
+        if (old && old !== key) { const was = path.join(THUMBS_DIR, `${id}.${old}.jpg`); try { fs.unlinkSync(was); } catch { /* already gone */ } blob.drop(was); }
+      });
       return json(res, 200, { id, key });
     }
     if (pathname === '/api/shows/trash' && req.method === 'GET') return json(res, 200, { shows: trashList() });
     if (pathname === '/api/shows/trash' && req.method === 'POST') { // { shows, folders }: paths, all to the trash. Answers { files, folders, errors }: the first two put them back (restore)
-      const ask = JSON.parse((await readBody(req)) || '{}'), out = { files: [], folders: [], errors: [] };
-      scanShows();
-      for (const p of [ask.shows || []].flat()) try {
-        const rel = showRel(p);
-        if (!rel || !fs.existsSync(showFile(rel))) throw new Error(`"${relBase(String(p))}" is not there any more`);
-        out.files.push(toTrash(rel));
-        keepFolder(relFolder(rel));
-      } catch (e) { out.errors.push(e.message); }
-      for (const p of [ask.folders || []].flat()) try {
-        const rel = showRel(p);
-        if (!rel) throw new Error('That is not a folder');
-        const got = trashFolder(rel);
-        out.files.push(...got.files); out.folders.push(...got.folders);
-        keepFolder(relFolder(rel));
-      } catch (e) { out.errors.push(e.message); }
-      scanShows();
+      const ask = JSON.parse((await readBody(req)) || '{}');
+      const out = await blob.change(() => {
+        const out = { files: [], folders: [], errors: [] };
+        scanShows();
+        for (const p of [ask.shows || []].flat()) try {
+          const rel = showRel(p);
+          if (!rel || !fs.existsSync(showFile(rel))) throw new Error(`"${relBase(String(p))}" is not there any more`);
+          out.files.push(toTrash(rel));
+          keepFolder(relFolder(rel));
+        } catch (e) { out.errors.push(e.message); }
+        for (const p of [ask.folders || []].flat()) try {
+          const rel = showRel(p);
+          if (!rel) throw new Error('That is not a folder');
+          const got = trashFolder(rel);
+          out.files.push(...got.files); out.folders.push(...got.folders);
+          keepFolder(relFolder(rel));
+        } catch (e) { out.errors.push(e.message); }
+        scanShows();
+        return out;
+      });
       notifyShows(req, { id: null, deleted: true });
       return json(res, 200, out);
     }
     if (pathname === '/api/shows/restore' && req.method === 'POST') { // { file } or { files, folders }: shows in the trash go back among the shows (and empty folders are made again)
       const ask = JSON.parse((await readBody(req)) || '{}'), files = [ask.files || ask.file || []].flat().map(String);
-      for (const f of [ask.folders || []].flat()) { const rel = showRel(f); if (rel) keepFolder(rel); }
-      const back = files.map(restoreTrashed).filter(Boolean);
+      const back = await blob.change(() => {
+        for (const f of [ask.folders || []].flat()) { const rel = showRel(f); if (rel) keepFolder(rel); }
+        return files.map(restoreTrashed).filter(Boolean);
+      });
       if (files.length && !back.length) return json(res, 404, { error: 'That show is not in the trash' });
       notifyShows(req, back[0] || { id: null, folder: true });
       return json(res, 200, { ...back[0], shows: back });
     }
     if (pathname === '/api/shows/move' && req.method === 'POST') { // { items: [{ from, to, folder }] }: whole paths, old and new. Answers { moved: the same, as they ended up, errors }
-      const items = JSON.parse((await readBody(req)) || '{}').items, out = { moved: [], errors: [] };
-      scanShows();
-      for (const it of Array.isArray(items) ? items : []) try {
-        const from = showRel(it?.from), to = showRel(it?.to);
-        if (!from || !to) throw new Error('That is not a name it can have');
-        out.moved.push({ from, to: it.folder ? moveFolder(from, to) : moveShowFile(from, to), folder: !!it.folder });
-      } catch (e) { out.errors.push(e.message); }
+      const items = JSON.parse((await readBody(req)) || '{}').items;
+      const out = await blob.change(() => {
+        const out = { moved: [], errors: [] };
+        scanShows();
+        for (const it of Array.isArray(items) ? items : []) try {
+          const from = showRel(it?.from), to = showRel(it?.to);
+          if (!from || !to) throw new Error('That is not a name it can have');
+          out.moved.push({ from, to: it.folder ? moveFolder(from, to) : moveShowFile(from, to), folder: !!it.folder });
+        } catch (e) { out.errors.push(e.message); }
+        return out;
+      });
       if (out.moved.length) notifyShows(req, { id: null, moved: true });
       return json(res, 200, out);
     }
@@ -1090,14 +1130,16 @@ const appServer = http.createServer(async (req, res) => {
     if (pathname === '/api/shows/folder' && req.method === 'POST') { // { path }: a new folder (and any folders on the way to it)
       const rel = showRel(JSON.parse((await readBody(req)) || '{}').path);
       if (!rel) return json(res, 400, { error: 'That is not a name a folder can have' });
-      keepFolder(rel);
+      await blob.change(() => keepFolder(rel));
       notifyShows(req, { id: null, path: rel, folder: true });
       return json(res, 200, { path: rel });
     }
     if (pathname === '/api/store/compositions' && req.method === 'PUT') { // (a page from before shows were files: each composition goes to its file)
       const list = JSON.parse((await readBinary(req, 20 * 1024 * 1024)).toString('utf8') || 'null');
-      if (!showsIndex.size) scanShows();
-      for (const c of Array.isArray(list) ? list : []) if (c?.id && Array.isArray(c.scenes)) writeShow(showsIndex.get(c.id) || freeShow('', c.name), c, { overwrite: true });
+      await blob.change(() => {
+        if (!showsIndex.size) scanShows();
+        for (const c of Array.isArray(list) ? list : []) if (c?.id && Array.isArray(c.scenes)) writeShow(showsIndex.get(c.id) || freeShow('', c.name), c, { overwrite: true });
+      });
       return json(res, 200, { saved: 'compositions' });
     }
     if (pathname.startsWith('/api/store/')) {
@@ -1105,27 +1147,28 @@ const appServer = http.createServer(async (req, res) => {
       if (!STORE_KEYS.has(key)) return json(res, 404, { error: 'Unknown store key' });
       if (req.method === 'PUT') {
         const value = JSON.parse((await readBinary(req, 5 * 1024 * 1024)).toString('utf8') || 'null');
-        storeWrite(key, value);
+        await blob.change(() => storeWrite(key, value));
         return json(res, 200, { saved: key });
       }
       if (req.method === 'PATCH') { // merge some keys into an object (pages save only what they changed)
         const patch = JSON.parse((await readBinary(req, 5 * 1024 * 1024)).toString('utf8') || '{}');
-        const cur = storeRead(key);
-        const next = { ...(cur && typeof cur === 'object' && !Array.isArray(cur) ? cur : {}), ...patch };
-        for (const [k, v] of Object.entries(patch)) if (v === null) delete next[k];
-        storeWrite(key, next);
+        await blob.change(() => {
+          const cur = storeRead(key);
+          const next = { ...(cur && typeof cur === 'object' && !Array.isArray(cur) ? cur : {}), ...patch };
+          for (const [k, v] of Object.entries(patch)) if (v === null) delete next[k];
+          storeWrite(key, next);
+        });
         return json(res, 200, { saved: key });
       }
       if (req.method === 'DELETE') {
-        jsonFiles.remove(storeFile(key));
-        blob.drop(storeFile(key));
+        await blob.change(() => { jsonFiles.remove(storeFile(key)); blob.drop(storeFile(key)); });
         return json(res, 200, { deleted: key });
       }
     }
     if (pathname === '/api/audio' && req.method === 'GET') return json(res, 200, withShows('audio', listAudio(), searchParams.get('show')));
     if (pathname === '/api/audio' && req.method === 'POST') {
       fs.mkdirSync(AUDIO_DIR, { recursive: true });
-      const tmp = path.join(AUDIO_DIR, `.upload-${process.pid}-${Date.now()}`);
+      const tmp = path.join(AUDIO_DIR, `.upload-${crypto.randomUUID()}`);
       let bytes = 0;
       try {
         await new Promise((resolve, reject) => {
@@ -1143,15 +1186,9 @@ const appServer = http.createServer(async (req, res) => {
         const fd = fs.openSync(tmp, 'r'); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
         const ext = sniffAudio(head);
         if (!ext) throw Object.assign(new Error('Use an MP3, WAV, OGG, M4A or AAC sound file.'), { status: 415 });
-        const base = fileSlug(new URL(req.url, 'http://x').searchParams.get('name'));
-        const taken = new Set(listAudio().map((a) => a.name));
-        let name = base;
-        for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
-        const file = name + ext;
-        fs.renameSync(tmp, path.join(AUDIO_DIR, file));
-        blob.sync(path.join(AUDIO_DIR, file));
+        const file = await keepUpload(AUDIO_DIR, () => new Set(listAudio().map((a) => a.name)), fileSlug(new URL(req.url, 'http://x').searchParams.get('name')), ext, tmp);
         console.log(`[audio] added ${file} (${Math.round(bytes / 1024)} KB)`);
-        assetShows.add(searchParams.get('show'), { audio: [file] });
+        await blob.change(() => assetShows.add(searchParams.get('show'), { audio: [file] }));
         return json(res, 200, withShows('audio', listAudio().filter((a) => a.file === file))[0]);
       } catch (e) {
         try { fs.unlinkSync(tmp); } catch { /* not written */ }
@@ -1161,12 +1198,17 @@ const appServer = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/audio/') && req.method === 'DELETE') {
       const file = path.basename(decodeURIComponent(pathname.slice('/api/audio/'.length)));
       if (!AUDIO_EXT.has(path.extname(file).toLowerCase()) || file.startsWith('.')) return json(res, 400, { error: 'Not an audio file' });
-      if (!fs.existsSync(path.join(AUDIO_DIR, file))) return json(res, 404, { error: 'No such audio file' });
-      const others = searchParams.get('show') ? leaveShow('audio', file, searchParams.get('show')) : [];
+      const others = await blob.change(() => {
+        if (!fs.existsSync(path.join(AUDIO_DIR, file))) return null;
+        const others = searchParams.get('show') ? leaveShow('audio', file, searchParams.get('show')) : [];
+        if (others.length) return others;
+        fs.unlinkSync(path.join(AUDIO_DIR, file));
+        assetShows.remove('audio', file);
+        blob.drop(path.join(AUDIO_DIR, file));
+        return others;
+      });
+      if (!others) return json(res, 404, { error: 'No such audio file' });
       if (others.length) return json(res, 200, { removed: file, keptFor: others });
-      try { fs.unlinkSync(path.join(AUDIO_DIR, file)); } catch { return json(res, 404, { error: 'No such audio file' }); }
-      assetShows.remove('audio', file);
-      blob.drop(path.join(AUDIO_DIR, file));
       console.log(`[audio] deleted ${file}`);
       return json(res, 200, { deleted: file });
     }
@@ -1177,8 +1219,11 @@ const appServer = http.createServer(async (req, res) => {
       if (pkg.problems.length) return json(res, 422, { error: `That puppet can't be installed: ${pkg.problems.length} problem${pkg.problems.length > 1 ? 's' : ''}.`, problems: pkg.problems, warnings: pkg.warnings });
       try {
         puppetsQuiet = Date.now() + 2000;
-        const puppet = puppetLib.install(pkg, { replace: new URL(req.url, 'http://x').searchParams.get('replace') === '1' });
-        blob.syncDir(path.join(PUPPETS_DIR, puppet.id));
+        const puppet = await blob.change(() => {
+          const p = puppetLib.install(pkg, { replace: new URL(req.url, 'http://x').searchParams.get('replace') === '1' });
+          blob.syncDir(path.join(PUPPETS_DIR, p.id));
+          return p;
+        });
         console.log(`[puppets] installed ${puppet.id} (${puppet.name})`);
         return json(res, 200, { puppet, warnings: pkg.warnings });
       } catch (e) { if (e.exists) return json(res, 409, { error: e.message, exists: e.exists }); throw e; }
@@ -1202,7 +1247,7 @@ const appServer = http.createServer(async (req, res) => {
     }
     const pm = /^\/api\/puppets\/([a-z][a-z0-9-]{1,31})(\/export)?$/.exec(pathname);
     if (pm && pm[2] && req.method === 'GET') return sendPackage(res, puppetLib.files(pm[1]), pm[1]);
-    if (pm && !pm[2] && req.method === 'DELETE') { puppetsQuiet = Date.now() + 2000; puppetLib.remove(pm[1]); blob.syncDir(path.join(PUPPETS_DIR, pm[1])); console.log(`[puppets] removed ${pm[1]}`); return json(res, 200, { ok: true }); }
+    if (pm && !pm[2] && req.method === 'DELETE') { puppetsQuiet = Date.now() + 2000; await blob.change(() => { puppetLib.remove(pm[1]); blob.syncDir(path.join(PUPPETS_DIR, pm[1])); }); console.log(`[puppets] removed ${pm[1]}`); return json(res, 200, { ok: true }); }
     if (pathname === '/api/fonts' && req.method === 'GET') return json(res, 200, listFonts());
     if (pathname === '/api/fonts/google' && req.method === 'GET') {
       const q = new URL(req.url, 'http://x').searchParams, words = (q.get('search') || '').toLowerCase().split(/\s+/).filter(Boolean), cat = q.get('category') || '';
@@ -1232,23 +1277,29 @@ const appServer = http.createServer(async (req, res) => {
       if (!fontFamilyOk(family)) return json(res, 400, { error: 'Give the font a name with letters and numbers.' });
       const weight = /bold|black|heavy/i.test(q.get('name') || '') ? 700 : 400, style = /italic|oblique/i.test(q.get('name') || '') ? 'italic' : 'normal';
       const file = `${fileSlug(family)}-${weight}${style === 'italic' ? 'i' : ''}-${Date.now().toString(36)}${ext}`;
-      fs.mkdirSync(FONT_DIR, { recursive: true });
-      fs.writeFileSync(path.join(FONT_DIR, file), buf);
-      blob.sync(path.join(FONT_DIR, file));
-      const list = listFonts(), base = family.replace(/\s*\b(regular|bold|italic|oblique|black|heavy)\b/gi, '').trim() || family;
-      let entry = list.find((x) => x.family === base && x.source === 'upload');
-      if (!entry) list.push((entry = { family: base, source: 'upload', faces: [] }));
-      entry.faces = entry.faces.filter((f) => !(f.weight === weight && f.style === style)).concat({ file, weight, style });
-      saveFonts(list);
-      console.log(`[fonts] uploaded ${file} as ${base}`);
+      const entry = await blob.change(() => {
+        writeSafe(path.join(FONT_DIR, file), buf);
+        blob.sync(path.join(FONT_DIR, file));
+        const list = readFonts(), base = family.replace(/\s*\b(regular|bold|italic|oblique|black|heavy)\b/gi, '').trim() || family;
+        let entry = list.find((x) => x.family === base && x.source === 'upload');
+        if (!entry) list.push((entry = { family: base, source: 'upload', faces: [] }));
+        entry.faces = entry.faces.filter((f) => !(f.weight === weight && f.style === style)).concat({ file, weight, style });
+        saveFonts(list);
+        return entry;
+      });
+      console.log(`[fonts] uploaded ${file} as ${entry.family}`);
       return json(res, 200, entry);
     }
     if (pathname.startsWith('/api/fonts/') && req.method === 'DELETE') {
       const family = decodeURIComponent(pathname.slice('/api/fonts/'.length));
-      const list = listFonts(), gone = list.find((x) => x.family === family);
-      if (!gone) return json(res, 404, { error: 'No such font' });
-      for (const f of gone.faces) { try { fs.unlinkSync(path.join(FONT_DIR, path.basename(f.file))); } catch { /* already gone */ } blob.drop(path.join(FONT_DIR, path.basename(f.file))); }
-      saveFonts(list.filter((x) => x !== gone));
+      const found = await blob.change(() => {
+        const list = readFonts(), gone = list.find((x) => x.family === family);
+        if (!gone) return false;
+        for (const f of gone.faces) { try { fs.unlinkSync(path.join(FONT_DIR, path.basename(f.file))); } catch { /* already gone */ } blob.drop(path.join(FONT_DIR, path.basename(f.file))); }
+        saveFonts(list.filter((x) => x !== gone));
+        return true;
+      });
+      if (!found) return json(res, 404, { error: 'No such font' });
       console.log(`[fonts] removed ${family}`);
       return json(res, 200, { ok: true });
     }
@@ -1258,7 +1309,7 @@ const appServer = http.createServer(async (req, res) => {
       const src = !want.art && !want.audio && from ? assetShows.filesOf(from) : want;
       const there = { art: new Set(listArt().map((f) => f.file)), audio: new Set(listAudio().map((f) => f.file)) };
       const files = Object.fromEntries(ASSET_KINDS.map((k) => [k, (Array.isArray(src[k]) ? src[k] : []).filter((f) => there[k].has(f))]));
-      assetShows.add(to, files);
+      await blob.change(() => assetShows.add(to, files));
       for (const k of ASSET_KINDS) if (files[k].length) notifyLibrary(req, k);
       return json(res, 200, files);
     }
@@ -1270,7 +1321,7 @@ const appServer = http.createServer(async (req, res) => {
     if (pathname === '/api/art' && req.method === 'POST') {
       // stream to a hidden temp file (videos can be large), then check what it really is
       fs.mkdirSync(ART_DIR, { recursive: true });
-      const tmp = path.join(ART_DIR, `.upload-${process.pid}-${Date.now()}`);
+      const tmp = path.join(ART_DIR, `.upload-${crypto.randomUUID()}`);
       let bytes = 0;
       try {
         await new Promise((resolve, reject) => {
@@ -1307,28 +1358,31 @@ const appServer = http.createServer(async (req, res) => {
           if (why) throw Object.assign(new Error(why), { status: 415 });
           ext = '.svg';
         }
-        const name = freeArtName(fileSlug(new URL(req.url, 'http://x').searchParams.get('name')));
-        fs.renameSync(tmp, path.join(ART_DIR, name + ext));
-        blob.sync(path.join(ART_DIR, name + ext));
-        console.log(`[art] added ${name + ext} (${Math.round(bytes / 1024)} KB)`);
-        assetShows.add(searchParams.get('show'), { art: [name + ext] });
-        return json(res, 200, withShows('art', listArt().filter((a) => a.file === name + ext))[0]);
+        const file = await keepUpload(ART_DIR, () => new Set(listArt().map((a) => a.name)), fileSlug(new URL(req.url, 'http://x').searchParams.get('name')), ext, tmp);
+        console.log(`[art] added ${file} (${Math.round(bytes / 1024)} KB)`);
+        await blob.change(() => assetShows.add(searchParams.get('show'), { art: [file] }));
+        return json(res, 200, withShows('art', listArt().filter((a) => a.file === file))[0]);
       } catch (e) {
         try { fs.unlinkSync(tmp); } catch { /* not written */ }
         if (!e.status) e.status = 415;
         throw e;
       }
     }
-    if (pathname === '/api/art/migrate-backgrounds' && req.method === 'POST') return json(res, 200, migrateBackgrounds());
+    if (pathname === '/api/art/migrate-backgrounds' && req.method === 'POST') return json(res, 200, await migrateBackgrounds());
     if (pathname.startsWith('/api/art/') && req.method === 'DELETE') {
       const file = path.basename(decodeURIComponent(pathname.slice('/api/art/'.length)));
       if (!ART_EXT.has(path.extname(file).toLowerCase()) || file.startsWith('.')) return json(res, 400, { error: 'Not an art file' });
-      if (!fs.existsSync(path.join(ART_DIR, file))) return json(res, 404, { error: 'No such art' });
-      const others = searchParams.get('show') ? leaveShow('art', file, searchParams.get('show')) : [];
+      const others = await blob.change(() => {
+        if (!fs.existsSync(path.join(ART_DIR, file))) return null;
+        const others = searchParams.get('show') ? leaveShow('art', file, searchParams.get('show')) : [];
+        if (others.length) return others;
+        fs.unlinkSync(path.join(ART_DIR, file));
+        assetShows.remove('art', file);
+        blob.drop(path.join(ART_DIR, file));
+        return others;
+      });
+      if (!others) return json(res, 404, { error: 'No such art' });
       if (others.length) return json(res, 200, { removed: file, keptFor: others });
-      try { fs.unlinkSync(path.join(ART_DIR, file)); } catch { return json(res, 404, { error: 'No such art' }); }
-      assetShows.remove('art', file);
-      blob.drop(path.join(ART_DIR, file));
       console.log(`[art] deleted ${file}`);
       return json(res, 200, { deleted: file });
     }
@@ -1337,17 +1391,20 @@ const appServer = http.createServer(async (req, res) => {
       const key = pathname.slice('/api/tts/cache/'.length);
       if (!/^[0-9a-f]{40}$/.test(key)) return json(res, 400, { error: 'Not a cache key' });
       cache.delete(key);
-      try { fs.unlinkSync(cacheFile(key)); } catch { return json(res, 404, { error: 'No such cached line' }); }
-      blob.drop(cacheFile(key));
+      const found = await blob.change(() => { try { fs.unlinkSync(cacheFile(key)); } catch { return false; } blob.drop(cacheFile(key)); return true; });
+      if (!found) return json(res, 404, { error: 'No such cached line' });
       return json(res, 200, { deleted: key });
     }
     if (pathname === '/api/tts/cache' && req.method === 'DELETE') {
       cache.clear();
-      let removed = 0;
-      try {
-        for (const f of fs.readdirSync(CACHE_DIR)) if (f.endsWith('.json')) { fs.unlinkSync(path.join(CACHE_DIR, f)); removed++; }
-      } catch { /* nothing cached */ }
-      blob.syncDir(CACHE_DIR);
+      const removed = await blob.change(() => {
+        let n = 0;
+        try {
+          for (const f of fs.readdirSync(CACHE_DIR)) if (f.endsWith('.json')) { fs.unlinkSync(path.join(CACHE_DIR, f)); n++; }
+        } catch { /* nothing cached */ }
+        blob.syncDir(CACHE_DIR);
+        return n;
+      });
       console.log(`[tts] cache cleared (${removed} lines)`);
       return json(res, 200, { removed });
     }

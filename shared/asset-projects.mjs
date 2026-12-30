@@ -19,7 +19,11 @@ export function filesUsed(comp) {
 
 export function createAssetProjects({ read, write }) {
   const shows = new Map(); // show id → { art: Set, audio: Set }
-  for (const [id, v] of Object.entries(read() || {})) if (okId(id)) shows.set(id, { art: new Set(v?.art || []), audio: new Set(v?.audio || []) });
+  function load() {
+    shows.clear();
+    for (const [id, v] of Object.entries(read() || {})) if (okId(id)) shows.set(id, { art: new Set(v?.art || []), audio: new Set(v?.audio || []) });
+  }
+  load();
   const save = () => write(Object.fromEntries([...shows].map(([id, v]) => [id, { art: [...v.art], audio: [...v.audio] }])));
 
   /** Put files in a show. files: { art: […], audio: […] } */
@@ -33,6 +37,8 @@ export function createAssetProjects({ read, write }) {
   }
   return {
     okId, add,
+    /** What is saved was changed elsewhere (or a save of it failed): read it again. */
+    reload: load,
     has: (id) => shows.has(id),
     /** A show was saved: the files it uses are its own. */
     note: (comp) => add(comp?.id, filesUsed(comp)),

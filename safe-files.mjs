@@ -92,6 +92,8 @@ export function createJsonFiles({ tries = 3, wait = 40 } = {}) {
       writeSafe(file, text);
       last.set(file, text);
     },
+    /** The files may have been changed by something else: read them again. */
+    forget() { last.clear(); },
     remove(file) {
       last.delete(file);
       try { fs.unlinkSync(file); } catch { /* already gone */ }
