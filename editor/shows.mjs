@@ -24,6 +24,19 @@ export const LOCAL_SHOWS = 'edgar.compositions';
 export const showFolder = (p) => (p && p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 export const showBase = (p) => (p ? p.slice(p.lastIndexOf('/') + 1) : '');
 export const showSafe = (name) => String(name || '').replace(/[\/\\<>:"|?*\x00-\x1f]+/g, '-').replace(/^[.\s]+/, '').trim().slice(0, 100) || 'Untitled show';
+/** What a show is called in a list: its own name. A file with a number after it ("Untitled show (2)", as the name was taken) shows that too, to tell them apart. */
+export function showTitle(c, p = showPaths.get(c)) {
+  const b = showBase(p || ''), n = showSafe(c.name);
+  return b.startsWith(n + ' (') && /^ \(\d+\)$/.test(b.slice(n.length)) ? b : c.name || b || 'Untitled show';
+}
+/** Is its file still to be renamed or moved to where it should be? (Its content can be saved already: the name is, as it is typed.) */
+export const toMove = (c) => !!showAt.get(c) && showAt.get(c) !== showPaths.get(c);
+/** Its file is at x.path on the server now (x: from fetchShows). A rename made here that isn't saved yet stays. */
+export function noteAt(c, x) {
+  if (x.modified < (showStamp.get(c) || 0)) return; // (fetched before the last save here)
+  if (!toMove(c)) showPaths.set(c, x.path);
+  showAt.set(c, x.path);
+}
 export const joinPath = (folder, name) => (folder ? folder + '/' : '') + name;
 /** A path in a folder that no other open show has: the name, or "name (2)", … (the server checks again) */
 export function freeShowPath(folder, name, except = null) {

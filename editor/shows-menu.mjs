@@ -9,7 +9,7 @@ import { comp, compositions, setComp, setCompositions, setSelectedTrack } from '
 import { remember, settings } from './store.mjs';
 import { menuAt, ui } from './lightbox.mjs';
 import { exportFrameMenu } from './frame-export.mjs';
-import { OPEN_SHOW, blankShow, fetchShows, freeShowPath, joinPath, noteFile, overwriteOk, save, showAt, showBase, showFolder, showKey, showPaths, showSafe, showSaved } from './shows.mjs';
+import { OPEN_SHOW, blankShow, fetchShows, freeShowPath, joinPath, noteAt, noteFile, overwriteOk, save, showAt, showBase, showFolder, showKey, showPaths, showSafe, showSaved, showTitle } from './shows.mjs';
 import { renderShowPath, resetHistory } from './history.mjs';
 import { resetStage, syncActors } from './stage.mjs';
 import { stopAll } from './playback.mjs';
@@ -53,7 +53,7 @@ export function openComposition(c, standIn = false) {
 /** A show from the server, ready to open:the one already loaded if it is (it may be newer than its file), else cleaned and added. */
 export function adoptShow(x) {
   const have = compositions.find((c) => c.id === x.comp.id);
-  if (have) { showPaths.set(have, x.path); showAt.set(have, x.path); return have; }
+  if (have) { noteAt(have, x); return have; }
   const c = x.comp;
   noteFile(c, x);
   c.cast ||= []; c.scenes ||= []; c.tracks ||= [];
@@ -81,6 +81,7 @@ function showBrowser(mode) {
     const finish = (v) => { if (done) return; done = true; dlg.close(); dlg.remove(); resolve(v); };
     const say = (m) => { err.textContent = m || ''; err.hidden = !m; };
     const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+    const titleOf = (x) => showTitle(compositions.find((c) => c.id === x.comp.id) || x.comp, x.path);
     function render() {
       const crumbs = $('.sb-crumbs', dlg), parts = folder ? folder.split('/') : [];
       crumbs.innerHTML = '';
@@ -92,7 +93,7 @@ function showBrowser(mode) {
       });
       const inHere = (p) => showFolder(p) === folder;
       const subs = data.folders.filter(inHere).sort((a, b) => a.localeCompare(b));
-      const shows = data.shows.filter((x) => inHere(x.path)).sort((a, b) => showBase(a.path).localeCompare(showBase(b.path)));
+      const shows = data.shows.filter((x) => inHere(x.path)).sort((a, b) => titleOf(a).localeCompare(titleOf(b)));
       list.innerHTML = '';
       if (folder) {
         const up = Object.assign(document.createElement('button'), { type: 'button', className: 'sb-row sb-up', textContent: '⬑  ..' });
@@ -111,8 +112,8 @@ function showBrowser(mode) {
         const live = compositions.find((c) => c.id === x.comp.id), c = live || x.comp, n = (c.scenes || []).length;
         const row = Object.assign(document.createElement('button'), { type: 'button', className: 'sb-row sb-show' + (pick === x ? ' on' : '') + (live === comp ? ' current' : '') });
         row.innerHTML = `<span class="sb-ico">🎭</span><span class="sb-nm"></span><span class="sb-meta">${n} scene${n === 1 ? '' : 's'} · ${fmtDate(c.updated || x.modified)}</span>`;
-        $('.sb-nm', row).textContent = showBase(x.path) + (live === comp ? '  (open now)' : '');
-        row.onclick = () => { pick = x; if (nameIn) nameIn.value = showBase(x.path); say(''); render(); };
+        $('.sb-nm', row).textContent = titleOf(x) + (live === comp ? '  (open now)' : '');
+        row.onclick = () => { pick = x; if (nameIn) nameIn.value = titleOf(x); say(''); render(); };
         row.ondblclick = () => { pick = x; go(); };
         list.appendChild(row);
       }
@@ -130,14 +131,15 @@ function showBrowser(mode) {
     async function go() {
       say('');
       if (mode === 'open') { if (pick) finish({ show: pick }); return; }
-      const typed = String(nameIn.value || '').replace(/\\/g, '/').split('/').map((x) => x.trim()).filter(Boolean);
+      const same = pick && nameIn.value === titleOf(pick) ? pick : null; // (the one picked, whatever its file is called)
+      const typed = same ? [showBase(same.path)] : String(nameIn.value || '').replace(/\\/g, '/').split('/').map((x) => x.trim()).filter(Boolean);
       if (!typed.length) return say('Give it a name.');
       if (typed.some((x) => x.startsWith('.') || /[<>:"|?*\x00-\x1f]/.test(x))) return say('A name can\'t start with a dot or have any of < > : " | ? * in it.');
       const p = joinPath(joinPath(folder, typed.slice(0, -1).join('/')), typed[typed.length - 1]);
       const there = data.shows.find((x) => x.path.toLowerCase() === p.toLowerCase());
       if (there && there.comp.id === comp.id) return finish({ path: p, same: true });
-      if (there && !(await ui.confirm(`There is already a show called "${showBase(p)}"${showFolder(p) ? ` in ${showFolder(p)}` : ''}. Replace it with this one? (The one there now goes to data/shows/.trash.)`, { title: 'Save as', ok: 'Replace', danger: true }))) return;
-      finish({ path: p, replace: there || null });
+      if (there && !(await ui.confirm(`There is already a show called "${titleOf(there)}"${showFolder(p) ? ` in ${showFolder(p)}` : ''}. Replace it with this one? (The one there now goes to data/shows/.trash.)`, { title: 'Save as', ok: 'Replace', danger: true }))) return;
+      finish({ path: p, name: same ? same.comp.name : showBase(p), replace: there || null });
     }
     $('.sb-newf', dlg).onclick = async () => {
       const name = await ui.prompt('New folder', '', { label: `In ${folder ? folder.split('/').join(' › ') : 'Shows'}`, ok: 'Make it', validate: (v) => (!v.v.trim() ? 'Give it a name.' : /[\/\\<>:"|?*]|^\./.test(v.v.trim()) ? 'A folder name can\'t start with a dot or have / \\ < > : " | ? * in it.' : null) });
@@ -172,7 +174,7 @@ async function saveShowAs() {
     const old = compositions.find((c) => c.id === got.replace.comp.id);
     if (old) setCompositions(compositions.filter((c) => c !== old));
   }
-  const from = comp, c = { ...structuredClone(comp), id: uid(), name: showBase(got.path), created: Date.now() };
+  const from = comp, c = { ...structuredClone(comp), id: uid(), name: got.name, created: Date.now() };
   showPaths.set(c, got.path);
   if (got.replace) overwriteOk.add(c);
   compositions.push(c);
